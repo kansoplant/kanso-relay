@@ -1,0 +1,73 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * KANSO Relay — Design System tokens (M4, Worker A).
+ *
+ * Palette: neutral base with a single restrained green accent (the KANSO
+ * Plant brand green). No decorative colour: status is the only other
+ * colour in the UI (ok / warn / error), and it always pairs with text.
+ *
+ * Tokens are RGB channels so Tailwind opacity modifiers keep working
+ * (`rgb(var(--primary) / <alpha-value>)`).
+ */
+:root {
+  /* Surfaces & text */
+  --background: 255 255 255;
+  --foreground: 23 23 23; /* neutral-900 */
+  --card: 255 255 255;
+  --card-foreground: 23 23 23;
+  --muted: 245 245 245; /* neutral-100 */
+  --muted-foreground: 82 82 82; /* neutral-600 */
+  --border: 229 229 229; /* neutral-200 */
+  --input: 229 229 229;
+  --ring: 21 128 61; /* green-700, same as primary */
+
+  /* Brand / primary action */
+  --primary: 21 128 61; /* green-700 */
+  --primary-hover: 22 101 52; /* green-800 */
+  --primary-foreground: 255 255 255;
+
+  /* Secondary (quiet) action */
+  --secondary: 245 245 245;
+  --secondary-foreground: 23 23 23;
+
+  /* Status — always paired with a text label, never colour alone */
+  --success: 21 128 61;
+  --success-bg: 240 253 244; /* green-50 */
+  --warning: 180 83 9; /* amber-700 */
+  --warning-bg: 255 251 235; /* amber-50 */
+  --destructive: 185 28 28; /* red-700 */
+  --destructive-bg: 254 242 242; /* red-50 */
+
+  --radius: 0.5rem;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family:
+      ui-sans-serif,
+      system-ui,
+      -apple-system,
+      'Segoe UI',
+      Roboto,
+      'Helvetica Neue',
+      Arial,
+      sans-serif;
+    font-feature-settings:
+      'rlig' 1,
+      'calt' 1;
+  }
+
+  /* Numeric data (uptime, counts) uses tabular figures so it does not
+     jump while polling refreshes it. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+}
