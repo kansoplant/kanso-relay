@@ -1,0 +1,25 @@
+{
+  "scenario": "m5-burst-50",
+  "messages": 50,
+  "burst_span_ms": 2517,
+  "wakes": 1,
+  "wake_counts": [
+    50
+  ],
+  "send_to_wake_ms": {
+    "median": 9714.5,
+    "p95": 10793,
+    "min": 8523,
+    "max": 11040
+  },
+  "last_send_to_wake_ms": 8523,
+  "claimed": 50,
+  "acked": 50,
+  "re_ack_missing": 50,
+  "lost": 0,
+  "duplicate": 0,
+  "hook_polls": 0,
+  "loop_empty_polls": 1,
+  "harness_http_requests": 58,
+  "real_mode": true
+}

@@ -1,0 +1,29 @@
+M5 busy-worker measurement: 25 s slow wake, real mode (reference bar A3: batch 2 start ≤ 180 s)
+
+> kanso-relay@0.1.0 test:e2e /home/hatch/workspace/projects/worktrees/kanso-relay-m5-performance
+> pnpm --filter @kanso-relay/api test:e2e "m5-busy"
+
+
+> @kanso-relay/api@0.1.0 test:e2e /home/hatch/workspace/projects/worktrees/kanso-relay-m5-performance/apps/api
+> jest --config ./test/jest-e2e.json --runInBand "m5-busy"
+
+(node:83999) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+  console.log
+    M5 busy: batch1 send→wake 144 ms, batch2 send→wake 34979 ms, wake2 started 10164 ms after wake1 ended → /home/hatch/workspace/projects/worktrees/kanso-relay-m5-performance/docs/benchmark/m5-results/m5-busy.jsonl / /home/hatch/workspace/projects/worktrees/kanso-relay-m5-performance/docs/benchmark/m5-results/m5-busy.summary.json
+
+      at Object.<anonymous> (m5-busy.e2e-spec.ts:322:13)
+
+PASS test/m5-busy.e2e-spec.ts (75.285 s)
+  M5 busy worker: second batch serialises behind a running worker (real PostgreSQL + real relay hook)
+    ✓ defers the concurrent poll, keeps batch 2 pending, then wakes it after batch 1 finishes (60794 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       1 passed, 1 total
+Snapshots:   0 total
+Time:        75.654 s
+Ran all test suites matching /m5-busy/i.
+
+Results:
+  docs/benchmark/m5-results/m5-busy.jsonl
+  docs/benchmark/m5-results/m5-busy.summary.json

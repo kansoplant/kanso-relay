@@ -1,0 +1,20 @@
+{
+  "scenario": "m3-latency",
+  "n": 20,
+  "hook_mode": "loop-10s",
+  "real_mode": true,
+  "hook_polls": 0,
+  "loop_empty_polls": 1,
+  "harness_http_requests": 64,
+  "send_to_wake_ms": {
+    "median": 10116,
+    "p95": 10756,
+    "min": 9707,
+    "max": 11268
+  },
+  "send_to_ack_ms": {
+    "median": 10564.5,
+    "p95": 11388
+  },
+  "token_measurement": "not measurable (runtime reports no per-run tokens)"
+}

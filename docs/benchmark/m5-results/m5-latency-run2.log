@@ -1,0 +1,30 @@
+M3 latency measurement: N=20, poll=10 s, real mode (NFR-1: median ≤ 30 s, p95 ≤ 60 s)
+
+> kanso-relay@0.1.0 test:e2e /home/hatch/workspace/projects/kanso-relay
+> pnpm --filter @kanso-relay/api test:e2e "m3-latency"
+
+
+> @kanso-relay/api@0.1.0 test:e2e /home/hatch/workspace/projects/kanso-relay/apps/api
+> jest --config ./test/jest-e2e.json --runInBand "m3-latency"
+
+ts-jest[ts-compiler] (WARN) Got a `.js` file to compile while `allowJs` option is not set to `true` (file: /home/hatch/workspace/projects/kanso-relay/packages/shared/dist/index.js). To fix this:
+  - if you want TypeScript to process JS files, set `allowJs` to `true` in your TypeScript config (usually tsconfig.json)
+  - if you do not want TypeScript to process your `.js` files, in your Jest config change the `transform` key which value is `ts-jest` so that it does not match `.js` files anymore
+  console.log
+    M3 latency: 20 samples, median send→wake 10116 ms, p95 10756 ms → /home/hatch/workspace/projects/kanso-relay/docs/benchmark/m5-results/m3-latency.jsonl / /home/hatch/workspace/projects/kanso-relay/docs/benchmark/m5-results/m3-latency.summary.json
+
+      at Object.<anonymous> (m3-latency.e2e-spec.ts:161:13)
+
+PASS test/m3-latency.e2e-spec.ts (234.819 s)
+  M3 latency: send → wake → inbox → ack (real PostgreSQL + real relay hook)
+    ✓ measures 20 single messages end-to-end (real mode: true) (212615 ms)
+
+Test Suites: 1 passed, 1 total
+Tests:       1 passed, 1 total
+Snapshots:   0 total
+Time:        235.298 s
+Ran all test suites matching /m3-latency/i.
+
+Results:
+  apps/api/test/m3-results/m3-latency.jsonl
+  apps/api/test/m3-results/m3-latency.summary.json

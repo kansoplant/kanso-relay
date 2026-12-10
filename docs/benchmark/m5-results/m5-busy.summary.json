@@ -1,0 +1,29 @@
+{
+  "scenario": "m5-busy",
+  "real_mode": true,
+  "slow_wake_seconds": 25,
+  "poll_interval_seconds": 10,
+  "batch1_send_to_wake_ms": 144,
+  "batch2_send_to_wake_ms": 34979,
+  "batch2_delay_over_batch1_ms": 34835,
+  "concurrent_poll_deferred": true,
+  "concurrent_poll_defer_ms": 17,
+  "concurrent_poll_stderr": "[hook] silent: kanso-relay worker busy, deferring poll",
+  "worker_info_while_busy": "84029 1796700864 03cc15cd-35d3-42ed-bb58-3cb912b3be77",
+  "queue_depth_while_busy": {
+    "pending": 3,
+    "claimed": 3
+  },
+  "wake1_duration_ms": 25003,
+  "wake2_duration_ms": 25003,
+  "wake2_start_minus_wake1_end_ms": 10164,
+  "wake_overlap_ms": -10164,
+  "wakes": 2,
+  "claimed": 6,
+  "acked": 6,
+  "lost": 0,
+  "duplicate": 0,
+  "hook_polls": 1,
+  "loop_empty_polls": 0,
+  "harness_http_requests": 15
+}

@@ -1,0 +1,11 @@
+{
+  "scenario": "m3-idle",
+  "real_mode": true,
+  "duration_ms": 604910,
+  "polls": 58,
+  "wakes": 0,
+  "hook_polls": 0,
+  "loop_empty_polls": 58,
+  "harness_http_requests": 4,
+  "token_measurement": "not measurable (runtime reports no per-run tokens)"
+}

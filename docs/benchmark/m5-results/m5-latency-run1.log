@@ -1,0 +1,47 @@
+M3 latency measurement: N=20, poll=10 s, real mode (NFR-1: median ≤ 30 s, p95 ≤ 60 s)
+
+> kanso-relay@0.1.0 test:e2e /home/hatch/workspace/projects/kanso-relay
+> pnpm --filter @kanso-relay/api test:e2e "m3-latency"
+
+
+> @kanso-relay/api@0.1.0 test:e2e /home/hatch/workspace/projects/kanso-relay/apps/api
+> jest --config ./test/jest-e2e.json --runInBand "m3-latency"
+
+  console.log
+    Migration "Init20261207210000" failed, error: terminating connection due to administrator command
+
+      at PlatformTools.log (../../../node_modules/.pnpm/typeorm@0.3.31_pg@8.23.1_ts-node@10.9.2_@types+node@22.20.7_typescript@5.9.3_/src/platform/PlatformTools.ts:274:17)
+
+FAIL test/m3-latency.e2e-spec.ts (20.708 s)
+  M3 latency: send → wake → inbox → ack (real PostgreSQL + real relay hook)
+    ✕ measures 20 single messages end-to-end (real mode: true) (3 ms)
+
+  ● M3 latency: send → wake → inbox → ack (real PostgreSQL + real relay hook) › measures 20 single messages end-to-end (real mode: true)
+
+    QueryFailedError: terminating connection due to administrator command
+
+      138 |
+      139 |     // ---- queue_entries ---------------------------------------------------
+    > 140 |     await queryRunner.query(`CREATE TABLE "queue_entries" (
+          |     ^
+      141 |       "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+      142 |       "message_id" uuid NOT NULL,
+      143 |       "recipient_agent_id" uuid NOT NULL,
+
+      at PostgresQueryRunner.query (../../../node_modules/.pnpm/typeorm@0.3.31_pg@8.23.1_ts-node@10.9.2_@types+node@22.20.7_typescript@5.9.3_/src/driver/postgres/PostgresQueryRunner.ts:325:19)
+      at Init20261207210000.up (../src/database/migrations/20261207210000-Init.ts:140:5)
+      at MigrationExecutor.executePendingMigrations (../../../node_modules/.pnpm/typeorm@0.3.31_pg@8.23.1_ts-node@10.9.2_@types+node@22.20.7_typescript@5.9.3_/src/migration/MigrationExecutor.ts:346:17)
+      at DataSource.runMigrations (../../../node_modules/.pnpm/typeorm@0.3.31_pg@8.23.1_ts-node@10.9.2_@types+node@22.20.7_typescript@5.9.3_/src/data-source/DataSource.ts:404:13)
+      at resetTestDb (test-db.ts:124:3)
+      at bootTestApp (m3/harness.ts:231:18)
+      at Object.<anonymous> (m3-latency.e2e-spec.ts:52:15)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 1 total
+Snapshots:   0 total
+Time:        21.592 s, estimated 193 s
+Ran all test suites matching /m3-latency/i.
+/home/hatch/workspace/projects/kanso-relay/apps/api:
+ ERR_PNPM_RECURSIVE_RUN_FIRST_FAIL  @kanso-relay/api@0.1.0 test:e2e: `jest --config ./test/jest-e2e.json --runInBand "m3-latency"`
+Exit status 1
+ ELIFECYCLE  Command failed with exit code 1.

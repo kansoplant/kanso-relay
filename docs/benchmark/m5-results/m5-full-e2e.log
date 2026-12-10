@@ -1,0 +1,104 @@
+
+> kanso-relay@0.1.0 test:e2e /home/hatch/workspace/projects/kanso-relay
+> pnpm --filter @kanso-relay/api test:e2e
+
+
+> @kanso-relay/api@0.1.0 test:e2e /home/hatch/workspace/projects/kanso-relay/apps/api
+> jest --config ./test/jest-e2e.json --runInBand
+
+ts-jest[ts-compiler] (WARN) Got a `.js` file to compile while `allowJs` option is not set to `true` (file: /home/hatch/workspace/projects/kanso-relay/packages/shared/dist/index.js). To fix this:
+  - if you want TypeScript to process JS files, set `allowJs` to `true` in your TypeScript config (usually tsconfig.json)
+  - if you do not want TypeScript to process your `.js` files, in your Jest config change the `transform` key which value is `ts-jest` so that it does not match `.js` files anymore
+PASS test/m5-security.e2e-spec.ts (7.249 s)
+PASS test/m3-idle.e2e-spec.ts
+  ● Console
+
+    console.log
+      M3 idle: 3 polls, 0 wakes in 130 ms → /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m3-idle.summary.json
+
+      at Object.<anonymous> (m3-idle.e2e-spec.ts:103:13)
+
+PASS test/m3-latency.e2e-spec.ts
+  ● Console
+
+    console.log
+      M3 latency: 3 samples, median send→wake 178 ms, p95 189 ms → /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m3-latency.jsonl / /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m3-latency.summary.json
+
+      at Object.<anonymous> (m3-latency.e2e-spec.ts:161:13)
+
+(node:66847) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+(Use `node --trace-deprecation ...` to show where the warning was created)
+PASS test/m5-busy.e2e-spec.ts (17.394 s)
+  ● Console
+
+    console.log
+      M5 busy: batch1 send→wake 2072 ms, batch2 send→wake 6876 ms, wake2 started 2113 ms after wake1 ended → /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m5-busy.jsonl / /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m5-busy.summary.json
+
+      at Object.<anonymous> (m5-busy.e2e-spec.ts:311:13)
+
+(node:66847) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+PASS test/m5-burst.e2e-spec.ts
+  ● Console
+
+    console.log
+      M5 burst: 20 in 497 ms → 1 wake(s), last send→wake 237 ms → /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m5-burst-20.jsonl / /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m5-burst-20.summary.json
+
+      at Object.<anonymous> (m5-burst.e2e-spec.ts:187:13)
+
+(node:66847) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+PASS test/m3-outbox-recovery.e2e-spec.ts (8.225 s)
+  ● Console
+
+    console.log
+      M3 A13: 3 spooled while down → 3 drained, each exactly once → /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m3-a13.summary.json
+
+      at Object.<anonymous> (m3-outbox-recovery.e2e-spec.ts:168:13)
+
+    console.log
+      M3 A10: SIGKILL + restart → 3 pending intact, 3 acked, 0 lost → /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m3-a10.summary.json
+
+      at Object.<anonymous> (m3-outbox-recovery.e2e-spec.ts:247:13)
+
+    console.log
+      M3 FR-W5: hook restart → pending delivered on next poll, 0 duplicates → /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m3-frw5.summary.json
+
+      at Object.<anonymous> (m3-outbox-recovery.e2e-spec.ts:316:13)
+
+PASS test/rest-mcp.e2e-spec.ts
+(node:66847) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+PASS test/m3-exactly-once.e2e-spec.ts
+  ● Console
+
+    console.log
+      M3 A6: 12/12 exactly once, 0 lost, 0 duplicate → /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m3-a6.jsonl / /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m3-a6.summary.json
+
+      at Object.<anonymous> (m3-exactly-once.e2e-spec.ts:167:13)
+
+    console.log
+      M3 A7: crash → requeue → re-delivered, 1 effect (lease: fast-forwarded (leased_until backdated in DB)) → /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m3-a7.summary.json
+
+      at Object.<anonymous> (m3-exactly-once.e2e-spec.ts:264:15)
+
+PASS test/queue-renew-allowlist.e2e-spec.ts
+(node:66847) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+PASS test/m3-burst.e2e-spec.ts
+  ● Console
+
+    console.log
+      M3 burst: 5 in 136 ms → 1 wake(s), last send→wake 178 ms → /home/hatch/workspace/projects/kanso-relay/apps/api/test/m3-results/m3-burst.summary.json
+
+      at Object.<anonymous> (m3-burst.e2e-spec.ts:124:13)
+
+(node:66847) DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0. Use async/await or an external async flow control mechanism instead.
+PASS test/messaging-queue-retention.e2e-spec.ts
+PASS test/auth-m2.e2e-spec.ts
+PASS test/app.e2e-spec.ts
+
+Test Suites: 13 passed, 13 total
+Tests:       6 skipped, 83 passed, 89 total
+Snapshots:   0 total
+Time:        45.18 s, estimated 993 s
+Ran all test suites.
+Jest did not exit one second after the test run has completed.
+
+'This usually means that there are asynchronous operations that weren't stopped in your tests. Consider running Jest with `--detectOpenHandles` to troubleshoot this issue.
