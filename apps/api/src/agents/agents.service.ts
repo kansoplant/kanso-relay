@@ -1,0 +1,248 @@
+/**
+ * AgentsService — agent CRUD for the admin endpoints (rest.md §5.3).
+ *
+ * - `handle` is a unique lowercase slug; a duplicate is a 409
+ *   DUPLICATE_REQUEST (checked up front, and the DB unique constraint
+ *   is the backstop against races).
+ * - `status: suspended` locks authentication immediately: `AuthService`
+ *   checks `agents.status` on every token verification, so no token
+ *   cache or grace period exists.
+ * - There is NO agent delete endpoint in MVP (rest.md §5.3): suspend +
+ *   token revocation is the removal path. Hard delete needs a separate
+ *   ADR/Owner decision.
+ * - Every mutation writes a metadata-only audit row: `agent.create`,
+ *   `agent.update`, `agent.suspend`.
+ */
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { QueryFailedError, Repository } from 'typeorm';
+import { Agent, AgentStatus } from '../database/entities/agent.entity';
+import { AuditService } from '../audit/audit.service';
+import {
+  DuplicateError,
+  NotFoundError,
+  ValidationError,
+} from '../common/errors';
+import { HANDLE_PATTERN } from '@kanso-relay/shared';
+import {
+  normalizePagination,
+  paginate,
+  type PaginatedResult,
+} from '../common/pagination';
+
+export interface AgentDto {
+  id: string;
+  handle: string;
+  displayName: string | null;
+  status: AgentStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateAgentInput {
+  handle: string;
+  displayName?: string;
+  /** Acting admin (handle) for the audit row. */
+  actor: string;
+  actorAgentId?: string | null;
+}
+
+export interface UpdateAgentInput {
+  displayName?: string;
+  status?: AgentStatus;
+  /** Acting admin (handle) for the audit row. */
+  actor: string;
+  actorAgentId?: string | null;
+}
+
+export interface ListAgentsFilters {
+  status?: string;
+  limit?: unknown;
+  offset?: unknown;
+}
+
+export function toAgentDto(agent: Agent): AgentDto {
+  return {
+    id: agent.id,
+    handle: agent.handle,
+    displayName: agent.displayName,
+    status: agent.status,
+    createdAt: agent.createdAt.toISOString(),
+    updatedAt: agent.updatedAt.toISOString(),
+  };
+}
+
+@Injectable()
+export class AgentsService {
+  constructor(
+    @InjectRepository(Agent)
+    private readonly agents: Repository<Agent>,
+    private readonly audit: AuditService,
+  ) {}
+
+  async createAgent(input: CreateAgentInput): Promise<AgentDto> {
+    validateHandle(input.handle);
+    if (input.displayName !== undefined && input.displayName.length > 128) {
+      throw new ValidationError('Invalid displayName: max 128 characters', {
+        field: 'displayName',
+      });
+    }
+    const existing = await this.agents.findOne({ where: { handle: input.handle } });
+    if (existing) {
+      throw new DuplicateError(`Agent handle already exists: ${input.handle}`, {
+        field: 'handle',
+      });
+    }
+    const row = this.agents.create({
+      handle: input.handle,
+      displayName: input.displayName ?? null,
+      status: AgentStatus.Active,
+    });
+    let saved: Agent;
+    try {
+      saved = await this.agents.save(row);
+    } catch (err) {
+      // Race backstop: the DB unique constraint on `handle`.
+      if (isUniqueViolation(err)) {
+        throw new DuplicateError(`Agent handle already exists: ${input.handle}`, {
+          field: 'handle',
+        });
+      }
+      throw err;
+    }
+    await this.audit.record({
+      actor: input.actor,
+      actorAgentId: input.actorAgentId ?? null,
+      action: 'agent.create',
+      targetType: 'agent',
+      targetId: saved.id,
+      metadata: { handle: saved.handle },
+    });
+    return toAgentDto(saved);
+  }
+
+  async listAgents(
+    filters: ListAgentsFilters,
+  ): Promise<PaginatedResult<AgentDto>> {
+    const { limit, offset } = normalizePagination(filters);
+    if (
+      filters.status !== undefined &&
+      filters.status !== AgentStatus.Active &&
+      filters.status !== AgentStatus.Suspended
+    ) {
+      throw new ValidationError('Invalid status: must be active or suspended', {
+        field: 'status',
+      });
+    }
+    const [rows, total] = await this.agents.findAndCount({
+      where: filters.status !== undefined ? { status: filters.status as AgentStatus } : {},
+      order: { createdAt: 'ASC' },
+      take: limit,
+      skip: offset,
+    });
+    return paginate(rows.map(toAgentDto), total, { limit, offset });
+  }
+
+  async getAgent(id: string): Promise<AgentDto> {
+    const agent = await this.findAgentOrThrow(id);
+    return toAgentDto(agent);
+  }
+
+  /**
+   * Entity lookups for cross-module consumers (MessagingService,
+   * QueueService via the `AGENT_RESOLVER` port). These return the
+   * entity (or null) instead of throwing, so callers can map a
+   * missing agent to their own 404 semantics.
+   */
+  async findByHandle(handle: string): Promise<Agent | null> {
+    return this.agents.findOne({ where: { handle } });
+  }
+
+  async findById(id: string): Promise<Agent | null> {
+    return this.agents.findOne({ where: { id } });
+  }
+
+  async findByIds(ids: string[]): Promise<Map<string, Agent>> {
+    const unique = [...new Set(ids)];
+    if (unique.length === 0) return new Map();
+    const agents = await this.agents
+      .createQueryBuilder('a')
+      .where('a.id IN (:...ids)', { ids: unique })
+      .getMany();
+    return new Map(agents.map((a) => [a.id, a]));
+  }
+
+  async updateAgent(id: string, input: UpdateAgentInput): Promise<AgentDto> {
+    const agent = await this.findAgentOrThrow(id);
+    if (input.status !== undefined && input.status !== AgentStatus.Active && input.status !== AgentStatus.Suspended) {
+      throw new ValidationError('Invalid status: must be active or suspended', {
+        field: 'status',
+      });
+    }
+    if (input.displayName !== undefined && input.displayName.length > 128) {
+      throw new ValidationError('Invalid displayName: max 128 characters', {
+        field: 'displayName',
+      });
+    }
+
+    const displayNameChanged =
+      input.displayName !== undefined && input.displayName !== agent.displayName;
+    const suspending =
+      input.status === AgentStatus.Suspended && agent.status !== AgentStatus.Suspended;
+    const reactivating =
+      input.status === AgentStatus.Active && agent.status !== AgentStatus.Active;
+
+    if (input.displayName !== undefined) agent.displayName = input.displayName;
+    if (input.status !== undefined) agent.status = input.status;
+    const saved = await this.agents.save(agent);
+
+    if (displayNameChanged || reactivating) {
+      await this.audit.record({
+        actor: input.actor,
+        actorAgentId: input.actorAgentId ?? null,
+        action: 'agent.update',
+        targetType: 'agent',
+        targetId: saved.id,
+        metadata: { handle: saved.handle, status: saved.status },
+      });
+    }
+    if (suspending) {
+      // Suspend locks authentication immediately (AuthService re-checks
+      // status on every verification); it gets its own audit action.
+      await this.audit.record({
+        actor: input.actor,
+        actorAgentId: input.actorAgentId ?? null,
+        action: 'agent.suspend',
+        targetType: 'agent',
+        targetId: saved.id,
+        metadata: { handle: saved.handle },
+      });
+    }
+    return toAgentDto(saved);
+  }
+
+  private async findAgentOrThrow(id: string): Promise<Agent> {
+    const agent = await this.agents.findOne({ where: { id } });
+    if (!agent) {
+      throw new NotFoundError('Agent not found', { agentId: id });
+    }
+    return agent;
+  }
+}
+
+function validateHandle(handle: unknown): void {
+  if (typeof handle !== 'string' || !HANDLE_PATTERN.test(handle)) {
+    throw new ValidationError(
+      'Invalid handle: lowercase slug (letters, digits, - or _), max 64 characters',
+      { field: 'handle' },
+    );
+  }
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return (
+    err instanceof QueryFailedError &&
+    typeof (err as { driverError?: { code?: string } }).driverError?.code === 'string' &&
+    (err as { driverError: { code: string } }).driverError.code === '23505'
+  );
+}
