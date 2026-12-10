@@ -1,0 +1,1439 @@
+# Changelog
+
+All notable changes to KANSO Relay are documented here. Format follows
+Keep a Changelog; versioning is `vMAJOR.MINOR.PATCH` with milestone
+pre-releases (`-M1`, `-M2`, …) until MVP.
+
+## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
+
+### Fixed (Independent technical review remediation, Codex 2026-12-08, 7.2/10)
+
+All findings 4.1–4.9 verified independently against source; every
+confirmed finding fixed with a repro test (failing on base `14429af`,
+passing on the fix), merged to main `09987e4`, and re-verified on
+main (lint clean, build pass, unit API 176/176, web 68/68).
+No MVP feature expansion. Standards formalised in the same change:
+Engineering Standard v1.1 (ES-14–ES-20), Development SOP v1.1
+(SOP-13), Quality Gate QG-7 Independent Technical Review, ADR-0017,
+ADR-0018.
+
+- 4.1+4.2 (High) — Queue ack is now one conditional `UPDATE ...
+  RETURNING` bound to batch + live lease; both requeue paths share
+  one atomic helper. Repro `queue-ack-binding` e2e 6/6.
+- 4.3 (High) — DM threads now have a database unique invariant:
+  migration `DmPairIndex` (canonical pair + partial unique index
+  `UQ_threads_dm_pair` + 3 CHECKs, backfill, fail-loud on
+  duplicates/malformed rows); `23505` returns the winning thread.
+  Repro `messaging-dm-concurrency` e2e 2/2; migration
+  apply/revert/backfill verified. **Trial redeploy note: run the
+  duplicate-DM detection query against the trial DB before
+  deploying the migration.**
+- 4.4 (High) — Break-glass purge/inspect are now one transaction
+  with the audit row, audit-first; audit failure rolls back.
+  New `admin.service.spec` 6/6.
+- 4.5 (Medium) — Retention expiry filtering is now SQL-side
+  (set-based UPDATE/DELETE, no whole-set loads, no `IN (...)` id
+  lists); two-phase mark-then-purge preserved; new manual trigger
+  `POST /admin/retention/run` (audit-logged). Retention e2e 16/16.
+  A durable schedule is deferred; the in-process timer still
+  resets on restart.
+- 4.6+4.9 (Medium/Low) — `ARCHITECTURE.md` §4 now lists the 5
+  sanctioned joint-transaction writes as approved exceptions
+  (ADR-0017), enforced by `module-boundaries.spec` 5/5; 9 stale
+  M1/scaffold doc spots fixed (incl. `MASTER_KEY` in
+  `.env.example`). No file splits; service-method refactor
+  deferred.
+- 4.7 (Medium/Low) — Security hardening: nginx CSP + hardening
+  headers; hand-rolled API security-headers middleware,
+  `x-powered-by` off; public `/health` minimal, queue metrics
+  moved to `GET /admin/health`; pre-auth per-IP limiter (300/min)
+  before token verification with refund on success; `last_used_at`
+  throttled to 5 min; rate-limiter buckets lazily evicted.
+  Security e2e 7/7. **Live header check needs a trial redeploy.**
+- 4.8 (Low/Medium) — Packaging: image tags pinned
+  (`node:22.23.5-bookworm-slim`, `nginx:1.30.8-alpine3.24`,
+  `postgres:16.16`) with a CI pin check (9/9); runtime from
+  `pnpm deploy --prod` with compiled-JS migrations (4/4 on merged
+  main); `.gitattributes` LF endings + Dockerfile CRLF hardening.
+  **Full `docker build` still needs a docker host.**
+- Merge-interaction fix on main: the 4.4 spec now stubs the
+  `RetentionService` constructor dependency added by the 4.5 merge.
+
+### Changed (Windows trial domain decided, branch `docs/windows-trial-domain`, 2026-12-08)
+
+- Trial domain decided by the Owner: `relay.cucmamxoi.com`
+  (`CORS_ORIGINS` and `RELAY_PUBLIC_URL` =
+  `https://relay.cucmamxoi.com`; Tunnel hostname
+  `relay.cucmamxoi.com`). `docs/deployment/windows-trial.md` now
+  uses the real value in every decided example (§2, §5, §6, §8, §9,
+  §12, appendix) and §15 item 1 is marked decided; the production
+  subdomain example (§14.1) and the Orca domain placeholder stay
+  undecided. `docs/deployment/production.md` §2 (Trial host) records
+  the decided domain. `.env.trial.example` keeps its generic
+  placeholders and notes the real trial value in comments.
+
+### Changed (Windows trial install simplified for the Owner's real environment, branch `docs/windows-trial-simplify`, 2026-12-08)
+
+- `docs/deployment/windows-trial.md` — install process simplified
+  against the Owner's confirmed environment (Git, Docker Engine,
+  Docker Compose, WSL2 and Cloudflared already installed; C: drive
+  223GB free; no separate Ubuntu WSL yet):
+  - §3 keeps only a quick 1-command version check per tool; install
+    instructions for pre-installed tools removed (7 install actions
+    → 2: install a separate Ubuntu WSL distro, one apt line for
+    helper tools). Disk need stated: under 10GB vs 223GB free.
+  - New §3.7: Finance PostgreSQL protection — record the 3 running
+    Finance containers before any Docker command, with an explicit
+    forbidden-commands table (`system prune`, unscoped `down`,
+    `down -v`, stop/rm/restart or volume/network removal of anything
+    not in the trial project). Re-checked before `up` (§6.2) and
+    after `down` (§12.3); §13.1 gains a Finance-incident row.
+  - §4 source order: GitHub is now the official source (clone from
+    `kansoplant/kanso-relay` after Hanah confirms the push); the
+    bundle is backup handover only, kept as the fallback path.
+  - §5.1/§7.1: `MASTER_KEY` and the first Admin Token are values the
+    Owner holds (no longer generated from scratch in the main path;
+    a one-line generation fallback remains for the case he holds no
+    value yet). No value is ever sent to Hanah.
+  - §15: 4 of 8 items answered (Git installed, Owner holds
+    `MASTER_KEY` and the first Admin Token, 223GB free); 4 remain
+    (subdomain, tunnel name, Orca domain, bundle commit
+    confirmation only if the bundle path is used).
+
+### Changed (Windows trial host ports, branch `docs/windows-trial-ports`, 2026-12-08)
+
+- Trial host ports (Owner: host `3000` and `8080` on Windows are
+  reserved for other apps, even when not running):
+  `docker-compose.trial.yml` — web now publishes only
+  `127.0.0.1:${WEB_HOST_PORT:-18700}:80` (default host `18700`);
+  the `api` service publishes **no** host port (internal `:3000`
+  on the Compose network only, reached via the web nginx proxy);
+  `postgres` still publishes nothing (internal `:5432`).
+  Explicit network `relay_trial_net` (real name
+  `kanso-relay-trial-net`) attached to all three services and
+  explicit volume name `kanso-relay-trial-pgdata` (key still
+  `relay_trial_pgdata`); project name unchanged
+  (`kanso-relay-trial`). No container-internal port changed and no
+  application logic changed.
+- `.env.trial.example` — new `WEB_HOST_PORT=18700` (the only host
+  port in the stack; change this one value to move it).
+- `docs/deployment/windows-trial.md` — all host-port references,
+  curl commands, Tunnel config (now `http://localhost:18700`) and
+  the §6.1 `config` check updated in sync; remaining `3000`/`8080`
+  mentions are only the explanation of why those host ports are
+  avoided. `production.md` needed no change (its `:3000`
+  references are the production systemd path, not the trial).
+- Verified: `docker compose config` PASS with `WEB_HOST_PORT`
+  unset (default `18700`), set to `18701`, and from
+  `.env.trial.example`; test scripts re-run (backup-rotate,
+  backup-daily, health-poll).
+
+### Added (Windows trial deployment guide, branch `docs/windows-trial-doc`, 2026-12-08)
+
+- `docs/deployment/windows-trial.md`: Vietnamese step-by-step guide
+  for the Owner to deploy the Relay trial stack on his Windows
+  machine (WSL2 + Docker Desktop + Cloudflare Tunnel), task
+  `WINDOWS-TRIAL-2026-12-08`. Covers prep checks, bundle clone,
+  `.env.trial` secrets, Compose up, first admin token by manual SQL,
+  Tunnel (new hostname only, Orca untouched), Tunnel + MCP checks,
+  end-to-end probe (production.md §11), backup/rotation/restore drill,
+  daily ops, rollback table, Cloud Server migration (what changes vs
+  what stays), and the info still needed from the Owner. Names, ports
+  and env vars match the merged trial packaging (`03c9e25`):
+  `docker-compose.trial.yml`, `kanso_relay_trial`,
+  `127.0.0.1:3000` / `127.0.0.1:8080`, `DATABASE_PASSWORD` /
+  `DATABASE_NAME`, entrypoint runs `migration:run` on api start, no
+  `JWT_SECRET`/`TOKEN_SECRET`. Applied Worker C verification
+  corrections: real claim shape (`batchId` + `entries[]` +
+  `messages[]`, ack uses `entries[].id`; production.md §11
+  "batch_id + entry_ids" wording is outdated), duplicate send
+  returns `status: "delivered"` (assert `duplicate: true` + same
+  `messageId`), revoked token → 403 vs wrong/missing token → 401,
+  backup scripts exit 2 when the backup dir does not exist
+  (`mkdir` first), verbatim verified MCP `initialize` curl +
+  expected response, admin token `whoami`-only in MCP
+  (`send_message` → `isError: true` `FORBIDDEN`). States plainly
+  what is still unverified: first `up`, dashboard 200, and all
+  Tunnel/TLS/systemd/hook checks can only run on the Owner's
+  Windows machine (local verification passed but does not prove
+  them).
+
+### Added (Windows trial Docker packaging, branch `docker/windows-trial-packaging`, 2026-12-08)
+
+- Docker packaging for the Windows trial host (WINDOWS-TRIAL-2026-12-08):
+  `apps/api/Dockerfile` (multi-stage, node:22 + pnpm 9.15.4, runs
+  migrations then `node dist/main.js` via
+  `apps/api/docker-entrypoint.sh`), `apps/web/Dockerfile`
+  (multi-stage, node:22 build + nginx:alpine runtime),
+  `apps/web/nginx.trial.conf` (static dashboard + proxy of
+  `/health /mcp /admin /queue /threads /messages /me` to `api:3000`
+  with forwarded-host headers), `docker-compose.trial.yml` (stack
+  `kanso-relay-trial`: postgres:16 + api + web, loopback-only ports,
+  no ports mapping on postgres), `.env.trial.example` (template,
+  no real secrets; `.env.trial` gitignored), and `.dockerignore`.
+  `docker-compose.yml` (dev) untouched; no API/web code changed.
+- Verification status: `docker compose config` PASS on
+  `docker-compose.trial.yml` and on the dev `docker-compose.yml`
+  (official standalone Compose binary v5.8.1, run from `/tmp`,
+  2026-12-08) — YAML/interpolation only. `docker compose up` and
+  the image builds have NOT run (no Docker daemon on this machine);
+  the first `up` is on the Owner's Windows machine per the trial
+  checklist. `docs/deployment/production.md` §2 (trial host),
+  §3, §8, G-7 and G-13 updated accordingly; G-13 now records the
+  GitHub push still blocked 403 after 5 attempts (2026-12-08
+  14:50) — code reaches the Windows host by bundle, not GitHub.
+
+### Fixed (operations guide, branch `docs/ops-admin-visibility-fix`, 2026-12-08)
+
+- `docs/deployment/operations.md` §10 item 1: the admin thread-visibility
+  decision was wrongly described as unimplemented. It was implemented
+  in M5 (`GET /admin/threads*`, ADR-0013, e2e pass, acceptance C5 ĐẠT).
+  Item 1 is now marked CLOSED and kept as a record; numbering kept
+  unchanged (items 6–8 are referenced by number in the production
+  readiness report).
+
+### Fixed (native coding benchmark review, branch `docs/benchmark-reference`)
+
+- `docs/benchmark/native-coding-benchmark.md`: corrected two
+  wake-count inconsistencies against the raw evidence
+  (`wakes.jsonl`: 33 rows, 186 acked, 0 missing) — §5.2 now reads
+  33 wakes / 186 messages (32 measured wakes + 1 smoke wake), and
+  the §8.2 breakdown now lists the smoke wake (it summed to 185
+  against a stated total of 186). No acceptance verdict changed.
+- Added Appendix C: post-measurement-point status at main `83bdfbd`
+  (130 commits, 35 merges, 349 files, 16 ADRs; L6 partially
+  superseded by the ADR-0016 fallback, still DISABLED; L16 partially
+  closed by the verified rotation + restore drill; all other limits
+  L1–L16 unchanged; unmeasured items still unmeasured).
+- Added a counting note under the §2.1 coordination table: the
+  responsive follow-up row shares the M5 coordinator lượt (Hanah
+  coordinated task M5-FOLLOWUP-2026-12-08 directly), hence 6
+  distinct coordinator turns for 7 rows.
+### Added (production readiness verification — 2026-12-08, branch `prod/readiness-report`)
+
+- `docs/operations/production-readiness.md`: re-verification of all
+  8 production blockers against current evidence on main `83bdfbd`
+  (0 of 8 closed — all still need an Owner decision or information),
+  plus the status of §10 items 9–16 and the exact list of what the
+  Owner must still provide or decide. No blocker was closed by
+  rewording; the fallback and monitoring items now record precisely
+  what exists (code + tests) versus what is still missing
+  (activation, alert channel).
+- `scripts/backup-daily.sh` + `scripts/backup-daily.test.sh`
+  (12/12 PASS on a scratch DB): daily `pg_dump` wrapper — dated
+  file, mode 600, SHA-256 printed, then `backup-rotate.sh`
+  (dry-run first). Mechanism only; schedule, storage location and
+  encryption at rest remain Owner decisions (D-8).
+- `scripts/health-poll.sh` + `scripts/health-poll.test.sh`
+  (11/11 PASS on a stub server): external `/health` poller — exit
+  0 = healthy, one metadata-only log line per poll. Polling
+  mechanism only; poller host and alert target remain Owner
+  decisions (G-4).
+- Ops log defined (`docs/deployment/operations.md` §12: location
+  `docs/operations/ops-log.md`, append-only format) and started
+  (`docs/operations/ops-log.md`, first entries 2026-12-08).
+- Proposed 90-day token rotation cycle recorded in
+  `docs/deployment/operations.md` §5.2 as a proposal only (Owner to
+  confirm); open decisions for monitoring, token cycle and on-call
+  contact added to operations.md §10 (items 6–8).
+- `docs/deployment/production.md` corrected to current reality:
+  D-10 (§1), §9.2 item 1, G-4/G-5/G-9 (§13) — the fallback is
+  implemented and tested but DISABLED, not "not implemented"; a
+  health poller exists but no alerting is wired to it.
+- Re-verified on main `83bdfbd` (2026-12-08): `backup-rotate.test.sh`
+  21/21, `apps/hook/fallback.test.sh` 52/52, `apps/hook/hook.test.sh`
+  51/51, OSV audit 0 vulnerabilities (276 pinned packages).
+
+### Added (post-MVP standards draft, branch `docs/standards`)
+
+- Draft reusable standards in `docs/standards/` (for Hanah's review
+  before formalisation; not yet part of the shared knowledge base):
+  Engineering Standard (ES-1–ES-13), Development SOP (SOP-1–SOP-12),
+  Quality Gates (QG-1–QG-6), GitHub Workflow (GW-1–GW-7), Recovery
+  SOP (RS-0–RS-7), plus an index README. Each rule states how to do
+  it and how to verify it, cites the KANSO Relay evidence it comes
+  from, and ends with a "not yet applicable / limits" section
+  (CI configured but never run on a remote, no Dockerfile, no
+  production deployment, fallback implemented per ADR-0016 but
+  starting DISABLED and not yet activated, no real VM drill).
+
+### Added (standards v1.0 formalisation, branch `docs/standards-v1`, 2026-12-08)
+
+- `docs/standards/engineering-standard.md` and
+  `docs/standards/development-sop.md` formalised as **v1.0** (DRAFT
+  label removed; review basis KANSO Relay M1–M5 + WAKE-REUSE-2026-12-08
+  + post-MVP, main `83bdfbd`). `quality-gates.md`,
+  `github-workflow.md` and `recovery-sop.md` stay DRAFT.
+- Every rule in the two v1.0 documents now carries a layer label:
+  **[Shared]** (general technical standard, reusable as written),
+  **[Relay]** (KANSO Relay experience, true only in this project's
+  context — stack, scale, Owner decisions), **[Harness]** (Muse-harness
+  specific method or limit, not a general standard). Layer key and
+  evidence snapshot in `engineering-standard.md` §1.
+- All 46 unique rules (ES-13, SOP-12, QG-6, GW-7, RS×8) checked
+  against project evidence (commits, ADR-0001–0016, acceptance
+  record, benchmark measurements, test counts). No rule ID removed;
+  one duplicated restatement removed (SOP-9's merge-gate checklist
+  trimmed to a cross-reference to QG-1–QG-3). Two suspected
+  duplicates checked and kept as cross-references (GW-3 no-force-push
+  line → SOP-10; GW-7 "never push secrets" → ES-8). Each v1.0
+  document records this in its own "Removed rules" section.
+- The figure "75 rules" in the earlier draft report is wrong: the
+  actual count is 46 unique rule IDs (verified by grep over
+  `docs/standards/`). No document in this set ever stated 75.
+- Benchmark numbers re-verified by git: at `fbe5b44` — 113 commits,
+  28 merges, 335 files, 15 ADR, 14,987 source lines / 4,828 test
+  lines (source = `.ts/.tsx/.mjs/.sh/.sql` excluding test-named
+  files; test = unit `*.spec.ts`/`*.test.ts(x)` 4,109 + hook
+  `*.test.sh` 640 + `scripts/backup-rotate.test.sh` 79; e2e specs
+  4,655 lines counted in neither); at `83bdfbd` — 130 commits,
+  35 merges, 349 files, 16 ADR, 15,417 source lines / 5,176 test
+  lines by the same definitions.
+- Evidence corrections in the still-DRAFT companions (DRAFT status
+  unchanged): QG-2 — M5 merged run was e2e 99/99 with hook 37/37
+  (51/51 came only after the follow-up merge, main `302eff1`);
+  RS-1 — rotation run for real + restore drill verified post-MVP
+  (trial/scratch data); RS-5 — drill preparation 17/17 checks PASS,
+  real drill still not run; RS-6 + Limits — fallback now exists
+  (ADR-0016, staleness-gated second hook, starts DISABLED, 52
+  checks) but is not yet activated; harness-down still uncovered.
+  Limits sections kept in all documents; no limit deleted without
+  evidence.
+
+### Added (standards layer labels for DRAFT companions, branch `docs/standards-v1`, 2026-12-08)
+
+- Every rule in the three still-DRAFT companions now carries a layer
+  label ([Shared] / [Relay] / [Harness], same scheme as the v1.0
+  documents): QG-1–QG-6, GW-1–GW-7, RS-0–RS-5 and RS-7 (RS-6 already
+  labelled). DRAFT status unchanged; no rule content and no limit
+  changed.
+- Notation fix: the rule-count shorthand for the RS group is now
+  "RS×8" (it was previously written in a form grep reads as a rule
+  ID that does not exist — RS runs RS-0–RS-7) in
+  `docs/standards/README.md`, `engineering-standard.md` (2 places)
+  and `CHANGELOG.md`. Unique rule count verified by grep: 46.
+
+### Added (post-MVP native coding benchmark draft, branch `docs/native-benchmark`)
+
+- `docs/benchmark/native-coding-benchmark.md` (draft for Hanah's
+  review): assessment of Muse's native capability across the KANSO
+  Relay build — programming, native sub-agent coordination, Autonomous
+  Execution, testing/acceptance, bug discovery and fixes, recovery
+  after runtime restart, source management, measurable time/quota,
+  and 16 discovered limits. All figures grounded in existing records
+  (commit log, benchmark docs, MEMORY.md); unmeasured items are
+  marked "chưa đo được" with a measurement proposal each.
+
+### Added (VM Recovery Drill prep — 2026-12-08, post-MVP item 2, preparation only)
+
+- Drill preparation verifier `scripts/drill-prep-verify.sh`: seeds
+  3 simulated pending messages into the dev DB, takes a trial
+  `pg_dump`, proves it restorable into a scratch DB (identical row
+  counts + per-table checksums), then re-runs the M5 S3
+  environment-loss simulation (PostgreSQL stopped, `node_modules`
+  deleted, pnpm moved aside) and verifies `scripts/bootstrap-dev.sh`
+  restores the environment with the queue intact and exact-ID
+  redelivery. First run 2026-12-08: 17/17 checks PASS. The real-VM
+  drill itself has NOT run.
+- Drill plan updates (`docs/recovery/vm-replacement-drill-plan.md`):
+  preparation status (§0); snapshot counts now include
+  `thread_members`; new prerequisite 8 (backup proven restorable
+  before the drill); prerequisite 3 explicit that open D-2
+  (master-key custody) blocks the drill; prerequisite 4 names the
+  checkout source (GitHub after item 1, verified git bundle as
+  recorded fallback); step 2 notes `bootstrap-dev.sh` is a
+  dev-only installer and fresh hosts need apt index time.
+
+### Added (post-MVP fallback — FR-W6, ADR-0016)
+
+- Fallback polling implemented as a harness-polled, staleness-gated
+  hook — not a Muse cron: a second hook definition
+  (`kanso-relay-fallback-hook`, 60 s poll, starts DISABLED) runs the
+  same `hook.sh` in fallback mode (`HOOK_FALLBACK_MODE=1`, wrapper
+  `apps/hook/kanso-relay-fallback-hook.sh`, definition template
+  `apps/hook/kanso-relay-fallback-hook.json`). In fallback mode the
+  hook acts only when the oldest pending entry is older than
+  `HOOK_STALE_AFTER_SECONDS` (default 60 s); while the primary hook
+  is healthy it stays silent and costs zero quota. Wake payloads now
+  carry `"source": "hook"` (primary) or `"source": "fallback"`.
+- The cron-worker fallback proposed in ADR-0014 §3 is REJECTED in
+  ADR-0016: a 60 s Muse cron is `mode: task`, i.e. one agent turn
+  per tick (1,440/day) even with an empty inbox, violating the
+  Owner's first fallback priority (no quota burn when empty).
+  Harness-down remains uncovered (nothing outside the harness can
+  spawn a worker); messages stay safe in PostgreSQL.
+- `apps/hook/fallback.test.sh` (52 checks, stub relay only,
+  simulated data): no wake on fresh work, no double wake after the
+  primary claimed, exactly 5 fallback wakes for one never-acked
+  message then silence after the server's 5-attempt dead-letter,
+  wrapper forcing fallback mode verified against a test runtime
+  with the real harness contract. `apps/hook/test/stub-relay.py`
+  extended: enqueue accepts `createdAt`, claim increments
+  `attemptCount`, new `__control__/requeue` endpoint models lease
+  expiry with dead-letter at 5 attempts. Existing hook tests still
+  pass (51/51).
+
+### Added (WAKE-REUSE-2026-12-08 — Worker C: end-to-end verification on the real harness)
+
+- End-to-end verification of the Native Hook through the real harness
+  (dry-run first, then enabled; simulated data only, local relay on a
+  dedicated scratch DB `kanso_relay_hook_verify`): 32 real worker
+  wakes, 185 simulated messages, 185 acked, 0 lost, 0 duplicate.
+  Full record: `docs/benchmark/reuse-measurements.md`, raw data in
+  `docs/benchmark/reuse-results/`.
+- **M-1 PASS** (criteria unchanged): the hook wakes a worker through
+  the real Hatch runtime `wake` function; every worker read its batch
+  via MCP `inbox` and acked via REST, verified in PostgreSQL.
+- **M-2 PASS** (criteria unchanged): send → REAL worker-start
+  (worker's own first-action `date +%s%3N`, the PoC definition — not
+  the old `detected_at` definition), N=20: median **10 501.5 ms**,
+  p95 **12 789 ms** (thresholds 30 000 / 60 000 ms). The ~2 s gap vs
+  the test-mode p95 is the harness spawn the old definition never
+  measured.
+- Idle 10 min → 0 wakes (60 silent polls); batch 5 → exactly 1 wake;
+  bursts 20 and 50 → 1 wake each, 0 lost/0 duplicate, re-ack 50/50
+  `missing`; idempotency-key resend → `duplicate: true`, exactly 1
+  wake; seen-but-no-worker recovery verified in practice (manual
+  wake with no worker → lease expiry → server requeue with 10 s
+  backoff → re-claim after the 240 s seen TTL → real worker acked,
+  exactly one processing effect); API restart recovery verified
+  (42 s down, 3 `failed` polls, automatic resumption, post-restart
+  e2e 6 202 ms). VM replacement remains open (needs a separate
+  Owner-approved drill).
+- **Harness serialisation answered** (ADR-0014 open item): when a
+  second batch arrives while a worker runs, the harness queues the
+  wake — two runs, zero overlap; the next worker starts ~12–14 s
+  after the previous finishes (batch-2 queueing delay up to ~105 s
+  under load). FR-W4 on the real path rests on the harness queue +
+  server claim/lease + seen dedup.
+- Measurement drivers (`scripts/measure-reuse-latency.sh`,
+  `measure-reuse-burst.sh`, `measure-reuse-idle.sh`,
+  `measure-reuse-busy.sh`) for the real harness. No source-code
+  change was needed: the recovery mechanism worked as designed.
+- Note (superseded 2026-12-08, after the merge): the verification-only
+  `KANSO_RELAY_HOOK_SH` override has been removed; the installed
+  wrapper now defaults to the main checkout's `apps/hook/hook.sh`
+  (main `302eff1`), the main checkout is on `main`, and the M5
+  leftovers were moved to
+  `~/workspace/operations/agent-state/m5-recovery-leftover-2026-12-08/`.
+  The hook stays ENABLED on the local relay only (simulated data,
+  scratch DB).
+
+### Added (post-MVP — operational acceptance preparation, 2026-12-08)
+
+- Operational acceptance checklist
+  (`docs/operations/operational-acceptance.md`): 58 items with
+  pass/fail criteria and evidence columns — daily operations,
+  backup/restore, access control and secrets, incident runbooks,
+  capacity and limits, security, change process, rollback criteria,
+  and go/no-go conditions. Verdict: **not yet acceptable** — 32
+  PASS, 5 PARTIAL, 15 NOT MET, 6 NOT VERIFIED; 8 blockers listed
+  in §10 (production host + TLS, master-key custody, first admin
+  token holder, production backup schedule/storage, real-VM drill,
+  harness/hook fallback, monitoring/alerting, D-9 go-live
+  approval). Linked from `docs/deployment/production.md` and
+  `docs/deployment/operations.md`. Preparation only: no production
+  deployment, no feature change.
+
+### Changed (acceptance record, 2026-12-08 — Hanah review)
+
+- `docs/benchmark/milestone-5-acceptance.md` now records the
+  re-verified M-1/M-2 PASS verdicts (§4, evidence in
+  `docs/benchmark/reuse-measurements.md` §10), keeping the M5 FAIL
+  verdicts as history; the stale verification-only wrapper-override
+  note above is marked superseded. Criteria M-1/M-2 unchanged.
+
+### Added (WAKE-REUSE-2026-12-08 — Worker B: wrapper, hook definition, Native Hook docs)
+
+- Native Hook wrapper (`apps/hook/kanso-relay-hook.sh`, installed as
+  `~/hooks/scripts/kanso-relay-hook.sh`): sets the environment the
+  hook definition schema cannot carry (`KANSO_RELAY_URL`,
+  `KANSO_RELAY_TOKEN_FILE`, `HOOK_BASE_DIR`, `WAKE_COMMAND=hatch`,
+  `HATCH_HOOK_RUNTIME` default), then execs `apps/hook/hook.sh
+  --once`. The token lives in a mode-600 file and is never embedded.
+  The repo copy is the single source of truth; the install is a copy
+  (or symlink) of it.
+- Hook definition (`~/hooks/definitions/kanso-relay-hook.json`,
+  template `apps/hook/kanso-relay-hook.json`): `script_path` points
+  at the wrapper, `poll_interval_secs` 10, `script_timeout_secs` 30,
+  `delivery.surface` `"main"`, worker prompt (record start time
+  first with `date +%s%3N`, read via MCP `inbox`, ack via REST
+  `POST /queue/ack` with `batchId` + `entryIds`). Field set
+  identical to the PoC definitions. Starts **DISABLED** — dry-run
+  first, enable only after inspection.
+- Native Hook module doc (`docs/deployment/native-hook.md`):
+  install, configure, test, run modes, fallback status, operations,
+  removal — enough to reinstall from scratch using only the doc.
+- ADR-0014 (correction): the real wake is the harness stdout
+  protocol via `~/hooks/runtime/hatch_hook_runtime.sh`, not the
+  `hatch` binary; H2 verdict — the flock does NOT span the worker
+  run on the real path (`wake()` exits the hook process at once),
+  so FR-W4 rests on the server claim/lease + seen dedup and
+  harness-side serialisation is an open verification item; there is
+  NO working cron fallback (none was ever registered, and a cron
+  running `hook.sh --once` could not wake a worker) — a concrete
+  fallback proposal is recorded in `docs/deployment/hook.md` §5,
+  not implemented.
+- Verification (this change): definition JSON valid, field set
+  identical to PoC, `enabled: false`; wrapper `bash -n` clean;
+  dry-run through the wrapper against a stub relay returns silent
+  `{"pending": 1}`, exit 0, nothing claimed; live-path run returns
+  the `HATCH_HOOK_RESULT` wake line, exit 0, `seen.txt` recorded,
+  lock free afterwards. No live relay touched, no hook enabled.
+
+### Fixed (WAKE-REUSE-2026-12-08 — Worker A: record seen before wake)
+
+- `apps/hook/hook.sh` now records the batch's message IDs in
+  `state/seen.txt` BEFORE calling `dispatch_wake`, restoring the PoC
+  order. Previously `record_seen` ran after the wake call, but on the
+  real harness the runtime's `wake` prints `HATCH_HOOK_RESULT` and
+  exits the process at once, so the recording never ran, `seen.txt`
+  stayed empty and the local dedup was dead.
+- Failed dispatch (when the wake call returns, e.g. an executable
+  `WAKE_COMMAND` exiting non-zero) now removes the just-recorded seen
+  entries, so `seen` means "woken", not "attempted", and the batch is
+  retried instead of suppressed. The case where `wake` exits the
+  process — so no removal code can run — is covered by the TTL
+  backstop: seen TTL 240 s < server lease 300 s, so the batch is
+  re-queued only after its seen entry has expired.
+- Tests: `apps/hook/hook.test.sh` Suite F (14 checks) proves the
+  ordering with a wake script that inspects `seen.txt` at wake time,
+  proves a failed wake leaves no stale seen entry and the batch is
+  woken on retry, and proves a stale seen entry older than the TTL
+  does not block the retry.
+### Added (Post-MVP — Cloud Server deployment plan, 2026-12-08)
+
+- `docs/deployment/production.md` completed as a full deployment plan
+  (plan only — NOT deployed): prerequisites (§2 assessment, all 20
+  rows currently UNKNOWN — no host has been identified), ordered
+  deployment steps (§5, systemd path only), secret preparation
+  checklist (§5.4), monitoring/logging/alerting (§9), backup and
+  restore runbook (§10: daily `pg_dump`, 7-day rotation, monthly
+  restore drill), rollback plan with triggers (§6), scripted
+  end-to-end smoke test with simulated data (§11), formal go/no-go
+  gates (§12), and a consolidated gaps list (§13, G-1–G-14).
+- Decisions recorded as settled in the plan: D-4 break-glass `inspect`
+  kept (Owner 2026-12-08, per-instance approval + audit), D-5 admin
+  rate limit 120 req/min (ADR-0015), D-6 admin thread-metadata scope
+  implemented in M5 (`GET /admin/threads*`, ADR-0013). Still open:
+  D-1 host, D-2/D-3 secret custody, D-7 domain/TLS, D-8 backup
+  storage, D-9 go-live, D-10 hook fallback (none exists).
+- Verified against the repo while writing the plan: no
+  `apps/api/Dockerfile` / `apps/web/Dockerfile` exists (container
+  path not deployable), no production CI/CD deploy job, no
+  production bootstrap script (`scripts/bootstrap-dev.sh` is
+  dev-only and must not run on production), no load test (host
+  minimum in §4.2 stays an estimate).
+### Verified (Post-MVP — backup rotation + restore, 2026-12-08)
+
+- Backup rotation run for real on a trial directory of real
+  `pg_dump` output (scratch data only): `--dry-run` listed exactly
+  the 2 expired files and deleted nothing; the real run deleted
+  exactly those 2 (10 and 8 days old) and kept the exactly-7-day
+  boundary file, the 6-day file, the fresh `.gz`, the non-matching
+  file and the subdirectory file. Full record:
+  `docs/recovery/backup-restore.md`.
+- Restore drill end-to-end on scratch data: dump → restore into a
+  fresh scratch DB (all 10 table counts identical to the source) →
+  API booted against the restored DB (`/health` ok, `queueDepth` 7)
+  → claim returned all 5 restored messages with decrypted text
+  identical to the originals, ack 5/5 → a new message sent on the
+  restored DB returned `201`.
+- Proposed production routine recorded in
+  `docs/recovery/backup-restore.md` (daily backup + daily rotation +
+  monthly restore drill); production schedule and storage location
+  remain open Owner decisions — not decided here.
+
+### Added (M5 follow-up — Owner-approved items, 2026-12-08)
+
+- Admin rate limit 120 req/min (ADR-0015, Owner decision 2026-12-08,
+  specification §9.6 Option B): token scope=admin gets a 120/min
+  bucket, agent tokens (scope=messaging) keep 60/min, enforced by
+  the same in-memory `RateLimiterService` on REST and MCP. Unit tests
+  pin the 120 bucket, bucket independence and capacity adoption;
+  e2e pins agent burst 70 → partial 429, admin burst 70 → all 200,
+  admin burst 130 → partial 429.
+- A9 wording (Owner decision 2026-12-08): specification now says
+  wrong/revoked/other-agent token → 403 and non-member group read →
+  404, matching the implemented behaviour (404 by design, to not
+  leak a thread's existence); the noted deviation in the M5
+  acceptance record is closed. No behaviour change.
+- Break-glass (Owner decision 2026-12-08, specification §9.4): the
+  `inspect` endpoint is kept; every use needs per-instance Owner
+  approval + a full audit row (`message.inspect`, verified by the
+  existing e2e test in `m5-security.e2e-spec.ts`). No behaviour
+  change.
+- Backup rotation (M5 follow-up): `scripts/backup-rotate.sh`
+  implements the 7-day retention (`BACKUP_RETENTION_DAYS`): deletes
+  only `backup-*.sql` / `backup-*.sql.gz` files strictly older than
+  7 days, by mtime, in one directory, never recursing or following
+  symlinks; `--dry-run` lists first and deletes nothing. Tested in
+  `scripts/backup-rotate.test.sh` (21 cases on synthetic files).
+  Production schedule + storage location are still open (guide D-8).
+- VM replacement drill plan (M5 follow-up, plan only — the drill
+  has NOT been run): `docs/recovery/vm-replacement-drill-plan.md`
+  records the prerequisites, steps, pass/fail criteria, rollback
+  and the absolute do-not-touch list for the running environment.
+  Running the drill needs Owner approval of the plan first.
+### Fixed (Milestone 5 follow-up — Responsive dashboard check)
+
+- Queues page request storm: `QueuesPage.load` depended on the data
+  it sets (`depth`, `deadLetter.length`), so every successful load
+  recreated the loader, re-ran the polling effect and fetched again
+  immediately — ~71 `GET /admin/queues*` requests in 15 s in a real
+  browser, burning the admin's whole 60 req/min budget and 429-ing
+  the page's own dead-letter load. `load` now depends only on
+  `[api, deadOffset]` (mount + one fetch per 12 s tick, as
+  specified); the "has this section ever loaded" flags are refs.
+  Regression test: fake timers, `pollIntervalMs={1000}`, mount +
+  2500 ms gives exactly 3 calls per endpoint. Found by the M5
+  responsive check (real Chromium, 2026-12-08); other pages were
+  audited for the same pattern and are clean.
+- Dead-letter table overflow at 360 px: with rows present, the bare
+  4-column table's min width (~360 px) pushed the Queues page to
+  `scrollWidth` 372 at a 360 px viewport. The table now scrolls
+  inside an `overflow-x-auto` container (same pattern as the
+  Security audit-log table), with a regression test pinning the
+  wrapper. Found by the responsive re-run that closed the open
+  dead-letter visual check (driver step 5b seeds one dead-letter
+  entry); re-run after the fix: 30/30 PASS.
+
+### Added (Milestone 5 follow-up — Responsive dashboard check)
+
+- Real-browser responsive check: `scripts/responsive-run.sh`
+  (driver: scratch DB `kanso_relay_responsive`, simulated seed of 10
+  agents / 20 threads / 120 messages via REST, real API +
+  `vite preview`), `scripts/responsive-seed.mjs`,
+  `scripts/responsive-check.mjs` (Playwright + Chromium, 5
+  viewports: 1440×900, 1280×800, 834×1112, 390×844, 360×740).
+  Result: **25/25 viewport × page checks PASS, 0 console errors, 0
+  failed requests**; evidence in `docs/benchmark/responsive/`
+  (40 screenshots + `results.json`), full write-up in
+  `docs/benchmark/milestone-5-responsive.md`. The driver now also
+  seeds one dead-letter entry (step 5b) so the Queues dead-letter
+  table is exercised with a row; the re-run after the overflow fix
+  is 30/30 PASS. Note: Playwright is not yet a repo devDependency —
+  `pnpm add -D playwright` fails on this VM with the known lockfile
+  EPERM chown error, so the check resolves Playwright from an
+  out-of-repo install (see the report §5).
+
+### Added (Milestone 5 — Worker E: Expanded Relay Admin Scope)
+
+- Admin thread scope (ADR-0013, Owner approval 2026-12-08 09:55):
+  Relay Admin monitors metadata of ALL threads without being a
+  member — `GET /admin/threads` (list all, `kind` filter),
+  `GET /admin/threads/:id` (one thread's metadata) and
+  `GET /admin/threads/:id/messages` (message metadata in any thread).
+  All three require `scope = admin` (messaging token -> `403`);
+  metadata only, never content. Agent endpoints (`GET /threads*`)
+  are unchanged and stay membership-scoped for every token,
+  including admin tokens. Break-glass inspect/purge is unchanged.
+- Dashboard Messages page now uses the admin thread endpoints
+  (`listAdminThreads` / `listAdminThreadMessages` in the web client),
+  so the admin sees every thread instead of only threads the admin
+  agent belongs to. No content-view button added.
+- Tests: `apps/api/test/m5/admin-scope.e2e-spec.ts` (10 tests, real
+  PostgreSQL) proving admin sees all threads, agent tokens stay
+  membership-scoped, and no response leaks message content.
+### Added (Milestone 5 — Worker D: Deployment Guides + Final Acceptance)
+
+- Production deployment guide (`docs/deployment/production.md`):
+  guide only — **nothing deployed**. Cloud-server assessment
+  checklist (CPU/RAM/storage, OS, Docker, network/firewall,
+  domain/HTTPS, database, backup, access, rollback); step-by-step
+  deployment (build, migrations, env/master key/token, systemd,
+  reverse proxy + TLS, health checks); go-live checklist; rollback
+  plan; and the nine items needing separate Owner approval before
+  any real deployment (D-1–D-9). System requirements use measured
+  dev numbers (API ~148 MB RSS idle, dev DB 8.4 MB near-empty,
+  PostgreSQL 16.16, web JS 232.74 kB) and label the 2 vCPU / 2 GB
+  RAM / 20 GB SSD minimum as an **estimate to confirm**, not a
+  measurement. Notes the gaps found: no Dockerfiles for api/web
+  yet (container path not deployable), no bootstrap CLI for the
+  first admin agent/token (manual Owner-supervised SQL step
+  documented).
+- Operations guide (`docs/deployment/operations.md`): daily routine,
+  start/stop/restart, health/queue/DLQ checks, dead-letter handling,
+  token issue/rotate/revoke, allowlist, backup/restore schedule +
+  monthly restore drill, audit log, troubleshooting by symptom,
+  escalation rules. Every endpoint named is real (rest.md).
+- Specification §9 updated: §9.1/§9.4/§9.6 still open (master-key
+  holder + rotation; break-glass — endpoints exist, Owner has not
+  confirmed he wants them; admin rate limit — 60 req/min shared in
+  MVP, proposal Options A/B/C for the Owner to pick);
+  §9.2/§9.3 decided (ADR-0011); §9.5 guide delivered, deployment
+  needs separate approval; §9.7 admin thread visibility **decided
+  by the Owner 2026-12-08 09:55** (Relay Admin may monitor metadata
+  of all threads, delivery status and queues without membership; no
+  default content access; dashboard stays metadata-only, content
+  only via break-glass with per-instance approval + audit) —
+  implementation by Worker E (`m5/admin-scope`, **ADR-0013**).
+  No new ADR in this change: no new architectural decision was made
+  (proposals are recorded for the Owner, not decided here).
+- Final acceptance table (`docs/benchmark/milestone-5-acceptance.md`):
+  A1–A14 with evidence per criterion; A5/A8/A9/A11/A12 verified
+  independently by Worker D (targeted e2e 30/30, real PostgreSQL
+  16.16, 2026-12-08); A14 at code + test level (web 65/65); the
+  three mandatory M3-conditional items (real runtime wake, p95 with
+  real wake, VM-replacement recovery) shown as a separate mandatory
+  block, all PENDING — MVP must not be declared complete until they
+  pass. Real-browser responsive check recorded as NOT VERIFIED (no
+  browser in this environment) with a concrete verification plan.
+- Benchmark frame (`docs/benchmark/milestone-5.md`): timing,
+  agents, deliverables, Worker D measurements, responsive-check
+  table per screen size — coordinator to complete with Workers
+  A/B/C results.
+- Verification (Worker D, 2026-12-08): `pnpm lint` pass,
+  `pnpm build` pass, shared unit 5/5, web unit 65/65, targeted e2e
+  (`messaging-queue-retention` + `rest-mcp`) 30/30 on real
+  PostgreSQL 16.16, full e2e 79/79 (13 suites, including other M5
+  workers' uncommitted suites present in the shared checkout).
+  API unit: 116 passed but 1 suite (`controllers.spec.ts`) fails to
+  compile against another worker's uncommitted `AdminController`
+  change (7th constructor arg) — not caused by this docs-only
+  change; coordinator to confirm that worker fixes it before merge.
+  Noted deviation found while verifying A9: non-member thread/message
+  reads return 404 by design (rest.md
+  §5.5, to not leak existence), not the 403 the criterion text
+  says — recorded in the acceptance table for the coordinator.
+### Added (Milestone 5 — Worker A: Security Review)
+
+- Dependency audit via OSV (`scripts/osv-audit.mjs`, repeatable):
+  `pnpm audit` / `npm audit` cannot run here — the egress proxy
+  denies POST to the npm audit endpoint
+  (`ERR_PNPM_AUDIT_BAD_RESPONSE`, policy `zz_managed_internal_spaces_package_registries`) —
+  so the script queries `https://api.osv.dev/v1/querybatch` for every
+  package pinned in `pnpm-lock.yaml` and scores CVSS 3.1 vectors with
+  the FIRST formula (verified: 5.9 / 4.7 / 9.8 on known vectors).
+  Audit 2026-12-08, 276 pinned packages: **0 vulnerabilities**
+  after the vitest fix below (report:
+  `docs/benchmark/m5-osv-audit-2026-12-08.json`).
+- Fixed: vitest `^3.2.4` -> `^4.1.12` (`apps/web`): the audit found
+  2 MEDIUM dev-only vulnerabilities in `@vitest/mocker@3.2.7` —
+  GHSA-82fw-gwwq-j7x9 (path traversal / arbitrary file read via
+  redirect mock, CVSS 5.9, CVE-2026-84373) and GHSA-qxg6-89mg-rqv8
+  (code injection via unauthenticated manual mock registration, CVSS
+  4.7, CVE-2026-112949), both fixed in vitest 4.1.11/4.1.12.
+  Dev-only (test runner, never shipped or run in production); verified
+  by web tests 65/65 (vitest 4.1.12) + full unit/e2e green.
+  Environment note: `pnpm install` could not write `pnpm-lock.yaml`
+  on this VM until the file's group was changed (`chgrp 0`) — pnpm
+  chowns its temp file to the original file's gid (`nogroup`, 65534)
+  and the overlay FS denies it (strace-proven); same fix applied to
+  `node_modules/.modules.yaml` and `node_modules/.pnpm/lock.yaml`.
+- Security e2e (`apps/api/test/m5-security.e2e-spec.ts`, real
+  PostgreSQL, 14 passed + 6 skipped): A9 over live HTTP — unknown
+  token 401, expired token 401, revoked token 403, messaging token on
+  admin endpoints 403, non-member group read 404 with no content in
+  any error body, other-agent queue read 403, metadata endpoints
+  never return `text`; live rate-limit bursts (70 requests) prove the
+  60 req/min/agent bucket for agent AND admin tokens (429
+  `RATE_LIMITED`); break-glass boundaries — messaging token cannot
+  inspect/purge (403), inspect without reason 422, inspect audit
+  carries the reason and no content, admin has no queue bypass.
+- Admin rate limit (contract, not a behaviour change): `docs/api/rest.md`
+  §2 now records that admin endpoints share the 60/min bucket in MVP
+  and that a separate admin limit is still open (specification §9.6) —
+  the pending proposal is admin 120 req/min, agent 60 req/min (Option
+  B, recommended), awaiting the Owner's choice; nothing here claims
+  a separate limit already exists.
+- Admin thread scope (ADR-0013, Owner approval 2026-12-08 09:55):
+  the spec's admin-scope describe is SKIPPED until Worker E's
+  `m5/admin-scope` branch merges (it asserts the new
+  `GET /admin/threads*` endpoints, absent on main). Verified
+  separately in a scratch worktree of `m5/admin-scope`: Worker E's
+  suite 10/10, this spec un-skipped 20/20, full e2e 77/77 — so the
+  merge order must be `m5/admin-scope` first, then this branch's
+  skipped tests are enabled. Verified by code review + execution:
+  admin metadata of all threads is approved behaviour (not an
+  isolation violation); admin content reads outside break-glass
+  remain a violation; dashboard stays metadata-only with no
+  content-view button.
+
+### Findings (Milestone 5 — Worker A: Security Review, open)
+
+- Break-glass (§9.4) is STILL OPEN: the approval record contains no
+  Owner answer on whether he wants the break-glass endpoint at all.
+  Until he confirms, every use needs his per-instance approval +
+  audit (already enforced by code: admin token + mandatory reason +
+  `message.inspect`/`message.purge` audit rows). If he declines, the
+  `POST /admin/messages/:id/inspect` endpoint is removed.
+- No Helmet / security headers on the API (`apps/api/src/main.ts`):
+  LOW (JSON-only API, no HTML served) — recommend adding `helmet`
+  (defaults) before production; not done here to avoid a new
+  dependency + lockfile churn in the shared tree mid-M5.
+- Rate limiting is in-memory per process: restart refills buckets
+  and multi-instance would enforce per instance (accepted for the
+  single-instance MVP; recorded in rest.md §2 and
+  `rate-limiter.service.ts`).
+### Added (Milestone 5 — Worker B: Performance Test)
+
+- Performance measurements on the real API + real hook + real
+  PostgreSQL 16.16 (branch `m5/performance`, 2026-12-08): latency
+  N=20 median send → worker-start 10116 ms, p95 10756 ms (A2 PASS);
+  bursts of 20 in 898 ms and 50 in 2517 ms each collapse to exactly
+  1 wake, last worker start 9581 ms / 8523 ms (A3/A4 PASS); busy
+  worker serialises per ADR-0011 — concurrent poll defers in 17 ms,
+  wake 2 starts 10164 ms after wake 1 ends with no overlap, batch 2
+  starts 34979 ms after its last send (reference bar ≤ 180 s); idle
+  re-check 58 polls, 0 wakes in 604910 ms (A1 PASS); 0 lost /
+  0 duplicate in all runs (96 messages). Full record:
+  `docs/benchmark/milestone-5-measurements.md`, raw JSONL + summaries
+  + run logs committed in `docs/benchmark/m5-results/`, summary in
+  `docs/benchmark/milestone-5.md` (performance section only).
+- New e2e specs (real PostgreSQL, simulated data only):
+  `apps/api/test/m5-burst.e2e-spec.ts` (parameterised burst N,
+  per-message send → wake distribution) and
+  `apps/api/test/m5-busy.e2e-spec.ts` (busy-worker serialisation:
+  defer, queue depth, `worker.info`, wake timings) with the blocking
+  wake stand-in `apps/api/test/m5/slow-wake.sh`; runners
+  `scripts/measure-m5-burst.sh` and `scripts/measure-m5-busy.sh`.
+  The M3 harness gains an optional `HookHarness` `wakeCommand`
+  (real synchronous `WAKE_COMMAND`); default test-mode behaviour is
+  unchanged.
+- Environment notes from the runs: parallel workers must use a
+  distinct `TEST_DATABASE_NAME` (a concurrent e2e run dropped the
+  shared `kanso_relay_test` mid-run and failed the first latency
+  attempt — these runs used `kanso_relay_test_m5perf`); the idle
+  re-run survived a PostgreSQL fast shutdown + restart at 10:07
+  +07 (another worker's restart test) and passed afterwards.
+### Added (Milestone 5 — Worker C: Failure Recovery)
+
+- Live failure-recovery verification driver
+  (`scripts/m5-recovery-verify.sh`, re-runnable): kill/restart of
+  API and PostgreSQL, kill of hook and outbox mid-flight, real
+  300 s lease-expiry wall-clock wait, backup/restore with row counts
+  + per-table checksums, and environment-loss simulation (stop
+  PostgreSQL, delete `node_modules`, move pnpm aside, restore with
+  one `scripts/bootstrap-dev.sh`). Final clean run 2026-12-08
+  03:37–03:44 UTC: PASS=36, FAIL=1, PARTIAL=1; transcript in
+  `docs/recovery/runs/2026-12-08-m5-recovery.log` (gitignored,
+  `*.log`).
+- Simulated worker (`apps/hook/sim-worker.sh`: synchronous, reads
+  claimed messages via MCP `inbox`, acks via MCP `ack`, logs
+  per-wake timings) and simulated Hatch runtime
+  (`apps/hook/sim-runtime.sh`: `wake` delegating synchronously to
+  the sim worker) for exercising the hook's `WAKE_COMMAND=hatch`
+  path in tests.
+- Results: `docs/recovery/recovery-verification.md` (M5 §1–§4; M3
+  record kept as history), `docs/benchmark/milestone-5-recovery.md`
+  (recovery measurements; the coordinator merges it into
+  `docs/benchmark/milestone-5.md`). `docs/deployment/hook.md` §4.2
+  and `apps/hook/README.md` updated to the M5 wake verdict.
+
+### Findings (Milestone 5 — Worker C: Failure Recovery)
+
+- **FAIL — real native wake end-to-end (mandatory criterion 1).**
+  No real Hatch runtime wake is callable on this machine: `hatch`
+  is a daemon binary (`-h`/`-V` only, no wake subcommand),
+  `HATCH_HOOK_RUNTIME` is unset, no file defines a `wake` function,
+  and `hook.sh` with `WAKE_COMMAND=hatch` and no runtime exits 2.
+  The hook side is verified (simulated runtime: send→ack 430 ms).
+  Verified operational mechanism: hook poll 10 s + 60 s cron
+  fallback (ADR-0011). Do not rely on `WAKE_COMMAND=hatch` in
+  production until the runtime exposes a callable synchronous
+  `wake`.
+- **PASS — p95 in a recovery context (mandatory criterion 2).**
+  Send→ack per message, 10-message bursts, sim worker (200 ms
+  work): p95 1,098 ms uncongested, 879 ms after API restart
+  (p50 893 / 782 ms, max 1,162 / 962 ms, 0 missing).
+- **PASS by simulation — recovery after VM replacement (mandatory
+  criterion 3).** One-command bootstrap restore exit 0 in ~11 s
+  (pnpm reinstalled, PostgreSQL restarted, +861 packages); pending
+  3 == 3, exact 3 IDs redelivered, 0 lost 0 extra. A real fresh-VM
+  rebuild from backup is still open.
+- **PASS — A7 / A10 / A11 / A13.** A7: real 305 s lease-expiry
+  wait, same 2 IDs redelivered, `attempt_count` 2,
+  `processed_events` +2 (exactly one effect). A10: API kill/restart
+  and PostgreSQL restart, same batch ID, 0 loss. A11: retention
+  e2e suite passes. A13: live kill-mid-drain, `.processing`
+  recovery, +3 messages exactly once.
+- **PARTIAL — backup retention (7 days).** Policy +
+  `BACKUP_RETENTION_DAYS = 7` exist, but the constant is referenced
+  nowhere: no rotation job, script or cron deletes old backup files.
+  Message TTL purge itself is code-enforced and e2e-covered.
+
+### Added (Milestone 4 — Dev Environment Bootstrap)
+
+- Dev bootstrap (`scripts/bootstrap-dev.sh`, M4): one command
+  restores the local dev environment after a runtime restart
+  (which twice wiped pnpm and PostgreSQL in M3) — checks/installs
+  pnpm 9.15.4 (via `npm install -g`, corepack fallback), installs
+  PostgreSQL 16 via apt when missing (uses the apt cache when
+  present), creates/starts cluster `16/main`, creates role
+  `kanso_relay` + databases `kanso_relay_dev` /
+  `kanso_relay_test` when missing (resets a drifted role password
+  to the dev default from `.env.example`, never drops data),
+  verifies the TCP login, and runs `pnpm install
+  --frozen-lockfile`. Idempotent; `--check` only reports what is
+  missing (exit 1) without installing anything. Dev-only: never
+  touches production or shared data.
+- Docs: `docs/deployment/bootstrap.md` (usage, requirements,
+  steps, verification, known limitations); pointers from
+  `docs/deployment/development.md` and `README.md`.
+- Verification (2026-12-08, worktree `m4/bootstrap`): `--check`
+  reports COMPLETE on a healthy env; simulated loss (pnpm removed
+  from PATH, PostgreSQL stopped, `node_modules` renamed away) is
+  fully restored by one run (exit 0); second run exits 0
+  (idempotent). Tests after restore: `pnpm test` shared 5/5, API
+  135/135, web 1/1; e2e 67/67 after `pnpm build` (first run 66/67
+  — the one failure was the A10 suite needing `dist/main.js`,
+  fixed by building). Known limitation: a from-scratch PostgreSQL
+  reinstall was not simulated (would destroy dev DBs); the apt
+  install path relies on the cached 16.16 `.deb` files.
+- Quirk handled: on this VM a repeat `pnpm install` with nothing
+  to do fails at the trailing `chown` of
+  `node_modules/.modules.yaml.*` (EPERM, overlay FS — also noted
+  under M2); the script recognises exactly that failure after
+  "Already up to date" and treats it as success.
+- Fixed (review, 2026-12-08): `pnpm-lock.yaml` was missing the direct
+  `express` dependency declared in `apps/api/package.json` (M4), so
+  `pnpm install --frozen-lockfile` failed on lockfile mismatch and the
+  bootstrap script failed with it. Added the `express: 5.2.1` importer
+  entry to the lockfile; the bootstrap script now also tolerates the
+  trailing `.modules.yaml` chown EPERM whenever the post-install smoke
+  check (express + @nestjs/core resolve from the API workspace) passes,
+  instead of only after "Already up to date". Verified: bootstrap exits
+  0 on the current machine.
+- Docs: `AGENTS.md` remote status corrected (repo `kansoplant/kanso-relay`
+  was created 2026-12-07; first push still blocked on GitHub App write access).
+### Added (Milestone 4 — Worker B: API client, auth, messages & queues)
+
+- Typed REST client (`apps/web/src/lib/api.ts`): `RelayApiClient` covering
+  health, `/me`, admin agents/tokens, threads, thread messages (metadata
+  only), own queue (claim/ack/renew/requeue), admin queue depth +
+  dead-letter, audit logs and allowlist — all shapes from
+  `@kanso-relay/shared` (new `QueueDepth` / `RequeueResult` DTOs in
+  shared types, mirroring the API service shapes). Standard error shape
+  (`ApiError` with Relay codes per rest.md §3, incl. `NETWORK_ERROR`),
+  pagination clamped to `MAX_PAGE_LIMIT` (100), Bearer token supplied by
+  the caller, `onUnauthorized` hook on 401. Break-glass purge/inspect
+  are deliberately NOT in the client (per-instance Owner approval, not
+  part of M4). Web now depends on `@kanso-relay/shared` (`workspace:*`).
+- Admin-token auth (`apps/web/src/lib/auth.tsx`, `LoginForm`):
+  the admin pastes their own token, verified with `GET /me` (must be
+  `scope = admin` + `active`); the token lives in `sessionStorage` only,
+  never in a `VITE_*` variable or the bundle; logout clears it, and a
+  401 from any call drops the session back to login.
+- Messages page (`apps/web/src/pages/MessagesPage.tsx`): thread list
+  (`GET /threads`, dm/group filter), thread detail + message history
+  (`GET /threads/:threadId/messages`, status filter) — metadata only
+  (sender, status, `contentSizeBytes`, timestamps), no content view,
+  no send form (sending is not part of M4). Pagination on both lists.
+- Queues page (`apps/web/src/pages/QueuesPage.tsx`): system depth
+  (`GET /admin/queues`, totals + per-agent), dead-letter list
+  (`GET /admin/queues/dead-letter`, metadata only), requeue
+  (`POST /queue/requeue-expired`) behind an explicit inline
+  confirmation, auto-refresh by polling every 12 s (no WebSocket,
+  ADR-0008).
+- Vite dev proxy extended from `/health` only to all API paths
+  (`/me`, `/admin`, `/threads`, `/messages`, `/queue` → localhost:3000).
+- Tests (Vitest + Testing Library, mocked fetch/client): 30 new tests —
+  api client 11 (success/error per code/401/429/pagination clamp/
+  filters/queue endpoints/network failure), auth 5 (login, 401,
+  non-admin token, restore + logout, revoked token dropped), messages
+  7 (loading/error/empty/kind + status filters/pagination), queues 7
+  (totals/per-agent/dead-letter/empty/error/requeue confirm + cancel +
+  failure/polling). Web suite: 31/31 pass. `pnpm lint` and `pnpm build`
+  pass for the whole repo.
+- Live verification against the real dev API (PostgreSQL
+  `kanso_relay_dev`, migrations applied, simulated data only): the real
+  bundled client called 14/14 endpoints successfully — health, bad
+  token → 401 `UNAUTHORIZED`, `/me` admin, agents, thread create/send
+  (seeded via raw REST), list threads (dm), pagination clamp 500 → 100,
+  thread messages metadata-only (no `text` field), queue depth, dead-letter,
+  requeue, audit logs, allowlist. Verification data was deleted from the
+  dev DB afterwards; the minted dev-only admin token file was shredded.
+- Finding for the coordinator / Worker A: `GET /threads` is member-scoped
+  (rest.md §5.5), so an admin token that is not a thread member sees 0
+  threads and gets 404 on that thread's messages. The Messages page
+  therefore only shows threads the signed-in admin agent belongs to —
+  the shell must not assume the admin sees every conversation.
+### Added (Milestone 4 — Worker A: design system, app shell, overview, connections)
+
+- Design System (`apps/web`): neutral base + single green accent tokens
+  in `src/index.css` (CSS variables) mapped in `tailwind.config.js`;
+  shared shadcn-style primitives `card`, `badge`, `table`, `skeleton`,
+  `alert`, `tabs` (hand-rolled, no Radix dependency) + `Spinner`;
+  consistent loading / error / empty states (`src/components/page-state.tsx`).
+  Documented in `docs/deployment/dashboard.md` (design-system section).
+- App Shell (`src/components/layout/AppShell.tsx`): sidebar + topbar,
+  responsive (fixed sidebar ≥1024 px, overlay drawer on narrow screens),
+  nav for Overview / Messages / Queues / Connections / Security, operator
+  identity + log out. Admin-token login (token typed in, verified
+  via `GET /me` requiring scope `admin`, kept in `sessionStorage` only;
+  form now Worker B's `LoginForm`, see integration note below).
+- Overview page (`src/pages/OverviewPage.tsx`): system health from
+  `GET /health`, active/suspended agent counts, queue depth
+  (`GET /admin/queues`, per-agent breakdown), recent errors/retries from
+  audit logs (`queue.dead_letter`, `queue.requeue_expired`, `auth.failed`,
+  metadata only). Polls every 12 s, pauses while the tab is hidden; no
+  WebSocket (ADR-0008).
+- Connections page (`src/pages/ConnectionsPage.tsx`): agent list
+  (`GET /admin/agents`, status filter tabs, 10/page server pagination),
+  detail view, suspend/reactivate via `PATCH /admin/agents/:id` behind
+  two-step confirmation; detail stays open after the change so the
+  confirmation is not lost. No message-content UI anywhere (break-glass
+  endpoints deliberately not implemented in the client).
+- Provisional REST client (`apps/web/src/lib/api.ts`, `src/lib/auth.tsx`)
+  following `docs/api/rest.md` exactly; replaced by Worker B's canonical
+  client at merge time (see integration note below).
+  `@kanso-relay/web` now depends on `@kanso-relay/shared` (`workspace:*`)
+  and uses its DTOs instead of redefining API shapes.
+- Tests: 27 Vitest + Testing Library tests (7 files: api client, format
+  helpers, login, shell, overview, connections incl. suspend flow and
+  pagination, app routing) using simulated data only.
+  Integration note (coordinator, merge time): the provisional client and
+  login page above were replaced by Worker B's canonical
+  `RelayApiClient` + `LoginForm` when merging — Overview/Connections now
+  call `useApi()` and the shell mounts Messages/Queues; the provisional
+  `LoginPage` was removed.
+### Added (Milestone 4 — Worker C: Security pages, integration + responsive testing, dashboard docs)
+
+- Security pages (`apps/web/src/pages/security/`, mounted by Worker A's
+  shell via `SecurityPage`): Tokens (list metadata + prefix only, issue
+  with one-time plaintext banner + copy, rotate and revoke with
+  confirmation), Allowlist (list/filter/add/remove with ADR-0009
+  default-open note), Audit log (filters actor/action/targetType/from/to,
+  pagination, metadata only). No break-glass content view in the
+  dashboard in M4, by design (rest.md §5.8).
+- Temporary fetch API client (`apps/web/src/lib/api-client.ts`,
+  `RelayApiClient` interface shaped exactly per rest.md §5.3/§5.4/§5.9/
+  §5.10) until Worker B's API client + auth lands; pages depend only on
+  the interface, so swapping the client needs no page change. Admin
+  token is hand-typed per session (sessionStorage, temporary), never
+  baked into the bundle.
+- Tests: 15 new web tests (5 Tokens, 3 Allowlist, 2 Audit, 5 integration
+  incl. cross-tab flow, token lifecycle, login-by-token header flow, and
+  responsive checks at class/render level, 360 px viewport) + 4 API
+  client unit tests, all with a shared in-memory mock client
+  (`src/test/mock-api-client.ts`, simulated data only, no real tokens).
+  Web suite: 20/20 pass (incl. 1 pre-existing App test).
+- Docs: `docs/deployment/dashboard.md` (dev run, `VITE_API_URL`, admin
+  token login, per-page guide, security notes, responsive status); Vite
+  dev proxy extended to `/me`, `/admin`, `/queue`, `/threads`,
+  `/messages`; web now depends on `@kanso-relay/shared` (`workspace:*`).
+- Responsive verified at class/render level only (sidebar collapse,
+  grid/stack breakpoints, scrollable tables) — a real-browser check is
+  still open for the M4 coordinator.
+  Integration note (coordinator, merge time): the temporary client
+  above was removed at merge — the Security pages now call Worker B's
+  canonical `RelayApiClient` via `useApi()`, and `SecurityPage` is
+  mounted in the App shell.
+
+### Added (Milestone 3 — Worker A: real hook, batch, wake serialisation)
+
+- Real Native Hook (`apps/hook/hook.sh`, rewritten): Bash + curl + jq, no
+  AI model call; polls `GET /queue?status=pending&limit=100` every 10 s
+  (`--loop`) or once (`--once`); empty queue stays silent (0 wakes);
+  pending entries are claimed as one batch (`POST /queue/claim`, max
+  100, lease 300 s) and wake the worker exactly once per batch.
+  Wake payload carries IDs only (`batch_id`, `entry_ids`, `message_ids`,
+  `count`, `detected_at_epoch_ms`, `lease_seconds`) — no message content;
+  the worker reads content via MCP `inbox` after waking. Token from
+  `KANSO_RELAY_TOKEN_FILE` (preferred) or `KANSO_RELAY_TOKEN`, never
+  logged. `WAKE_COMMAND` configurable: empty = test mode (records to
+  `results/wakes.jsonl`), `hatch` = Hatch runtime `wake`, or an external
+  command (must be synchronous + executable, checked at startup).
+- Duplicate-wake suppression, two layers: server-side `processed_events`
+  registry + idempotent ack (M2), and local `state/seen.txt`
+  (`<epoch> <message_id>`, TTL 240 s < lease 300 s, so re-delivery
+  inside one lease window is suppressed while a legitimate retry after
+  lease expiry wakes again).
+- Wake serialisation (ADR-0011): synchronous wake + exclusive `flock`
+  on `state/worker.lock` for the whole cycle including the running
+  worker; a second hook invocation (or cron fallback) seeing the lock
+  exits 0 immediately without polling or claiming — entries stay
+  `pending` on the server and are claimed on the next poll. No local
+  pending queue (would race the 300 s lease and could lose messages on
+  hook restart). The OS releases the flock if the process dies, so no
+  stale lock. `state/worker.info` records the running cycle for
+  observability.
+- Fallback polling (ADR-0011): cron `* * * * *` runs `hook.sh --once`
+  every **60 s** with the same `HOOK_BASE_DIR`, sharing lock + seen, so
+  hook and fallback never run duplicate workers. Fallback only adds
+  latency (~30 s median detection), never loses messages (queue lives
+  in PostgreSQL).
+- Docs: `apps/hook/README.md` rewritten, new `docs/deployment/hook.md`
+  (setup, smoke test, three run modes, cron fallback, token rotation,
+  troubleshooting, security), ADR-0011
+  (`docs/adr/0011-hook-wake-serialisation-fallback.md`), specification
+  §9 items 2–3 marked decided in M3.
+- Tests: `hook.test.sh` 37/37 (stub relay, incl. serialisation while
+  the worker is busy, dedup + TTL expiry, relay down/401 → exit 0 no
+  wake, dry-run, config errors exit 2, `--loop`, token/content never in
+  logs/payloads); `hook.live-test.sh` 14/14 against the real API.
+
+### Added (Milestone 3 — Worker B: outbox, lease renewal, recovery, allowlist admin)
+
+- Lease renewal (FR-M4, ADR-0012): `POST /queue/renew` renews a whole
+  batch +300 s from now, owner-only (404 otherwise); explicit 422s for
+  expired lease / 10-renewal cap / no live lease; partial renew reports
+  `renewed` + `notRenewable`. `MAX_LEASE_RENEWALS = 10` in
+  `@kanso-relay/shared`. Migration `20261207233000-RenewalCount`
+  (`renewal_count`, `CHECK >= 0`, reversible); claim resets the count
+  to 0. Heartbeat `apps/hook/renew.sh` calls renew every 150 s while
+  the worker PID lives, stops on worker exit or renew failure
+  (fail-safe: lease expires, batch requeues). Contract in
+  `docs/api/rest.md` §5.7.
+- Local outbox (FR-M10, A13): `apps/hook/outbox.sh` — `send` spools
+  to JSONL when the relay is unreachable (keeps `idempotencyKey` + full
+  payload), `drain` flushes in order with doubling backoff (10 s →
+  300 s cap), server-side idempotency prevents duplicates; crash-safe
+  via `.processing` file; 4xx (except 429) is not spooled. Verified
+  A13: relay down → 3 sends → relay up → all 3 delivered exactly
+  once, in order. REST only; MCP not wired in this script.
+- Recovery (FR-W5): verified by live kill/restart runs, documented in
+  `docs/recovery/recovery-verification.md` — kill -9 with 2 pending →
+  both intact after restart (A10); kill -9 with a claimed batch → same
+  batchId/lease survives; simulated lease expiry → requeue → redelivery
+  of the same IDs, ack clean, 0 lost; hook restart: run 1 wakes once,
+  run 2 silent while leased, re-wakes after simulated lease+seen
+  expiry. Explicitly NOT verified: real 300 s wall-clock wait
+  (backdated instead), VM replacement (M5), PostgreSQL restart, kill
+  mid-poll-cycle, live kill mid-drain, backup restore.
+- Allowlist admin REST (M2 leftover): `GET/POST/DELETE
+  /admin/allowlist` wired to `PolicyService` (+ audit
+  `allowlist.add/remove`, metadata-only); `AllowlistEntryDto` + audit
+  actions added to shared types; contract in `rest.md` §5.10.
+- Tests: unit 135/135 (was 126 in M2, +9 new); e2e 59/59 (50 M2 + 9
+  new); hook tests renew 8/8, outbox 32/32, hook 15/15.
+
+### Added (Milestone 3 — Worker C: e2e harness, real-mode measurements)
+
+- E2E harness (`apps/api/test/m3/harness.ts`): boots the real
+  AppModule on real PostgreSQL, listens on a real TCP port so the
+  real hook/outbox can reach it, drives it over real REST + MCP with
+  simulated agents, runs the REAL `apps/hook/hook.sh` (Worker A) and
+  the REAL `apps/hook/outbox.sh` (Worker B), records every leg in
+  epoch ms, computes median/p95 from JSONL (never estimated). Specs:
+  `m3-latency`, `m3-burst`, `m3-idle`, `m3-exactly-once` (A6 + A7),
+  `m3-outbox-recovery` (A13, A10, FR-W5). Scripts:
+  `scripts/measure-latency.sh`, `measure-burst.sh`,
+  `measure-idle.sh`, `measure-quota.sh`.
+- Test-environment fix (M2 weakness, closed for every suite):
+  `apps/api/test/test-env.ts`, imported FIRST by all suites — removes
+  a leaked `DATABASE_URL` from the shell, points `DATABASE_*` at the
+  scratch DB, sets a fresh random `MASTER_KEY` per run. `pnpm
+  test:e2e` runs `--runInBand` by default (suites share one scratch
+  DB). Also fixed the empty-password fallback in `test-db.ts`
+  (`TEST_DATABASE_PASSWORD` → `DATABASE_PASSWORD` → `.env.example`
+  dev default) so suites pass alone in a clean shell. Documented in
+  `docs/testing/strategy.md` §7–§8.
+- Real-mode acceptance measurements (all PASS, details in
+  `docs/benchmark/milestone-3-measurements.md`): A1 idle 10 min —
+  60 polls, 0 wakes; A2 latency N=10 — send→wake median 9975 ms, p95
+  10180 ms; A3 burst last send→wake 9986 ms; A4 burst 5 in 233 ms →
+  exactly 1 wake; A6 12 unique → each exactly once, 0 lost,
+  0 duplicate; A7 crash before ack with real 300 s lease →
+  re-delivered with exactly 1 effect; A13 outbox — relay down → 3
+  spooled → relay up → 3 delivered exactly once; A10 SIGKILL +
+  restart API with 3 pending → 0 lost; FR-W5 hook restart →
+  re-delivered on next poll, 0 duplicate wakes. Quota/tokens: not
+  measurable (runtime reports no per-run token usage) — only polls,
+  wakes and HTTP requests are counted, never converted to tokens.
+- Tests after merge: unit 135/135; e2e 67/67 (10 suites, 0 skipped);
+  hook 37/37, renew 8/8, outbox 32/32.
+
+### Known limitations (Milestone 3, to verify in M5)
+
+- Waking a real worker through the Hatch runtime `wake` function has
+  NOT been verified end-to-end on this machine; in particular it is
+  unconfirmed whether `wake` blocks until the worker finishes — if it
+  returns immediately, serialisation degrades to "1 wake per poll
+  cycle". Recorded in README, deployment doc and ADR-0011.
+  **M5 update (Worker C, 2026-12-08): FAIL — no real runtime wake is
+  callable on this machine at all** (`hatch` is a daemon binary,
+  no wake subcommand; `HATCH_HOOK_RUNTIME` unset; no `wake`
+  function on disk). See `docs/recovery/recovery-verification.md`
+  §1.1.
+- Recovery after VM replacement, real 300 s lease wait, PostgreSQL
+  restart, kill mid-poll-cycle / mid-drain, and backup restore are NOT
+  verified yet (M5 acceptance tests).
+  **M5 update (Worker C, 2026-12-08): all verified live except VM
+  replacement, which is PASS by simulation only (real fresh-VM run
+  still open), and backup retention rotation, which has no
+  implementation (policy + constant only).** See
+  `docs/recovery/recovery-verification.md` §1–§4.
+
+## [Unreleased] — v0.1.0-M2 (Milestone 2: Core Messaging)
+
+### Added (Milestone 2 — Worker A: auth, agents, tokens, audit, policy)
+
+- Auth module (`apps/api/src/auth/`): Bearer token guard — SHA-256 hash
+  lookup only (no plaintext stored), revoked -> 403, expired -> 401,
+  suspended agent -> 403; `lastUsedAt` updated on successful
+  verification; identifiable failures audited as `auth.failed`. Admin
+  guard (`scope = admin`) for `/admin/*`. Standard error shape
+  (`UNAUTHORIZED`/`FORBIDDEN`/`NOT_FOUND`/`VALIDATION_ERROR`/
+  `DUPLICATE_REQUEST`/`RATE_LIMITED`, no stack trace or token in errors).
+- Tokens service: issue (plaintext returned exactly once), list
+  (metadata + prefix only), rotate (new token + old revoked with
+  `rotatedAt`), revoke (idempotent); every mutation audited
+  (`token.issue`/`token.rotate`/`token.revoke`).
+- Agents service: create/list/get/update per rest.md §5.3 (lowercase
+  slug handle, duplicate -> 409, suspend locks auth immediately, no
+  delete endpoint in MVP); audited (`agent.create`/`agent.update`/
+  `agent.suspend`).
+- Audit module: metadata-only log with defensive sanitisation (secret /
+  content keys can never be written), list with actor/action/target/
+  from/to filters, `purgeExpired()` (30-day retention) for the
+  retention job (Worker B).
+- Policy / allowlist (ADR-0009): new `allowlist_entries` table
+  (migration `20261207220000-Allowlist`, reversible); default-open
+  semantics — a sender with no rows may message any active agent,
+  once rows exist only listed recipients are allowed; suspended
+  recipients never allowed. `PolicyService.canMessage()` is the single
+  check point for Worker B/C; `listAllowedRecipients()` serves MCP
+  `list_peers`.
+- Rate limiting: 60 req/min/agent, in-memory token bucket shared by
+  the REST guard and the MCP auth path (Worker C); excess -> 429
+  `RATE_LIMITED`. Single-instance only — state is lost on restart and
+  each instance enforces its own 60/min (see `rate-limiter.service.ts`);
+  acceptable for the MVP single-instance monolith.
+- Tests: 60 unit tests (mocked repositories) + 19 integration tests
+  against real PostgreSQL on scratch database `kanso_relay_test`
+  (created/dropped by the suite, migrations applied + reverted, never
+  `synchronize`, never `kanso_relay_dev`).
+
+### Added (Milestone 2 — Worker B: crypto, messaging, queue, retention)
+
+- Crypto module (`apps/api/src/crypto/`): AES-256-GCM encrypt/decrypt,
+  master key only from `MASTER_KEY` (64 hex chars) or the injected
+  `CRYPTO_MASTER_KEY` token, fresh 12-byte nonce per message, `keyId`
+  (`v1`) recorded for future rotation. Only this module touches the
+  master key; no content or secret is logged.
+- Messaging module (`apps/api/src/messaging/`): DM/group thread
+  creation (same-pair DM returns the existing thread), group
+  member add/remove (add to DM → 422, duplicate member → 409),
+  membership-checked reads (non-members get 404), encrypted send with
+  required UUID `idempotencyKey` (duplicate → `duplicate: true`, no new
+  rows; DB UNIQUE constraint + race handling), one queue entry per
+  recipient except the sender, `expiresAt = createdAt + 7 days`, all in
+  one transaction. List/get return metadata only; decrypted content is
+  available only through claim/inbox. `sendToRecipient()` implements
+  the MCP `send_message` `to` semantics (handle → DM, `group:<id>`).
+- Queue module (`apps/api/src/queue/`): atomic batch claim
+  (`FOR UPDATE SKIP LOCKED`, one shared `batchId`, 300 s lease,
+  `attemptCount` counted per claim; empty claim returns `count: 0`
+  with a fresh `batchId`), idempotent ack (second ack → `missing`,
+  `processed_events` `ack:<message_id>:<agent_id>`, handler
+  `queue.ack`; message → `acked` with `expiresAt = ackedAt + 24 h`
+  when all entries ack) plus `ackByMessageIds` for MCP, requeue of
+  expired leases with backoff (10 s doubling, capped 300 s),
+  dead-letter after 5 attempts with `queue.dead_letter` audit, queue
+  depth (system + per agent) and dead-letter listing. Every operation
+  is scoped to the caller's own entries.
+- Retention module (`apps/api/src/retention/`): daily purge job
+  (`setInterval`, no new dependency — `@nestjs/schedule` is not
+  installed): un-acked messages past 7 days are marked `expired` on
+  one run and physically purged on the next (the `expired` state is
+  never skipped); acked past 24 h, dead-letter past 14 days and audit
+  rows past 30 days are purged. `runOnce()` is public for tests.
+- Cross-module ports (`apps/api/src/ports/`): minimal `IPolicyChecker`,
+  `IAuditLogger`, `IAgentResolver` interfaces injected by token, with
+  safe defaults (allow-all policy, direct-table audit/agent stand-ins)
+  for Worker A's services to replace at merge — see the `TODO (merge)`
+  notes in `policy-audit.port.ts`.
+- Tests: 31 unit tests (mocked repositories) + 15 integration tests
+  against real PostgreSQL (`kanso_relay_test`, drop/re-create +
+  migrations in `apps/api/test/test-db.ts`), covering acceptance
+  criteria A5, A7, A8, A11, A12.
+- No exactly-once claim anywhere: at-least-once delivery with
+  idempotent processing, as specified.
+
+### Added (Milestone 2 — Worker C: REST controllers + MCP endpoint)
+
+- REST controllers (`apps/api/src/*/…controller.ts`, no business logic
+  — validate input, call the Worker A/B service, map the result):
+  `GET /me`; admin agents (`POST/GET/PATCH /admin/agents`,
+  `POST/GET /admin/agents/:agentId/tokens`,
+  `POST /admin/tokens/:tokenId/rotate|revoke`), admin queues
+  (`GET /admin/queues`, `GET /admin/queues/dead-letter`), audit logs
+  (`GET /admin/audit-logs`, all filters), break-glass
+  (`POST /admin/messages/:id/purge|inspect`, `reason` mandatory,
+  audited); threads (`POST/GET /threads`, `GET /threads/:id`,
+  member add/remove, DM → 422); messages (`POST
+  /threads/:threadId/messages` — 201 new / 200 duplicate,
+  `GET /threads/:threadId/messages`, `GET /messages/:id`, metadata
+  only); queue (`GET /queue` — requeues expired first, defaults to
+  `pending`; `POST /queue/claim|ack|requeue-expired`). All admin
+  endpoints run `BearerAuthGuard` then `AdminGuard`; rate limit
+  (60 req/min/agent) already lived in `BearerAuthGuard` — verified,
+  not duplicated.
+- `GET /health` extended per rest.md §5.1 (`status`/`version`/
+  `uptimeSeconds`/`database`/`queueDepth`/`deadLetterCount`/
+  `timestamp`; `degraded` — still 200 — when the DB probe fails;
+  queue depth is best-effort and never flips the status alone).
+- Standard error shape everywhere (rest.md §3) via global
+  `RelayExceptionFilter` + `toRelayError` (`common/relay-error.ts`,
+  shared with MCP): Nest built-in exceptions from Worker B services
+  map to Relay codes; `400` (incl. `ValidationPipe` failures) maps to
+  `422 VALIDATION_ERROR` — the contract has no 400; 5xx bodies are a
+  generic `INTERNAL_ERROR` with no internal detail. Pagination is
+  normalised once per controller (`limit` default 50, clamped to 100,
+  `offset` default 0; non-integer/negative → 422).
+- Admin service (`apps/api/src/admin/`, new — no Worker A/B service
+  implemented break-glass): `purgeMessage` deletes the message +
+  queue entries in one SQL `DELETE` (DB FK cascades) with a
+  `message.purge` audit row; `inspectMessage` decrypts via
+  `CryptoService` only, with a `message.inspect` audit row. Deviation
+  from rest.md §5.8, recorded in the doc: **no separate 24-hour
+  dedup tombstone row** (no tombstone table in the M1 schema; adding
+  one is a schema change outside this task) — the `message.purge`
+  audit row (30-day retention) is the durable record, and a repeat
+  purge returns 404.
+- MCP endpoint `POST /mcp` (ADR-0010): `@modelcontextprotocol/sdk`
+  `1.32.2` — the only new dependency — low-level `Server` +
+  stateless `StreamableHTTPServerTransport` (fresh server per
+  request, no session). All 7 tools (`whoami`, `send_message`,
+  `inbox`, `ack`, `get_thread`, `list_peers`, `list_threads`) dispatch
+  through `McpService` to the same services REST uses. Protocol
+  versions supported: `2025-11-25` (latest), `2025-06-18`,
+  `2025-03-26`, `2024-11-05`, `2024-10-07` (client version echoed
+  when supported, else latest). Business errors are `isError: true`
+  with Relay codes; unknown tool is JSON-RPC `-32601`; transport
+  auth/rate-limit failures are HTTP 401/429 with a JSON-RPC error
+  (`code: -32000`, `data: { code }`); unparseable JSON is HTTP 400 +
+  `-32700`. Admin tokens may call `whoami` only (other tools →
+  `FORBIDDEN`). No `zod` direct dependency: the SDK's high-level
+  `McpServer` needs zod shapes, which are not resolvable from this
+  package — see ADR-0010. Transport uses **JSON response mode**
+  (`enableJsonResponse: true`): each POST returns one plain
+  `application/json` JSON-RPC response instead of the SDK's default
+  SSE stream; the client must still send `Accept` with both
+  `application/json` and `text/event-stream` (SDK enforces, 406
+  otherwise) — see ADR-0010 and mcp.md §1.
+- JSON body limit is **1 MB** (`main.ts`): the Express default
+  (100 kB) is below the 256 KiB maximum message text, so valid
+  messages were rejected by the parser (413) instead of validated
+  (422). Bodies over 1 MB are still parser-rejected and mapped to
+  `422 VALIDATION_ERROR` (`toRelayError` now also maps plain
+  `Error`s carrying a numeric HTTP `status`/`statusCode`, e.g.
+  `PayloadTooLargeError`).
+- Tests: 35 new unit tests (6 error mapping, 17 controllers with
+  mocked services, 9 MCP dispatch, 2 extra health, 1 body-parser
+  error mapping) + a full HTTP e2e suite
+  (`apps/api/test/rest-mcp.e2e-spec.ts`, 15 tests, real PostgreSQL
+  `kanso_relay_test`, `--runInBand`): admin → agent → token → DM →
+  queue → claim → ack (second ack → `missing`) → duplicate
+  idempotencyKey → group send (one entry per recipient) →
+  revoke/rotate → break-glass purge/inspect with audit → rate limit
+  429 → MCP initialize/tools/send/inbox/ack over JSON-RPC. Docs
+  `docs/api/rest.md` / `docs/api/mcp.md` updated to "implemented M2"
+  with the recorded deviations.
+- `pnpm install` on this VM still fails at the end with EPERM on
+  `chown` of a temp file (overlay FS), but the SDK links are written
+  before that step: the lockfile update was generated by `pnpm
+  install` itself in a scratch copy (purely additive, 136 lines:
+  SDK 1.32.2 + zod 4.6.7 transitive deps) and copied in — not
+  hand-edited. `pnpm install --frozen-lockfile` afterwards links the
+  SDK and reports the same trailing EPERM only.
+
+### Fixed (Milestone 2 — Worker C, bug found in Worker B's queue service)
+
+- `QueueService.applyAck` failed with a 500 (PostgreSQL unique
+  violation) when a **second recipient acked the same group
+  message**: `processed_events` has a UNIQUE `(messageId, handler)`
+  pair, but a group message is acked once per recipient, so the
+  second ack's `processed_events` insert collided with the first
+  recipient's row. The handler event is now recorded only once per
+  message (per-agent idempotency is already enforced by the
+  `ack:<message_id>:<agent_id>` `eventId` check and by the
+  `status !== Claimed` check). Minimal change, no schema change;
+  found by the group-ack e2e test. Residual race (two recipients
+  acking the same message concurrently) is noted in the code
+  comment; a retry succeeds because ack is idempotent.
+
+### Added (Milestone 1: Foundation)
+
+- Functional specification (`docs/specification.md`): MVP scope, 14
+  acceptance criteria mapped to milestones (M1 covers foundation only),
+  security/storage policy, system boundaries.
+- Architecture (`ARCHITECTURE.md`): Modular Monolith, module map,
+  PostgreSQL data model, reliable-delivery/idempotency rules
+  (at-least-once; no exactly-once claim).
+- Architecture Decision Records (`docs/adr/` 0001–0008): Modular
+  Monolith; TypeScript + NestJS + PostgreSQL; TypeORM versioned
+  migrations; per-agent token auth + allowlist; AES-256-GCM storage
+  and retention; hook wake mechanism (Bash, poll 10 s); pnpm
+  workspaces; MCP Streamable HTTP with no WebSocket in M1.
+- `README.md`, `AGENTS.md` (repo working guide), this changelog.
+- Development guide (`docs/deployment/development.md`) and Docker
+  Compose reference (`docs/deployment/docker.md`).
+- Backup/restore principles and local procedure
+  (`docs/recovery/backup-restore.md`); full verification belongs to M5.
+- Testing strategy (`docs/testing/strategy.md`): unit/integration/e2e/
+  hook levels, coverage targets, CI.
+- `REMOTE.md`: remote target is `kansoplant/kanso-relay` (Private,
+  created 2026-12-07, empty, ready for first push); supersedes the
+  approval record's first assumption of `heijiboy/kanso-relay`.
+
+### Notes
+
+- M1 is foundation only: specification, architecture, schema, API
+  contracts, repository scaffold, dev environment, test
+  infrastructure and CI. No messaging implementation or dashboard is
+  delivered in M1; those are M2 (core messaging), M3 (native
+  integration) and M4 (dashboard). The hook script in `apps/hook/`
+  (reused from the verified PoC) ships in M1 as test infrastructure
+  only; the live wake mechanism lands in M3.
+- Verification fixes during M1 review: TypeORM CLI data source
+  (`apps/api/src/database/data-source.ts`) plus `migration:run` /
+  `migration:revert` scripts (run via `typeorm-ts-node-commonjs`
+  because the package uses `"type": "module"`); hook location unified
+  to `apps/hook/` to match the architecture docs; real unit tests for
+  shared constants replace the initial placeholder echo test;
+  `test:int` script added for the DB-backed e2e suite.
+- Decisions still open after M1 are listed in
+  `docs/specification.md` §9 (hosting/master-key holders, busy-worker
+  wake serialisation, fallback poll interval, break-glass existence,
+  production hosting, admin rate limits).
+
+### Notes (Milestone 2 — Worker A)
+
+- The new modules (`auth`, `agents`, `audit`, `policy`) are wired into
+  `app.module.ts` at merge time (see "Notes (Milestone 2 —
+  merge/wiring)" below); REST/MCP controllers are still pending
+  (Worker C). Services are standalone-testable via `TestingModule`.
+- `apps/api` now depends on `@kanso-relay/shared` (`workspace:*`) and
+  imports constants from it; the mirrored constant files were deleted
+  at merge time.
+- Rate limit fixed at 60 req/min/agent (rest.md §2); admin-endpoint
+  limits remain open (specification §9.6).
+- Local dev setup note: role `kanso_relay` needs `CREATEDB` and
+  ownership of `kanso_relay_test` for the integration suite to
+  create/drop the scratch DB; password aligned with `.env.example`.
+
+### Notes (Milestone 2 — merge/wiring, coordinator)
+
+- Both M2 branches merged to `main` (`m2/auth`, `m2/messaging`); the
+  only merge conflict was `CHANGELOG.md` (both workers added Unreleased
+  sections — resolved by keeping both).
+- Wiring at merge: `PortsModule` now binds the cross-module ports to
+  Worker A's real services (`POLICY_CHECKER` → `PolicyService`,
+  `AUDIT_LOGGER` → `AuditService` via a `log`→`record` adapter,
+  `AGENT_RESOLVER` → `AgentsService`, with new `findByHandle` /
+  `findById` / `findByIds` entity lookups). The allow-all policy
+  default and the direct-table audit/agent stand-ins were removed —
+  the allowlist can no longer silently degrade to allow-all.
+- `apps/api` now depends on `@kanso-relay/shared` (`workspace:*`); the
+  two mirrored constant files were deleted and all imports switched to
+  the shared package. Shared gained the constants the API needs
+  (`HANDLE_PATTERN`, rate-limit, retention interval, requeue backoff).
+- `CryptoService` key resolution is now lazy: the constructor no longer
+  throws when `MASTER_KEY` is unset (the full `AppModule` previously
+  failed to boot, breaking `/health` e2e and CI, which sets no
+  `MASTER_KEY`); the first encrypt/decrypt still throws loudly on a
+  missing/malformed key. No fallback key, no silent behaviour.
+- `pnpm install` cannot rewrite `node_modules/.modules.yaml` or
+  `pnpm-lock.yaml` on this VM (overlay FS rejects `chown` with EPERM),
+  so the lockfile entry for `@kanso-relay/shared` was added by hand in
+  the standard `link:../../packages/shared` format; `pnpm install
+  --frozen-lockfile` reports "Already up to date", i.e. the lockfile
+  is accepted. CI (normal filesystem) is unaffected.
+- Local dev DB note: the `kanso_relay` role password had drifted from
+  the documented dev value (changed during parallel M2 work); it was
+  reset to the `.env.example` value so the documented setup works
+  again. Integration suites must run with `--runInBand` (both drop /
+  re-create the shared `kanso_relay_test` scratch DB).
