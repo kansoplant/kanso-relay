@@ -1,0 +1,37 @@
+{
+  "run": "reuse-restart",
+  "api_down_at_ms": 1796707638695,
+  "api_up_at_ms": 1796707680888,
+  "api_down_seconds": 42,
+  "hook_polls_while_api_down": [
+    {
+      "started_at_ms": 1796707646255,
+      "outcome": "failed"
+    },
+    {
+      "started_at_ms": 1796707656255,
+      "outcome": "failed"
+    },
+    {
+      "started_at_ms": 1796707666255,
+      "outcome": "failed"
+    }
+  ],
+  "hook_behaviour_while_api_down": "hook.sh logs 'kanso_relay_relay_unreachable' and returns 0 WITHOUT emitting a silent/wake HATCH_HOOK_RESULT line; the harness records the invocation as 'failed' and keeps polling. No crash, no stuck state; polling resumed on its own when the API came back (first poll after recovery woke immediately).",
+  "post_restart_e2e": {
+    "message_id": "6372fda3-c0e8-4f69-85df-b212b15955a4",
+    "sent_ms": 1796707684493,
+    "batch_id": "ec974773-19bd-4be2-b7fa-b6cb8685133c",
+    "detected_at_epoch_ms": 1796707686413,
+    "worker_start_epoch_ms": 1796707690695,
+    "worker_finish_epoch_ms": 1796707741465,
+    "sent_to_worker_start_ms": 6202,
+    "acked": 1,
+    "missing": [],
+    "db_status": "acked",
+    "attempt_count": 1
+  },
+  "harness_registration": "definition file ~/hooks/definitions/kanso-relay-hook.json, wrapper ~/hooks/scripts/kanso-relay-hook.sh and state ~/.kanso-relay/hook all live in home storage; all were present and the hook still enabled=true after the API restart and after a disable/enable cycle during the recovery test (\u00a77). Polling resumed without re-registration.",
+  "not_verified_here": "true VM replacement (runtime/VM restart) \u2014 the M5 VM-replacement drill plan exists but was not run; it needs a separate Owner-approved drill. What this item verifies is the API-process restart + hook disable/enable recovery on this machine.",
+  "verdict": "PASS"
+}

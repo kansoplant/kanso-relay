@@ -1,0 +1,39 @@
+{
+  "run": "reuse-busy-run2",
+  "batch1_wakes": [
+    {
+      "batch_id": "2732425f-ad7e-40c9-b8de-795f9d065710",
+      "count": 30,
+      "first_sent_ms": 1796706491854,
+      "last_sent_ms": 1796706494945,
+      "detected_at_epoch_ms": 1796706498214,
+      "worker_start_epoch_ms": 1796706503543,
+      "worker_finish_epoch_ms": 1796706546040,
+      "last_send_to_worker_start_ms": 8598,
+      "worker_run_ms": 42497,
+      "acked": 30,
+      "missing": []
+    }
+  ],
+  "batch2_wakes": [
+    {
+      "batch_id": "7ac0f0b1-d0a9-46e7-9ef4-18c67f0dac59",
+      "count": 3,
+      "first_sent_ms": 1796706499331,
+      "last_sent_ms": 1796706499583,
+      "detected_at_epoch_ms": 1796706507697,
+      "worker_start_epoch_ms": 1796706560529,
+      "worker_finish_epoch_ms": 1796706588880,
+      "last_send_to_worker_start_ms": 60946,
+      "worker_run_ms": 28351,
+      "acked": 3,
+      "missing": []
+    }
+  ],
+  "batch1_first_wake_observed_ms": 1796706499271,
+  "batch2_worker_start_minus_last_batch1_worker_finish_ms": 14489,
+  "harness_worker_mode": "serialised",
+  "batch2_last_send_to_worker_start_ms": 60946,
+  "lost": [],
+  "verdict": "PASS"
+}

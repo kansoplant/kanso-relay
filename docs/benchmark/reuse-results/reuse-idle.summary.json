@@ -1,0 +1,15 @@
+{
+  "run": "reuse-idle",
+  "minutes": 10,
+  "duration_ms": 600014,
+  "wakes_jsonl_before": 31,
+  "wakes_jsonl_after": 31,
+  "new_worker_wakes": 0,
+  "hook_polls_in_window": 60,
+  "silent_polls": 60,
+  "wake_polls": 0,
+  "silent_reasons": {
+    "kanso-relay queue empty": 60
+  },
+  "verdict": "PASS"
+}

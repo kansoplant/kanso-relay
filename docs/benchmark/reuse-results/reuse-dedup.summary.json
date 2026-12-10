@@ -1,0 +1,17 @@
+{
+  "run": "reuse-dedup",
+  "idempotency_key": "22222222-2222-4222-8222-222222222222",
+  "send1": {
+    "http_status": 201,
+    "message_id": "7c6c4349-9cbc-4761-8440-cd406916143a",
+    "duplicate": false,
+    "sent_ms": 1796706229503
+  },
+  "send2": {
+    "message_id": "7c6c4349-9cbc-4761-8440-cd406916143a",
+    "duplicate": true,
+    "same_message_id_as_send1": true
+  },
+  "new_wakes_for_message": 1,
+  "verdict": "PASS"
+}

@@ -1,0 +1,52 @@
+{
+  "run": "reuse-recovery",
+  "message_id": "a55f16c9-f4f6-48aa-bce7-a786ac905155",
+  "sent_ms": 1796706603357,
+  "simulated_failure": {
+    "method": "manual wrapper run with WAKE_COMMAND=hatch while the hook was DISABLED, so the HATCH_HOOK_RESULT wake line was printed to a shell no harness reads \u2014 claim + seen happened, no worker spawned",
+    "manual_wake_batch_id": "f0512864-7c64-4cac-94fb-09447cab55bd",
+    "manual_wake_detected_at_epoch_ms": 1796706603481,
+    "lease_seconds": 300,
+    "leased_until": "2026-12-08T05:15:03.45Z",
+    "seen_recorded_epoch_s": 1796706603,
+    "seen_ttl_seconds": 240,
+    "seen_expires_epoch_ms": 1796706843000,
+    "worker_lines_during_failure_window": 0
+  },
+  "recovery_timeline": [
+    {
+      "t_ms": 1796706900471,
+      "note": "last poll before lease expiry: still claimed, attempts 1"
+    },
+    {
+      "t_ms": 1796706910550,
+      "note": "requeue observed: status pending, attempts 1 (lease expired 05:15:03.45; requeue on the hook GET /queue; nextRetryAt = +10s backoff)"
+    },
+    {
+      "t_ms": 1796706916389,
+      "note": "re-claim + wake: batch 7679e788, detected_at (hook log 1796706916255 wake; the 05:15:06 poll saw 'claim empty' because nextRetryAt was still in the future)"
+    },
+    {
+      "t_ms": 1796706918610,
+      "note": "real worker start (worker-recorded)"
+    },
+    {
+      "t_ms": 1796706935946,
+      "note": "real worker finish; acked 1, missing []"
+    },
+    {
+      "t_ms": 1796706940791,
+      "note": "monitor observed acked, attempts 2, woken 1"
+    }
+  ],
+  "final_db": {
+    "entry_status": "acked",
+    "attempt_count": 2,
+    "processed_events_for_message": 1,
+    "queue_entries_for_message": 1,
+    "worker_lines_for_message": 1,
+    "acked_at": "2026-12-08T05:15:35.937Z"
+  },
+  "sent_to_recovered_worker_start_ms": 315253,
+  "verdict": "PASS"
+}
