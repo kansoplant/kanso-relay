@@ -1,0 +1,27 @@
+{
+  "run": "reuse-busy",
+  "batch1": {
+    "batch": "batch1",
+    "batch_id": "c9d06285-385d-4ae8-ace3-7bb247c3b448",
+    "count": 32,
+    "first_sent_ms": 1796706275199,
+    "last_sent_ms": 1796706277997,
+    "detected_at_epoch_ms": 1796706278324,
+    "worker_start_epoch_ms": 1796706282260,
+    "worker_finish_epoch_ms": 1796706326700,
+    "last_send_to_worker_start_ms": 4263,
+    "worker_run_ms": 44440,
+    "acked": 32,
+    "missing": []
+  },
+  "batch2": {
+    "batch": "batch2",
+    "error": "no wake observed"
+  },
+  "batch2_claim_observed_ms": 1796706288831,
+  "batch2_sent_after_claim_ms": 416,
+  "batch2_worker_start_minus_batch1_worker_finish_ms": null,
+  "harness_worker_mode": "unknown",
+  "batch2_delay_over_batch1_ms": null,
+  "verdict": "FAIL"
+}

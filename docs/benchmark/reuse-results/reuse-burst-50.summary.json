@@ -1,0 +1,24 @@
+{
+  "run": "reuse-burst-50",
+  "n": 50,
+  "sent_span_ms": 3198,
+  "wakes": 1,
+  "wake_counts": [
+    50
+  ],
+  "batch_ids": [
+    "4fd7794c-1bd7-4efd-9821-3460d88465e3"
+  ],
+  "acked_messages": 50,
+  "lost": [],
+  "duplicate": [],
+  "extra_woken": [],
+  "latency_ms": {
+    "median": 6549.5,
+    "p95": 8026,
+    "min": 4959,
+    "max": 8157,
+    "last_send_to_worker_start_ms": 8157
+  },
+  "verdict": "PASS"
+}

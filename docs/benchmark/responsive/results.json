@@ -1,0 +1,225 @@
+{
+  "generatedAt": "2026-12-08T05:05:34.213Z",
+  "webUrl": "http://localhost:4173",
+  "viewports": [
+    "1440x900",
+    "1280x800",
+    "834x1112",
+    "390x844",
+    "360x740"
+  ],
+  "pages": [
+    "overview",
+    "messages",
+    "queues",
+    "connections",
+    "security"
+  ],
+  "results": [
+    {
+      "viewport": "1440x900",
+      "page": "overview",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "desktop-1440/overview.png"
+    },
+    {
+      "viewport": "1440x900",
+      "page": "messages",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "desktop-1440/messages.png"
+    },
+    {
+      "viewport": "1440x900",
+      "page": "queues",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "desktop-1440/queues.png"
+    },
+    {
+      "viewport": "1440x900",
+      "page": "connections",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "desktop-1440/connections.png"
+    },
+    {
+      "viewport": "1440x900",
+      "page": "security",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "desktop-1440/security.png"
+    },
+    {
+      "viewport": "1440x900",
+      "page": "(console/network)",
+      "status": "PASS",
+      "checks": []
+    },
+    {
+      "viewport": "1280x800",
+      "page": "overview",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "laptop-1280/overview.png"
+    },
+    {
+      "viewport": "1280x800",
+      "page": "messages",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "laptop-1280/messages.png"
+    },
+    {
+      "viewport": "1280x800",
+      "page": "queues",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "laptop-1280/queues.png"
+    },
+    {
+      "viewport": "1280x800",
+      "page": "connections",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "laptop-1280/connections.png"
+    },
+    {
+      "viewport": "1280x800",
+      "page": "security",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "laptop-1280/security.png"
+    },
+    {
+      "viewport": "1280x800",
+      "page": "(console/network)",
+      "status": "PASS",
+      "checks": []
+    },
+    {
+      "viewport": "834x1112",
+      "page": "overview",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "tablet-834/overview.png"
+    },
+    {
+      "viewport": "834x1112",
+      "page": "messages",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "tablet-834/messages.png"
+    },
+    {
+      "viewport": "834x1112",
+      "page": "queues",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "tablet-834/queues.png"
+    },
+    {
+      "viewport": "834x1112",
+      "page": "connections",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "tablet-834/connections.png"
+    },
+    {
+      "viewport": "834x1112",
+      "page": "security",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "tablet-834/security.png"
+    },
+    {
+      "viewport": "834x1112",
+      "page": "(console/network)",
+      "status": "PASS",
+      "checks": []
+    },
+    {
+      "viewport": "390x844",
+      "page": "overview",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "mobile-390/overview.png"
+    },
+    {
+      "viewport": "390x844",
+      "page": "messages",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "mobile-390/messages.png"
+    },
+    {
+      "viewport": "390x844",
+      "page": "queues",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "mobile-390/queues.png"
+    },
+    {
+      "viewport": "390x844",
+      "page": "connections",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "mobile-390/connections.png"
+    },
+    {
+      "viewport": "390x844",
+      "page": "security",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "mobile-390/security.png"
+    },
+    {
+      "viewport": "390x844",
+      "page": "(console/network)",
+      "status": "PASS",
+      "checks": []
+    },
+    {
+      "viewport": "360x740",
+      "page": "overview",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "mobile-360/overview.png"
+    },
+    {
+      "viewport": "360x740",
+      "page": "messages",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "mobile-360/messages.png"
+    },
+    {
+      "viewport": "360x740",
+      "page": "queues",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "mobile-360/queues.png"
+    },
+    {
+      "viewport": "360x740",
+      "page": "connections",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "mobile-360/connections.png"
+    },
+    {
+      "viewport": "360x740",
+      "page": "security",
+      "status": "PASS",
+      "checks": [],
+      "screenshot": "mobile-360/security.png"
+    },
+    {
+      "viewport": "360x740",
+      "page": "(console/network)",
+      "status": "PASS",
+      "checks": []
+    }
+  ]
+}
