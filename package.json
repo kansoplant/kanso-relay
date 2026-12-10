@@ -1,0 +1,31 @@
+{
+  "description": "KANSO Relay — independent AI-agent communication infrastructure for the KANSO Plant ecosystem.",
+  "devDependencies": {
+    "@eslint/js": "^9.28.0",
+    "eslint": "^9.28.0",
+    "globals": "^16.2.0",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.33.0"
+  },
+  "engines": {
+    "node": ">=20",
+    "pnpm": ">=9.15.4"
+  },
+  "name": "kanso-relay",
+  "packageManager": "pnpm@9.15.4",
+  "private": true,
+  "scripts": {
+    "build": "pnpm --filter @kanso-relay/shared build && pnpm --filter @kanso-relay/api build && pnpm --filter @kanso-relay/web build",
+    "dev": "pnpm --filter @kanso-relay/api start:dev",
+    "dev:web": "pnpm --filter @kanso-relay/web dev",
+    "lint": "eslint apps packages",
+    "test": "pnpm --filter @kanso-relay/shared test && pnpm --filter @kanso-relay/api test && pnpm --filter @kanso-relay/web test",
+    "test:e2e": "pnpm --filter @kanso-relay/api test:e2e",
+    "typecheck": "pnpm --filter @kanso-relay/shared typecheck && pnpm --filter @kanso-relay/api typecheck && pnpm --filter @kanso-relay/web typecheck",
+    "db:migrate": "pnpm --filter @kanso-relay/api migration:run",
+    "db:migrate:revert": "pnpm --filter @kanso-relay/api migration:revert",
+    "test:int": "pnpm --filter @kanso-relay/api test:e2e"
+  },
+  "version": "0.1.0",
+  "type": "module"
+}

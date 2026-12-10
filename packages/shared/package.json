@@ -1,0 +1,17 @@
+{
+  "description": "Shared types, constants and utilities for KANSO Relay, used by the API and web.",
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  },
+  "main": "dist/index.js",
+  "name": "@kanso-relay/shared",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "eslint src",
+    "test": "pnpm build && node --test test/constants.test.cjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "types": "dist/index.d.ts",
+  "version": "0.1.0"
+}
