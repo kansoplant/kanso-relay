@@ -1,0 +1,139 @@
+import {
+  Check,
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+  PrimaryGeneratedColumn,
+  Unique,
+} from 'typeorm';
+import { Agent } from './agent.entity';
+import { QueueEntry } from './queue-entry.entity';
+import { Thread } from './thread.entity';
+
+/**
+ * Trạng thái giao nhận của một message (mức message, khác với trạng thái
+ * từng queue entry của từng người nhận).
+ * - `queued`: đã lưu, đang chờ người nhận claim/ack.
+ * - `delivered`: đã được giao tới TẤT CẢ người nhận (mọi queue entry đã
+ *   claim — tức worker đã lấy tin; chưa ack thì vẫn là delivered).
+ * - `acked`: mọi người nhận đã ack.
+ * - `expired`: quá TTL chưa ack (7 ngày) — retention job đánh dấu trước
+ *   khi purge vật lý, để không âm thầm xóa (theo hồ sơ phê duyệt).
+ * - `dead_letter`: đã rơi vào dead-letter (hết số lần retry ở queue).
+ *
+ * Lệch so với thiết kế tham khảo: DESIGN.md dùng `queued|acked|purged`;
+ * `purged` không còn là trạng thái vì purge là XÓA row vật lý theo TTL
+ * (job retention), còn `expired`/`dead_letter` là trạng thái rõ ràng
+ * trước khi xóa.
+ */
+export enum MessageStatus {
+  Queued = 'queued',
+  Delivered = 'delivered',
+  Acked = 'acked',
+  Expired = 'expired',
+  DeadLetter = 'dead_letter',
+}
+
+/**
+ * Một tin nhắn trong một thread.
+ *
+ * BẢO MẬT — không lưu plaintext:
+ * - `contentCiphertext`: nội dung mã hóa AES-256-GCM (bytea). Chỉ relay
+ *   (giữ master key) giải mã khi trả tin cho đúng người nhận qua
+ *   REST/MCP có Bearer token; dashboard/audit KHÔNG BAO GIỜ chạm tới cột này.
+ * - `contentNonce`: nonce ngẫu nhiên riêng cho mỗi tin (12 byte cho GCM).
+ * - `encryptionKeyId`: id phiên bản master key đã dùng (vd `v1`), để xoay
+ *   khóa 90 ngày mà tin cũ vẫn đọc được tới khi purge theo TTL.
+ * - `contentSizeBytes`: kích thước plaintext (metadata vận hành, phục vụ
+ *   giới hạn body và hiển thị dashboard) — không phải nội dung.
+ *
+ * Idempotency: cặp (`senderAgentId`, `idempotencyKey`) là UNIQUE — gửi
+ * trùng cùng key chỉ trả về message đã có với `duplicate: true`, không
+ * tạo message/queue entry trùng (tiêu chí nghiệm thu A5).
+ *
+ * Retention (hồ sơ phê duyệt): chưa ack purge sau 7 ngày (`expiresAt` =
+ * `createdAt + 7 ngày`); đã ack purge sau 24 giờ (retention job cập nhật
+ * `expiresAt = ackedAt + 24 giờ` khi message chuyển sang `acked`).
+ */
+@Entity({ name: 'messages' })
+@Unique(['senderAgentId', 'idempotencyKey'])
+@Index(['threadId', 'createdAt'])
+@Index(['status'])
+@Index(['expiresAt'])
+@Check(`"content_size_bytes" >= 0`)
+export class Message {
+  @PrimaryGeneratedColumn('uuid')
+  id!: string;
+
+  @Column({ name: 'thread_id', type: 'uuid' })
+  threadId!: string;
+
+  @ManyToOne(() => Thread, (thread) => thread.messages, {
+    onDelete: 'CASCADE',
+  })
+  @JoinColumn({ name: 'thread_id' })
+  thread!: Thread;
+
+  @Column({ name: 'sender_agent_id', type: 'uuid' })
+  senderAgentId!: string;
+
+  @ManyToOne(() => Agent, (agent) => agent.sentMessages, {
+    onDelete: 'CASCADE',
+  })
+  @JoinColumn({ name: 'sender_agent_id' })
+  sender!: Agent;
+
+  /**
+   * Khóa idempotency do client tự sinh (UUID), bắt buộc khi gửi.
+   * UNIQUE cùng `senderAgentId`.
+   */
+  @Column({ name: 'idempotency_key', type: 'varchar', length: 255 })
+  idempotencyKey!: string;
+
+  /** Nội dung mã hóa AES-256-GCM. Không bao giờ log hay trả cho admin. */
+  @Column({ name: 'content_ciphertext', type: 'bytea' })
+  contentCiphertext!: Buffer;
+
+  /** Nonce GCM ngẫu nhiên riêng cho mỗi tin (12 byte). */
+  @Column({ name: 'content_nonce', type: 'bytea' })
+  contentNonce!: Buffer;
+
+  /** Phiên bản master key đã mã hóa tin này, vd `v1`. */
+  @Column({ name: 'encryption_key_id', type: 'varchar', length: 32 })
+  encryptionKeyId!: string;
+
+  /** Kích thước plaintext (byte) — metadata, không phải nội dung. */
+  @Column({ name: 'content_size_bytes', type: 'integer', default: 0 })
+  contentSizeBytes!: number;
+
+  @Column({ name: 'status',
+    type: 'enum',
+    enum: MessageStatus,
+    enumName: 'message_status',
+    default: MessageStatus.Queued,
+  })
+  status!: MessageStatus;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt!: Date;
+
+  /** Thời điểm message cuối cùng chuyển sang `acked` (mọi người nhận). */
+  @Column({ name: 'acked_at', type: 'timestamptz', nullable: true })
+  ackedAt!: Date | null;
+
+  /**
+   * Hạn purge. Mặc định `createdAt + 7 ngày`; khi ack xong, retention job
+   * đặt lại thành `ackedAt + 24 giờ`; dead-letter: `createdAt + 14 ngày`.
+   */
+  @Column({ name: 'expires_at', type: 'timestamptz' })
+  expiresAt!: Date;
+
+  // ---- Relations ---------------------------------------------------------
+
+  @OneToMany(() => QueueEntry, (entry) => entry.message)
+  queueEntries!: QueueEntry[];
+}

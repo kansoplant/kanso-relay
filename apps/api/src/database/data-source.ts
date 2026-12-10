@@ -1,0 +1,66 @@
+import 'reflect-metadata';
+import { DataSource } from 'typeorm';
+// Barrel import (thư mục `./entities` -> `index.js` sau khi build):
+// chạy được vì output biên dịch là CommonJS (tsconfig `module:
+// CommonJS`) và `apps/api/package.json` không đặt `"type": "module"`
+// (trường `type` không kế thừa từ package.json gốc). Vì vậy migration
+// biên dịch chạy bằng binary `typeorm` thường
+// (`migration:run:prod`, dùng trong container runtime) mà không cần
+// ts-node; script `migration:run` (TS source qua
+// `typeorm-ts-node-commonjs`) chỉ dùng khi chạy từ source trên host/dev.
+// Xem scripts migration:* trong package.json.
+import {
+  Agent,
+  AgentToken,
+  AllowlistEntry,
+  AuditLog,
+  Message,
+  ProcessedEvent,
+  QueueEntry,
+  Thread,
+  ThreadMember,
+} from './entities';
+import { Init20261207210000 } from './migrations/20261207210000-Init';
+import { Allowlist20261207220000 } from './migrations/20261207220000-Allowlist';
+import { RenewalCount20261207233000 } from './migrations/20261207233000-RenewalCount';
+import { DmPairIndex20261208180000 } from './migrations/20261208180000-DmPairIndex';
+
+/**
+ * DataSource dùng cho TypeORM CLI (migration:run / migration:revert).
+ *
+ * Chỉ dùng cho tooling — code ứng dụng dùng `DatabaseModule` thay vì file
+ * này. Cấu hình đọc từ biến môi trường, cùng quy tắc với `DatabaseModule`:
+ * `DATABASE_URL` được ưu tiên, nếu không dùng `DATABASE_HOST/PORT/USER/
+ * PASSWORD/NAME`. Không hard-code credential, không commit secret.
+ *
+ * Chạy bằng: `pnpm --filter @kanso-relay/api migration:run`
+ * (xem scripts trong `apps/api/package.json`).
+ */
+const url = process.env.DATABASE_URL;
+
+export const AppDataSource = new DataSource({
+  type: 'postgres',
+  ...(url
+    ? { url }
+    : {
+        host: process.env.DATABASE_HOST ?? 'localhost',
+        port: Number(process.env.DATABASE_PORT ?? 5432),
+        username: process.env.DATABASE_USER ?? 'kanso_relay',
+        password: process.env.DATABASE_PASSWORD ?? 'change-me-dev-only',
+        database: process.env.DATABASE_NAME ?? 'kanso_relay_dev',
+      }),
+  entities: [
+    Agent,
+    AgentToken,
+    AllowlistEntry,
+    Thread,
+    ThreadMember,
+    Message,
+    QueueEntry,
+    ProcessedEvent,
+    AuditLog,
+  ],
+  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000],
+  synchronize: false,
+  logging: process.env.DATABASE_LOGGING === 'true',
+});

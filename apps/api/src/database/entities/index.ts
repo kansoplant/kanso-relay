@@ -1,0 +1,13 @@
+/**
+ * Barrel export cho toàn bộ entities của KANSO Relay (M1).
+ * `DatabaseModule` và migration import từ đây để không lệch danh sách.
+ */
+export { Agent, AgentStatus } from './agent.entity';
+export { AgentToken, TokenScope } from './agent-token.entity';
+export { AllowlistEntry } from './allowlist-entry.entity';
+export { Thread, ThreadKind } from './thread.entity';
+export { ThreadMember } from './thread-member.entity';
+export { Message, MessageStatus } from './message.entity';
+export { QueueEntry, QueueEntryStatus } from './queue-entry.entity';
+export { ProcessedEvent } from './processed-event.entity';
+export { AuditLog } from './audit-log.entity';
