@@ -1,0 +1,383 @@
+[03:37:49] M5 recovery verification run — 2026-12-08T03:37:49+00:00 — db kanso_relay_recov5, port 3101
+[03:37:49] setup: building the API (dist must be current before any step uses it)
+
+> @kanso-relay/api@0.1.0 build /home/hatch/workspace/projects/kanso-relay/apps/api
+> nest build
+
+[03:37:56] setup: build outputs present (dist/main.js, dist/auth/token.util.js)
+[03:37:56] setup: dropping/creating scratch database kanso_relay_recov5
+[03:37:56] setup: running migrations (Init + Allowlist + RenewalCount)
+
+> @kanso-relay/api@0.1.0 migration:run /home/hatch/workspace/projects/kanso-relay/apps/api
+> typeorm-ts-node-commonjs -d src/database/data-source.ts migration:run
+
+query: SELECT version()
+query: SELECT * FROM current_schema()
+query: CREATE EXTENSION IF NOT EXISTS "uuid-ossp"
+query: SELECT * FROM "information_schema"."tables" WHERE "table_schema" = 'public' AND "table_name" = 'migrations'
+query: CREATE TABLE "migrations" ("id" SERIAL NOT NULL, "timestamp" bigint NOT NULL, "name" character varying NOT NULL, CONSTRAINT "PK_8c82d7f526340ab734260ea46be" PRIMARY KEY ("id"))
+query: SELECT * FROM "migrations" "migrations" ORDER BY "id" DESC
+0 migrations are already loaded in the database.
+3 migrations were found in the source code.
+3 migrations are new migrations must be executed.
+query: START TRANSACTION
+query: CREATE EXTENSION IF NOT EXISTS "pgcrypto"
+query: CREATE TYPE "agent_status" AS ENUM ('active', 'suspended')
+query: CREATE TYPE "token_scope" AS ENUM ('messaging', 'admin')
+query: CREATE TYPE "thread_kind" AS ENUM ('dm', 'group')
+query: CREATE TYPE "message_status" AS ENUM ('queued', 'delivered', 'acked', 'expired', 'dead_letter')
+query: CREATE TYPE "queue_entry_status" AS ENUM ('pending', 'claimed', 'acked', 'dead_letter')
+query: CREATE TABLE "agents" (
+      "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+      "handle" character varying(64) NOT NULL,
+      "display_name" character varying(128),
+      "status" "agent_status" NOT NULL DEFAULT 'active',
+      "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      CONSTRAINT "PK_agents" PRIMARY KEY ("id"),
+      CONSTRAINT "UQ_agents_handle" UNIQUE ("handle")
+    )
+query: CREATE INDEX "IDX_agents_status" ON "agents" ("status")
+query: CREATE TABLE "agent_tokens" (
+      "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+      "agent_id" uuid NOT NULL,
+      "token_hash" character(64) NOT NULL,
+      "token_prefix" character varying(12) NOT NULL,
+      "scope" "token_scope" NOT NULL DEFAULT 'messaging',
+      "revoked_at" TIMESTAMPTZ,
+      "rotated_at" TIMESTAMPTZ,
+      "expires_at" TIMESTAMPTZ,
+      "last_used_at" TIMESTAMPTZ,
+      "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      CONSTRAINT "PK_agent_tokens" PRIMARY KEY ("id"),
+      CONSTRAINT "UQ_agent_tokens_token_hash" UNIQUE ("token_hash"),
+      CONSTRAINT "FK_agent_tokens_agent" FOREIGN KEY ("agent_id")
+        REFERENCES "agents" ("id") ON DELETE CASCADE
+    )
+query: CREATE INDEX "IDX_agent_tokens_agent_id" ON "agent_tokens" ("agent_id")
+query: CREATE INDEX "IDX_agent_tokens_expires_at" ON "agent_tokens" ("expires_at")
+query: CREATE TABLE "threads" (
+      "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+      "kind" "thread_kind" NOT NULL DEFAULT 'dm',
+      "created_by_agent_id" uuid,
+      "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      CONSTRAINT "PK_threads" PRIMARY KEY ("id"),
+      CONSTRAINT "FK_threads_created_by" FOREIGN KEY ("created_by_agent_id")
+        REFERENCES "agents" ("id") ON DELETE SET NULL
+    )
+query: CREATE TABLE "thread_members" (
+      "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+      "thread_id" uuid NOT NULL,
+      "agent_id" uuid NOT NULL,
+      "joined_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      CONSTRAINT "PK_thread_members" PRIMARY KEY ("id"),
+      CONSTRAINT "UQ_thread_members_thread_agent" UNIQUE ("thread_id", "agent_id"),
+      CONSTRAINT "FK_thread_members_thread" FOREIGN KEY ("thread_id")
+        REFERENCES "threads" ("id") ON DELETE CASCADE,
+      CONSTRAINT "FK_thread_members_agent" FOREIGN KEY ("agent_id")
+        REFERENCES "agents" ("id") ON DELETE CASCADE
+    )
+query: CREATE INDEX "IDX_thread_members_agent_id" ON "thread_members" ("agent_id")
+query: CREATE TABLE "messages" (
+      "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+      "thread_id" uuid NOT NULL,
+      "sender_agent_id" uuid NOT NULL,
+      "idempotency_key" character varying(255) NOT NULL,
+      "content_ciphertext" bytea NOT NULL,
+      "content_nonce" bytea NOT NULL,
+      "encryption_key_id" character varying(32) NOT NULL,
+      "content_size_bytes" integer NOT NULL DEFAULT 0,
+      "status" "message_status" NOT NULL DEFAULT 'queued',
+      "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      "acked_at" TIMESTAMPTZ,
+      "expires_at" TIMESTAMPTZ NOT NULL,
+      CONSTRAINT "PK_messages" PRIMARY KEY ("id"),
+      CONSTRAINT "UQ_messages_sender_idempotency" UNIQUE ("sender_agent_id", "idempotency_key"),
+      CONSTRAINT "CHK_messages_content_size" CHECK ("content_size_bytes" >= 0),
+      CONSTRAINT "FK_messages_thread" FOREIGN KEY ("thread_id")
+        REFERENCES "threads" ("id") ON DELETE CASCADE,
+      CONSTRAINT "FK_messages_sender" FOREIGN KEY ("sender_agent_id")
+        REFERENCES "agents" ("id") ON DELETE CASCADE
+    )
+query: CREATE INDEX "IDX_messages_thread_created" ON "messages" ("thread_id", "created_at")
+query: CREATE INDEX "IDX_messages_status" ON "messages" ("status")
+query: CREATE INDEX "IDX_messages_expires_at" ON "messages" ("expires_at")
+query: CREATE TABLE "queue_entries" (
+      "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+      "message_id" uuid NOT NULL,
+      "recipient_agent_id" uuid NOT NULL,
+      "status" "queue_entry_status" NOT NULL DEFAULT 'pending',
+      "batch_id" uuid,
+      "claimed_by" uuid,
+      "claimed_at" TIMESTAMPTZ,
+      "leased_until" TIMESTAMPTZ,
+      "attempt_count" integer NOT NULL DEFAULT 0,
+      "next_retry_at" TIMESTAMPTZ,
+      "acked_at" TIMESTAMPTZ,
+      "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      "updated_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      CONSTRAINT "PK_queue_entries" PRIMARY KEY ("id"),
+      CONSTRAINT "UQ_queue_entries_message_recipient" UNIQUE ("message_id", "recipient_agent_id"),
+      CONSTRAINT "CHK_queue_entries_attempts" CHECK ("attempt_count" >= 0),
+      CONSTRAINT "FK_queue_entries_message" FOREIGN KEY ("message_id")
+        REFERENCES "messages" ("id") ON DELETE CASCADE,
+      CONSTRAINT "FK_queue_entries_recipient" FOREIGN KEY ("recipient_agent_id")
+        REFERENCES "agents" ("id") ON DELETE CASCADE
+    )
+query: CREATE INDEX "IDX_queue_recipient_status_retry" ON "queue_entries" ("recipient_agent_id", "status", "next_retry_at")
+query: CREATE INDEX "IDX_queue_leased_until" ON "queue_entries" ("leased_until")
+query: CREATE INDEX "IDX_queue_batch_id" ON "queue_entries" ("batch_id")
+query: CREATE TABLE "processed_events" (
+      "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+      "event_id" character varying(255) NOT NULL,
+      "message_id" uuid,
+      "handler" character varying(128) NOT NULL,
+      "processed_at" TIMESTAMPTZ NOT NULL,
+      "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      CONSTRAINT "PK_processed_events" PRIMARY KEY ("id"),
+      CONSTRAINT "UQ_processed_events_event_id" UNIQUE ("event_id"),
+      CONSTRAINT "UQ_processed_events_message_handler" UNIQUE ("message_id", "handler"),
+      CONSTRAINT "FK_processed_events_message" FOREIGN KEY ("message_id")
+        REFERENCES "messages" ("id") ON DELETE CASCADE
+    )
+query: CREATE INDEX "IDX_processed_events_processed_at" ON "processed_events" ("processed_at")
+query: CREATE TABLE "audit_logs" (
+      "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+      "actor" character varying(64) NOT NULL,
+      "actor_agent_id" uuid,
+      "action" character varying(128) NOT NULL,
+      "target_type" character varying(64),
+      "target_id" character varying(255),
+      "metadata" jsonb,
+      "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      CONSTRAINT "PK_audit_logs" PRIMARY KEY ("id"),
+      CONSTRAINT "FK_audit_logs_actor_agent" FOREIGN KEY ("actor_agent_id")
+        REFERENCES "agents" ("id") ON DELETE SET NULL
+    )
+query: CREATE INDEX "IDX_audit_actor_created" ON "audit_logs" ("actor", "created_at")
+query: CREATE INDEX "IDX_audit_action_created" ON "audit_logs" ("action", "created_at")
+query: CREATE INDEX "IDX_audit_target" ON "audit_logs" ("target_type", "target_id")
+query: INSERT INTO "migrations"("timestamp", "name") VALUES ($1, $2) -- PARAMETERS: [261207210000,"Init20261207210000"]
+Migration Init20261207210000 has been executed successfully.
+query: CREATE TABLE "allowlist_entries" (
+      "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+      "sender_agent_id" uuid NOT NULL,
+      "recipient_agent_id" uuid NOT NULL,
+      "created_by_agent_id" uuid,
+      "created_at" TIMESTAMPTZ NOT NULL DEFAULT now(),
+      CONSTRAINT "PK_allowlist_entries" PRIMARY KEY ("id"),
+      CONSTRAINT "UQ_allowlist_entries_sender_recipient" UNIQUE ("sender_agent_id", "recipient_agent_id"),
+      CONSTRAINT "FK_allowlist_entries_sender" FOREIGN KEY ("sender_agent_id")
+        REFERENCES "agents" ("id") ON DELETE CASCADE,
+      CONSTRAINT "FK_allowlist_entries_recipient" FOREIGN KEY ("recipient_agent_id")
+        REFERENCES "agents" ("id") ON DELETE CASCADE
+    )
+query: CREATE INDEX "IDX_allowlist_entries_sender" ON "allowlist_entries" ("sender_agent_id")
+query: CREATE INDEX "IDX_allowlist_entries_recipient" ON "allowlist_entries" ("recipient_agent_id")
+query: INSERT INTO "migrations"("timestamp", "name") VALUES ($1, $2) -- PARAMETERS: [261207220000,"Allowlist20261207220000"]
+Migration Allowlist20261207220000 has been executed successfully.
+query: ALTER TABLE "queue_entries" ADD COLUMN "renewal_count" integer NOT NULL DEFAULT 0
+query: ALTER TABLE "queue_entries" ADD CONSTRAINT "CHK_queue_entries_renewal_count" CHECK ("renewal_count" >= 0)
+query: INSERT INTO "migrations"("timestamp", "name") VALUES ($1, $2) -- PARAMETERS: [261207233000,"RenewalCount20261207233000"]
+Migration RenewalCount20261207233000 has been executed successfully.
+query: COMMIT
+[03:38:00] migrations applied
+[03:38:00] setup: seeding test agents muse-hanah (admin) + muse-peter
+[03:38:00] setup: agents seeded (ids not printed; tokens in /home/hatch/.cache/kanso-relay-m5/token, mode 600)
+[03:38:00] starting API on port 3101 (db kanso_relay_recov5)...
+[03:38:01] API healthy: {"status":"ok","version":"0.1.0","uptimeSeconds":1,"database":"ok","queueDepth":0,"deadLetterCount":0,"timestamp":"2026-12-08T03:38:01.928Z"}
+[03:38:02] setup: DM thread created (id recorded in run state, not printed)
+[03:38:02] PASS: setup: health reports queueDepth 0
+[03:38:02] === S1: native wake (hatch) ===
+[03:38:02] S1-investigation: HATCH_HOOK_RUNTIME is <unset> in this shell
+[03:38:02] S1-investigation: hatch binary:  ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, BuildID[sha1]=91b4295beb2e85eceae5f1283386039097f23fe3, stripped
+[03:38:02] S1-investigation: hatch --help says: Hatch daemon service binary  Usage: hatch  Options:
+[03:38:02] PASS: S1a: hook refuses WAKE_COMMAND=hatch with no runtime wake function (exit 2)
+[03:38:02] S1a-VERDICT: FAIL — no real Hatch runtime wake is callable from hook.sh on this machine (daemon binary only, no wake subcommand, HATCH_HOOK_RUNTIME unset, no runtime file on disk). See recovery-verification.md §4.
+[03:38:02] S1b: simulated-runtime wake end-to-end (hook hatch path + sim worker via MCP inbox + ack)
+[sim-runtime] observation {"kanso_relay_batch":"d24ffa8e-994c-4769-ba5e-435cfca755e2","count":1}
+[03:38:02] S1b: sent_ms=1796701082100 wake_start_ms=1796701082354 ack_ms=1796701082530 (full chain in /home/hatch/.cache/kanso-relay-m5/sim-worker-s1.log)
+[03:38:02] PASS: S1b: simulated wake acked the message (1 acked)
+[03:38:02] PASS: S1b: queue empty after simulated wake
+[03:38:02] S1b: send→ack latency = 430 ms (simulated worker, uncongested)
+[03:38:02] === S2: p95 latency (recovery context) ===
+[03:38:03] S2: burst10 — sent 10 messages, draining with hook --loop + sim worker (200 ms work)
+[sim-runtime] observation {"kanso_relay_batch":"8ee35f2a-1672-4f80-b616-e067a9afc724","count":10}
+[sim-runtime] silent: kanso-relay queue empty
+Terminated
+S2 burst10: batches=1 acked_ids=10 sent=10 missing=0
+S2 burst10: per-message send->ack ms sorted: [716, 749, 781, 811, 842, 893, 994, 1046, 1098, 1162]
+S2 burst10: n=10 p50=893 ms p95=1098 ms max=1162 ms
+[03:38:07] PASS: S2: burst10 fully acked (processed_events == 10)
+[03:38:07] === S3: VM-replacement simulation (bootstrap restore) ===
+[03:38:07] S3: seeded 3 pending messages; pending=3
+[03:38:07] PASS: S3: 3 pending before environment loss
+[03:38:07] S3: stopping the API, then PostgreSQL (simulated host loss)
+Ver Cluster Port Status Owner    Data directory              Log file
+16  main    5432 down   postgres /var/lib/postgresql/16/main /var/log/postgresql/postgresql-16-main.log
+[03:38:08] S3: removing node_modules (simulated environment loss)
+[03:38:12] S3: pnpm on PATH now? /usr/bin/pnpm
+[03:38:12] S3: restoring with one command: scripts/bootstrap-dev.sh
+[bootstrap] KANSO Relay dev bootstrap — root: /home/hatch/workspace/projects/kanso-relay
+[bootstrap] OK: node v24.22.1
+[bootstrap] WARN: node v24.22.1 is not the documented 22 LTS (engines allow >= 20); continuing
+[bootstrap] pnpm not found — installing pnpm@9.15.4
+[bootstrap] installed pnpm via npm -g
+[bootstrap] OK: pnpm 9.15.4
+[bootstrap] cluster 16/main is down — starting it
+[bootstrap] OK: PostgreSQL 16 cluster 'main' is online (localhost:5432)
+[bootstrap] role kanso_relay exists — resetting its password to the dev default and ensuring CREATEDB (fixes password drift)
+[bootstrap] OK: role kanso_relay (password reset to dev default, CREATEDB)
+[bootstrap] database kanso_relay_dev already exists — leaving its data untouched
+[bootstrap] database kanso_relay_test already exists — leaving its data untouched
+[bootstrap] OK: login as kanso_relay to kanso_relay_dev over TCP works
+[bootstrap] installing dependencies (pnpm install --frozen-lockfile)
+Scope: all 4 workspace projects
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +861
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 861, reused 331, downloaded 0, added 0
+Progress: resolved 861, reused 860, downloaded 0, added 207
+Progress: resolved 861, reused 860, downloaded 0, added 781
+Progress: resolved 861, reused 860, downloaded 0, added 861, done
+
+devDependencies:
++ @eslint/js 9.39.5
++ eslint 9.39.5
++ globals 16.5.0
++ typescript 5.9.3
++ typescript-eslint 8.74.0
+
+Done in 4.6s
+[bootstrap] OK: dependencies installed
+---
+[bootstrap] OK: dev environment ready
+  node:      v24.22.1
+  pnpm:      9.15.4
+  postgres:  16 main port 5432 online
+  databases: kanso_relay_dev, kanso_relay_test (owner kanso_relay)
+Next: pnpm test   (unit)   |   pnpm test:e2e   (needs DATABASE_URL, see docs/deployment/bootstrap.md)
+[03:38:23] S3: pnpm reinstalled by bootstrap (safety trap cancelled)
+[03:38:23] S3: bootstrap exit=0
+[03:38:23] PASS: S3: bootstrap restores the environment (exit 0)
+[03:38:24] PASS: S3: pnpm 9.15.4 back on PATH
+[03:38:24] PASS: S3: node_modules restored
+[03:38:24] PASS: S3: PostgreSQL online again
+[03:38:24] S3: restarting the API against the restored environment
+[03:38:24] starting API on port 3101 (db kanso_relay_recov5)...
+[03:38:25] API healthy: {"status":"ok","version":"0.1.0","uptimeSeconds":1,"database":"ok","queueDepth":3,"deadLetterCount":0,"timestamp":"2026-12-08T03:38:25.587Z"}
+[03:38:25] S3: pending after restore = 3 (before: 3)
+[03:38:25] PASS: S3: queue intact after environment loss (pending 3 == 3)
+[sim-runtime] observation {"kanso_relay_batch":"6530dca0-1689-4608-98b4-cb0bdaf1b2a7","count":3}
+[03:38:25] S3: redelivered+acked=3
+[03:38:25] PASS: S3: all 3 survivors redelivered and acked
+[03:38:26] PASS: S3: redelivered ids are exactly the 3 seeded ids (0 lost, 0 extra)
+[03:38:26] PASS: S3: queue empty after redelivery
+[03:38:26] S3-NOTE: what this does NOT verify — a REAL new VM (different host/disk/IP/TLS/secret store, data restored from backup only). That still needs a fresh-host run; see recovery-verification.md §5.
+[03:38:26] === S4: backup and restore ===
+[03:38:26] S4: claimed batch d415a827-c220-43ad-b87d-d5739f2f5a72 count=4 (left unacked for the dump)
+[03:38:26] S4: row counts before backup: agents=2 agent_tokens=2 threads=1 thread_members=2 messages=18 queue_entries=18 processed_events=14 audit_logs=19 
+[03:38:26] S4: pg_dump kanso_relay_recov5 -> /home/hatch/.cache/kanso-relay-m5/backup-recov5.sql
+[03:38:26] S4: pg_dump exit 0, size 41604 bytes
+[03:38:26] PASS: S4: backup contains no token plaintext (hashes only)
+ set_config 
+------------
+ 
+(1 row)
+
+ setval 
+--------
+      3
+(1 row)
+
+[03:38:27] S4: restore into kanso_relay_recov5_restore exit 0
+[03:38:27] S4: row counts after restore:  agents=2 agent_tokens=2 threads=1 thread_members=2 messages=18 queue_entries=18 processed_events=14 audit_logs=19 
+[03:38:27] PASS: S4: row counts readable on both databases (no empty counts)
+[03:38:27] PASS: S4: row counts identical before/after restore
+[03:38:28] S4: checksums before: agents:5bc38d223edba7448a0ddfc949e78a67 threads:a08ccbc6379f29653048080af399c19d messages:6fd571f99a6de016006fc0ebf18cef0c queue_entries:30f0d760849646fb884eaf287678e39a processed_events:d4dd177d1d011548d673a8da54d8f952 
+[03:38:28] S4: checksums after:  agents:5bc38d223edba7448a0ddfc949e78a67 threads:a08ccbc6379f29653048080af399c19d messages:6fd571f99a6de016006fc0ebf18cef0c queue_entries:30f0d760849646fb884eaf287678e39a processed_events:d4dd177d1d011548d673a8da54d8f952 
+[03:38:28] PASS: S4: per-table checksums identical after restore
+[03:38:28] PASS: S4: claimed batch survives restore (status=claimed count preserved)
+[03:38:28] S4-retention: MESSAGE_TTL_UNACKED_DAYS / ACKED_HOURS in code:
+12:export const MESSAGE_TTL_UNACKED_DAYS = 7;
+14:export const MESSAGE_TTL_ACKED_HOURS = 24;
+20:export const BACKUP_RETENTION_DAYS = 7;
+59:export const RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
+[03:38:28] PARTIAL: S4-retention: NO implemented backup rotation — the 7-day backup retention is a documented policy only (docs/recovery/backup-restore.md §2); message TTL purge (7 d unacked / 24 h acked) IS code-enforced by RetentionService
+{"batchId":"d415a827-c220-43ad-b87d-d5739f2f5a72","acked":["cb60379b-6255-405b-b22c-bb9358718fae","508f865d-2868-45ec-8ac3-d0248561758a","0f1e54dc-732d-416d-8b97-5c15faeaf116","427bd34a-f785-46e2-8c0f-1baec1f27fd0"],"missing":[]}[03:38:28] PASS: S4-cleanup: claimed batch acked, queue empty
+[03:38:28] === S6: PostgreSQL restart mid-processing ===
+[03:38:28] S6: claimed batch 75600367-bb05-4206-8ceb-a63ea0ec65bd (all 3); now restarting PostgreSQL with 3 claimed, 0 pending
+[03:38:28] PASS: S6: 3 claimed before restart
+Ver Cluster Port Status Owner    Data directory              Log file
+16  main    5432 online postgres /var/lib/postgresql/16/main /var/log/postgresql/postgresql-16-main.log
+[03:38:31] starting API on port 3101 (db kanso_relay_recov5)...
+[03:38:33] API healthy: {"status":"ok","version":"0.1.0","uptimeSeconds":1,"database":"ok","queueDepth":3,"deadLetterCount":0,"timestamp":"2026-12-08T03:38:33.206Z"}
+[03:38:33] S6: after restart — pending=0 claimed=3
+[03:38:33] PASS: S6: claimed batch intact after PostgreSQL restart (3 claimed)
+[03:38:33] PASS: S6: same batch id survives the restart
+{"batchId":"75600367-bb05-4206-8ceb-a63ea0ec65bd","acked":["200e7a68-f3d5-4eab-afc4-3b29d3da6a40","5afe1816-f167-42d5-8b79-4c690be243a7","4ee95676-a565-4a3a-83a0-0a7d68ea1f9c"],"missing":[]}[03:38:33] PASS: S6: batch acked after restart, queue empty
+[03:38:33] S6: processed_events total now 21 (3 new from this scenario expected on top of earlier runs)
+[03:38:33] === S7a: kill hook mid-poll ===
+[sim-runtime] observation {"kanso_relay_batch":"6e40d99b-621c-4ce6-b7ab-e1d8d931acef","count":1}
+[03:38:33] S7a: wake in flight for batch 6e40d99b-621c-4ce6-b7ab-e1d8d931acef — kill -9 the hook loop (pid 87569)
+[03:38:34] S7a: hook loop dead
+[03:38:42] S7a: sim-worker log after kill: {"batch_id":"6e40d99b-621c-4ce6-b7ab-e1d8d931acef","count":1,"message_ids":["79dffcc5-d645-47b1-9660-0312034cd986"],"wake_start_ms":1796701113819,"inbox_read_ms":1796701113878,"ack_ms":1796701121953,"inbox_found":1,"acked":1,"status":"ok"}
+[03:38:42] S7a: orphaned worker acked 1 of 1 in its batch
+[03:38:42] PASS: S7a: orphaned worker acked its whole batch (acked == count >= 1)
+[sim-runtime] silent: kanso-relay queue empty
+[03:38:42] PASS: S7a: no duplicate wake after hook kill (acked total unchanged)
+[03:38:42] PASS: S7a: queue empty after recovery
+[03:38:42] === S7b: kill outbox mid-drain ===
+[outbox] relay unreachable, spooled message (idempotencyKey=6bae4a8b-b894-456a-b664-ebee0c2ebe70)
+{"status":"spooled","idempotencyKey":"6bae4a8b-b894-456a-b664-ebee0c2ebe70"}
+[outbox] relay unreachable, spooled message (idempotencyKey=3b67d69b-a615-4dba-bb9c-542950ca1148)
+{"status":"spooled","idempotencyKey":"3b67d69b-a615-4dba-bb9c-542950ca1148"}
+[outbox] relay unreachable, spooled message (idempotencyKey=2b050f3d-69e6-4bfb-868b-00e3dbb4a55e)
+{"status":"spooled","idempotencyKey":"2b050f3d-69e6-4bfb-868b-00e3dbb4a55e"}
+[03:38:44] S7b: spooled: {"pending":3,"processing":0,"file":"/home/hatch/.cache/kanso-relay-m5/outbox-s7b/outbox.jsonl"}
+[03:38:48] S7b: killing drain mid-flight (pid 87793); outbox status before kill: {"pending":0,"processing":2,"file":"/home/hatch/.cache/kanso-relay-m5/outbox-s7b/outbox.jsonl"}
+[03:38:49] S7b: .processing after kill: 2 lines; spool: 0 lines
+[03:38:49] PASS: S7b: unsent entries survive the kill in .processing/spool
+[03:38:49] S7b: re-running drain to recover
+{"status":"drained","sent":2,"pending":0}
+[03:38:55] S7b: drain rc=0; messages before=22 after=25 (expect +3)
+[03:38:55] PASS: S7b: recovery drain delivers all 3 spooled entries exactly once (+3 messages)
+[03:38:55] PASS: S7b: outbox fully drained (0 pending, 0 processing)
+[sim-runtime] observation {"kanso_relay_batch":"9427988b-b0a4-476d-82dc-6866ec56094b","count":3}
+[03:38:55] PASS: S7b-cleanup: outbox messages acked
+[03:38:55] === S5: kill -9 API mid-claim, real 300 s lease expiry (A7) ===
+[03:38:55] S5: claimed batch f20ed5ff-9a99-41ca-9ff7-eb793a680330 (2 entries, unacked); killing API with kill -9
+[03:38:56] API dead after kill -9 (port 3101 closed)
+[03:38:56] PASS: S5: API dead after kill -9
+[03:38:56] starting API on port 3101 (db kanso_relay_recov5)...
+[03:38:58] API healthy: {"status":"ok","version":"0.1.0","uptimeSeconds":1,"database":"ok","queueDepth":2,"deadLetterCount":0,"timestamp":"2026-12-08T03:38:58.334Z"}
+[03:38:58] S5: after restart — claimed=2 pending=0
+[03:38:58] PASS: S5: claimed batch survives API kill/restart (2 claimed, same batch)
+[03:38:58] S5: lease expires at 2026-12-08 10:43:55.657+07 — waiting real wall-clock 300 s for expiry
+[03:44:03] S5: wait done at 2026-12-08T03:44:03+00:00
+[sim-runtime] silent: kanso-relay claim empty (raced or no pending)
+[sim-runtime] silent: kanso-relay claim empty (raced or no pending)
+[sim-runtime] observation {"kanso_relay_batch":"83b13023-178f-470a-a7d6-3bb9e2d3e55d","count":2}
+[03:44:14] S5: hook polls done; sim-worker log: {"batch_id":"83b13023-178f-470a-a7d6-3bb9e2d3e55d","count":2,"message_ids":["0dfbbaea-5cd0-41c7-a899-9d931fcaa89a","19353ed4-00a1-4488-9deb-ce42ce6bb9df"],"wake_start_ms":1796701454230,"inbox_read_ms":1796701454295,"ack_ms":1796701454364,"inbox_found":2,"acked":2,"status":"ok"}
+[03:44:14] S5: re-delivered+acked ids: 0dfbbaea-5cd0-41c7-a899-9d931fcaa89a 19353ed4-00a1-4488-9deb-ce42ce6bb9df
+[03:44:14] PASS: S5: expired batch requeued and redelivered (same 2 message ids)
+[03:44:14] S5: max attempt_count for the 2 messages: 2 (expect 2: first claim + retry)
+[03:44:14] S5: processed_events before=25 after=27 (expect +2: exactly one effect per message)
+[03:44:14] PASS: S5: exactly one effect per message (processed_events +2, no duplicate effect)
+[03:44:14] PASS: S5: queue empty at end
+[03:44:14] === S2b: p95 latency after API restart (recovery context) ===
+[03:44:15] starting API on port 3101 (db kanso_relay_recov5)...
+[03:44:20] API healthy: {"status":"ok","version":"0.1.0","uptimeSeconds":5,"database":"ok","queueDepth":0,"deadLetterCount":0,"timestamp":"2026-12-08T03:44:20.727Z"}
+[03:44:21] S2: postrestart10 — sent 10 messages, draining with hook --loop + sim worker (200 ms work)
+[sim-runtime] observation {"kanso_relay_batch":"dba110a1-1fbf-496c-9d0a-cbe22d5654dc","count":10}
+[sim-runtime] silent: kanso-relay queue empty
+Terminated
+S2 postrestart10: batches=1 acked_ids=10 sent=10 missing=0
+S2 postrestart10: per-message send->ack ms sorted: [621, 657, 687, 719, 751, 782, 813, 845, 879, 962]
+S2 postrestart10: n=10 p50=782 ms p95=879 ms max=962 ms
+[03:44:25] === SUMMARY ===
+[03:44:25] PASS=36 FAIL=1 PARTIAL=1
+[03:44:25] scratch databases left in place for inspection: kanso_relay_recov5, kanso_relay_recov5_restore (drop with: sudo -u postgres psql -c 'DROP DATABASE kanso_relay_recov5')
+[03:44:25] RESULT: FAIL=1 PARTIAL=1 (see FAIL/PARTIAL lines above)
