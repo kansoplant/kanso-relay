@@ -1,0 +1,1 @@
+{"compilerOptions":{"composite":true,"esModuleInterop":true,"module":"ESNext","moduleResolution":"bundler","skipLibCheck":true,"strict":true,"target":"ES2022"},"include":["vite.config.ts","vitest.config.ts"]}

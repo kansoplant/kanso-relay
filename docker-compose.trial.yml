@@ -1,0 +1,89 @@
+# KANSO Relay — Windows trial stack (2026-12-08).
+# COMPLETELY separate from docker-compose.yml (dev). Trial only; NOT
+# production. The first `up` runs on the Owner's Windows machine
+# (WSL2 + Docker Desktop + Cloudflare Tunnel), per
+# docs/deployment/production.md §2 "Trial host (Windows, 2026-12-08)".
+# Usage (on the trial host, from the repo root):
+#   cp .env.trial.example .env.trial   # fill in real secrets
+#   docker compose --env-file .env.trial -f docker-compose.trial.yml up -d --build
+# The --env-file flag matters: Compose interpolation (${...} below)
+# reads the shell environment / the --env-file, NOT the services'
+# env_file. Without it, DATABASE_PASSWORD / CORS_ORIGINS /
+# RELAY_PUBLIC_URL resolve empty and `config` warns.
+# Host ports: ONLY the web service publishes a host port, on
+# loopback, via ${WEB_HOST_PORT:-18700} (default 18700 — host ports
+# 3000 and 8080 on the Owner's Windows machine are reserved for
+# other apps, even when those apps are not running; see
+# docs/deployment/windows-trial.md §2.1). The api service publishes
+# NO host port (internal :3000 on the Compose network only, reached
+# via the web nginx proxy); postgres publishes NO host port
+# (internal :5432 only). Nothing is exposed to the LAN/internet:
+# outside access is through the Cloudflare Tunnel only, which
+# points at http://localhost:${WEB_HOST_PORT:-18700}.
+# Network / volume / project are all trial-specific so the stack
+# cannot collide with the Owner's existing containers and apps:
+# project `kanso-relay-trial`, network `kanso-relay-trial-net`,
+# volume `kanso-relay-trial-pgdata`.
+name: kanso-relay-trial
+
+services:
+  postgres:
+    image: postgres:16.16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: kanso_relay_trial
+      POSTGRES_USER: kanso_relay
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+    volumes:
+      - relay_trial_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kanso_relay -d kanso_relay_trial"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - relay_trial_net
+    # No `ports:` — postgres listens on internal :5432 only.
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - .env.trial
+    environment:
+      DATABASE_URL: postgres://kanso_relay:${DATABASE_PASSWORD}@postgres:5432/kanso_relay_trial
+      PORT: "3000"
+      NODE_ENV: production
+      CORS_ORIGINS: ${CORS_ORIGINS}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - relay_trial_net
+    # No `ports:` — the api is NOT published to the host. It listens
+    # on internal :3000 (PORT) and is reached only via the `web`
+    # nginx proxy on the Compose network.
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_API_URL: ${RELAY_PUBLIC_URL}
+    restart: unless-stopped
+    depends_on:
+      - api
+    networks:
+      - relay_trial_net
+    ports:
+      - "127.0.0.1:${WEB_HOST_PORT:-18700}:80"
+
+volumes:
+  relay_trial_pgdata:
+    name: kanso-relay-trial-pgdata
+
+networks:
+  relay_trial_net:
+    name: kanso-relay-trial-net

@@ -1,0 +1,38 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import path from 'node:path';
+
+// https://vite.dev/config/
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+      // `@kanso-relay/shared` ships a CommonJS dist (`export *` via
+      // `__exportStar`). Vite dev pre-bundles it fine, but the Rollup
+      // production build cannot statically resolve named *value* exports
+      // (e.g. DEFAULT_PAGE_LIMIT) from that CJS output, so the build
+      // fails with "is not exported by .../dist/index.js". Alias the
+      // package to its TypeScript source for the web bundle instead;
+      // type-checking still uses the dist `.d.ts` via node_modules.
+      // (M4 integration fix: the failure only surfaced once App.tsx
+      // actually imported the client — B's worktree build passed
+      // because its placeholder App never bundled api.ts.)
+      '@kanso-relay/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts'),
+    },
+  },
+  server: {
+    port: 5173,
+    // Dev proxy: the dashboard calls the API on the same origin;
+    // Vite forwards API paths to the NestJS API so no CORS is needed
+    // in dev. In production set VITE_API_URL to the relay host instead.
+    proxy: {
+      '/health': 'http://localhost:3000',
+      '/me': 'http://localhost:3000',
+      '/admin': 'http://localhost:3000',
+      '/threads': 'http://localhost:3000',
+      '/messages': 'http://localhost:3000',
+      '/queue': 'http://localhost:3000',
+    },
+  },
+});
