@@ -1,0 +1,11 @@
+# Line endings (finding 4.8c): the container entrypoint and all shell
+# scripts must keep LF even on a Windows checkout, or bash fails on the
+# CR (`/bin/bash^M: bad interpreter`). Git normalises these files to
+# LF on commit and checks them out as LF everywhere, regardless of
+# core.autocrlf. The API Dockerfile additionally strips any CR from
+# the entrypoint at image build time (defence in depth).
+*.sh text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.conf text eol=lf
+*.md text eol=lf

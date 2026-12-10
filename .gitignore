@@ -1,0 +1,52 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+build/
+apps/*/dist/
+packages/*/dist/
+
+# Environment / secrets — NEVER commit real secrets
+.env
+.env.local
+.env.*.local
+.env.trial
+!.env.example
+!.env.trial.example
+
+# Test / coverage
+coverage/
+.nyc_output/
+# M3 measurement results (raw JSONL/summaries; the committed record is
+# docs/benchmark/milestone-3-measurements.md)
+apps/api/test/m3-results/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Docker / database data
+pgdata/
+
+# Misc
+*.tmp
+*.swp
+
+# TypeScript build info
+*.tsbuildinfo
+
+# Vite/Vitest emitted JS next to TS configs (build artifacts, not sources)
+apps/web/vite.config.js
+apps/web/vite.config.d.ts
+apps/web/vitest.config.js
+apps/web/vitest.config.d.ts
