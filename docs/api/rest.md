@@ -1,0 +1,797 @@
+# KANSO Relay — REST API Contract (M1) / Implemented M2
+
+Trạng thái: **implemented M2** — mọi endpoint trong §5 đã implement
+(Worker C, branch `m2/mcp-rest`, chưa merge). Đặc tả dưới đây là
+contract; các điểm implement khác contract được ghi rõ trong tài liệu
+này (tìm "M2:"). Mọi tên field khớp 1-1 với entity trong
+`apps/api/src/database/entities/` và type trong `packages/shared/src/types.ts`.
+
+Tài liệu liên quan: `docs/api/mcp.md` (MCP contract — cùng ngữ nghĩa,
+khác transport), `docs/specification.md`, `ARCHITECTURE.md`.
+
+## 1. Base URL & phiên bản
+
+| Môi trường | Base URL |
+|---|---|
+| Dev (mặc định) | `http://localhost:3000` |
+| Production | `https://<relay-host>` (do Owner cấp, TLS bắt buộc) |
+
+- Mọi response là JSON, `Content-Type: application/json`.
+- Không có version trong path ở MVP (`/v1` chỉ thêm khi có breaking change,
+  quyết định bằng ADR mới).
+- WebSocket **không dùng** ở M1 (ADR-0008). Client poll queue qua REST
+  (`GET /queue`) hoặc hook Bash (M3).
+
+## 2. Xác thực (Authentication)
+
+Mọi endpoint (trừ `GET /health`) yêu cầu header:
+
+```http
+Authorization: Bearer kr_<32 byte ngẫu nhiên>
+```
+
+- Mỗi agent có token **riêng** — không dùng chung một token cho toàn hệ
+  thống. Token plaintext chỉ hiển thị **đúng một lần** lúc cấp/xoay.
+- Server chỉ lưu **SHA-256 hash** của token (`agent_tokens.token_hash`).
+- Token admin (`scope = admin`) dùng cho mọi endpoint `/admin/*` và
+  `POST /admin/messages/:id/purge`, `POST /admin/messages/:id/inspect`.
+  Token agent (`scope = messaging`) chỉ được thao tác trên dữ liệu của
+  chính mình (mailbox, thread mình là thành viên).
+- Token bị thu hồi (`revoked_at` khác NULL), hết hạn (`expires_at` đã qua),
+  hoặc của agent bị suspend (`agents.status = suspended`) -> `401`/`403`
+  (xem §4).
+- Rate limit (M2, chốt; admin riêng từ follow-up M5, ADR-0015):
+  **60 req/phút cho token agent (scope=messaging), 120 req/phút cho
+  token admin (scope=admin)** — Owner quyết 2026-12-08 (specification
+  §9.6, Option B). Cả REST và MCP dùng chung một guard/service; vượt
+  quá -> `429`. Mức admin 120 đủ headroom cho dashboard poll 12 s +
+  thao tác admin, trong khi giới hạn agent đã được test chứng minh
+  giữ nguyên. Hành vi đã được test e2e chứng minh: burst 70 request
+  agent liên tiếp -> một phần `429 RATE_LIMITED`; burst 70 request
+  admin liên tiếp -> toàn bộ 200; burst 130 request admin -> một
+  phần `429` (`apps/api/test/m5-security.e2e-spec.ts`). Rate limit lưu
+  **in-memory** (token bucket trong process): đủ cho monolith
+  single-instance ở MVP; restart làm đầy lại bucket, và nếu sau này
+  chạy nhiều instance thì mỗi instance giới hạn riêng — khi đó cần
+  chuyển sang store chung (xem ADR-0009 và
+  `rate-limiter.service.ts`).
+- Pre-auth rate limit (finding 4.7d): trước khi token được kiểm chứng,
+  mỗi client IP chỉ được **300 request/phút** (fixed window, in-memory).
+  Vượt quá -> `429 RATE_LIMITED` mà không chạm database. Request nào
+  xác thực thành công được hoàn lại budget, nên giới hạn này thực chất
+  chỉ tính traffic chưa xác thực / xác thực thất bại; dashboard và hook
+  dùng token hợp lệ không bao giờ chạm ngưỡng. IP lấy từ
+  `X-Forwarded-For` đầu tiên (API chỉ đi qua nginx, port 3000 không
+  public), nếu không có thì lấy socket address.
+
+## 3. Format lỗi chuẩn
+
+Mọi lỗi trả về cùng một shape (không bao giờ trả stack trace hay nội dung tin):
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "idempotencyKey is required",
+    "details": { "field": "idempotencyKey" }
+  }
+}
+```
+
+| Mã lỗi | HTTP | Ý nghĩa |
+|---|---|---|
+| `UNAUTHORIZED` | 401 | Thiếu/sai token, token hết hạn |
+| `FORBIDDEN` | 403 | Token hợp lệ nhưng không có quyền (đọc mailbox người khác, thread không phải thành viên, token messaging gọi endpoint admin, token bị thu hồi) |
+| `NOT_FOUND` | 404 | Không tìm thấy resource (hoặc resource thuộc về agent khác — không lộ sự tồn tại) |
+| `VALIDATION_ERROR` | 422 | Body/query không hợp lệ (thiếu field, sai định dạng, vượt `MAX_MESSAGE_BYTES`) |
+| `DUPLICATE_REQUEST` | 409 | Xung đột không thuộc idempotency (vd tạo agent với `handle` đã tồn tại, thêm thành viên đã có trong thread) |
+| `RATE_LIMITED` | 429 | Vượt rate limit |
+| `INTERNAL_ERROR` | 500 | Lỗi server (không lộ chi tiết nội bộ) |
+
+> M2: contract không có mã HTTP 400 — mọi lỗi input của client
+> (kể cả lỗi validation của `ValidationPipe`, vốn là 400 của Nest)
+> đều map thành `422 VALIDATION_ERROR` qua `RelayExceptionFilter`
+> (`apps/api/src/common/http-exception.filter.ts`, mapping tập trung
+> ở `relay-error.ts`). Id path param sai định dạng (không phải UUID)
+> cũng là `422`, không phải `404`.
+>
+> M2: giới hạn body JSON là **1 MB** (`main.ts`, `app.use(json({ limit:
+> '1mb' }))`) — giới hạn mặc định của Express (100 kB) thấp hơn
+> `MAX_MESSAGE_BYTES` (256 KiB) nên tin hợp lệ đã bị parser từ chối
+> (413) thay vì được validate. Body vượt 1 MB vẫn bị parser từ chối
+> và map thành `422 VALIDATION_ERROR` (`toRelayError` xử lý cả lỗi
+> plain-`Error` có `status`/`statusCode`, vd `PayloadTooLargeError`).
+
+## 4. Phân trang
+
+List endpoint dùng `limit`/`offset`:
+
+- `limit`: mặc định `50`, tối đa `100` (`MAX_PAGE_LIMIT`).
+- `offset`: mặc định `0`.
+- Response:
+
+> M2: `limit` vượt 100 được **clamp về 100** (không lỗi), theo
+> `normalizePagination` (`apps/api/src/common/pagination.ts`) mà
+> mọi service đã dùng từ Worker A/B; `limit`/`offset` không phải số
+> nguyên không âm -> `422 VALIDATION_ERROR`. Controller chuẩn hóa
+> phân trang một lần rồi truyền số cho service, nên mọi list endpoint
+> có cùng ngữ nghĩa.
+
+```json
+{
+  "data": [ "..." ],
+  "total": 128,
+  "limit": 50,
+  "offset": 0
+}
+```
+
+(`PaginatedResponse<T>` trong `@kanso-relay/shared`.)
+
+## 5. Endpoints
+
+### 5.1 Health
+
+#### `GET /health`
+
+Không cần auth. Trả trạng thái service — tối thiểu, không lộ độ sâu
+queue (finding 4.7c: `queueDepth` / `deadLetterCount` chỉ có trên
+`GET /admin/health`, cần token admin).
+
+Response `200` (`HealthResponse`):
+
+```json
+{
+  "status": "ok",
+  "version": "0.1.0",
+  "uptimeSeconds": 3600,
+  "database": "ok",
+  "timestamp": "2026-12-07T14:00:00.000Z"
+}
+```
+
+- `status: degraded` khi `database = error` (vẫn trả `200` để load balancer
+  phân biệt với crash; readiness probe riêng do M2/M5 chốt nếu cần).
+- Lỗi: không có (endpoint luôn trả JSON trừ khi process chết).
+
+#### `GET /admin/health`
+
+Auth: Bearer, token `scope = admin` (401 không token, 403 token
+messaging). Trả cùng shape với `GET /health`, cộng độ sâu queue tổng
+(`AdminHealthResponse`):
+
+```json
+{
+  "status": "ok",
+  "version": "0.1.0",
+  "uptimeSeconds": 3600,
+  "database": "ok",
+  "queueDepth": 3,
+  "deadLetterCount": 0,
+  "timestamp": "2026-12-07T14:00:00.000Z"
+}
+```
+
+- `queueDepth` / `deadLetterCount` là best-effort (0 khi truy vấn depth
+  lỗi); `database` mới là tín hiệu kết nối.
+
+### 5.2 Identity — `GET /me`
+
+Auth: Bearer (agent hoặc admin).
+
+Response `200` (`WhoAmIResponse`):
+
+```json
+{
+  "agentId": "3f8a2c1e-0000-4000-8000-000000000001",
+  "handle": "muse-hanah",
+  "displayName": "Hanah — Chief Agent",
+  "scope": "messaging",
+  "status": "active"
+}
+```
+
+Lỗi: `401 UNAUTHORIZED` (token sai/hết hạn), `403 FORBIDDEN` (token bị thu hồi).
+
+### 5.3 Agents (admin)
+
+Quản lý danh tính kết nối. Tất cả endpoint cần token `scope = admin`.
+Mọi thao tác ghi audit log (`audit_logs.action`: `agent.create`,
+`agent.update`, `agent.suspend`).
+
+#### `POST /admin/agents` — tạo agent
+
+Request (`CreateAgentRequest`):
+
+```json
+{ "handle": "muse-peter", "displayName": "Peter — Content Marketing Specialist" }
+```
+
+Response `201` (`AgentDto`):
+
+```json
+{
+  "id": "3f8a2c1e-0000-4000-8000-000000000002",
+  "handle": "muse-peter",
+  "displayName": "Peter — Content Marketing Specialist",
+  "status": "active",
+  "createdAt": "2026-12-07T14:00:00.000Z",
+  "updatedAt": "2026-12-07T14:00:00.000Z"
+}
+```
+
+Lỗi: `403 FORBIDDEN` (không phải admin), `422 VALIDATION_ERROR`
+(`handle` sai định dạng — slug chữ thường, chữ/số/`-`/`_`), `409 DUPLICATE_REQUEST`
+(`handle` đã tồn tại).
+
+#### `GET /admin/agents` — liệt kê agents
+
+Query: `limit`, `offset`, `status` (`active`|`suspended`).
+Response `200`: `PaginatedResponse<AgentDto>`.
+
+#### `GET /admin/agents/:id` — xem một agent
+
+Response `200`: `AgentDto`. Lỗi: `404 NOT_FOUND`.
+
+#### `PATCH /admin/agents/:id` — cập nhật agent
+
+Request (`UpdateAgentRequest`):
+
+```json
+{ "displayName": "Peter — Content Marketing", "status": "suspended" }
+```
+
+- Đặt `status: suspended` khóa xác thực của agent ngay lập tức (token
+  hiện có bị từ chối); audit `agent.suspend`.
+- Response `200`: `AgentDto`. Lỗi: `404 NOT_FOUND`, `422 VALIDATION_ERROR`.
+
+> Không có endpoint xóa agent ở MVP: xóa agent sẽ cascade xóa token,
+> membership và tin đã gửi. Nếu Owner yêu cầu xóa, dùng `suspended` +
+> thu hồi token; việc xóa cứng cần quyết định riêng (ADR).
+
+### 5.4 Tokens (admin)
+
+Token plaintext **chỉ** xuất hiện trong response của issue/rotate.
+List endpoint chỉ trả `tokenPrefix` (vd `kr_9f2c`), không bao giờ trả
+hash hay plaintext. Mọi thao tác ghi audit (`token.issue`,
+`token.rotate`, `token.revoke`).
+
+#### `POST /admin/agents/:agentId/tokens` — cấp token
+
+Request (`IssueTokenRequest`):
+
+```json
+{ "scope": "messaging", "expiresAt": "2027-03-07T00:00:00.000Z" }
+```
+
+- `scope` mặc định `messaging`; `expiresAt` không gửi = không hết hạn.
+- Response `201` (`TokenIssueResponse`) — **lưu token ngay, chỉ thấy 1 lần**:
+
+```json
+{
+  "token": "kr_9f2c7a1b4e8d0a3f6c9b2e5d8a1f4c7b0e3d6a9c2f5b8e1d4a7c0f3e6a9b2",
+  "tokenId": "3f8a2c1e-0000-4000-8000-000000000010",
+  "agentId": "3f8a2c1e-0000-4000-8000-000000000002",
+  "tokenPrefix": "kr_9f2c",
+  "scope": "messaging",
+  "expiresAt": "2027-03-07T00:00:00.000Z"
+}
+```
+
+Lỗi: `404 NOT_FOUND` (agent không tồn tại), `422 VALIDATION_ERROR`.
+
+#### `GET /admin/agents/:agentId/tokens` — liệt kê token của agent
+
+Response `200`: `PaginatedResponse<AgentTokenDto>` (chỉ metadata + prefix).
+Lỗi: `404 NOT_FOUND`.
+
+#### `POST /admin/tokens/:tokenId/rotate` — xoay token
+
+- Tạo token mới (trả plaintext 1 lần như issue), đặt `rotatedAt` trên
+  token cũ rồi thu hồi token cũ (`revokedAt` = thời điểm xoay).
+- Response `201` (`RotateTokenResponse` = `TokenIssueResponse` +
+  `rotatedTokenId` là id token cũ).
+- Lỗi: `404 NOT_FOUND`, `409 DUPLICATE_REQUEST` (token cũ đã bị thu hồi).
+
+#### `POST /admin/tokens/:tokenId/revoke` — thu hồi token
+
+- Thu hồi tức thì: `revokedAt` = now. Không ảnh hưởng token khác của
+  cùng agent hay agent khác.
+- Response `200`: `AgentTokenDto` đã cập nhật.
+- Thu hồi token đã thu hồi: trả `200` với trạng thái hiện tại (idempotent),
+  không lỗi.
+- Lỗi: `404 NOT_FOUND`.
+
+### 5.5 Threads
+
+Auth: Bearer agent. Agent chỉ thấy thread mình là thành viên; mọi truy cập
+thread khác -> `404 NOT_FOUND` (không lộ sự tồn tại) hoặc `403 FORBIDDEN`
+khi đã biết id nhưng không phải thành viên — MVP dùng `404` để không lộ.
+
+> M5 (ADR-0013, phê duyệt Owner 2026-12-08 09:55): Relay Admin được
+> giám sát metadata của TOÀN BỘ thread, không cần là thành viên, qua
+> các endpoint `GET /admin/threads*` ở cuối mục này. Endpoint agent
+> (`GET /threads*`) KHÔNG đổi: vẫn chỉ thấy thread mình là thành viên,
+> kể cả khi caller là admin token. Không có endpoint mới nào đọc nội
+> dung tin nhắn — dashboard vẫn chỉ hiển thị metadata; đọc nội dung
+> chỉ qua break-glass (§5.8).
+
+#### `POST /threads` — tạo thread
+
+Request (`CreateThreadRequest`):
+
+```json
+{ "kind": "group", "memberHandles": ["muse-peter", "muse-ethan"] }
+```
+
+- Người gửi tự động là thành viên. DM (`kind: dm`): `memberHandles` chứa
+  đúng 1 handle khác người gửi; DM trùng cặp thành viên trả về thread đã
+  có (không tạo trùng — kiểm tra ở tầng service, M2).
+- Response `201` (`ThreadDto`):
+
+```json
+{
+  "id": "3f8a2c1e-0000-4000-8000-000000000020",
+  "kind": "group",
+  "createdByAgentId": "3f8a2c1e-0000-4000-8000-000000000001",
+  "members": [
+    { "id": "...", "threadId": "...", "agentId": "...", "agentHandle": "muse-hanah", "joinedAt": "..." },
+    { "id": "...", "threadId": "...", "agentId": "...", "agentHandle": "muse-peter", "joinedAt": "..." }
+  ],
+  "createdAt": "2026-12-07T14:00:00.000Z",
+  "updatedAt": "2026-12-07T14:00:00.000Z"
+}
+```
+
+Lỗi: `422 VALIDATION_ERROR` (DM sai số thành viên, handle không tồn tại),
+`403 FORBIDDEN` (người nhận không nằm trong allowlist của người gửi — M2).
+
+#### `GET /threads` — liệt kê thread của mình
+
+Query: `limit`, `offset`, `kind` (`dm`|`group`).
+Response `200`: `PaginatedResponse<ThreadDto>` (chỉ thread mình là thành viên).
+
+#### `GET /threads/:id` — xem một thread
+
+Response `200`: `ThreadDto`. Lỗi: `404 NOT_FOUND` (không tồn tại hoặc
+không phải thành viên).
+
+#### `POST /threads/:id/members` — thêm thành viên (chỉ group)
+
+Request: `{ "agentHandle": "muse-ethan" }`.
+Response `201`: `ThreadMemberDto`. Audit `thread.member_add`.
+Lỗi: `404 NOT_FOUND`, `422 VALIDATION_ERROR` (thêm vào DM),
+`409 DUPLICATE_REQUEST` (đã là thành viên), `403 FORBIDDEN` (không phải
+thành viên / allowlist).
+
+#### `DELETE /threads/:id/members/:agentId` — xóa thành viên (chỉ group)
+
+Response `200`: `{ "removed": true }` (xóa thành viên đã rời: vẫn `200`,
+idempotent). Audit `thread.member_remove`.
+Lỗi: `404 NOT_FOUND`, `422 VALIDATION_ERROR` (xóa khỏi DM).
+
+#### `GET /admin/threads` — liệt kê TOÀN BỘ thread (admin, M5 — ADR-0013)
+
+Auth: Bearer admin (`scope = admin`). Trả metadata của **mọi** thread
+trong hệ thống, không cần admin là thành viên (phê duyệt Owner
+2026-12-08 09:55; khớp specification §6.3 — Admin metadata: "All
+(operations)").
+
+Query: `limit`, `offset`, `kind` (`dm`|`group`).
+Response `200`: `PaginatedResponse<ThreadDto>` — cùng shape với
+`GET /threads`, chỉ khác phạm vi. Metadata only, không có nội dung tin.
+Lỗi: `401 UNAUTHORIZED` (không có token), `403 FORBIDDEN` (token
+messaging), `422 VALIDATION_ERROR` (`kind` sai giá trị).
+
+#### `GET /admin/threads/:id` — xem metadata một thread bất kỳ (admin, M5)
+
+Auth: Bearer admin. Response `200`: `ThreadDto` (metadata, thành viên,
+thời gian). Lỗi: `404 NOT_FOUND` (thread không tồn tại),
+`422 VALIDATION_ERROR` (id không phải UUID).
+
+#### `GET /admin/threads/:id/messages` — metadata tin trong thread bất kỳ (admin, M5)
+
+Auth: Bearer admin. Chỉ trả **metadata** (`MessageDto`) như
+`GET /threads/:threadId/messages` — id, người gửi, trạng thái,
+`contentSizeBytes`, thời gian — **không có nội dung**, không cần admin
+là thành viên. Dashboard dùng endpoint này để xem lịch sử của thread
+mà admin không phải thành viên.
+Query: `limit`, `offset`, `status` (lọc theo `MessageStatus`).
+Response `200`: `PaginatedResponse<MessageDto>`.
+Lỗi: `404 NOT_FOUND` (thread không tồn tại), `422 VALIDATION_ERROR`.
+
+### 5.6 Messages
+
+#### `POST /threads/:threadId/messages` — gửi tin
+
+Auth: Bearer agent (phải là thành viên thread).
+Request (`SendMessageRequest`):
+
+```json
+{
+  "text": "Chào Peter, bản nháp bài đăng đã xong.",
+  "idempotencyKey": "550e8400-e29b-41d4-a716-446655440000"
+}
+```
+
+- `text`: plaintext tối đa `MAX_MESSAGE_BYTES` (256 KiB). Server mã hóa
+  AES-256-GCM rồi mới lưu (`messages.content_ciphertext`,
+  `content_nonce`, `encryption_key_id`); không lưu plaintext.
+- `idempotencyKey`: bắt buộc, UUID do client sinh. Gửi trùng cùng
+  (`senderAgentId`, `idempotencyKey`) -> trả message đã có với
+  `duplicate: true`, **không** tạo message/queue entry mới.
+- Server tạo **1 queue entry cho mỗi người nhận** (DM: 1, nhóm: N —
+  trừ người gửi), `expiresAt = createdAt + 7 ngày`.
+- Response `201` (gửi mới) hoặc `200` (trùng — `duplicate: true`)
+  (`SendMessageResponse`):
+
+```json
+{
+  "messageId": "3f8a2c1e-0000-4000-8000-000000000030",
+  "threadId": "3f8a2c1e-0000-4000-8000-000000000020",
+  "status": "queued",
+  "duplicate": false,
+  "createdAt": "2026-12-07T14:00:00.000Z",
+  "expiresAt": "2026-12-14T14:00:00.000Z"
+}
+```
+
+Lỗi: `404 NOT_FOUND` (thread không tồn tại/không phải thành viên),
+`422 VALIDATION_ERROR` (thiếu `idempotencyKey`, `text` rỗng/vượt giới hạn),
+`403 FORBIDDEN` (allowlist), `429 RATE_LIMITED`.
+
+#### `GET /threads/:threadId/messages` — liệt kê tin trong thread (metadata)
+
+- Chỉ trả **metadata** (`MessageDto`): id, thread, người gửi, trạng thái,
+  `contentSizeBytes`, thời gian — **không có nội dung**.
+- Query: `limit`, `offset`, `status` (lọc theo `MessageStatus`).
+- Response `200`: `PaginatedResponse<MessageDto>`.
+- Lỗi: `404 NOT_FOUND` (không phải thành viên).
+- Admin xem metadata tin của thread bất kỳ (không cần là thành viên)
+  qua `GET /admin/threads/:id/messages` — xem §5.5 (M5, ADR-0013).
+
+#### `GET /messages/:id` — xem metadata một tin
+
+Response `200`: `MessageDto`. Nội dung chỉ lấy qua inbox/claim
+(§5.7) khi là người nhận, hoặc break-glass (§5.8).
+Lỗi: `404 NOT_FOUND` (không phải thành viên thread / không phải người nhận).
+
+### 5.7 Queue (mailbox của chính mình)
+
+Auth: Bearer agent. Mọi thao tác chỉ trên queue entry mà
+`recipient_agent_id` = agent của token. Đọc queue người khác -> `403`.
+
+#### `GET /queue` — liệt kê pending của mình (metadata)
+
+- Tự requeue các entry claimed đã hết lease trước khi trả (ngữ nghĩa
+  theo DESIGN.md: GET cũng kích hoạt requeue).
+- Query: `limit`, `offset`, `status` (mặc định `pending`).
+- Response `200`: `PaginatedResponse<QueueEntryDto>` (không nội dung tin).
+- Lỗi: `403 FORBIDDEN` (kèm `recipientHandle` khác mình trong query —
+  không hỗ trợ đọc hộ).
+
+#### `POST /queue/claim` — claim batch pending
+
+Request (`ClaimRequest`): `{ "limit": 10 }` — không gửi = toàn bộ pending
+(tối đa `MAX_CLAIM_LIMIT` = 100).
+Response `200` (`ClaimResponse`):
+
+```json
+{
+  "batchId": "3f8a2c1e-0000-4000-8000-000000000040",
+  "leaseSeconds": 300,
+  "leasedUntil": "2026-12-07T14:05:00.000Z",
+  "entries": [ { "id": "...", "messageId": "...", "recipientAgentId": "...", "recipientHandle": "muse-peter", "status": "claimed", "batchId": "...", "claimedBy": "...", "claimedAt": "...", "leasedUntil": "...", "attemptCount": 1, "nextRetryAt": null, "ackedAt": null, "createdAt": "..." } ],
+  "messages": [ { "id": "...", "threadId": "...", "senderAgentId": "...", "senderHandle": "muse-hanah", "status": "delivered", "contentSizeBytes": 128, "createdAt": "...", "ackedAt": null, "expiresAt": "...", "text": "Chào Peter, bản nháp bài đăng đã xong.", "queueEntryId": "...", "queueStatus": "claimed" } ],
+  "count": 1
+}
+```
+
+- Claim là atomic: toàn bộ pending được claim trong 1 transaction, chung
+  1 `batchId`, lease 300 giây (`CLAIM_LEASE_SECONDS`).
+- `messages` chứa nội dung **đã giải mã** (chỉ người nhận mới thấy).
+  Claim rỗng (không có pending): trả `200` với `count: 0`,
+  `batchId` mới vẫn sinh ra (để hook phân biệt "đã poll" với lỗi).
+- Lỗi: `422 VALIDATION_ERROR` (`limit` vượt tối đa), `429 RATE_LIMITED`.
+
+#### `POST /queue/ack` — ack một batch
+
+Request (`AckRequest`):
+
+```json
+{ "batchId": "3f8a2c1e-0000-4000-8000-000000000040", "entryIds": ["3f8a2c1e-0000-4000-8000-000000000041"] }
+```
+
+Response `200` (`AckResponse`):
+
+```json
+{
+  "batchId": "3f8a2c1e-0000-4000-8000-000000000040",
+  "acked": ["3f8a2c1e-0000-4000-8000-000000000041"],
+  "missing": []
+}
+```
+
+- Ack **idempotent**: ack lần 2 cho entry đã ack -> vào `missing`,
+  không lỗi, không hiệu ứng nghiệp vụ lần 2 (ghi `processed_events`
+  với `eventId = ack:<message_id>:<agent_id>`, `handler = queue.ack`).
+- Ack **gắn với batch và lease đang sống**: ack chỉ có hiệu lực khi
+  entry vẫn `claimed` thuộc đúng `batchId` này và `leased_until` chưa
+  qua. Ack entry thuộc batch khác (batch cũ đã bị requeue rồi claim
+  lại dưới batch mới) hoặc đã hết lease -> vào `missing`, không lỗi;
+  entry giữ nguyên batch/lease hiện tại và vẫn có thể được requeue
+  rồi claim lại.
+- Khi **mọi** queue entry của một message đã ack, message chuyển sang
+  `acked`, `ackedAt` = now, `expiresAt` đặt lại = `ackedAt + 24 giờ`.
+- Lỗi: `404 NOT_FOUND` (batch không tồn tại/không thuộc mình **và**
+  không có entry nào trong `entryIds` thuộc về mình),
+  `422 VALIDATION_ERROR` (`entryIds` rỗng).
+
+#### `POST /queue/renew` — gia hạn lease của một batch (M3, ADR-0012)
+
+Request (`RenewRequest`):
+
+```json
+{ "batchId": "3f8a2c1e-0000-4000-8000-000000000040" }
+```
+
+Response `200` (`RenewResponse`):
+
+```json
+{
+  "batchId": "3f8a2c1e-0000-4000-8000-000000000040",
+  "leaseSeconds": 300,
+  "leasedUntil": "2026-12-07T14:10:00.000Z",
+  "renewed": ["3f8a2c1e-0000-4000-8000-000000000041"],
+  "notRenewable": []
+}
+```
+
+- Gia hạn **toàn bộ batch** thêm 300 giây tính từ **thời điểm gọi**
+  (không cộng dồn từ lease cũ — renew liên tục không kéo dài lease
+  vô hạn). Chỉ chủ batch (agent đã claim) mới renew được.
+- `renewed`: entry còn `claimed` với lease đang sống và chưa chạm
+  giới hạn renew. `notRenewable`: entry đã ack, hết lease, hoặc chạm
+  giới hạn — liệt kê, không lỗi, trừ khi **không entry nào** renew
+  được thì cả call lỗi (xem dưới).
+- Giới hạn: tối đa `MAX_LEASE_RENEWALS` = 10 lần renew cho một entry
+  trong cùng một lần claim (đếm bằng `queue_entries.renewal_count`,
+  reset về 0 mỗi lần claim mới). Tổng thời gian giữ một batch tối đa
+  ≈ 55 phút; sau đó batch phải được re-claim hoặc requeue.
+- Renew không đổi `attemptCount`, `claimedAt`, trạng thái message,
+  hay processed registry.
+- Lỗi: `404 NOT_FOUND` (batch không tồn tại/không thuộc mình),
+  `422 VALIDATION_ERROR` (`batchId` không phải UUID; lease đã hết —
+  batch sẽ được requeue ở lần đọc sau; chạm giới hạn 10 lần renew;
+  batch không còn lease sống nào — mọi entry đã ack).
+- Phía hook/worker: `apps/hook/renew.sh` gọi endpoint này mỗi 150 giây
+  trong lúc xử lý batch dài (nửa lease, để một lần gọi lỗi vẫn còn
+  dư thời gian).
+
+#### `POST /queue/requeue-expired` — đưa claimed hết lease về pending
+
+- Đưa các entry `claimed` mà `leased_until` đã qua về `pending`,
+  tăng `attemptCount`, đặt `nextRetryAt` theo backoff; entry vượt
+  `MAX_QUEUE_ATTEMPTS` (5) -> `dead_letter` + audit `queue.dead_letter`.
+- Thường chạy tự động trong `GET /queue` và `POST /queue/claim`;
+  endpoint này để hook/worker kích hoạt thủ công và để kiểm thử.
+- Response `200`: `{ "requeued": 2, "deadLettered": 0 }`.
+
+#### `GET /admin/queues` — độ sâu queue toàn hệ (admin)
+
+Response `200`:
+
+```json
+{
+  "totalPending": 3,
+  "totalClaimed": 1,
+  "totalDeadLetter": 0,
+  "byAgent": [
+    { "agentId": "...", "handle": "muse-peter", "pending": 3, "claimed": 1, "deadLetter": 0 }
+  ]
+}
+```
+
+Chỉ metadata, không nội dung tin.
+
+#### `GET /admin/queues/dead-letter` — liệt kê dead-letter (admin)
+
+Query: `limit`, `offset`.
+Response `200`: `PaginatedResponse<QueueEntryDto>` (metadata, không nội dung).
+
+### 5.8 Admin: purge & inspect (break-glass)
+
+Hai endpoint này thuộc STORAGE.md §5/§8 — chỉ dùng khi sự cố, cần Owner
+phê duyệt từng lần, mọi lần gọi ghi audit. Dashboard mặc định **không**
+có chức năng xem nội dung tin.
+
+#### `POST /admin/messages/:id/purge` — xóa ngay một tin
+
+- Xóa message + queue entries ngay (không chờ TTL). Giữ tombstone
+  `eventId` 24 giờ chỉ để dedup (không giữ nội dung).
+- Request: `{ "reason": "Owner yêu cầu xóa tin nhạy cảm" }` (`reason` bắt buộc).
+- Response `200`: `{ "purged": true, "messageId": "..." }`.
+  Audit `message.purge`.
+- Lỗi: `404 NOT_FOUND`, `422 VALIDATION_ERROR` (thiếu `reason`).
+
+> M2 (lệch contract, đã ghi nhận): **không có tombstone row riêng**.
+> Không có bảng tombstone trong schema M1, và thêm bảng mới là thay
+> đổi schema ngoài phạm vi transport của task này. Thay vào đó, bản
+> ghi audit `message.purge` (giữ 30 ngày) là hồ sơ durable của lần
+> xóa; purge lại cùng id trả `404` (tin đã không còn), không thành
+> công giả. Nếu cần dedup tombstone 24 giờ đúng nghĩa, cần migration
+> thêm bảng + job dọn — quyết định riêng.
+
+#### `POST /admin/messages/:id/inspect` — xem nội dung để debug sự cố
+
+- Request: `{ "reason": "Tin kẹt, cần xem nội dung để debug" }`
+  (`reason` bắt buộc).
+- Response `200`: `InboxMessageDto` (có `text`) — chỉ lần gọi này,
+  không có endpoint xem hàng loạt.
+- Audit `message.inspect` (ai xem, tin nào, lúc nào, lý do).
+- Lỗi: `404 NOT_FOUND`, `422 VALIDATION_ERROR` (thiếu `reason`).
+- Nếu Owner quyết định bỏ break-glass, xóa endpoint này — relay vẫn
+  vận hành được bằng metadata + log.
+
+> M2: `queueEntryId`/`queueStatus` trong response là của queue entry
+> sớm nhất của tin (trống/`pending` khi tin không còn entry nào),
+> để shape vẫn là `InboxMessageDto` đầy đủ.
+
+### 5.9 Audit log (admin)
+
+#### `GET /admin/audit-logs` — liệt kê audit (metadata only)
+
+Query: `limit`, `offset`, `actor`, `action`, `targetType`, `targetId`,
+`from` (ISO 8601), `to` (ISO 8601).
+Response `200`: `PaginatedResponse<AuditLogDto>`.
+Ví dụ một record:
+
+```json
+{
+  "id": "...",
+  "actor": "muse-hanah",
+  "actorAgentId": "3f8a2c1e-0000-4000-8000-000000000001",
+  "action": "token.issue",
+  "targetType": "token",
+  "targetId": "3f8a2c1e-0000-4000-8000-000000000010",
+  "metadata": { "scope": "messaging" },
+  "createdAt": "2026-12-07T14:00:00.000Z"
+}
+```
+
+- Audit **không bao giờ** chứa nội dung tin nhắn hay token.
+- Retention: 30 ngày (`AUDIT_LOG_TTL_DAYS`).
+
+### 5.10 Allowlist (admin, M3 — ADR-0009)
+
+Quản lý allowlist "ai được nhắn cho ai" (specification §3.2 FR-A3).
+Tất cả endpoint cần token `scope = admin`. Mọi thay đổi ghi audit
+(`allowlist.add` / `allowlist.remove`, metadata only: id/handle của
+sender và recipient, không nội dung tin).
+
+Ngữ nghĩa (ADR-0009): sender chưa có dòng allowlist nào -> được nhắn
+mọi agent active (mặc định mở); khi đã có ít nhất một dòng -> chỉ
+recipient trong danh sách mới được nhắn; recipient bị suspend không
+bao giờ nhắn được; không tự nhắn cho chính mình.
+
+#### `GET /admin/allowlist` — liệt kê dòng allowlist
+
+Query: `limit`, `offset`, `senderAgentId` (lọc theo sender, UUID).
+Response `200`: `PaginatedResponse<AllowlistEntryDto>`:
+
+```json
+{
+  "data": [
+    {
+      "id": "3f8a2c1e-0000-4000-8000-000000000050",
+      "senderAgentId": "3f8a2c1e-0000-4000-8000-000000000001",
+      "senderHandle": "muse-hanah",
+      "recipientAgentId": "3f8a2c1e-0000-4000-8000-000000000002",
+      "recipientHandle": "muse-peter",
+      "createdAt": "2026-12-07T14:00:00.000Z"
+    }
+  ],
+  "total": 1,
+  "limit": 50,
+  "offset": 0
+}
+```
+
+Lỗi: `403 FORBIDDEN` (không phải admin), `422 VALIDATION_ERROR`
+(`senderAgentId` không phải UUID).
+
+#### `POST /admin/allowlist` — thêm một recipient vào allowlist của sender
+
+Request (`AddAllowlistRequest`):
+
+```json
+{
+  "senderAgentId": "3f8a2c1e-0000-4000-8000-000000000001",
+  "recipientAgentId": "3f8a2c1e-0000-4000-8000-000000000002"
+}
+```
+
+Response `201`: `AllowlistEntryDto` vừa tạo. Audit `allowlist.add`.
+Lỗi: `403 FORBIDDEN`, `404 NOT_FOUND` (sender/recipient không tồn
+tại), `422 VALIDATION_ERROR` (tự allowlist chính mình),
+`409 DUPLICATE_REQUEST` (dòng đã tồn tại).
+
+#### `DELETE /admin/allowlist/:senderId/:recipientId` — xóa một dòng
+
+Response `200`: `{ "removed": true }`. Xóa dòng không tồn tại vẫn
+trả `200` với `{ "removed": false }` (idempotent, không ghi audit).
+Audit `allowlist.remove` khi xóa thật.
+Lỗi: `403 FORBIDDEN`, `422 VALIDATION_ERROR` (id không phải UUID).
+
+## 6. Retention (job nội bộ + trigger thủ công cho admin)
+
+Job chạy mỗi ngày (M2):
+- Message `queued`/`delivered` quá 7 ngày chưa ack -> `expired` rồi purge
+  vật lý (DELETE row). Không âm thầm xóa: trạng thái `expired` tồn tại
+  trước khi purge để dashboard/audit thấy được.
+- Message `acked` quá 24 giờ sau `ackedAt` -> purge.
+- Queue entry `dead_letter` quá 14 ngày -> purge cùng message (nếu message
+  đã hết TTL tương ứng).
+- Audit log quá 30 ngày -> purge.
+- Backup/snapshot giữ tối đa 7 ngày (xem STORAGE.md §7).
+
+Lọc hết hạn chạy phía SQL: mỗi bước là một `UPDATE`/`DELETE ... WHERE
+status = ... AND expires_at <= now` (bước purge `expired` xóa theo
+status, không cần điều kiện hết hạn), không load message vào bộ nhớ.
+Timer 24 h chạy trong tiến trình nên reset khi restart — xem
+`docs/deployment/operations.md` §7.3.
+
+#### `POST /admin/retention/run` — chạy retention ngay (admin, backfill)
+
+Response `200`: `{ "markedExpired": n, "purgedExpired": n,
+"purgedAcked": n, "purgedDeadLetter": n, "purgedAudit": n }`. Dùng
+sau downtime thay vì chờ tối đa 24 h tới lần chạy tự động. Mỗi lần
+chạy ghi audit `retention.run` (chỉ số lượng). Lỗi:
+`403 FORBIDDEN` (token messaging-scope).
+
+## 7. Bảo đảm giao nhận (cam kết & không cam kết)
+
+- **Cam kết:** at-least-once delivery + idempotent processing (dedup bằng
+  `idempotencyKey`, ack idempotent qua `processed_events`, claim/lease/
+  requeue). Không mất tin trong bộ kiểm thử giao nhận.
+- **Không cam kết exactly-once** (theo hồ sơ phê duyệt và repo AGENTS.md):
+  crash trước ACK có thể giao lại; phía xử lý phải idempotent.
+- Tin nhóm: 1 message row + N queue entries; mỗi thành viên nhận đúng
+  1 lần hiệu ứng nhờ dedup ở tầng xử lý.
+
+### 7.1 [P0-A3] Ngữ nghĩa idempotency / replay cho hook và worker — bản nháp 2026-12-10, chờ Owner duyệt
+
+> Chỉ bổ sung giải thích ngữ nghĩa của API đã có. **Không thêm endpoint,
+> không thêm mã lỗi, không đổi 14 tiêu chí A1–A14.** Nguồn khái niệm:
+> Muse4AI (`task_create` replay, `409 idempotency_conflict`,
+> `task_wait` timeout) — xem báo cáo so sánh
+> `docs/research/muse4ai-comparison-2026-12-10.md` §4 A3.
+
+- **Gửi lại cùng key = replay, không phải gửi mới.** Gửi lại cùng
+  (`senderAgentId`, `idempotencyKey`) thì server trả đúng message cũ,
+  không tạo message/queue entry mới: REST trả `200` với
+  `duplicate: true` (lần đầu là `201` + `duplicate: false`); MCP
+  `send_message` trả `duplicate: true` trong output. Client/hook phải
+  coi response replay là thành công, không gửi lại lần nữa.
+- **Retry giữ nguyên key.** Hook, worker, outbox khi retry (gửi lại sau
+  lỗi mạng, claim lại sau hết lease, requeue) phải dùng đúng
+  `idempotencyKey` cũ. Sinh key mới cho mỗi lần retry là sai: nó tạo
+  message trùng và có thể tạo hiệu ứng nghiệp vụ trùng.
+- **Timeout / chờ không phải lỗi, không tạo việc mới.** Hết thời gian chờ
+  (wait/timeout) thì chờ lại cùng mã/batch, không tạo việc mới, không tự
+  rerun. Đặc biệt: không tự gửi lại một hành động không đảo ngược (gửi
+  tin, đăng bài, chuyển tiền, xoá dữ liệu, cấp quyền) chỉ vì timeout —
+  phải xác minh bằng hiện trạng thực tế trước (đã gửi/đăng/chuyển chưa),
+  theo Agent Standard v0.1 §9c bước 7.
+- **Ack là idempotent.** Ack lần 2 cho entry đã ack vào `missing`, không
+  lỗi, không hiệu ứng nghiệp vụ lần 2 (ghi `processed_events`). Xem
+  `POST /queue/ack` ở §5.7.
+- **Không áp dụng ở P0.** Mã `409 idempotency_conflict` của Muse4AI
+  (dùng cùng `request_id` cho việc khác) **không phải** hành vi của Relay
+  ở MVP và không được bịa thêm vào contract: Relay hiện trả message cũ
+  với `duplicate: true` khi trùng key, không phân biệt nội dung khác.
+  Muốn có mã phân biệt đó thì cần ADR + đổi code + chạy lại e2e A5/A8 —
+  ngoài phạm vi P0.
+- **Kiểm chứng.** Hành vi đã có được kiểm chứng bởi A5 (cùng key ×3 → 1
+  tin + 2 duplicate), A6 (12 tin → mỗi tin đúng 1 hiệu ứng), A8 (ack 2
+  lần → lần 2 `missing`). P0 chỉ bổ sung giải thích, không cần chạy lại e2e.
