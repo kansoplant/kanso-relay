@@ -1,0 +1,11 @@
+{
+  "generatedAt": "2026-12-08T03:11:44.022Z",
+  "counts": {
+    "CRITICAL": 0,
+    "HIGH": 0,
+    "MEDIUM": 0,
+    "LOW": 0,
+    "UNKNOWN": 0
+  },
+  "findings": []
+}
