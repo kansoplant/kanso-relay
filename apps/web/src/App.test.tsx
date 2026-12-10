@@ -1,0 +1,108 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import App from './App';
+import { ADMIN_TOKEN_STORAGE_KEY } from '@/lib/auth';
+import { adminMe, installFetchMock } from '@/test/fetch-mock';
+
+describe('App', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the login screen when there is no stored token', async () => {
+    installFetchMock(() => null);
+    render(<App />);
+
+    expect(await screen.findByLabelText('Admin token')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  it('opens the dashboard when a stored admin token is still valid', async () => {
+    sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, 'kr_admin');
+    installFetchMock((url) => {
+      if (url.endsWith('/me')) return { status: 200, body: adminMe() };
+      if (url.endsWith('/health')) {
+        return {
+          status: 200,
+          body: {
+            status: 'ok',
+            version: '0.2.0',
+            uptimeSeconds: 60,
+            database: 'ok',
+            timestamp: '2026-12-08T09:00:00.000Z',
+          },
+        };
+      }
+      if (url.includes('/admin/agents')) {
+        return { status: 200, body: { data: [], total: 0, limit: 1, offset: 0 } };
+      }
+      if (url.endsWith('/admin/queues')) {
+        return { status: 200, body: { totalPending: 0, totalClaimed: 0, totalDeadLetter: 0, byAgent: [] } };
+      }
+      if (url.includes('/admin/audit-logs')) {
+        return { status: 200, body: { data: [], total: 0, limit: 10, offset: 0 } };
+      }
+      return null;
+    });
+    render(<App />);
+
+    expect(await screen.findByText('System health')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Overview' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('returns to the login screen when the stored token was revoked', async () => {
+    sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, 'kr_revoked');
+    installFetchMock((url) => {
+      if (url.endsWith('/me')) {
+        return { status: 401, body: { error: { code: 'UNAUTHORIZED', message: 'revoked' } } };
+      }
+      return null;
+    });
+    render(<App />);
+
+    expect(await screen.findByLabelText('Admin token')).toBeInTheDocument();
+    expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it('navigates between Overview and Connections', async () => {
+    sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, 'kr_admin');
+    installFetchMock((url) => {
+      if (url.endsWith('/me')) return { status: 200, body: adminMe() };
+      if (url.endsWith('/health')) {
+        return {
+          status: 200,
+          body: {
+            status: 'ok',
+            version: '0.2.0',
+            uptimeSeconds: 60,
+            database: 'ok',
+            timestamp: '2026-12-08T09:00:00.000Z',
+          },
+        };
+      }
+      if (url.includes('/admin/agents')) {
+        return { status: 200, body: { data: [], total: 0, limit: 10, offset: 0 } };
+      }
+      if (url.endsWith('/admin/queues')) {
+        return { status: 200, body: { totalPending: 0, totalClaimed: 0, totalDeadLetter: 0, byAgent: [] } };
+      }
+      if (url.includes('/admin/audit-logs')) {
+        return { status: 200, body: { data: [], total: 0, limit: 10, offset: 0 } };
+      }
+      return null;
+    });
+    render(<App />);
+
+    expect(await screen.findByText('System health')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Connections' }));
+    expect(await screen.findByText('No agents found')).toBeInTheDocument();
+  });
+});

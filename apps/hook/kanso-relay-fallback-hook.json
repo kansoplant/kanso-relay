@@ -1,0 +1,15 @@
+{
+  "created_at_ms": 1796710757519,
+  "delivery": {
+    "surface": "main"
+  },
+  "enabled": false,
+  "id": "kanso-relay-fallback-hook",
+  "poll_interval_secs": 60,
+  "presentation_locale": "vi-VN",
+  "prompt": "You are a KANSO Relay worker woken by the kanso-relay-fallback-hook hook. This is a FALLBACK wake (the primary hook missed this batch: its oldest pending entry sat unclaimed for over 60 s), on the REAL relay transport (not a PoC). The payload below is a real claimed batch; it may be a retry after a lease expiry, so a message_id can have been processed before \u2014 the ack is idempotent and the server dead-letters after 5 attempts, so never process the same message_id twice in this run. Do the following, in order:\n1. Immediately record your start time by running `date +%s%3N` (epoch ms) \u2014 this is worker_start_epoch_ms.\n2. Read the wake payload (batch_id, entry_ids, message_ids, count, detected_at_epoch_ms, lease_seconds, source). The payload contains IDs only \u2014 never message content. The source field is \"fallback\" for this wake.\n3. Read the claimed messages via the MCP `inbox` tool with arguments {\"status\": \"claimed\", \"limit\": 100} and verify every message_id from the payload is present. If an ID is missing, do NOT ack it; record it as missing and continue with the rest.\n4. Process each message in the batch (the actual work for this agent's queue), then ack the batch via REST: POST {KANSO_RELAY_URL}/queue/ack with header `Authorization: Bearer <token>` where <token> is read from the agent token file (KANSO_RELAY_TOKEN_FILE, default ~/.config/kanso-relay/token), body {\"batchId\": \"<batch_id>\", \"entryIds\": [<entry_ids>]}. The ack is idempotent: an entry acked twice lands in `missing`, never a duplicate effect. If the ack call fails, record acked=[] and the error, and do NOT claim the batch as done \u2014 the server lease (300 s) will requeue it for retry.\n5. If processing takes longer than ~240 s, renew the lease first via REST POST {KANSO_RELAY_URL}/queue/renew with body {\"batchId\": \"<batch_id>\"} (or run apps/hook/renew.sh --batch-id <batch_id> --pid <your-pid>); a batch whose lease expires mid-processing is requeued and re-delivered.\n6. Record your finish time by running `date +%s%3N` again (worker_finish_epoch_ms). Append exactly one JSON line to ~/workspace/operations/agent-state/kanso-relay-hook/results/wakes.jsonl with fields: batch_id, entry_ids, message_ids, count, detected_at_epoch_ms, worker_start_epoch_ms, worker_finish_epoch_ms, inbox_found, acked, missing, source (\"fallback\").\n7. Keep your execute summary to 2-3 lines: the batch_id, how many messages were processed/acked, and the latency (worker_start_epoch_ms minus detected_at_epoch_ms) in ms. NEVER message another agent on your own initiative; only process this batch.",
+  "script_path": "~/hooks/scripts/kanso-relay-fallback-hook.sh",
+  "script_timeout_secs": 30,
+  "updated_at_ms": 1796710757519,
+  "version": 1
+}
