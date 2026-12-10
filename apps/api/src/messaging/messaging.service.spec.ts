@@ -1,0 +1,271 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { QueryFailedError } from 'typeorm';
+import { CryptoService } from '../crypto/crypto.service';
+import { Message, MessageStatus } from '../database/entities/message.entity';
+import { QueueEntry } from '../database/entities/queue-entry.entity';
+import { Thread, ThreadKind } from '../database/entities/thread.entity';
+import { ThreadMember } from '../database/entities/thread-member.entity';
+import { MessagingService } from './messaging.service';
+import {
+  createFakeAgents,
+  createFakeAudit,
+  createFakeDb,
+  createFakePolicy,
+} from '../testing/fake-datasource';
+
+const HANAH = { id: '11111111-1111-4111-8111-111111111111', handle: 'muse-hanah' };
+const PETER = { id: '22222222-2222-4222-8222-222222222222', handle: 'muse-peter' };
+const ETHAN = { id: '33333333-3333-4333-8333-333333333333', handle: 'muse-ethan' };
+const THREAD_ID = '44444444-4444-4444-8444-444444444444';
+const KEY = () => randomUUID();
+
+function buildService() {
+  const db = createFakeDb();
+  const crypto = new CryptoService(randomBytes(32).toString('hex'));
+  const policy = createFakePolicy(true);
+  const agents = createFakeAgents([HANAH, PETER, ETHAN]);
+  const audit = createFakeAudit();
+  const service = new MessagingService(
+    db.dataSource as never,
+    crypto,
+    policy as never,
+    agents as never,
+    audit as never,
+  );
+  return { db, service, policy, agents, audit };
+}
+
+describe('MessagingService (mocked repositories)', () => {
+  describe('sendMessage validation', () => {
+    it('rejects an empty text with 422', async () => {
+      const { service } = buildService();
+      await expect(
+        service.sendMessage(HANAH.id, THREAD_ID, '   ', KEY()),
+      ).rejects.toMatchObject({ status: 422 });
+    });
+
+    it('rejects a missing / non-UUID idempotency key with 422', async () => {
+      const { service } = buildService();
+      await expect(
+        service.sendMessage(HANAH.id, THREAD_ID, 'hi', 'not-a-uuid'),
+      ).rejects.toMatchObject({ status: 422 });
+    });
+
+    it('rejects text over 256 KiB with 422', async () => {
+      const { service } = buildService();
+      await expect(
+        service.sendMessage(HANAH.id, THREAD_ID, 'x'.repeat(256 * 1024 + 1), KEY()),
+      ).rejects.toMatchObject({ status: 422 });
+    });
+
+    it('returns 404 when the sender is not a thread member', async () => {
+      const { db, service } = buildService();
+      const threadRepo = db.repoFor(Thread);
+      const memberRepo = db.repoFor(ThreadMember);
+      threadRepo.findOne.mockResolvedValue({
+        id: THREAD_ID,
+        kind: ThreadKind.Direct,
+      });
+      memberRepo.findOne.mockResolvedValue(null);
+      await expect(
+        service.sendMessage(HANAH.id, THREAD_ID, 'hi', KEY()),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+  });
+
+  describe('sendMessage dedup + transaction', () => {
+    it('returns duplicate=true and creates nothing on a repeated key', async () => {
+      const { db, service } = buildService();
+      const threadRepo = db.repoFor(Thread);
+      const memberRepo = db.repoFor(ThreadMember);
+      const messageRepo = db.repoFor(Message);
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct });
+      memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: HANAH.id });
+      const existing = {
+        id: randomUUID(),
+        threadId: THREAD_ID,
+        senderAgentId: HANAH.id,
+        status: MessageStatus.Queued,
+        createdAt: new Date(),
+        expiresAt: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+      };
+      messageRepo.findOne.mockResolvedValue(existing);
+      const key = KEY();
+      const res = await service.sendMessage(HANAH.id, THREAD_ID, 'hello', key);
+      expect(res.duplicate).toBe(true);
+      expect(res.messageId).toBe(existing.id);
+      expect(db.dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('stores one message + one queue entry per recipient in one transaction', async () => {
+      const { db, service } = buildService();
+      const threadRepo = db.repoFor(Thread);
+      const memberRepo = db.repoFor(ThreadMember);
+      const messageRepo = db.repoFor(Message);
+      const queueRepo = db.repoFor(QueueEntry);
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Group });
+      memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: HANAH.id });
+      memberRepo.find.mockResolvedValue([
+        { threadId: THREAD_ID, agentId: HANAH.id },
+        { threadId: THREAD_ID, agentId: PETER.id },
+        { threadId: THREAD_ID, agentId: ETHAN.id },
+      ]);
+      messageRepo.findOne.mockResolvedValue(null);
+      const res = await service.sendMessage(HANAH.id, THREAD_ID, 'hello group', KEY());
+      expect(db.dataSource.transaction).toHaveBeenCalledTimes(1);
+      expect(res.duplicate).toBe(false);
+      expect(res.status).toBe('queued');
+      expect(res.threadId).toBe(THREAD_ID);
+      // One queue entry per recipient except the sender (2 recipients).
+      expect(queueRepo.save).toHaveBeenCalledTimes(1);
+      const savedEntries = queueRepo.save.mock.calls[0][0] as unknown[];
+      expect(savedEntries).toHaveLength(2);
+      // No plaintext stored: the saved message row carries ciphertext.
+      const savedMessage = messageRepo.save.mock.calls[0][0] as Record<string, unknown>;
+      expect(savedMessage.contentCiphertext).toBeInstanceOf(Buffer);
+      expect(savedMessage.contentNonce).toBeInstanceOf(Buffer);
+      expect(savedMessage).not.toHaveProperty('text');
+      expect(savedMessage.encryptionKeyId).toBe('v1');
+    });
+  });
+
+  describe('createThread', () => {
+    it('returns the existing DM thread for the same pair (no duplicate)', async () => {
+      const { db, service } = buildService();
+      const memberRepo = db.repoFor(ThreadMember);
+      const threadRepo = db.repoFor(Thread);
+      // findDmThread: memberships of both agents in the same DM thread.
+      const qb = memberRepo.createQueryBuilder();
+      qb.getMany.mockResolvedValue([
+        { threadId: THREAD_ID, agentId: HANAH.id },
+        { threadId: THREAD_ID, agentId: PETER.id },
+      ]);
+      threadRepo.findOne.mockImplementation(async (opts: {
+        where: { id?: string; kind?: ThreadKind };
+      }) => {
+        if (opts.where.id === THREAD_ID) {
+          return {
+            id: THREAD_ID,
+            kind: ThreadKind.Direct,
+            createdByAgentId: HANAH.id,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          };
+        }
+        return null;
+      });
+      memberRepo.find.mockResolvedValue([
+        { id: 'm1', threadId: THREAD_ID, agentId: HANAH.id, joinedAt: new Date() },
+        { id: 'm2', threadId: THREAD_ID, agentId: PETER.id, joinedAt: new Date() },
+      ]);
+      const thread = await service.createThread(HANAH.id, ThreadKind.Direct, [
+        PETER.handle,
+      ]);
+      expect(thread.id).toBe(THREAD_ID);
+      expect(thread.members).toHaveLength(2);
+      expect(db.dataSource.transaction).not.toHaveBeenCalled();
+    });
+
+    it('rejects a DM with the wrong number of members with 422', async () => {
+      const { service } = buildService();
+      await expect(
+        service.createThread(HANAH.id, ThreadKind.Direct, [
+          PETER.handle,
+          ETHAN.handle,
+        ]),
+      ).rejects.toMatchObject({ status: 422 });
+    });
+
+    it('rejects an unknown handle with 422', async () => {
+      const { service } = buildService();
+      await expect(
+        service.createThread(HANAH.id, ThreadKind.Group, ['muse-ghost']),
+      ).rejects.toMatchObject({ status: 422 });
+    });
+
+    it('returns the winning DM thread when the insert races with a 23505', async () => {
+      // Finding 4.3 (CODE-REVIEW-REMEDIATION-2026-12-08): two concurrent
+      // creates for the same pair both pass the pre-check; the loser
+      // hits the DB unique index. It must return the winner, not throw
+      // (mirrors the sendMessage duplicate-key test above).
+      const { db, service } = buildService();
+      const memberRepo = db.repoFor(ThreadMember);
+      const threadRepo = db.repoFor(Thread);
+      const qb = memberRepo.createQueryBuilder();
+      qb.getMany
+        .mockResolvedValueOnce([]) // pre-check: no DM thread yet
+        .mockResolvedValueOnce([
+          // second lookup, after the 23505: the winner exists
+          { threadId: THREAD_ID, agentId: HANAH.id },
+          { threadId: THREAD_ID, agentId: PETER.id },
+        ]);
+      threadRepo.findOne.mockImplementation(async (opts: {
+        where: { id?: string; kind?: ThreadKind };
+      }) => {
+        if (opts.where.id === THREAD_ID) {
+          return {
+            id: THREAD_ID,
+            kind: ThreadKind.Direct,
+            createdByAgentId: PETER.id,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          };
+        }
+        return null;
+      });
+      memberRepo.find.mockResolvedValue([
+        { id: 'm1', threadId: THREAD_ID, agentId: HANAH.id, joinedAt: new Date() },
+        { id: 'm2', threadId: THREAD_ID, agentId: PETER.id, joinedAt: new Date() },
+      ]);
+      const raceError = Object.assign(
+        new Error(
+          'duplicate key value violates unique constraint "UQ_threads_dm_pair"',
+        ),
+        { code: '23505' },
+      );
+      db.dataSource.transaction.mockRejectedValueOnce(
+        new QueryFailedError('INSERT INTO "threads" ...', [], raceError),
+      );
+      const thread = await service.createThread(HANAH.id, ThreadKind.Direct, [
+        PETER.handle,
+      ]);
+      expect(thread.id).toBe(THREAD_ID);
+      expect(thread.members).toHaveLength(2);
+    });
+  });
+
+  describe('addMember / removeMember', () => {
+    it('rejects adding a member to a DM with 422', async () => {
+      const { db, service } = buildService();
+      const threadRepo = db.repoFor(Thread);
+      const memberRepo = db.repoFor(ThreadMember);
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct });
+      memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: HANAH.id });
+      await expect(
+        service.addMember(HANAH.id, THREAD_ID, ETHAN.handle),
+      ).rejects.toMatchObject({ status: 422 });
+    });
+
+    it('rejects adding an existing member with 409', async () => {
+      const { db, service } = buildService();
+      const threadRepo = db.repoFor(Thread);
+      const memberRepo = db.repoFor(ThreadMember);
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Group });
+      memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: PETER.id });
+      await expect(
+        service.addMember(HANAH.id, THREAD_ID, PETER.handle),
+      ).rejects.toMatchObject({ status: 409 });
+    });
+
+    it('removing a member from a DM is rejected with 422', async () => {
+      const { db, service } = buildService();
+      const threadRepo = db.repoFor(Thread);
+      const memberRepo = db.repoFor(ThreadMember);
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct });
+      memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: HANAH.id });
+      await expect(
+        service.removeMember(HANAH.id, THREAD_ID, PETER.id),
+      ).rejects.toMatchObject({ status: 422 });
+    });
+  });
+});

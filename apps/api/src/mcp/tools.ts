@@ -1,0 +1,148 @@
+/**
+ * MCP tool definitions (docs/api/mcp.md §3) — the 7 tools the relay
+ * exposes, with their JSON Schemas (draft 2020-12 subset MCP uses).
+ *
+ * These schemas are what `tools/list` returns AND what `McpService`
+ * validates arguments against (by hand — see `mcp.service.ts`). They
+ * are written out here, exactly as the contract specifies, so the
+ * contract and the implementation cannot drift apart silently.
+ *
+ * No tool is added beyond this list without an ADR/Owner decision.
+ */
+import type { McpToolName } from '@kanso-relay/shared';
+
+export interface McpToolDefinition {
+  name: McpToolName;
+  description: string;
+  inputSchema: {
+    type: 'object';
+    properties: Record<string, unknown>;
+    required?: string[];
+  };
+}
+
+export const MCP_TOOLS: McpToolDefinition[] = [
+  {
+    name: 'whoami',
+    description:
+      'Identify the caller from the Bearer token. Equivalent to REST GET /me.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'send_message',
+    description:
+      'Send a DM (to = recipient handle) or a group message (to = group:<thread_id>). The server finds or creates the DM thread.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        to: {
+          type: 'string',
+          description:
+            "Recipient handle (e.g. 'muse-peter') or 'group:<thread_id>' for an existing group thread.",
+        },
+        text: {
+          type: 'string',
+          description:
+            'Plaintext content, max 256 KiB (MAX_MESSAGE_BYTES). The server encrypts it (AES-256-GCM) before storing.',
+        },
+        idempotencyKey: {
+          type: 'string',
+          description:
+            'Client-generated UUID, required. Re-sending the same key + sender returns the stored message with duplicate=true.',
+        },
+      },
+      required: ['to', 'text', 'idempotencyKey'],
+    },
+  },
+  {
+    name: 'inbox',
+    description:
+      'Read-only pull of the caller\'s own pending messages (metadata + decrypted content). Does NOT claim; ack afterwards with the ack tool.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 100,
+          default: 50,
+          description: 'Max messages. Default 50.',
+        },
+        status: {
+          type: 'string',
+          enum: ['pending', 'claimed', 'acked', 'dead_letter'],
+          default: 'pending',
+          description: 'Filter by QueueEntryStatus. Default: pending only.',
+        },
+      },
+    },
+  },
+  {
+    name: 'ack',
+    description:
+      'Acknowledge processed messages by message id (no batchId on MCP — the server derives the queue entry). Idempotent: a second ack lands in missing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        messageIds: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          description: 'Ids of the messages to ack (from inbox/claim output).',
+        },
+      },
+      required: ['messageIds'],
+    },
+  },
+  {
+    name: 'get_thread',
+    description:
+      'View one thread (metadata + members, no message content). Equivalent to REST GET /threads/:id.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        threadId: { type: 'string', description: 'Thread id (uuid).' },
+      },
+      required: ['threadId'],
+    },
+  },
+  {
+    name: 'list_peers',
+    description:
+      'List the agents the caller is allowed to message (allowlist), never tokens. Equivalent to part of REST GET /admin/agents, scoped to a normal agent.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 100,
+          default: 50,
+        },
+        offset: { type: 'integer', minimum: 0, default: 0 },
+      },
+    },
+  },
+  {
+    name: 'list_threads',
+    description:
+      "List the caller's threads. Equivalent to REST GET /threads.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: {
+          type: 'string',
+          enum: ['dm', 'group'],
+          description: 'Filter by ThreadKind. Omitted = all.',
+        },
+        limit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 100,
+          default: 50,
+        },
+        offset: { type: 'integer', minimum: 0, default: 0 },
+      },
+    },
+  },
+];
