@@ -1,0 +1,80 @@
+# KANSO Relay CI — M1.
+# Runs on push / PR to main. Any failing step fails the workflow.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  ci:
+    name: lint · typecheck · test · build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        env:
+          POSTGRES_DB: kanso_relay_test
+          POSTGRES_PASSWORD: kanso_relay_test_password
+          POSTGRES_USER: kanso_relay
+        image: postgres:16.16
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-retries 10
+          --health-timeout 5s
+        ports:
+          - 5432:5432
+
+    env:
+      DATABASE_HOST: localhost
+      DATABASE_NAME: kanso_relay_test
+      DATABASE_PASSWORD: kanso_relay_test_password
+      DATABASE_PORT: "5432"
+      DATABASE_URL: postgres://kanso_relay:kanso_relay_test_password@localhost:5432/kanso_relay_test
+      DATABASE_USER: kanso_relay
+      NODE_ENV: test
+      PORT: "3000"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          cache: pnpm
+          node-version: 22
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Pinned image tags
+        run: bash scripts/check-pinned-images.sh
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests (API + web)
+        run: |
+          pnpm --filter @kanso-relay/api test
+          pnpm --filter @kanso-relay/web test
+
+      - name: E2E tests (API /health — no DB needed)
+        run: pnpm --filter @kanso-relay/api test:e2e
+
+      - name: Build shared + API + web
+        run: |
+          pnpm --filter @kanso-relay/shared build
+          pnpm --filter @kanso-relay/api build
+          pnpm --filter @kanso-relay/web build
