@@ -41,9 +41,16 @@ launcher. No second app. Boundaries:
   integer, create the terminal in the exact worktree via native
   `orca.exe terminal create` with command `codex-tk N` built only
   from the trusted launcher config and the validated integer,
-  activate the lease with a bounded terminalRef, deliver the normal
+  activate the lease with a bounded terminalRef, wait for the
+  terminal to report tui-idle/agent-ready, deliver the normal
   orchestration wake to the new handle (never type into the TUI),
   then renew per `renewAfterSeconds` while the terminal is owned.
+  The launch command is exactly
+  `codex-tk N -c check_for_update_on_startup=false`: automated
+  terminals disable the startup update prompt because updates are
+  centrally managed, the override is fixed trusted text that no
+  caller/API/config input can alter, and the adapter never
+  auto-answers an update menu.
 - Failures (Pool unreachable, no eligible profile, create/activate/
   wake failure) report bounded codes to Pool (`terminal_launch_failed`
   etc.), never record a wake success, and leave the Relay entry
@@ -101,3 +108,19 @@ only; supervision refreshes (`POST /api/v1/refresh`) and inspects the
 leased profile (`GET /api/v1/profiles/:profile`) before renew, failing
 quota/auth profiles with a valid code behind the replacement guard.
 Lint is a Node script so it exits 0 on Windows cmd.exe and Linux.
+
+## Rework round 2 (real E2E finding, 2026-12-12)
+
+Real E2E: Pool auth/acquire/activate/renew and Orca terminal create
+succeeded and the adapter logged `auto-launch-wake-sent`, but Codex
+stopped at the interactive "Update available" menu; Orca marked the
+terminal action-required, orchestration delivery was held
+(`recipient_delivery_held`), and the agent never claimed. The
+adapter wrongly treated stored/held mail as wake success. Fixes:
+the fixed `check_for_update_on_startup=false` launch override above;
+a readiness gate that waits for tui-idle/agent-ready before sending
+to a newly launched terminal; held receipts classified as not
+delivered, recording no Relay wake cooldown, with the lease kept
+renewing and later ticks re-checking terminal status without
+duplicate mail until a ready/started state proves delivery
+(bounded pending window, then a bounded lease failure).

@@ -26,7 +26,15 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   allowlist parsing, refresh + profile inspection during supervision,
   cross-platform Node lint script. Stub coverage grew from 54 to 91
   tests including a strict local HTTP contract stub; real
-  Windows/Pool acceptance is pending Codex review.
+  Windows/Pool acceptance is pending Codex review. Rework round 2
+  (real-E2E finding): launch command is exactly
+  `codex-tk N -c check_for_update_on_startup=false` (automated
+  terminals disable the startup update prompt; updates are centrally
+  managed; never auto-answer an update menu), a readiness gate waits
+  for tui-idle/agent-ready before waking a newly launched terminal,
+  and a held orchestration receipt (`recipient_delivery_held`) no
+  longer records wake success/cooldown — later ticks re-check
+  readiness without duplicate mail. Stub coverage 97 tests.
 
 ### Added (Orca wake adapter spike acceptance — 2026-12-12)
 

@@ -167,8 +167,22 @@ unchanged. No terminal + enabled -> Pool health -> acquire
 excludeProfiles, TTL bounded 30..600, default 120) -> validate profile
 `^tk[1-9][0-9]*$` and matching positive-integer launcherProfile ->
 `orca.exe terminal create --worktree path:<exact> --title <bounded>
---command "codex-tk N" --json` -> activate with bounded terminalRef ->
+--command "codex-tk N -c check_for_update_on_startup=false" --json`
+-> activate with bounded terminalRef -> readiness gate ->
 orchestration wake to the new handle -> renew per renewAfterSeconds.
+The update-check override is a fixed trusted suffix: automated
+terminals disable the startup update prompt because updates are
+centrally managed, and no caller/API/config input may add or alter
+config text. The adapter never auto-answers an update menu.
+Readiness gate (rework round 2, real-E2E finding): a newly launched
+terminal must report tui-idle/agent-ready before the wake is sent;
+an action-required terminal is waited on, never typed into. A held
+orchestration receipt (`recipient_delivery_held`: mail stored, no
+turn started) is not delivery and records no wake cooldown; the
+lease keeps renewing and later ticks re-check terminal status
+without sending duplicate mail, recording the wake only once a
+ready/started state proves delivery. Pending delivery is bounded
+(15 minutes), then the lease is failed with a bounded code.
 Pool wire contract: health is `GET /api/v1/health`; every lease
 mutation (activate/renew/release/fail) sends a fresh UUID `requestId`
 plus `leaseToken`; release sends `outcome` in

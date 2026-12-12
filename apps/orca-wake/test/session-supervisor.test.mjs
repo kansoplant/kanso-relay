@@ -435,3 +435,136 @@ test('G: supervision refresh+inspect finds auth_required, fails auth_failed, rep
   assert.equal(pool.calls.filter((c) => c[0] === 'acquire').length, 1);
   assert.ok(pool.calls.some((c) => c[0] === 'refresh'));
 });
+
+test('readiness gate: blocked terminal is waited on, wake sent only after tui-idle', async () => {
+  let nowMs = 5_000_000;
+  const statuses = ['blocked', 'blocked', 'ready'];
+  const order = [];
+  const launcher = fakeLauncher({
+    terminalStatus: async () => {
+      const status = statuses.shift() ?? 'ready';
+      order.push(`status:${status}`);
+      return status;
+    },
+  });
+  const inbox = noTerminalInbox({
+    sendWake: async () => {
+      order.push('send');
+      return { ok: true };
+    },
+  });
+  const { supervisor } = makeSupervisor({
+    inbox,
+    launcher,
+    now: () => nowMs,
+    sleep: async (ms) => {
+      nowMs += ms;
+    },
+    readinessTimeoutMs: 10_000,
+    readinessPollMs: 1_000,
+  });
+  const result = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.equal(result.ok, true);
+  assert.deepEqual(order, ['status:blocked', 'status:blocked', 'status:ready', 'send']);
+});
+
+test('readiness gate: action-required timeout sends nothing, next tick sends once when ready', async () => {
+  let nowMs = 6_000_000;
+  let status = 'blocked';
+  let sends = 0;
+  const pool = fakePool();
+  const launcher = fakeLauncher({ terminalStatus: async () => status });
+  const inbox = noTerminalInbox({
+    sendWake: async () => {
+      sends += 1;
+      return { ok: true };
+    },
+  });
+  const { supervisor } = makeSupervisor({
+    inbox,
+    pool,
+    launcher,
+    now: () => nowMs,
+    sleep: async (ms) => {
+      nowMs += ms;
+    },
+    readinessTimeoutMs: 3_000,
+    readinessPollMs: 1_000,
+  });
+  const first = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.deepEqual(first, {
+    ok: false,
+    code: 'terminal_not_ready',
+    pending: true,
+    handle: 'term-1',
+  });
+  assert.equal(sends, 0);
+  assert.equal(pool.calls.filter((c) => c[0] === 'fail').length, 0);
+  assert.equal(supervisor.status().pendingDelivery.mailSent, false);
+
+  // Still blocked: re-check only, still no send, no second launch.
+  const second = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.equal(second.code, 'terminal_not_ready');
+  assert.equal(sends, 0);
+  assert.equal(pool.calls.filter((c) => c[0] === 'acquire').length, 1);
+  assert.equal(launcher.calls.length, 1);
+
+  status = 'ready';
+  const third = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.equal(third.ok, true);
+  assert.equal(sends, 1);
+  assert.equal(supervisor.status().pendingDelivery, null);
+});
+
+test('held receipt: no wake success/cooldown, re-check delivers without duplicate mail', async () => {
+  let status = 'ready';
+  let sends = 0;
+  const pool = fakePool();
+  const launcher = fakeLauncher({ terminalStatus: async () => status });
+  const inbox = noTerminalInbox({
+    sendWake: async () => {
+      sends += 1;
+      return { ok: false, held: true, code: 'recipient_delivery_held' };
+    },
+  });
+  const { supervisor, logs } = makeSupervisor({ inbox, pool, launcher });
+
+  const dir = mkdtempSync(join(tmpdir(), 'orca-wake-held-'));
+  const registry = createWakeRegistry({ statePath: join(dir, 'state.json') });
+  const tick = () =>
+    runTick({
+      probe: async () => ({
+        entries: [{ entryId: 'e-held', messageId: 'm-held', recipientHandle: 'agent' }],
+      }),
+      inbox,
+      registry,
+      ensureTarget: (args) => supervisor.ensureWakeTarget(args),
+    });
+
+  const first = await tick();
+  assert.equal(first.unavailable, true);
+  assert.deepEqual(first.woken, []);
+  assert.equal(sends, 1);
+  // Cooldown NOT recorded: entry remains eligible.
+  assert.equal(registry.shouldWake('e-held', 300_000), true);
+  assert.equal(pool.calls.filter((c) => c[0] === 'fail').length, 0);
+  assert.ok(logs.some((l) => l.code === 'recipient_delivery_held'));
+  assert.equal(supervisor.status().pendingDelivery.mailSent, true);
+
+  // Still action-required: re-check only, no duplicate mail.
+  status = 'blocked';
+  const second = await tick();
+  assert.deepEqual(second.woken, []);
+  assert.equal(sends, 1);
+  assert.equal(registry.shouldWake('e-held', 300_000), true);
+
+  // Terminal now started a turn: delivery proven, cooldown recorded,
+  // still exactly one mail ever sent.
+  status = 'started';
+  const third = await tick();
+  assert.deepEqual(third.woken, ['e-held']);
+  assert.equal(sends, 1);
+  assert.equal(registry.shouldWake('e-held', 300_000), false);
+  assert.equal(supervisor.status().pendingDelivery, null);
+  assert.equal(pool.calls.filter((c) => c[0] === 'acquire').length, 1);
+});

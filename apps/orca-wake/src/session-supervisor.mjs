@@ -6,8 +6,16 @@
 //   2. No terminal + AUTO_LAUNCH off -> wake-unavailable, unchanged
 //      legacy behaviour (no cooldown recorded by the watcher).
 //   3. No terminal + AUTO_LAUNCH on -> Pool health -> acquire lease ->
-//      validate profile -> create terminal `codex-tk N` -> activate ->
-//      orchestration wake to the new handle -> renew while owned.
+//      validate profile -> create terminal
+//      `codex-tk N -c check_for_update_on_startup=false` -> activate ->
+//      readiness gate -> orchestration wake to the new handle ->
+//      renew while owned. Automated terminals disable the startup
+//      update prompt (updates are centrally managed); the adapter
+//      never auto-answers an update menu. A held orchestration
+//      receipt (recipient_delivery_held) or an action-required
+//      terminal is NOT delivery and NOT proof a turn started: the
+//      wake stays pending, no cooldown is recorded, and later ticks
+//      re-check readiness without sending duplicate mail.
 //   Ambiguous terminals and every other failure stay fail-closed:
 //   no Pool call, no guessed profile, no terminal opened, no wake
 //   success recorded, Relay entry stays pending. This layer never
@@ -37,6 +45,10 @@ export function createSessionSupervisor({
   rotationWindowMs = 900_000,
   backoffBaseMs = 5_000,
   backoffMaxMs = 120_000,
+  readinessTimeoutMs = 60_000,
+  readinessPollMs = 1_000,
+  pendingDeliveryTimeoutMs = 900_000,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = () => Date.now(),
   uuid = randomUUID,
   timers = { setTimeout, clearTimeout },
@@ -59,6 +71,10 @@ export function createSessionSupervisor({
   let backoffUntil = 0;
   let backoffStep = 0;
   let lastWakeText = null;
+  // Newly launched terminal whose wake is not yet proven delivered:
+  // { handle, profile, mailSent, since }. While set, ticks re-check
+  // readiness only — never duplicate mail, never a second launch.
+  let pendingDelivery = null;
   const excludedProfiles = new Set();
 
   function diagnostic(code, extra = {}) {
@@ -105,6 +121,7 @@ export function createSessionSupervisor({
   async function handleProfileUnusable(code) {
     const lease = active;
     if (!lease) return;
+    if (pendingDelivery?.handle === lease.handle) pendingDelivery = null;
     excludedProfiles.add(lease.profile);
     diagnostic(code, { profile: lease.profile });
     await failLeaseQuietly(lease, code);
@@ -220,6 +237,132 @@ export function createSessionSupervisor({
     diagnostic(code, { retryInMs: delay });
   }
 
+  async function readTerminalStatus(handle) {
+    if (!launcher || typeof launcher.terminalStatus !== 'function') {
+      return 'unavailable';
+    }
+    try {
+      const status = await launcher.terminalStatus(handle);
+      return ['ready', 'started', 'blocked', 'exited'].includes(status)
+        ? status
+        : 'unknown';
+    } catch {
+      return 'unknown';
+    }
+  }
+
+  // Readiness gate for a newly launched terminal: wait until the TUI
+  // reports tui-idle/agent-ready before sending. 'blocked'
+  // (action-required, e.g. an interactive menu) keeps waiting and is
+  // never auto-answered. If the status surface never reports a known
+  // status, fall through to the send and let the receipt decide —
+  // a held receipt then keeps the wake pending (see below).
+  async function waitForReady(handle) {
+    const deadline = now() + readinessTimeoutMs;
+    let sawKnownStatus = false;
+    for (;;) {
+      const status = await readTerminalStatus(handle);
+      if (status === 'unavailable') return 'unknown';
+      if (status === 'ready' || status === 'started') return 'ready';
+      if (status === 'exited') return 'exited';
+      if (status === 'blocked') sawKnownStatus = true;
+      if (now() >= deadline) return sawKnownStatus ? 'blocked' : 'unknown';
+      await sleep(Math.min(readinessPollMs, Math.max(0, deadline - now())));
+    }
+  }
+
+  function adoptActiveLease(lease, handle) {
+    active = {
+      leaseId: lease.leaseId,
+      leaseToken: lease.leaseToken,
+      profile: lease.profile,
+      handle,
+      renewAfterSeconds: lease.renewAfterSeconds,
+    };
+    scheduleRenew();
+  }
+
+  // Send the wake to a newly launched, ready terminal and classify
+  // the outcome. Held mail stays pending under the live lease.
+  async function deliverToLaunched(lease, handle, text) {
+    const wake = await inbox.sendWake({ handle, text });
+    if (wake?.held === true || wake?.code === 'recipient_delivery_held') {
+      adoptActiveLease(lease, handle);
+      pendingDelivery = { handle, profile: lease.profile, mailSent: true, since: now() };
+      diagnostic('recipient_delivery_held', { profile: lease.profile });
+      return { ok: false, code: 'recipient_delivery_held', pending: true, handle };
+    }
+    if (wake?.ok !== true) {
+      await failLeaseQuietly(lease, 'terminal_launch_failed');
+      sessionState.clearSession();
+      diagnostic('wake_delivery_failed', { profile: lease.profile });
+      return { ok: false, code: 'terminal_launch_failed' };
+    }
+    adoptActiveLease(lease, handle);
+    pendingDelivery = null;
+    log({ event: 'auto-launch-wake-sent', profile: lease.profile, handle });
+    return { ok: true, via: 'launched', handle, profile: lease.profile };
+  }
+
+  // Re-check a pending launched-terminal wake. Never sends duplicate
+  // mail: if mail was already stored held, only a ready/started
+  // terminal proves delivery. If mail was never sent (terminal was
+  // action-required at the gate), send exactly once once ready.
+  async function recheckPendingDelivery(text) {
+    const pending = pendingDelivery;
+    if (now() - pending.since > pendingDeliveryTimeoutMs) {
+      const lease = active;
+      pendingDelivery = null;
+      active = null;
+      stopRenew();
+      sessionState.clearSession();
+      if (lease) await failLeaseQuietly(lease, 'terminal_launch_failed');
+      diagnostic('pending_delivery_timeout', { profile: pending.profile });
+      return { ok: false, code: 'terminal_launch_failed' };
+    }
+    const status = await readTerminalStatus(pending.handle);
+    if (status === 'exited') {
+      const lease = active;
+      pendingDelivery = null;
+      active = null;
+      stopRenew();
+      sessionState.clearSession();
+      if (lease) await failLeaseQuietly(lease, 'terminal_exited_early');
+      diagnostic('pending_delivery_terminal_exited', { profile: pending.profile });
+      return { ok: false, code: 'terminal_exited' };
+    }
+    if (pending.mailSent) {
+      if (status === 'ready' || status === 'started') {
+        pendingDelivery = null;
+        log({
+          event: 'auto-launch-wake-delivered',
+          profile: pending.profile,
+          handle: pending.handle,
+        });
+        return { ok: true, via: 'launched', handle: pending.handle, profile: pending.profile };
+      }
+      diagnostic('recipient_delivery_held', { profile: pending.profile });
+      return {
+        ok: false,
+        code: 'recipient_delivery_held',
+        pending: true,
+        handle: pending.handle,
+      };
+    }
+    if (status === 'ready' || status === 'started') {
+      const lease = active;
+      pendingDelivery = null;
+      // Lease already adopted; deliverToLaunched re-adopts on success
+      // or re-pends on held. Detach first so a definitive send
+      // failure fails the lease exactly once.
+      active = null;
+      stopRenew();
+      return deliverToLaunched(lease, pending.handle, text);
+    }
+    diagnostic('terminal_not_ready', { profile: pending.profile });
+    return { ok: false, code: 'terminal_not_ready', pending: true, handle: pending.handle };
+  }
+
   async function launchAndWake(text) {
     // Restart reconcile: a persisted session without an in-memory
     // lease token means a previous process may still own a terminal /
@@ -314,28 +457,35 @@ export function createSessionSupervisor({
       return { ok: false, code: 'terminal_launch_failed' };
     }
 
-    const wake = await inbox.sendWake({ handle, text });
-    if (wake?.ok !== true) {
-      await failLeaseQuietly(lease, 'terminal_launch_failed');
+    const readiness = await waitForReady(handle);
+    if (readiness === 'exited') {
+      await failLeaseQuietly(lease, 'terminal_exited_early');
       sessionState.clearSession();
-      diagnostic('wake_delivery_failed', { profile: lease.profile });
-      return { ok: false, code: 'terminal_launch_failed' };
+      diagnostic('terminal_exited_before_ready', { profile: lease.profile });
+      return { ok: false, code: 'terminal_exited' };
     }
-
-    active = {
-      leaseId: lease.leaseId,
-      leaseToken: lease.leaseToken,
-      profile: lease.profile,
-      handle,
-      renewAfterSeconds: lease.renewAfterSeconds,
-    };
-    scheduleRenew();
-    log({ event: 'auto-launch-wake-sent', profile: lease.profile, handle });
-    return { ok: true, via: 'launched', handle, profile: lease.profile };
+    if (readiness === 'blocked') {
+      // Action-required (e.g. interactive menu): never auto-answer,
+      // never send into it, never record a wake. Keep the lease
+      // renewing and let later ticks re-check readiness.
+      adoptActiveLease(lease, handle);
+      pendingDelivery = { handle, profile: lease.profile, mailSent: false, since: now() };
+      diagnostic('terminal_not_ready', { profile: lease.profile });
+      return { ok: false, code: 'terminal_not_ready', pending: true, handle };
+    }
+    // 'ready', or status surface unknown: send once; a held receipt
+    // keeps the wake pending instead of recording success.
+    return deliverToLaunched(lease, handle, text);
   }
 
   async function ensureWakeTargetInner({ text } = {}) {
     lastWakeText = text;
+    if (pendingDelivery) {
+      // A launched terminal is still proving delivery. Re-check
+      // only: no duplicate mail, no second launch, no cooldown
+      // until deliverable/started state is proven.
+      return recheckPendingDelivery(text);
+    }
     let target = null;
     try {
       target = await inbox.resolveTarget();
@@ -380,6 +530,7 @@ export function createSessionSupervisor({
     /** Graceful shutdown: release the active lease, stop renewing. */
     async shutdown() {
       stopRenew();
+      pendingDelivery = null;
       if (!active) return { released: false };
       const lease = active;
       active = null;
@@ -409,6 +560,9 @@ export function createSessionSupervisor({
           now(),
         ).length,
         reconcileRequired: Boolean(sessionState.getSession() && !active),
+        pendingDelivery: pendingDelivery
+          ? { profile: pendingDelivery.profile, mailSent: pendingDelivery.mailSent }
+          : null,
       };
     },
   };

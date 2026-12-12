@@ -8,6 +8,7 @@ import {
   OrcaUnavailableError,
   buildWakeText,
   createOrcaInbox,
+  isHeldReceipt,
 } from '../src/orca-inbox.mjs';
 
 const WORKSPACE = 'C:\\work\\kanso-relay';
@@ -381,4 +382,33 @@ test('custom listArgs/sendArgs templates substitute all placeholders', async () 
     { cmd: 'orca.exe', args: ['ls', WORKSPACE, 'h-9'] },
     { cmd: 'orca.exe', args: ['msg', 'h-9', TEXT, WORKSPACE, 'h-9'] },
   ]);
+});
+
+test('held receipt is not delivery: sendWake and wakeOnce report held, never resend', async () => {
+  const heldJson = JSON.stringify({
+    ok: true,
+    result: { delivery: 'recipient_delivery_held', reason: 'action-required' },
+  });
+  assert.equal(isHeldReceipt(heldJson), true);
+  assert.equal(isHeldReceipt('recipient_delivery_held'), true);
+  assert.equal(isHeldReceipt('queued receipt-1'), false);
+  assert.equal(isHeldReceipt(''), false);
+
+  const stub = stubExec({
+    onList: listOk([{ handle: 'target-1', workspace: WORKSPACE }]),
+    onSend: () => ({ code: 0, stdout: heldJson, stderr: '' }),
+  });
+  const inbox = createOrcaInbox({ workspacePath: WORKSPACE, execImpl: stub.execImpl });
+  const sent = await inbox.sendWake({ handle: 'target-1', text: TEXT });
+  assert.equal(sent.ok, false);
+  assert.equal(sent.held, true);
+  assert.equal(sent.code, 'recipient_delivery_held');
+
+  const result = await inbox.wakeOnce({ text: TEXT });
+  assert.equal(result.ok, false);
+  assert.equal(result.held, true);
+  assert.equal(result.code, 'recipient_delivery_held');
+  // One send per call above; held mail is never duplicated.
+  assert.deepEqual(stub.sentHandles(), ['target-1', 'target-1']);
+  assert.equal(stub.lists().length, 1);
 });

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  buildLaunchCommand,
+  classifyTerminalStatus,
   createTerminalLauncher,
   validateLauncherBin,
   LaunchError,
@@ -18,7 +20,7 @@ function fakeExec(handler) {
   return { calls, execImpl };
 }
 
-test('launch creates terminal in exact worktree with codex-tk N argv', async () => {
+test('launch creates terminal in exact worktree with exact codex-tk N update-override argv', async () => {
   const { calls, execImpl } = fakeExec(async () => ({
     code: 0,
     stdout: JSON.stringify({ result: { terminal: { handle: 'term-abc' } } }),
@@ -41,7 +43,7 @@ test('launch creates terminal in exact worktree with codex-tk N argv', async () 
     '--title',
     'KANSO Relay agent',
     '--command',
-    'codex-tk 3',
+    'codex-tk 3 -c check_for_update_on_startup=false',
     '--json',
   ]);
 });
@@ -121,4 +123,57 @@ test('listHandles parses terminal list and drops invalid handles', async () => {
     `path:${WORKSPACE}`,
     '--json',
   ]);
+});
+
+test('launch command is exact and caller config/command input cannot alter it', async () => {
+  assert.equal(
+    buildLaunchCommand('codex-tk', 7),
+    'codex-tk 7 -c check_for_update_on_startup=false',
+  );
+  const { calls, execImpl } = fakeExec(async () => ({
+    code: 0,
+    stdout: JSON.stringify({ result: { terminal: { handle: 'term-x' } } }),
+    stderr: '',
+  }));
+  const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
+  await launcher.launch({
+    launcherProfile: 3,
+    command: 'codex-tk 3; evil',
+    config: 'check_for_update_on_startup=true',
+    args: ['-c', 'model=evil'],
+    codexTkBin: 'evil',
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(
+    calls[0].args[calls[0].args.indexOf('--command') + 1],
+    'codex-tk 3 -c check_for_update_on_startup=false',
+  );
+});
+
+test('terminalStatus classifies ready/started/blocked/unknown/exited', async () => {
+  const rows = [
+    { handle: 't-ready', status: 'tui-idle' },
+    { handle: 't-agent', agentStatus: 'agent-ready' },
+    { handle: 't-work', state: 'working' },
+    { handle: 't-menu', status: 'action-required' },
+    { handle: 't-held', deliveryStatus: 'recipient_delivery_held' },
+    { handle: 't-weird', status: 'something-else' },
+    { handle: 't-none' },
+  ];
+  const { execImpl } = fakeExec(async () => ({
+    code: 0,
+    stdout: JSON.stringify({ result: { terminals: rows } }),
+    stderr: '',
+  }));
+  const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
+  assert.equal(await launcher.terminalStatus('t-ready'), 'ready');
+  assert.equal(await launcher.terminalStatus('t-agent'), 'ready');
+  assert.equal(await launcher.terminalStatus('t-work'), 'started');
+  assert.equal(await launcher.terminalStatus('t-menu'), 'blocked');
+  assert.equal(await launcher.terminalStatus('t-held'), 'blocked');
+  assert.equal(await launcher.terminalStatus('t-weird'), 'unknown');
+  assert.equal(await launcher.terminalStatus('t-none'), 'unknown');
+  assert.equal(await launcher.terminalStatus('t-gone'), 'exited');
+  assert.equal(classifyTerminalStatus(null), 'unknown');
+  assert.equal(classifyTerminalStatus(' TUI-IDLE '), 'ready');
 });

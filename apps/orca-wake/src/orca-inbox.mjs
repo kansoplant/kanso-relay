@@ -7,7 +7,11 @@
 // Invariants: this layer only wakes. It never claims or ACKs on Relay
 // (the woken agent does claim -> process -> ACK), never types into a
 // terminal, and the wake text carries IDs only — no message content,
-// no token. A send receipt means wake acceptance only.
+// no token. A send receipt means wake acceptance only — and a held
+// receipt (recipient_delivery_held: mail stored while the recipient
+// terminal is action-required, e.g. an interactive update menu) is
+// NOT delivery and NOT proof a turn started. Held sends return
+// { ok: false, held: true } so no wake cooldown is recorded.
 
 import { execFile } from 'node:child_process';
 
@@ -48,6 +52,39 @@ const STALE_HANDLE_PATTERN =
   /stale|not found|no such|unknown (handle|terminal|agent)|disconnected/i;
 
 const MAX_ERROR_CHARS = 200;
+
+const HELD_RECEIPT_PATTERN =
+  /recipient_delivery_held|delivery[_\s-]?held|action[_\s-]?required/i;
+
+/**
+ * True when an orchestration send receipt says delivery is held
+ * (mail stored, recipient not deliverable / no turn started).
+ * Checks parsed JSON string values and keys, then raw text.
+ */
+export function isHeldReceipt(stdout) {
+  const text = String(stdout ?? '');
+  if (text.trim() === '') return false;
+  try {
+    const parsed = JSON.parse(text.trim());
+    const stack = [parsed];
+    while (stack.length > 0) {
+      const value = stack.pop();
+      if (typeof value === 'string') {
+        if (HELD_RECEIPT_PATTERN.test(value)) return true;
+      } else if (Array.isArray(value)) {
+        stack.push(...value);
+      } else if (value && typeof value === 'object') {
+        for (const [key, nested] of Object.entries(value)) {
+          if (HELD_RECEIPT_PATTERN.test(key)) return true;
+          stack.push(nested);
+        }
+      }
+    }
+    return false;
+  } catch {
+    return HELD_RECEIPT_PATTERN.test(text);
+  }
+}
 
 /**
  * Wake notification text: queue entry / message IDs and the recipient
@@ -302,7 +339,11 @@ export function createOrcaInbox({
 
   /**
    * Send one wake notification to a resolved handle. A receipt means
-   * wake acceptance only — not Relay processing or ACK. Spawn failure
+   * wake acceptance only — not Relay processing or ACK. A held
+   * receipt returns { ok: false, held: true,
+   * code: 'recipient_delivery_held' }: mail is stored but the
+   * recipient is not deliverable and no turn has started, so this
+   * must never be recorded as a successful wake. Spawn failure
    * throws OrcaUnavailableError; a definitive non-zero exit returns
    * { ok: false, staleHandle, error }.
    */
@@ -318,6 +359,16 @@ export function createOrcaInbox({
     });
     const { code, stdout, stderr } = await runOrca(args, text);
     if (code === 0) {
+      if (isHeldReceipt(stdout)) {
+        return {
+          ok: false,
+          held: true,
+          code: 'recipient_delivery_held',
+          staleHandle: false,
+          receipt: String(stdout).trim(),
+          error: 'Orca delivery held: recipient not deliverable, no turn started',
+        };
+      }
       return { ok: true, receipt: String(stdout).trim() };
     }
     const detail = shortError(stderr || stdout, text);
@@ -340,6 +391,17 @@ export function createOrcaInbox({
     const first = await sendWake({ handle, text });
     if (first.ok) {
       return { ok: true, handle, receipt: first.receipt, recovered: false };
+    }
+    if (first.held) {
+      // Mail already stored for this handle: never resend a duplicate.
+      return {
+        ok: false,
+        held: true,
+        code: 'recipient_delivery_held',
+        handle,
+        recovered: false,
+        error: first.error,
+      };
     }
     if (!first.staleHandle) {
       return { ok: false, handle, recovered: false, error: first.error };

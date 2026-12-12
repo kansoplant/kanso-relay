@@ -73,9 +73,15 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    exists for the exact workspace and `AUTO_LAUNCH_ENABLED=true`, the
    session supervisor acquires a Kanso Pool lease, validates the
    `tkN` profile/launcher pair, creates the terminal in the exact
-   worktree running `codex-tk N`, activates the lease, delivers the
-   normal orchestration wake, and renews the lease while it owns the
-   terminal. With a live terminal the fast path is used and Pool is
+   worktree running `codex-tk N -c check_for_update_on_startup=false`
+   (automated terminals disable the startup update prompt because
+   updates are centrally managed; the adapter never auto-answers an
+   update menu), activates the lease, waits for the terminal to
+   report tui-idle/agent-ready, delivers the normal orchestration
+   wake, and renews the lease while it owns the terminal. A held
+   orchestration receipt (`recipient_delivery_held`) is not delivery:
+   no wake cooldown is recorded and later ticks re-check readiness
+   without sending duplicate mail. With a live terminal the fast path is used and Pool is
    never called, so Pool downtime cannot break wake delivery.
    Auto-launch defaults off; rotation is bounded (default 3 per
    15 minutes); the lease token is memory-only and a restart with an
