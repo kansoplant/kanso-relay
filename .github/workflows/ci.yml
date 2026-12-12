@@ -1,4 +1,4 @@
-# KANSO Relay CI — M1.
+# KANSO Relay CI.
 # Runs on push / PR to main. Any failing step fails the workflow.
 name: CI
 
@@ -19,7 +19,7 @@ jobs:
           POSTGRES_DB: kanso_relay_test
           POSTGRES_PASSWORD: kanso_relay_test_password
           POSTGRES_USER: kanso_relay
-        image: postgres:16.16
+        image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         options: >-
           --health-cmd pg_isready
           --health-interval 5s
@@ -70,7 +70,7 @@ jobs:
           pnpm --filter @kanso-relay/api test
           pnpm --filter @kanso-relay/web test
 
-      - name: E2E tests (API /health — no DB needed)
+      - name: E2E tests (API, against the PostgreSQL service above)
         run: pnpm --filter @kanso-relay/api test:e2e
 
       - name: Build shared + API + web
