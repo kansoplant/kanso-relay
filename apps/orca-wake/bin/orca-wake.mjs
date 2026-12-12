@@ -34,7 +34,7 @@ Configuration (environment):
   KANSO_RELAY_URL          default https://relay.cucmamxoi.com
   KANSO_RELAY_TOKEN        Relay agent token (never printed)
   KANSO_RELAY_TOKEN_FILE   file containing the token (alternative)
-  ORCA_BIN                 default "orca"
+  ORCA_BIN                 default "orca.exe" on Windows, "orca" elsewhere
   ORCA_WORKSPACE           workspace path the Orca agent must match exactly
   ORCA_AGENT_SELECTOR      optional agent selector within the workspace
   WAKE_COOLDOWN_MS         default 300000
@@ -75,7 +75,9 @@ function loadConfig(env = process.env) {
       '',
     ),
     token,
-    orcaBin: env.ORCA_BIN || 'orca',
+    // Orca's Windows .cmd shim refuses orchestration send because cmd.exe
+    // cannot pass a message body safely. Prefer the native executable.
+    orcaBin: env.ORCA_BIN || (process.platform === 'win32' ? 'orca.exe' : 'orca'),
     workspacePath: env.ORCA_WORKSPACE || null,
     agentSelector: env.ORCA_AGENT_SELECTOR || null,
     cooldownMs: parseMs(env, 'WAKE_COOLDOWN_MS', 300_000),

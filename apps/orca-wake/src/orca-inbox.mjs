@@ -1,13 +1,8 @@
 // WP-B — Orca inbox fast path (spike, see ../CONTRACT.md).
 //
-// UNVERIFIED: the exact Orca CLI surface could not be checked on this
-// machine — Orca runs on the Owner's Windows host. The default command
-// templates below (`orchestration list --workspace … --json`,
-// `orchestration send --to … --message …`), the JSON shape of the list
-// output, and the agent field names (workspace/handle/id/…) are
-// best-effort placeholders. Codex must confirm them against real Orca
-// during acceptance; `listArgs`/`sendArgs` are configurable so a
-// correction needs no code change here.
+// The default CLI surface was verified against Orca 1.4.267 on the Owner's
+// Windows host. Command templates remain injectable for stub tests and
+// future Orca compatibility changes.
 //
 // Invariants: this layer only wakes. It never claims or ACKs on Relay
 // (the woken agent does claim -> process -> ACK), never types into a
@@ -23,8 +18,27 @@ export class OrcaUnavailableError extends Error {
   }
 }
 
-const DEFAULT_LIST_ARGS = ['orchestration', 'list', '--workspace', '{workspace}', '--json'];
-const DEFAULT_SEND_ARGS = ['orchestration', 'send', '--to', '{handle}', '--message', '{text}'];
+// Verified against Orca 1.4.267 on Windows. Scope discovery to the exact
+// workspace instead of dumping every Orca worktree (which can exceed the
+// child-process buffer on busy hosts).
+const DEFAULT_LIST_ARGS = [
+  'terminal',
+  'list',
+  '--worktree',
+  'path:{workspace}',
+  '--json',
+];
+const DEFAULT_SEND_ARGS = [
+  'orchestration',
+  'send',
+  '--to',
+  '{handle}',
+  '--subject',
+  'KANSO Relay wake',
+  '--body',
+  '{text}',
+  '--json',
+];
 
 const STALE_HANDLE_PATTERN =
   /stale|not found|no such|unknown (handle|terminal|agent)|disconnected/i;
@@ -122,9 +136,11 @@ function normalizeWorkspacePath(value) {
 }
 
 function agentWorkspace(agent) {
-  // UNVERIFIED field names; tolerate the plausible spellings.
+  // The first field is injected from worktree.path by parseAgentList.
+  // Keep legacy spellings for compatibility with custom list commands.
   const raw =
     agent?.workspace ??
+    agent?.worktreePath ??
     agent?.workspacePath ??
     agent?.cwd ??
     agent?.workingDirectory ??
@@ -136,13 +152,21 @@ function agentWorkspace(agent) {
 }
 
 function agentHandle(agent) {
-  const handle = agent?.handle ?? agent?.id ?? agent?.terminalHandle ?? agent?.name;
+  const handle =
+    agent?.address ?? agent?.handle ?? agent?.terminalHandle ?? agent?.id ?? agent?.name;
   return handle == null ? '' : String(handle);
 }
 
 function matchesSelector(agent, selector) {
   const wanted = String(selector).toLowerCase();
-  return [agent?.handle, agent?.id, agent?.name, agent?.terminalHandle].some(
+  return [
+    agent?.address,
+    agent?.handle,
+    agent?.terminalHandle,
+    agent?.orcaSessionId,
+    agent?.id,
+    agent?.name,
+  ].some(
     (field) => field != null && String(field).toLowerCase() === wanted,
   );
 }
@@ -169,6 +193,20 @@ function parseAgentList(stdout) {
     } catch {
       throw new OrcaUnavailableError('Orca list output is not valid JSON');
     }
+  }
+  // Orca 1.4.267 terminal-list envelope.
+  if (Array.isArray(parsed?.result?.terminals)) return parsed.result.terminals;
+
+  // Also accept worktree-ps output for custom/legacy listArgs.
+  // Copy the parent path onto each agent so exact-workspace matching stays
+  // fail-closed even though the agent row itself has no workspace field.
+  const worktrees = parsed?.result?.worktrees ?? parsed?.worktrees;
+  if (Array.isArray(worktrees)) {
+    return worktrees.flatMap((worktree) =>
+      Array.isArray(worktree?.agents)
+        ? worktree.agents.map((agent) => ({ ...agent, workspace: worktree.path }))
+        : [],
+    );
   }
   if (Array.isArray(parsed)) return parsed;
   for (const key of ['agents', 'data', 'terminals', 'items', 'results']) {

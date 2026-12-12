@@ -1,5 +1,5 @@
-// WP-B tests — stub execImpl records every command; no real Orca here
-// (Orca runs on the Owner's Windows host, CLI surface UNVERIFIED).
+// WP-B tests: stub execImpl records every command. The default command
+// shapes were also verified independently against real Orca 1.4.267.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -28,7 +28,7 @@ function stubExec({ onList, onSend }) {
   let sendCount = 0;
   const execImpl = async (cmd, args) => {
     calls.push({ cmd, args: [...args] });
-    if (args.includes('list')) {
+    if ((args.includes('list') && !args.includes('send')) || args.includes('ps') || args[0] === 'ls') {
       listCount += 1;
       return onList(listCount);
     }
@@ -43,7 +43,10 @@ function stubExec({ onList, onSend }) {
     execImpl,
     calls,
     sends: () => calls.filter((c) => c.args.includes('send')),
-    lists: () => calls.filter((c) => c.args.includes('list')),
+    lists: () =>
+      calls.filter(
+        (c) => c.args.includes('ps') || c.args.includes('list') || c.args[0] === 'ls',
+      ),
     sentHandles: () =>
       calls
         .filter((c) => c.args.includes('send'))
@@ -89,7 +92,7 @@ test('resolveTarget picks the exact workspace among other workspaces (Windows pa
   assert.deepEqual(stub.calls, [
     {
       cmd: 'orca',
-      args: ['orchestration', 'list', '--workspace', WORKSPACE, '--json'],
+      args: ['terminal', 'list', '--worktree', `path:${WORKSPACE}`, '--json'],
     },
   ]);
 });
@@ -107,6 +110,51 @@ test('resolveTarget tolerates {agents:[...]} and {data:[...]} shapes and handle 
     const inbox = createOrcaInbox({ workspacePath: WORKSPACE, execImpl: stub.execImpl });
     assert.deepEqual(await inbox.resolveTarget(), { handle: expected });
   }
+});
+
+test('resolveTarget parses the real Orca worktree ps envelope and agent address', async () => {
+  const payload = {
+    ok: true,
+    result: {
+      worktrees: [
+        {
+          path: 'C:\\work\\other-project',
+          agents: [{ address: 'term-other', agentType: 'codex' }],
+        },
+        {
+          path: 'c:/work/kanso-relay/',
+          agents: [{ address: 'term-target', agentType: 'codex' }],
+        },
+      ],
+    },
+  };
+  const stub = stubExec({
+    onList: () => ({ code: 0, stdout: JSON.stringify(payload), stderr: '' }),
+    onSend: sendOk,
+  });
+  const inbox = createOrcaInbox({ workspacePath: WORKSPACE, execImpl: stub.execImpl });
+  assert.deepEqual(await inbox.resolveTarget(), { handle: 'term-target' });
+});
+
+test('resolveTarget parses the scoped real Orca terminal list envelope', async () => {
+  const payload = {
+    ok: true,
+    result: {
+      terminals: [
+        {
+          handle: 'term-target',
+          worktreePath: 'c:/work/kanso-relay/',
+          agentIdentity: 'codex',
+        },
+      ],
+    },
+  };
+  const stub = stubExec({
+    onList: () => ({ code: 0, stdout: JSON.stringify(payload), stderr: '' }),
+    onSend: sendOk,
+  });
+  const inbox = createOrcaInbox({ workspacePath: WORKSPACE, execImpl: stub.execImpl });
+  assert.deepEqual(await inbox.resolveTarget(), { handle: 'term-target' });
 });
 
 test('resolveTarget throws when no agent matches the workspace (never picks another)', async () => {
@@ -164,8 +212,11 @@ test('sendWake success returns trimmed receipt; failure classifies stale handles
     'send',
     '--to',
     'h-1',
-    '--message',
+    '--subject',
+    'KANSO Relay wake',
+    '--body',
     TEXT,
+    '--json',
   ]);
 
   for (const [stderr, stale] of [

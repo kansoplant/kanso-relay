@@ -80,7 +80,7 @@ stored in state.
 | `KANSO_RELAY_URL` | `https://relay.cucmamxoi.com` | Relay base URL |
 | `KANSO_RELAY_TOKEN` | — (required*) | Relay agent token |
 | `KANSO_RELAY_TOKEN_FILE` | — | File containing the token (alternative to the env var; contents are trimmed) |
-| `ORCA_BIN` | `orca` | Orca CLI executable |
+| `ORCA_BIN` | `orca.exe` on Windows; `orca` elsewhere | Orca CLI executable. Use the native `.exe` on Windows because the `.cmd` shim refuses message bodies. |
 | `ORCA_WORKSPACE` | — (required for `watch`/`diagnose`) | Exact workspace path the Orca agent must match |
 | `ORCA_AGENT_SELECTOR` | — | Optional agent selector within the workspace |
 | `WAKE_COOLDOWN_MS` | `300000` | Minimum interval between wakes for the same entry |
@@ -153,11 +153,14 @@ installation. Nothing here is deployed server-side.
 `automation/orca-automation.template.json` is a **template** for the
 Orca automation fallback and ships **disabled**. Do not enable it as
 part of installing the watcher. Enabling is a separate step that
-requires Owner approval after Codex confirms the real Orca automation
-schema during acceptance (see UNVERIFIED below). Once approved and the
-schema is confirmed, the intended shape is: import the automation
-into Orca with the precheck command
-`node bin/orca-wake.mjs precheck` (same environment as the watcher),
+requires Owner approval. Orca 1.4.267's automation CLI was verified
+during acceptance: create the disabled automation with
+`orca automations create --trigger "* * * * *" --precheck ...
+--provider codex --workspace <exact-selector> --reuse-session --disabled`.
+Use the workspace-root-relative precheck command
+`node apps/orca-wake/bin/orca-wake.mjs precheck`. The Orca app
+environment must provide `KANSO_RELAY_TOKEN` or
+`KANSO_RELAY_TOKEN_FILE`, just as the watcher environment does. Use
 a prompt restricted to reading/processing the Relay inbox, and only
 then flip it from disabled to enabled. Do not use a manual
 "run automation" action as the normal path — it bypasses the
@@ -192,23 +195,22 @@ data, or Relay configuration was changed by this spike.
   and the watcher starts with a fresh registry instead of crashing;
   the worst case is one duplicate wake per pending entry.
 
-## UNVERIFIED
+## Real-Orca verification
 
-These could not be checked on the development machine (Orca runs on
-the Owner's Windows host) and must be confirmed by Codex during
-acceptance before anything is enabled or merged:
+Verified on Windows against Orca 1.4.267:
 
-- **Exact Orca CLI surface** — `orchestration list/send` flags and
-  JSON shape. Command argument templates are configurable
-  (`listArgs`/`sendArgs` with `{workspace}`, `{handle}`, `{text}`
-  placeholders); the defaults are best-effort placeholders.
-- **Orca automation schema** — the exact definition format in
-  `automation/orca-automation.template.json`, including how the
-  precheck command and its exit codes are wired, and the
-  disabled-by-default flag.
-- **Real-Orca acceptance** — a pending Relay entry waking the agent
-  with no manual input, and the same flow after switching the
-  Orca-managed provider.
+- target discovery uses `orca terminal list --worktree
+  path:<exact-workspace> --json`; returned `worktreePath` values are
+  rechecked exactly and `handle` is the wake address;
+- wake delivery uses native `orca.exe orchestration send --to ...
+  --subject ... --body ... --json`;
+- automation creation uses CLI flags, including `--precheck`,
+  `--workspace`, `--reuse-session`, and `--disabled` (this JSON file is
+  a reviewed configuration template, not an importable Orca schema).
+
+The pending Relay → Orca wake acceptance passed with one wake and a
+cooldown-suppressed second tick. Still pending before enabling: repeat
+the flow after switching the Orca-managed provider.
 
 ## Acceptance checklist (maps to CONTRACT.md)
 
@@ -229,8 +231,8 @@ Stub-tested in this repo (`node --test test/`):
 
 For Codex on the Windows host (real Orca):
 
-- [ ] Confirm Orca CLI surface; adjust `listArgs`/`sendArgs` defaults
-- [ ] Confirm automation schema; keep automation disabled until
+- [x] Confirm Orca CLI surface; adjust `listArgs`/`sendArgs` defaults
+- [x] Confirm automation CLI; keep automation disabled until
       Owner approves enabling
-- [ ] Pending Relay entry wakes the agent with no manual input
+- [x] Pending Relay entry wakes the agent with no manual input
 - [ ] Provider switch in Orca does not change Relay-facing behaviour

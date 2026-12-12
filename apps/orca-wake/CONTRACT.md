@@ -75,12 +75,10 @@ export function createOrcaInbox({ orcaBin = 'orca', workspacePath, agentSelector
   once and, only if the first send definitively failed and the handle
   changed, sends once to the replacement. Never dual-send.
 
-> UNVERIFIED: the exact Orca CLI surface (`orchestration list/send`
-> flags and JSON shape) could not be checked on this machine — Orca
-> runs on the Owner's Windows host. Command argument templates are
-> configurable (`listArgs`/`sendArgs` with `{workspace}`, `{handle}`,
-> `{text}` placeholders) and defaults are best-effort placeholders for
-> Codex to confirm during acceptance.
+> VERIFIED on Windows with Orca 1.4.267: discovery uses `terminal list
+> --worktree path:<exact-workspace> --json`, whose rows provide exact
+> `worktreePath` and terminal `handle` values. Delivery uses native `orca.exe
+> orchestration send --to ... --subject ... --body ... --json`.
 
 ### WP-C `src/fallback.mjs`
 
@@ -91,10 +89,11 @@ export function evaluateFallback({ entries, now, graceMs = 60_000 })
 
 Pure function: wake iff at least one entry has been pending longer
 than `graceMs`. `automation/orca-automation.template.json` is the
-disabled-by-default Orca automation definition whose precheck is
-`node bin/orca-wake.mjs precheck` and whose prompt is restricted to
-reading/processing the Relay inbox. Its exact schema is UNVERIFIED
-against real Orca.
+disabled-by-default Orca automation definition whose workspace-root
+precheck is `node apps/orca-wake/bin/orca-wake.mjs precheck` and whose prompt is restricted to
+reading/processing the Relay inbox. Orca automations are created through
+CLI flags rather than importing this JSON template; the verified flags
+include `--precheck`, `--workspace`, `--reuse-session`, and `--disabled`.
 
 ### WP-D state / watcher / CLI
 

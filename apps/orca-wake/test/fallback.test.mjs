@@ -168,7 +168,11 @@ test('automation template parses, is disabled, and is precheck-gated with a rest
   assert.equal(template.enabled, false);
   assert.equal(template.workspace, 'Kanso_Relay');
   assert.match(template.precheck.command, /precheck/);
-  assert.equal(template.precheck.command, 'node bin/orca-wake.mjs precheck');
+  assert.equal(
+    template.precheck.command,
+    'node apps/orca-wake/bin/orca-wake.mjs precheck',
+  );
+  assert.equal(template.precheck.workingDirectory, '.');
   // Prompt restricts the woken session to the Relay inbox and forbids
   // modifying the repository without a separate Owner instruction.
   assert.match(template.prompt, /Relay inbox/);
@@ -176,7 +180,10 @@ test('automation template parses, is disabled, and is precheck-gated with a rest
   assert.match(template.prompt, /ACK/);
   assert.match(template.prompt, /do not modify the repository/i);
   assert.match(template.prompt, /Owner/);
-  // Schema is explicitly unverified and rollback is documented.
-  assert.match(template._unverified, /UNVERIFIED/);
+  // The real CLI contract is verified; this remains a non-importable
+  // configuration template and must stay disabled.
+  assert.match(template._verified, /Orca 1\.4\.267/);
+  assert.match(template._createCommand, /--disabled/);
+  assert.match(template._createCommand, /--precheck/);
   assert.match(template._rollback, /disable/i);
 });

@@ -122,6 +122,29 @@ test('Orca unavailable -> wake not recorded, next tick retries', async (t) => {
   assert.equal(up.sent.length, 1);
 });
 
+test('definitive send failure result is not recorded and retries next tick', async (t) => {
+  const { registry } = fixture(t);
+  let calls = 0;
+  const inbox = {
+    async wakeOnce() {
+      calls += 1;
+      return calls === 1
+        ? { ok: false, error: 'permission denied' }
+        : { ok: true };
+    },
+  };
+  const deps = { probe: stubProbe([entry()]), inbox, registry };
+  const first = await runTick(deps);
+  assert.equal(first.unavailable, true);
+  assert.deepEqual(first.woken, []);
+  assert.deepEqual(registry.snapshot().wakes, {});
+
+  const second = await runTick(deps);
+  assert.equal(second.unavailable, false);
+  assert.deepEqual(second.woken, ['entry-1']);
+  assert.equal(calls, 2);
+});
+
 test('probe failure propagates out of runTick', async (t) => {
   const { registry } = fixture(t);
   await assert.rejects(

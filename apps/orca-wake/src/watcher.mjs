@@ -55,7 +55,12 @@ export async function runTick({
       continue;
     }
     try {
-      await inbox.wakeOnce({ text: buildWakeText(entry) });
+      const wake = await inbox.wakeOnce({ text: buildWakeText(entry) });
+      if (wake?.ok !== true) {
+        unavailable = true;
+        log({ event: 'wake-unavailable', ...meta });
+        continue;
+      }
     } catch {
       unavailable = true;
       log({ event: 'wake-unavailable', ...meta });
