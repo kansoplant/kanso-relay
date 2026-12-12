@@ -1,0 +1,144 @@
+# Orca wake adapter — spike contract
+
+Status: spike on branch `spike/orca-wake-adapter`. Not merged, not
+deployed, automation disabled. Owner approved opening this scope
+2026-12-12; acceptance against real Orca (Windows) is run by Codex
+during independent review.
+
+## Invariants (from the work packet)
+
+- KANSO Relay is the durable source of truth. This adapter only wakes.
+- Neither wake layer claims or ACKs. The woken agent claims, processes,
+  then ACKs. Duplicate wakes are therefore harmless.
+- No task logic in Relay core; no DB/schema change; no file/image.
+- Never log or store the token or message content. State and logs carry
+  queue entry / message IDs and timestamps only.
+- Fast path sends via `orca orchestration send`, never by typing into a
+  terminal. Exactly one notification per entry within the cooldown.
+- Fallback automation is initially disabled; its precheck wakes a
+  session only when an entry stays pending beyond the grace period
+  (default 60 s). `automations run` is not the normal path (it bypasses
+  the precheck).
+- Stale Orca handles are recovered by re-discovery; never dual-send to
+  old and replacement handles; never send to another workspace.
+- The adapter targets Orca, not a provider. Switching the Orca-managed
+  provider must not change Relay-facing logic.
+
+## Module ownership
+
+| WP | Files |
+| --- | --- |
+| A — Relay pending probe | `src/relay-probe.mjs`, `test/relay-probe.test.mjs` |
+| B — Orca inbox fast path | `src/orca-inbox.mjs`, `test/orca-inbox.test.mjs` |
+| C — Automation fallback | `src/fallback.mjs`, `test/fallback.test.mjs`, `automation/orca-automation.template.json` |
+| D — State, watcher, CLI, docs | `src/state.mjs`, `src/watcher.mjs`, `bin/orca-wake.mjs`, `test/state.test.mjs`, `test/watcher.test.mjs`, `README.md`, `CHANGELOG.md` (repo root, Unreleased entry) |
+
+`package.json` and this contract are coordinator-owned.
+
+## Interfaces
+
+### WP-A `src/relay-probe.mjs`
+
+```js
+export class ProbeError extends Error { /* .code: 'http'|'network'|'parse' */ }
+export async function probePending({ relayUrl, token, fetchImpl = fetch, limit = 50 })
+// -> { entries: [{ entryId, messageId, recipientHandle, pendingSince, attemptCount }] }
+```
+
+- `GET {relayUrl}/queue?status=pending&limit={limit}` with
+  `Authorization: Bearer <token>`. Metadata only; this endpoint does not
+  claim and returns no message content (docs/api/rest.md §5.7).
+- Response is `PaginatedResponse<QueueEntryDto>`:
+  `{ data: [...], total, limit, offset }`; tolerate a bare array.
+- Copy only the metadata fields above (`id` -> `entryId`,
+  `createdAt` -> `pendingSince`). Drop anything else, even if present.
+- Errors never contain the token or response body content beyond the
+  HTTP status.
+
+### WP-B `src/orca-inbox.mjs`
+
+```js
+export class OrcaUnavailableError extends Error {}
+export function buildWakeText({ entryId, messageId, recipientHandle }) // IDs only, no content
+export function createOrcaInbox({ orcaBin = 'orca', workspacePath, agentSelector, execImpl, listArgs, sendArgs })
+// -> { resolveTarget(), sendWake({ handle, text }), wakeOnce({ text }) }
+```
+
+- `execImpl(cmd, args)` returns `Promise<{ code, stdout, stderr }>`;
+  default implementation uses `node:child_process` `execFile` (no shell).
+- `resolveTarget()` discovers the agent for exactly `workspacePath`
+  (and `agentSelector` when given). Zero or ambiguous matches throw
+  `OrcaUnavailableError` — never guess another workspace.
+- `sendWake` runs `orca orchestration send` to the resolved handle.
+  A receipt means wake acceptance only, not Relay processing/ACK.
+- `wakeOnce` = resolve + send; on a stale-handle failure it re-resolves
+  once and, only if the first send definitively failed and the handle
+  changed, sends once to the replacement. Never dual-send.
+
+> UNVERIFIED: the exact Orca CLI surface (`orchestration list/send`
+> flags and JSON shape) could not be checked on this machine — Orca
+> runs on the Owner's Windows host. Command argument templates are
+> configurable (`listArgs`/`sendArgs` with `{workspace}`, `{handle}`,
+> `{text}` placeholders) and defaults are best-effort placeholders for
+> Codex to confirm during acceptance.
+
+### WP-C `src/fallback.mjs`
+
+```js
+export function evaluateFallback({ entries, now, graceMs = 60_000 })
+// -> { shouldWake, reason, oldestAgeMs, staleEntryIds }
+```
+
+Pure function: wake iff at least one entry has been pending longer
+than `graceMs`. `automation/orca-automation.template.json` is the
+disabled-by-default Orca automation definition whose precheck is
+`node bin/orca-wake.mjs precheck` and whose prompt is restricted to
+reading/processing the Relay inbox. Its exact schema is UNVERIFIED
+against real Orca.
+
+### WP-D state / watcher / CLI
+
+```js
+// src/state.mjs
+export function createWakeRegistry({ statePath, ttlMs, now = () => Date.now() })
+// -> { shouldWake(key, cooldownMs), recordWake(key), prune(), snapshot() }
+```
+
+- JSON file `{ version: 1, wakes: { [key]: { firstWakeAt, lastWakeAt, count } } }`,
+  key = queue entry ID (fallback message ID). No content, no token.
+- Atomic writes (tmp file + rename). Corrupt state file is renamed
+  aside (`*.corrupt-<ts>`) and a fresh registry starts.
+- `prune()` drops entries older than `ttlMs`.
+
+```js
+// src/watcher.mjs
+export async function runTick({ probe, inbox, registry, cooldownMs, log })
+// -> { probed, woken: [entryId], skippedCooldown: [entryId], unavailable: bool }
+export async function runPrecheck({ probe, graceMs, now })
+// -> { exitCode, shouldWake, reason, oldestAgeMs }
+```
+
+- `runTick`: probe -> for each entry, if `registry.shouldWake` then
+  `inbox.wakeOnce(buildWakeText(...))` and `recordWake` on success.
+  If Orca is unavailable, do not record the wake (the fallback layer
+  remains responsible) and report `unavailable: true`.
+- Exit codes (CLI `probe`/`precheck`): `0` = pending work (precheck
+  passes), `3` = no work / within grace (skip, no model run),
+  `1` = error.
+
+CLI `bin/orca-wake.mjs`: `probe | watch [--once] | precheck | diagnose`.
+Config via environment: `KANSO_RELAY_URL`, `KANSO_RELAY_TOKEN` or
+`KANSO_RELAY_TOKEN_FILE`, `ORCA_BIN`, `ORCA_WORKSPACE`,
+`ORCA_AGENT_SELECTOR`, `WAKE_COOLDOWN_MS` (default 300000),
+`WAKE_GRACE_MS` (default 60000), `WAKE_POLL_MS` (default 10000),
+`WAKE_STATE_PATH`, `WAKE_STATE_TTL_MS` (default 86400000).
+
+## Acceptance mapping (packet §6)
+
+Stub tests here cover: empty queue -> no wake; one entry -> one wake;
+duplicate polls within cooldown -> one wake; Orca unavailable -> entry
+unrecorded, fallback evaluation wakes after grace; stale handle ->
+re-discovery, single send, wrong workspace never selected; restart ->
+registry persists across instances; state/logs contain no token or
+content. Real-Orca acceptance (probe wake without manual input,
+provider switch) is for Codex on the Windows host.
