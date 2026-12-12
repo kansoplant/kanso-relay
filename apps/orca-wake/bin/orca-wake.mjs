@@ -17,6 +17,10 @@ import { probePending } from '../src/relay-probe.mjs';
 import { createOrcaInbox } from '../src/orca-inbox.mjs';
 import { createWakeRegistry } from '../src/state.mjs';
 import { runTick, runPrecheck } from '../src/watcher.mjs';
+import { createPoolClient } from '../src/pool-client.mjs';
+import { createTerminalLauncher, validateLauncherBin } from '../src/terminal-launcher.mjs';
+import { createSessionState } from '../src/session-state.mjs';
+import { createSessionSupervisor } from '../src/session-supervisor.mjs';
 
 const USAGE = `Usage: orca-wake <command>
 
@@ -42,6 +46,17 @@ Configuration (environment):
   WAKE_POLL_MS             default 10000
   WAKE_STATE_PATH          default ~/.kanso-relay/orca-wake-state.json
   WAKE_STATE_TTL_MS        default 86400000
+
+Pool auto-launch (ADR-0021, off unless explicitly enabled):
+  AUTO_LAUNCH_ENABLED      default false; only "true"/"false" accepted
+  KANSO_POOL_URL           default http://127.0.0.1:4273 (loopback)
+  KANSO_POOL_TOKEN_FILE    file containing the Pool token (preferred)
+  KANSO_POOL_TOKEN         Pool token (never printed)
+  CODEX_TK_BIN             default codex-tk (trusted local launcher)
+  POOL_LEASE_TTL_SECONDS   default 120, bounded 30..600
+  AUTO_LAUNCH_MAX_ROTATIONS        default 3
+  AUTO_LAUNCH_ROTATION_WINDOW_MS   default 900000
+  WAKE_SESSION_STATE_PATH  default ~/.kanso-relay/orca-wake-session.json
 `;
 
 class ConfigError extends Error {}
@@ -56,6 +71,81 @@ function parseMs(env, name, fallback) {
     );
   }
   return value;
+}
+
+function parseBool(env, name, fallback) {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  throw new ConfigError(`${name} must be exactly "true" or "false"`);
+}
+
+function parseBoundedInt(env, name, fallback, min, max) {
+  const raw = env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new ConfigError(
+      `${name} must be an integer between ${min} and ${max}`,
+    );
+  }
+  return value;
+}
+
+function loadPoolConfig(env) {
+  const autoLaunchEnabled = parseBool(env, 'AUTO_LAUNCH_ENABLED', false);
+  const poolUrl = (env.KANSO_POOL_URL || 'http://127.0.0.1:4273').replace(
+    /\/+$/,
+    '',
+  );
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(poolUrl);
+  } catch {
+    throw new ConfigError('KANSO_POOL_URL is not a valid URL');
+  }
+  const loopbackHosts = new Set(['127.0.0.1', 'localhost', '::1']);
+  if (!loopbackHosts.has(parsedUrl.hostname)) {
+    // Fail-closed: Pool holds account leases; never send its token to
+    // a non-loopback endpoint from this adapter.
+    throw new ConfigError('KANSO_POOL_URL must be a loopback URL');
+  }
+  let poolToken = null;
+  if (env.KANSO_POOL_TOKEN_FILE) {
+    try {
+      poolToken = readFileSync(env.KANSO_POOL_TOKEN_FILE, 'utf8').trim() || null;
+    } catch {
+      throw new ConfigError(
+        'KANSO_POOL_TOKEN_FILE is set but the file could not be read',
+      );
+    }
+  }
+  if (!poolToken) poolToken = env.KANSO_POOL_TOKEN?.trim() || null;
+  const codexTkBin = env.CODEX_TK_BIN || 'codex-tk';
+  try {
+    validateLauncherBin(codexTkBin);
+  } catch {
+    throw new ConfigError('CODEX_TK_BIN is not a trusted launcher name/path');
+  }
+  const config = {
+    autoLaunchEnabled,
+    poolUrl,
+    poolToken,
+    codexTkBin,
+    poolLeaseTtlSeconds: parseBoundedInt(env, 'POOL_LEASE_TTL_SECONDS', 120, 30, 600),
+    autoLaunchMaxRotations: parseBoundedInt(env, 'AUTO_LAUNCH_MAX_ROTATIONS', 3, 1, 20),
+    autoLaunchRotationWindowMs: parseMs(env, 'AUTO_LAUNCH_ROTATION_WINDOW_MS', 900_000),
+    sessionStatePath:
+      env.WAKE_SESSION_STATE_PATH ||
+      join(homedir(), '.kanso-relay', 'orca-wake-session.json'),
+  };
+  if (autoLaunchEnabled && !poolToken) {
+    throw new ConfigError(
+      'AUTO_LAUNCH_ENABLED=true requires KANSO_POOL_TOKEN_FILE or KANSO_POOL_TOKEN',
+    );
+  }
+  return config;
 }
 
 function loadConfig(env = process.env) {
@@ -87,6 +177,7 @@ function loadConfig(env = process.env) {
       env.WAKE_STATE_PATH ||
       join(homedir(), '.kanso-relay', 'orca-wake-state.json'),
     stateTtlMs: parseMs(env, 'WAKE_STATE_TTL_MS', 86_400_000),
+    pool: loadPoolConfig(env),
   };
 }
 
@@ -111,8 +202,41 @@ function requireWorkspace(config) {
 // Defence in depth: strip the token from anything headed to a stream,
 // even though probe/inbox errors are specified never to contain it.
 function scrub(config, text) {
-  if (!config.token) return text;
-  return String(text).split(config.token).join('[redacted]');
+  let out = String(text);
+  if (config.token) out = out.split(config.token).join('[redacted]');
+  if (config.pool?.poolToken) {
+    out = out.split(config.pool.poolToken).join('[redacted]');
+  }
+  return out;
+}
+
+function makeSupervisor(config, inbox, log) {
+  const poolConfig = config.pool;
+  const sessionState = createSessionState({
+    statePath: poolConfig.sessionStatePath,
+  });
+  return createSessionSupervisor({
+    inbox,
+    pool: poolConfig.autoLaunchEnabled
+      ? createPoolClient({
+          baseUrl: poolConfig.poolUrl,
+          token: poolConfig.poolToken,
+        })
+      : null,
+    launcher: poolConfig.autoLaunchEnabled
+      ? createTerminalLauncher({
+          orcaBin: config.orcaBin,
+          workspacePath: config.workspacePath,
+          codexTkBin: poolConfig.codexTkBin,
+        })
+      : null,
+    sessionState,
+    autoLaunchEnabled: poolConfig.autoLaunchEnabled,
+    ttlSeconds: poolConfig.poolLeaseTtlSeconds,
+    maxRotations: poolConfig.autoLaunchMaxRotations,
+    rotationWindowMs: poolConfig.autoLaunchRotationWindowMs,
+    log,
+  });
 }
 
 function errorLine(config, err) {
@@ -180,6 +304,7 @@ async function cmdWatch(config, { once }) {
   const inbox = makeInbox(config);
   const log = (entry) =>
     process.stdout.write(`${JSON.stringify(entry)}\n`);
+  const supervisor = makeSupervisor(config, inbox, log);
 
   const tick = async () => {
     const result = await runTick({
@@ -188,13 +313,18 @@ async function cmdWatch(config, { once }) {
       registry,
       cooldownMs: config.cooldownMs,
       log,
+      ensureTarget: (args) => supervisor.ensureWakeTarget(args),
     });
     log({ event: 'tick', ...result });
     return result;
   };
 
   if (once) {
-    await tick(); // probe error propagates -> exit 1 in main
+    try {
+      await tick(); // probe error propagates -> exit 1 in main
+    } finally {
+      await supervisor.shutdown();
+    }
     return 0;
   }
 
@@ -230,6 +360,9 @@ async function cmdWatch(config, { once }) {
   } finally {
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
+    // Graceful shutdown releases the active Pool lease
+    // (adapter_shutdown); a crash leaves it to TTL + reconcile.
+    await supervisor.shutdown();
   }
   log({ event: 'watch-stopped' });
   return 0;
@@ -251,6 +384,16 @@ async function cmdDiagnose(config) {
     },
     relay: { ok: false },
     orca: { ok: false },
+    pool: {
+      autoLaunchEnabled: config.pool.autoLaunchEnabled,
+      poolUrl: config.pool.poolUrl,
+      // Diagnose reports presence only, never the token value.
+      poolTokenPresent: Boolean(config.pool.poolToken),
+      codexTkBin: config.pool.codexTkBin,
+      leaseTtlSeconds: config.pool.poolLeaseTtlSeconds,
+      maxRotations: config.pool.autoLaunchMaxRotations,
+      rotationWindowMs: config.pool.autoLaunchRotationWindowMs,
+    },
   };
 
   if (!config.token) {
@@ -306,8 +449,29 @@ async function cmdDiagnose(config) {
     }
   }
 
+  if (config.pool.autoLaunchEnabled) {
+    if (!config.pool.poolToken) {
+      report.pool.ok = false;
+      report.pool.error = 'missing Pool token';
+    } else {
+      try {
+        const health = await createPoolClient({
+          baseUrl: config.pool.poolUrl,
+          token: config.pool.poolToken,
+        }).health();
+        report.pool.ok = health.ok;
+        report.pool.schemaVersion = health.schemaVersion;
+      } catch (err) {
+        report.pool.ok = false;
+        report.pool.code =
+          err && typeof err === 'object' ? (err.code ?? null) : null;
+      }
+    }
+  }
+
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-  return report.relay.ok && report.orca.ok ? 0 : 1;
+  const poolOk = !config.pool.autoLaunchEnabled || report.pool.ok === true;
+  return report.relay.ok && report.orca.ok && poolOk ? 0 : 1;
 }
 
 async function main(argv) {

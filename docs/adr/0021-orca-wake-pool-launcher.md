@@ -1,0 +1,92 @@
+# ADR-0021: Orca Wake account-aware terminal launcher via Kanso Pool
+
+- Status: Proposed (2026-12-12, branch `spike/orca-wake-pool-launcher`,
+  not merged; real Windows/Pool acceptance by Codex after push)
+- Deciders: Owner anh Trần (scope confirmed 2026-12-12), Hanah
+  (coordination), Codex coordinator (packet + independent review)
+- Related: `apps/orca-wake/CONTRACT.md`; Orca wake adapter spike
+  acceptance 2026-12-12 (base `review/orca-wake-remediation` a3ebcc0,
+  merged as f4a7d78). ADR-0019/0020 are reserved by local Owner drafts.
+
+## Context
+
+The Orca wake adapter (v0.1) wakes an already-running Orca terminal
+when its KANSO Relay mailbox has pending work. If no terminal is
+running, the wake is unavailable and the entry stays pending until a
+human starts the agent. Kanso Pool Account is a separate local service
+(loopback, authenticated leases over account profiles `tkN`) that owns
+quota/profile/lease state; Account Cockpit is only its UI.
+
+## Decision
+
+Extend the existing Orca Wake app into an account-aware terminal
+launcher. No second app. Boundaries:
+
+- KANSO Relay core is unchanged: no API/DB/queue/schema change, no
+  quota/task/account logic in Relay. The adapter stays wake-only
+  toward Relay — it never claims or ACKs; the woken agent does.
+- Kanso Pool remains the owner of quota/profile/lease. The adapter is
+  a lease consumer only; it never reads provider credentials,
+  `auth.json`, `CODEX_HOME`, email or account IDs, and never calls
+  9Router/CLIAPI.
+- Fast path first: exactly one valid terminal in the exact workspace
+  receives the existing orchestration wake and Pool is not called, so
+  Pool/Cockpit downtime cannot break wake delivery. Ambiguous
+  terminals fail closed (no launch, no guess).
+- Auto-launch is opt-in (`AUTO_LAUNCH_ENABLED=false` default). Only
+  with no terminal and auto-launch on: Pool health, acquire lease
+  (stable consumerId, UUID requestId, purpose `relay-wake`, excluded
+  profiles, bounded TTL), validate `profile` against
+  `^tk[1-9][0-9]*$` with `launcherProfile` a matching positive
+  integer, create the terminal in the exact worktree via native
+  `orca.exe terminal create` with command `codex-tk N` built only
+  from the trusted launcher config and the validated integer,
+  activate the lease with a bounded terminalRef, deliver the normal
+  orchestration wake to the new handle (never type into the TUI),
+  then renew per `renewAfterSeconds` while the terminal is owned.
+- Failures (Pool unreachable, no eligible profile, create/activate/
+  wake failure) report bounded codes to Pool (`terminal_launch_failed`
+  etc.), never record a wake success, and leave the Relay entry
+  pending with backoff. Profile `quota_exhausted`/`auth_required`
+  after authenticated refresh excludes the profile; a replacement
+  opens only after the old terminal is determined exited/quiesced.
+  Rotation is bounded (default 3 per 15 minutes per workspace), then
+  auto-launch stops with a diagnostic — no unbounded loop.
+- The lease token is memory-only. Persisted session state is
+  non-secret (leaseId/profile/terminalRef/timestamps/rotation
+  counters). Graceful shutdown releases with `adapter_shutdown`. A
+  restart that finds a session record without the token enters
+  reconcile-required and must not acquire a duplicate terminal; the
+  record clears only after the orphan lease TTL plus grace. Secret
+  persistence (Windows Credential Manager/DPAPI or owner-only file
+  outside the repo) is explicitly out of the MVP.
+- The adapter never closes/kills an unverified terminal and never
+  switches Orca UI focus. Fallback automation stays disabled.
+  Delivery remains at-least-once with idempotent processing; no
+  exactly-once claim anywhere.
+
+## Consequences
+
+- A pending Relay entry can start its agent terminal unattended when
+  the Owner enables auto-launch, bounded by Pool leases and the
+  rotation budget.
+- New failure surface is contained in `apps/orca-wake` (pool-client,
+  terminal-launcher, session-supervisor, session-state) with stub
+  tests; real acceptance (fast path without Pool, no-terminal launch,
+  claim/ACK by the woken agent, lease cleanup) runs on the Windows
+  host against the live Pool before any merge decision.
+- Pool API field names are consumed tolerantly (camelCase/snake_case)
+  but the exact contract must be confirmed during that acceptance;
+  adjustments stay inside `pool-client.mjs`.
+
+## Alternatives considered
+
+- Second launcher app: rejected — duplicates probe/state/config and
+  splits wake ownership.
+- Relay core account/quota logic: rejected — Relay is communication
+  infrastructure only.
+- Persisting the lease token for seamless restart: rejected for MVP —
+  reconcile-required is safer than a new secret store without a
+  threat model.
+- Typing the wake prompt into the terminal TUI: rejected — the
+  orchestration inbox is the verified delivery surface.

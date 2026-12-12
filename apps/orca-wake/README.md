@@ -69,6 +69,21 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
 `src/fallback.mjs` (WP-C), `src/state.mjs` + `src/watcher.mjs` +
 `bin/orca-wake.mjs` (WP-D). Interfaces are fixed in `CONTRACT.md`.
 
+3. **Pool auto-launch (opt-in, ADR-0021).** When no valid terminal
+   exists for the exact workspace and `AUTO_LAUNCH_ENABLED=true`, the
+   session supervisor acquires a Kanso Pool lease, validates the
+   `tkN` profile/launcher pair, creates the terminal in the exact
+   worktree running `codex-tk N`, activates the lease, delivers the
+   normal orchestration wake, and renews the lease while it owns the
+   terminal. With a live terminal the fast path is used and Pool is
+   never called, so Pool downtime cannot break wake delivery.
+   Auto-launch defaults off; rotation is bounded (default 3 per
+   15 minutes); the lease token is memory-only and a restart with an
+   orphan session enters reconcile-required instead of opening a
+   duplicate terminal. Modules: `src/pool-client.mjs`,
+   `src/terminal-launcher.mjs`, `src/session-supervisor.mjs`,
+   `src/session-state.mjs`.
+
 ## Configuration
 
 All configuration is via environment variables. The token is read
@@ -88,6 +103,15 @@ stored in state.
 | `WAKE_POLL_MS` | `10000` | Watcher poll interval |
 | `WAKE_STATE_PATH` | `~/.kanso-relay/orca-wake-state.json` | Wake registry file (IDs + timestamps only) |
 | `WAKE_STATE_TTL_MS` | `86400000` | Registry entries older than this are pruned at watcher start |
+| `AUTO_LAUNCH_ENABLED` | `false` | Pool auto-launch opt-in; only `true`/`false` accepted |
+| `KANSO_POOL_URL` | `http://127.0.0.1:4273` | Kanso Pool base URL (loopback only, fail-closed) |
+| `KANSO_POOL_TOKEN_FILE` | — | File containing the Pool token (preferred) |
+| `KANSO_POOL_TOKEN` | — | Pool token (alternative; never printed) |
+| `CODEX_TK_BIN` | `codex-tk` | Trusted local launcher name/path |
+| `POOL_LEASE_TTL_SECONDS` | `120` | Lease TTL, bounded 30..600 |
+| `AUTO_LAUNCH_MAX_ROTATIONS` | `3` | Max profile rotations per window |
+| `AUTO_LAUNCH_ROTATION_WINDOW_MS` | `900000` | Rotation window (15 minutes) |
+| `WAKE_SESSION_STATE_PATH` | `~/.kanso-relay/orca-wake-session.json` | Non-secret session state (no tokens) |
 
 \* One of `KANSO_RELAY_TOKEN` / `KANSO_RELAY_TOKEN_FILE` is required;
 without a token every command exits `1` with setup guidance (the

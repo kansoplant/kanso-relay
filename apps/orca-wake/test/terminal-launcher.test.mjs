@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+  createTerminalLauncher,
+  validateLauncherBin,
+  LaunchError,
+} from '../src/terminal-launcher.mjs';
+
+const WORKSPACE = 'C:\\work\\Kanso_Relay';
+
+function fakeExec(handler) {
+  const calls = [];
+  const execImpl = async (cmd, args) => {
+    calls.push({ cmd, args });
+    return handler(cmd, args);
+  };
+  return { calls, execImpl };
+}
+
+test('launch creates terminal in exact worktree with codex-tk N argv', async () => {
+  const { calls, execImpl } = fakeExec(async () => ({
+    code: 0,
+    stdout: JSON.stringify({ result: { terminal: { handle: 'term-abc' } } }),
+    stderr: '',
+  }));
+  const launcher = createTerminalLauncher({
+    orcaBin: 'orca.exe',
+    workspacePath: WORKSPACE,
+    execImpl,
+  });
+  const { handle } = await launcher.launch({ launcherProfile: 3 });
+  assert.equal(handle, 'term-abc');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cmd, 'orca.exe');
+  assert.deepEqual(calls[0].args, [
+    'terminal',
+    'create',
+    '--worktree',
+    `path:${WORKSPACE}`,
+    '--title',
+    'KANSO Relay agent',
+    '--command',
+    'codex-tk 3',
+    '--json',
+  ]);
+});
+
+test('launch rejects non-integer launcherProfile without spawning', async () => {
+  const { calls, execImpl } = fakeExec(async () => ({ code: 0, stdout: '{}', stderr: '' }));
+  const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
+  for (const bad of ['3', 3.5, 0, -2, '3; rm -rf /', null, undefined]) {
+    await assert.rejects(
+      launcher.launch({ launcherProfile: bad }),
+      (err) => err instanceof LaunchError,
+    );
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('malicious or missing receipt handle fails closed', async () => {
+  for (const stdout of [
+    JSON.stringify({ result: { terminal: { handle: 'x; evil' } } }),
+    JSON.stringify({ result: { terminal: { handle: 'a'.repeat(500) } } }),
+    JSON.stringify({ result: {} }),
+    'not json at all',
+    '',
+  ]) {
+    const { execImpl } = fakeExec(async () => ({ code: 0, stdout, stderr: '' }));
+    const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
+    await assert.rejects(
+      launcher.launch({ launcherProfile: 3 }),
+      (err) => err instanceof LaunchError,
+    );
+  }
+});
+
+test('terminal create non-zero exit is terminal_launch_failed', async () => {
+  const { execImpl } = fakeExec(async () => ({
+    code: 1,
+    stdout: '',
+    stderr: 'boom with secret-looking text',
+  }));
+  const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
+  await assert.rejects(launcher.launch({ launcherProfile: 3 }), (err) => {
+    assert.equal(err.code, 'terminal_launch_failed');
+    assert.ok(!err.message.includes('secret-looking'));
+    return true;
+  });
+});
+
+test('validateLauncherBin rejects shell text', () => {
+  assert.equal(validateLauncherBin('codex-tk'), 'codex-tk');
+  assert.equal(validateLauncherBin('C:\\tools\\codex-tk.cmd'), 'C:\\tools\\codex-tk.cmd');
+  for (const bad of ['codex-tk; evil', 'codex tk', '$(evil)', 'codex-tk|cat', '']) {
+    assert.throws(() => validateLauncherBin(bad), (err) => err instanceof LaunchError);
+  }
+});
+
+test('listHandles parses terminal list and drops invalid handles', async () => {
+  const { calls, execImpl } = fakeExec(async () => ({
+    code: 0,
+    stdout: JSON.stringify({
+      result: {
+        terminals: [
+          { handle: 'term-1' },
+          { handle: 'bad handle!' },
+          { id: 'term-2' },
+          {},
+        ],
+      },
+    }),
+    stderr: '',
+  }));
+  const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
+  assert.deepEqual(await launcher.listHandles(), ['term-1', 'term-2']);
+  assert.deepEqual(calls[0].args, [
+    'terminal',
+    'list',
+    '--worktree',
+    `path:${WORKSPACE}`,
+    '--json',
+  ]);
+});

@@ -15,6 +15,10 @@ export class OrcaUnavailableError extends Error {
   constructor(message, options) {
     super(message, options);
     this.name = 'OrcaUnavailableError';
+    // Bounded classification for the pool launcher: 'no_terminal' is
+    // the only code that may trigger auto-launch; ambiguous or other
+    // failures stay fail-closed.
+    this.code = options?.code ?? 'orca_unavailable';
   }
 }
 
@@ -277,12 +281,14 @@ export function createOrcaInbox({
       throw new OrcaUnavailableError(
         `No Orca agent found for workspace ${workspacePath}` +
           (agentSelector ? ` matching selector ${agentSelector}` : ''),
+        { code: 'no_terminal' },
       );
     }
     if (matches.length > 1) {
       throw new OrcaUnavailableError(
         `Ambiguous Orca agents for workspace ${workspacePath}: ${matches.length} matches` +
           (agentSelector ? ` for selector ${agentSelector}` : ' (set an agent selector)'),
+        { code: 'ambiguous_terminal' },
       );
     }
     const handle = agentHandle(matches[0]);

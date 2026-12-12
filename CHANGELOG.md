@@ -6,6 +6,22 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (Orca Wake pool launcher spike — 2026-12-12, branch spike/orca-wake-pool-launcher, not merged)
+
+- Extended `apps/orca-wake` into an account-aware terminal launcher
+  (ADR-0021): with `AUTO_LAUNCH_ENABLED=true` and no valid terminal,
+  the adapter acquires a Kanso Pool lease, validates the `tkN`
+  profile/launcher pair, creates the exact-worktree terminal running
+  `codex-tk N`, activates the lease, delivers the normal orchestration
+  wake, and renews while it owns the terminal. The existing fast path
+  never calls Pool. Auto-launch defaults off; fallback automation
+  remains disabled; Relay core and the Pool app are unchanged.
+- Lease token is memory-only; persisted session state is non-secret
+  and a restart with an orphan session enters reconcile-required
+  instead of acquiring a duplicate. Rotation is bounded (default
+  3 per 15 minutes). Stub coverage grew from 54 to 85 tests; real
+  Windows/Pool acceptance is pending Codex review.
+
 ### Added (Orca wake adapter spike acceptance — 2026-12-12)
 
 - Added the Relay-to-Orca wake adapter spike under `apps/orca-wake`.
