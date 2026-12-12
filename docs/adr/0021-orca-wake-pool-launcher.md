@@ -67,6 +67,17 @@ launcher. No second app. Boundaries:
   record clears only after the orphan lease TTL plus grace. Secret
   persistence (Windows Credential Manager/DPAPI or owner-only file
   outside the repo) is explicitly out of the MVP.
+- Startup registration grace: a just-created handle may not appear
+  in `worktree ps` immediately (real E2E launched tk3/tk6/tk16 in
+  sequence when absence was misread as exit). Absence is
+  unknown/not-yet-registered inside a bounded 30s grace from
+  terminal create; exited is classified only after prior presence
+  was observed, or after that grace expires still absent. Inside
+  grace: no lease fail, no rotation, no replacement.
+- Trust menus: a trust agentWait reason (if Orca exposes one) is
+  blocked, never auto-answered and never auto-trusted. Codex Homes
+  must pre-provision trust for the configured repo, or Pool must
+  mark the profile ineligible.
 - The adapter never closes/kills an unverified terminal and never
   switches Orca UI focus. Fallback automation stays disabled.
   Delivery remains at-least-once with idempotent processing; no

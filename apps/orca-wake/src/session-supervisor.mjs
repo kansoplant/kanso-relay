@@ -46,6 +46,12 @@ export function createSessionSupervisor({
   backoffBaseMs = 5_000,
   backoffMaxMs = 120_000,
   readinessTimeoutMs = 60_000,
+  // Bounded registration grace: a launched handle never yet observed
+  // in `worktree ps` is unknown/not-yet-registered for this long after
+  // terminal create, NOT exited. Exit is classified only after prior
+  // presence was observed, or once this grace expires with the handle
+  // still absent. Default 30s (inside the 60s readiness timeout).
+  registrationGraceMs = 30_000,
   readinessPollMs = 1_000,
   pendingDeliveryTimeoutMs = 900_000,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -75,6 +81,28 @@ export function createSessionSupervisor({
   // { handle, profile, mailSent, since }. While set, ticks re-check
   // readiness only — never duplicate mail, never a second launch.
   let pendingDelivery = null;
+  // Per-handle startup observation: { launchedAt, seenPresent }.
+  const observations = new Map();
+
+  function noteLaunched(handle) {
+    observations.set(handle, { launchedAt: now(), seenPresent: false });
+  }
+
+  function markSeen(handle) {
+    const obs = observations.get(handle);
+    if (obs) obs.seenPresent = true;
+    else observations.set(handle, { launchedAt: now(), seenPresent: true });
+  }
+
+  // Absent from ps/list: 'absent' (keep waiting) only while never
+  // seen and inside the registration grace; otherwise 'exited'.
+  function classifyAbsent(handle) {
+    const obs = observations.get(handle);
+    if (obs && !obs.seenPresent && now() - obs.launchedAt < registrationGraceMs) {
+      return 'absent';
+    }
+    return 'exited';
+  }
   const excludedProfiles = new Set();
 
   function diagnostic(code, extra = {}) {
@@ -111,7 +139,11 @@ export function createSessionSupervisor({
   async function terminalExited(handle) {
     try {
       const handles = await launcher.listHandles();
-      return !handles.includes(handle);
+      if (handles.includes(handle)) {
+        markSeen(handle);
+        return false;
+      }
+      return classifyAbsent(handle) === 'exited';
     } catch {
       // Cannot prove exit: treat as still alive (fail-closed).
       return false;
@@ -243,11 +275,19 @@ export function createSessionSupervisor({
     }
     try {
       const status = await launcher.terminalStatus(handle);
-      return ['ready', 'started', 'blocked', 'exited'].includes(status)
-        ? status
-        : 'unknown';
-    } catch {
+      if (status === 'absent' || status === 'exited') {
+        // 'exited' from a status surface is only absence evidence;
+        // the grace/prior-presence rule decides actual exit.
+        return classifyAbsent(handle);
+      }
+      if (['ready', 'started', 'blocked', 'unknown'].includes(status)) {
+        // A classified row means the handle is registered in ps.
+        markSeen(handle);
+        return status;
+      }
       return 'unknown';
+    } catch {
+      return 'error';
     }
   }
 
@@ -266,7 +306,12 @@ export function createSessionSupervisor({
       if (status === 'ready' || status === 'started') return 'ready';
       if (status === 'exited') return 'exited';
       if (status === 'blocked') sawKnownStatus = true;
-      if (now() >= deadline) return sawKnownStatus ? 'blocked' : 'unknown';
+      // 'absent' inside registration grace: keep polling; it is not
+      // exit and must not trigger fail/rotation/replacement.
+      if (now() >= deadline) {
+        if (status === 'absent') return 'absent';
+        return sawKnownStatus ? 'blocked' : 'unknown';
+      }
       await sleep(Math.min(readinessPollMs, Math.max(0, deadline - now())));
     }
   }
@@ -287,6 +332,7 @@ export function createSessionSupervisor({
   async function deliverToLaunched(lease, handle, text) {
     const wake = await inbox.sendWake({ handle, text });
     if (wake?.held === true || wake?.code === 'recipient_delivery_held') {
+      markSeen(handle);
       adoptActiveLease(lease, handle);
       pendingDelivery = { handle, profile: lease.profile, mailSent: true, since: now() };
       diagnostic('recipient_delivery_held', { profile: lease.profile });
@@ -298,6 +344,7 @@ export function createSessionSupervisor({
       diagnostic('wake_delivery_failed', { profile: lease.profile });
       return { ok: false, code: 'terminal_launch_failed' };
     }
+    markSeen(handle);
     adoptActiveLease(lease, handle);
     pendingDelivery = null;
     log({ event: 'auto-launch-wake-sent', profile: lease.profile, handle });
@@ -330,6 +377,15 @@ export function createSessionSupervisor({
       if (lease) await failLeaseQuietly(lease, 'terminal_exited_early');
       diagnostic('pending_delivery_terminal_exited', { profile: pending.profile });
       return { ok: false, code: 'terminal_exited' };
+    }
+    if (status === 'absent') {
+      diagnostic('terminal_not_registered', { profile: pending.profile });
+      return {
+        ok: false,
+        code: 'terminal_not_ready',
+        pending: true,
+        handle: pending.handle,
+      };
     }
     if (pending.mailSent) {
       if (status === 'ready' || status === 'started') {
@@ -428,6 +484,7 @@ export function createSessionSupervisor({
       return { ok: false, code: 'terminal_launch_failed' };
     }
 
+    noteLaunched(handle);
     const acquiredAt = now();
     const expiresAt = lease.expiresAt ? Date.parse(lease.expiresAt) : null;
     sessionState.setSession({
@@ -464,13 +521,17 @@ export function createSessionSupervisor({
       diagnostic('terminal_exited_before_ready', { profile: lease.profile });
       return { ok: false, code: 'terminal_exited' };
     }
-    if (readiness === 'blocked') {
-      // Action-required (e.g. interactive menu): never auto-answer,
-      // never send into it, never record a wake. Keep the lease
-      // renewing and let later ticks re-check readiness.
+    if (readiness === 'blocked' || readiness === 'absent') {
+      // Action-required (e.g. trust/update menu: never auto-answer,
+      // never auto-trust) or still inside registration grace: never
+      // send into it, never record a wake, never fail/rotate. Keep
+      // the lease renewing and let later ticks re-check readiness.
       adoptActiveLease(lease, handle);
       pendingDelivery = { handle, profile: lease.profile, mailSent: false, since: now() };
-      diagnostic('terminal_not_ready', { profile: lease.profile });
+      diagnostic(
+        readiness === 'absent' ? 'terminal_not_registered' : 'terminal_not_ready',
+        { profile: lease.profile },
+      );
       return { ok: false, code: 'terminal_not_ready', pending: true, handle };
     }
     // 'ready', or status surface unknown: send once; a held receipt

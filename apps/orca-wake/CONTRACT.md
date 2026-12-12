@@ -181,12 +181,24 @@ exact worktree — agents[].address matched to the launched handle,
 ready/started classified only from bounded agents[].state /
 agents[].programStatus.state (live Orca reports programStatus as an
 object {state, observedAt}; a bare string is tolerated), blocked
-only from agents[].agentWait (agent-update-prompt / action-required,
-which wins over ready). A 'done' state is ready only with
+only from agents[].agentWait (agent-update-prompt / action-required /
+trust reasons such as trust-prompt, which win over ready). Trust
+menus are blocked only: the adapter never auto-answers a trust or
+update menu and never auto-trusts; Codex Homes must pre-provision
+trust for the configured repo, or Pool must mark the profile
+ineligible. A 'done' state is ready only with
 hasLivePty=true and no agentWait; a dead or missing PTY, or an
 unrecognized agentWait, fails closed to unknown. Unrelated worktrees/agents
-in the envelope never classify the handle; a missing handle is
-exited and ambiguity is blocked, so no wake is sent. An
+in the envelope never classify the handle; ambiguity is blocked, so
+no wake is sent. Registration grace (real-E2E correction): a
+just-created handle may not appear in `worktree ps` immediately, so
+absence is 'absent' (unknown/not-yet-registered), not exited. The
+supervisor classifies exited only after prior presence was observed
+in ps/list (or proven by held/delivered wake), or after a bounded
+registration grace of 30s from terminal create expires with the
+handle still absent. Inside grace the gate keeps polling / later
+ticks re-check the same terminal: no lease fail, no rotation, no
+replacement acquire. An
 action-required terminal is waited on, never typed into. A held
 orchestration receipt (`recipient_delivery_held`: mail stored, no
 turn started) is not delivery and records no wake cooldown; the

@@ -80,7 +80,13 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    report ready in `orca worktree ps --agent-wait --json` (exact
    worktree, agents[].address matched to the handle; blocked only
    from agents[].agentWait; state 'done' is ready only with a live
-   PTY and no agentWait), delivers the normal orchestration
+   PTY and no agentWait; trust agentWait reasons are blocked and
+   never auto-answered/auto-trusted — Codex Homes must
+   pre-provision trust for the configured repo or Pool must mark
+   the profile ineligible; a just-created handle absent from ps is
+   not-yet-registered inside a bounded 30s registration grace, not
+   exited, and only prior presence or grace expiry classifies
+   exit), delivers the normal orchestration
    wake, and renews the lease while it owns the terminal. A held
    orchestration receipt (`recipient_delivery_held`) is not delivery:
    no wake cooldown is recorded and later ticks re-check readiness

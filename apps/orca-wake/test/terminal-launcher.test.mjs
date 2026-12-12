@@ -209,6 +209,8 @@ test('terminalStatus uses worktree ps --agent-wait envelope scoped to exact work
       agentWait: { reason: 'agent-update-prompt' },
     },
     { address: 't-menu', state: 'idle', agentWait: 'action-required' },
+    { address: 't-trust', state: 'idle', agentWait: { reason: 'trust-prompt' } },
+    { address: 't-trust2', state: 'idle', agentWait: { reason: 'workspace-trust-required' } },
     { address: 't-weird', state: 'something-else', agentWait: 'mystery' },
     { address: 't-none' },
   ]);
@@ -225,11 +227,14 @@ test('terminalStatus uses worktree ps --agent-wait envelope scoped to exact work
   // Blocked agentWait wins over a ready-looking state.
   assert.equal(await launcher.terminalStatus('t-update'), 'blocked');
   assert.equal(await launcher.terminalStatus('t-menu'), 'blocked');
+  // Trust menus are blocked, never auto-answered/auto-trusted.
+  assert.equal(await launcher.terminalStatus('t-trust'), 'blocked');
+  assert.equal(await launcher.terminalStatus('t-trust2'), 'blocked');
   assert.equal(await launcher.terminalStatus('t-weird'), 'unknown');
   assert.equal(await launcher.terminalStatus('t-none'), 'unknown');
   // Present only in an unrelated worktree: never classified from it.
-  assert.equal(await launcher.terminalStatus('term-other'), 'exited');
-  assert.equal(await launcher.terminalStatus('t-gone'), 'exited');
+  assert.equal(await launcher.terminalStatus('term-other'), 'absent');
+  assert.equal(await launcher.terminalStatus('t-gone'), 'absent');
   assert.equal(classifyTerminalStatus(null), 'unknown');
   assert.equal(classifyTerminalStatus(' TUI-IDLE '), 'ready');
   assert.equal(
@@ -327,5 +332,5 @@ test('terminalStatus fails closed on ambiguity and missing exact worktree', asyn
     stderr: '',
   }));
   const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
-  assert.equal(await launcher.terminalStatus('t-ready'), 'exited');
+  assert.equal(await launcher.terminalStatus('t-ready'), 'absent');
 });

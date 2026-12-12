@@ -44,7 +44,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   Live-probe correction: programStatus is an object
   {state, observedAt}; state 'done' is ready only with
   hasLivePty=true and no agentWait, dead/missing PTY fails closed.
-  Stub coverage 99 tests.
+  Stub coverage 99 tests. Registration-grace correction (real-E2E
+  blocker): a launched handle absent from `worktree ps` is
+  not-yet-registered inside a bounded 30s grace, not exited; exit
+  requires prior presence or grace expiry, so one launch no longer
+  rotates through profiles. Trust agentWait reasons classify
+  blocked; no auto-trust (Codex Homes pre-provision trust or Pool
+  marks the profile ineligible).
 
 ### Added (Orca wake adapter spike acceptance — 2026-12-12)
 

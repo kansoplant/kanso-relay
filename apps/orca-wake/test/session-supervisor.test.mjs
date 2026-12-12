@@ -567,3 +567,129 @@ test('held receipt: no wake success/cooldown, re-check delivers without duplicat
   assert.equal(supervisor.status().pendingDelivery, null);
   assert.equal(pool.calls.filter((c) => c[0] === 'acquire').length, 1);
 });
+
+test('registration grace: handle absent from first ps calls then ready -> 1 acquire, 1 terminal, 1 wake, no rotation', async () => {
+  const { createTerminalLauncher } = await import('../src/terminal-launcher.mjs');
+  let nowMs = 7_000_000;
+  let psCalls = 0;
+  let creates = 0;
+  const workspacePath = 'C:\\work\\Kanso_Relay';
+  const execImpl = async (cmd, args) => {
+    if (args[0] === 'terminal' && args[1] === 'create') {
+      creates += 1;
+      return {
+        code: 0,
+        stdout: JSON.stringify({ result: { terminal: { handle: 'term-new' } } }),
+        stderr: '',
+      };
+    }
+    if (args[0] === 'worktree' && args[1] === 'ps') {
+      psCalls += 1;
+      // First 3 ps calls omit the new handle (not yet registered);
+      // the same handle then appears ready.
+      const agents =
+        psCalls <= 3
+          ? []
+          : [
+              {
+                address: 'term-new',
+                state: 'tui-idle',
+                programStatus: { state: 'idle', observedAt: nowMs },
+                hasLivePty: true,
+                agentWait: null,
+              },
+            ];
+      return {
+        code: 0,
+        stdout: JSON.stringify({
+          ok: true,
+          result: { worktrees: [{ path: workspacePath, agents }] },
+        }),
+        stderr: '',
+      };
+    }
+    throw new Error(`unexpected exec ${args.join(' ')}`);
+  };
+  const launcher = createTerminalLauncher({ workspacePath, execImpl });
+  const pool = fakePool();
+  let sends = 0;
+  const inbox = noTerminalInbox({
+    sendWake: async () => {
+      sends += 1;
+      return { ok: true };
+    },
+  });
+  const { supervisor, sessionState } = makeSupervisor({
+    inbox,
+    pool,
+    launcher,
+    now: () => nowMs,
+    sleep: async (ms) => {
+      nowMs += ms;
+    },
+    readinessTimeoutMs: 60_000,
+    readinessPollMs: 1_000,
+    registrationGraceMs: 30_000,
+  });
+  const result = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.equal(result.ok, true);
+  assert.equal(result.via, 'launched');
+  assert.equal(result.handle, 'term-new');
+  assert.equal(pool.calls.filter((c) => c[0] === 'acquire').length, 1);
+  assert.equal(pool.calls.filter((c) => c[0] === 'fail').length, 0);
+  assert.equal(creates, 1);
+  assert.equal(sends, 1);
+  assert.equal(psCalls, 4);
+  assert.equal(sessionState.rotationsInWindow(900_000, nowMs).length, 1);
+});
+
+test('registration grace expiry: never-registered handle becomes exited only after grace bound', async () => {
+  let nowMs = 8_000_000;
+  const pool = fakePool();
+  const launcher = fakeLauncher({ terminalStatus: async () => 'absent' });
+  const { supervisor, logs } = makeSupervisor({
+    pool,
+    launcher,
+    now: () => nowMs,
+    sleep: async (ms) => {
+      nowMs += ms;
+    },
+    readinessTimeoutMs: 60_000,
+    readinessPollMs: 5_000,
+    registrationGraceMs: 30_000,
+  });
+  const result = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.deepEqual(result, { ok: false, code: 'terminal_exited' });
+  assert.ok(nowMs - 8_000_000 >= 30_000);
+  assert.equal(pool.calls.filter((c) => c[0] === 'acquire').length, 1);
+  assert.ok(
+    pool.calls.some(
+      (c) => c[0] === 'fail' && c[1].failureCode === 'terminal_exited_early',
+    ),
+  );
+  assert.ok(logs.some((l) => l.code === 'terminal_exited_before_ready'));
+});
+
+test('seen-then-absent is exited immediately, no grace wait', async () => {
+  let nowMs = 9_000_000;
+  const statuses = ['blocked', 'absent'];
+  const pool = fakePool();
+  const launcher = fakeLauncher({
+    terminalStatus: async () => statuses.shift() ?? 'absent',
+  });
+  const { supervisor } = makeSupervisor({
+    pool,
+    launcher,
+    now: () => nowMs,
+    sleep: async (ms) => {
+      nowMs += ms;
+    },
+    readinessTimeoutMs: 60_000,
+    readinessPollMs: 1_000,
+    registrationGraceMs: 30_000,
+  });
+  const result = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.deepEqual(result, { ok: false, code: 'terminal_exited' });
+  assert.ok(nowMs - 9_000_000 < 30_000);
+  assert.equal(pool.calls.filter((c) => c[0] === 'acquire').length, 1);
+});

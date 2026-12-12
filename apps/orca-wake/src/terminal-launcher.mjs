@@ -53,14 +53,32 @@ const STARTED_STATUSES = new Set([
   'turn_started',
   'busy',
 ]);
-const BLOCKED_AGENT_WAITS = new Set(['agent-update-prompt', 'action-required']);
+const BLOCKED_AGENT_WAITS = new Set([
+  'agent-update-prompt',
+  'action-required',
+  // Trust menus, if Orca exposes them via agentWait: blocked, never
+  // auto-answered and never auto-trusted. Codex Homes must
+  // pre-provision trust for the configured repo, or Pool must mark
+  // the profile ineligible (CONTRACT.md / ADR-0021).
+  'trust-prompt',
+  'agent-trust-prompt',
+  'trust-required',
+  'workspace-trust-prompt',
+  'folder-trust-prompt',
+]);
+const TRUST_AGENT_WAIT_PATTERN = /(^|-)trust($|-)/;
+
+function isBlockedAgentWait(wait) {
+  const value = wait.trim().toLowerCase();
+  return BLOCKED_AGENT_WAITS.has(value) || TRUST_AGENT_WAIT_PATTERN.test(value);
+}
 
 export function classifyTerminalStatus(raw) {
   if (typeof raw !== 'string') return 'unknown';
   const status = raw.trim().toLowerCase();
   if (READY_STATUSES.has(status)) return 'ready';
   if (STARTED_STATUSES.has(status)) return 'started';
-  if (BLOCKED_AGENT_WAITS.has(status)) return 'blocked';
+  if (isBlockedAgentWait(status)) return 'blocked';
   return 'unknown';
 }
 
@@ -91,7 +109,7 @@ function boundedWaitValue(agentWait) {
  */
 export function classifyAgentReadiness(agent) {
   const wait = boundedWaitValue(agent?.agentWait);
-  if (wait != null && BLOCKED_AGENT_WAITS.has(wait.trim().toLowerCase())) {
+  if (wait != null && isBlockedAgentWait(wait)) {
     return 'blocked';
   }
   // An explicitly dead PTY fails closed whatever the state claims.
@@ -368,11 +386,14 @@ export function createTerminalLauncher({
      * whose path exactly matches, matched by agents[].address to the
      * launched handle, are classified. Unrelated worktrees/agents in
      * the envelope are ignored. Returns 'ready' | 'started' |
-     * 'blocked' | 'unknown' | 'exited'. Fail closed: a handle absent
-     * from the exact worktree is 'exited' (never classified from
-     * another worktree), and ambiguity (duplicate exact worktrees or
-     * duplicate address rows) is 'blocked' so no wake is sent.
-     * Unknown is never proof of readiness.
+     * 'blocked' | 'unknown' | 'absent'. A handle absent from the
+     * exact worktree is 'absent', NOT 'exited': a just-created
+     * terminal may not be registered in `worktree ps` yet, and only
+     * the supervisor (which knows launch time and prior presence)
+     * may classify exit after its bounded registration grace.
+     * Ambiguity (duplicate exact worktrees or duplicate address
+     * rows) is 'blocked' so no wake is sent. Unknown is never proof
+     * of readiness.
      */
     async terminalStatus(handle) {
       const { code, stdout } = await runOrca([
@@ -399,13 +420,13 @@ export function createTerminalLauncher({
       const exact = worktrees.filter(
         (worktree) => normalizeWorkspacePath(worktree?.path) === wanted,
       );
-      if (exact.length === 0) return 'exited';
+      if (exact.length === 0) return 'absent';
       const matches = exact.flatMap((worktree) =>
         Array.isArray(worktree?.agents)
           ? worktree.agents.filter((agent) => agent?.address === handle)
           : [],
       );
-      if (matches.length === 0) return 'exited';
+      if (matches.length === 0) return 'absent';
       if (exact.length > 1 || matches.length > 1) return 'blocked';
       return classifyAgentReadiness(matches[0]);
     },
