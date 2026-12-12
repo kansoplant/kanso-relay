@@ -41,7 +41,10 @@ export function buildLaunchCommand(bin, launcherProfile) {
 // envelope. Anything outside these sets is 'unknown' and never
 // treated as ready proof. Blocked comes only from agents[].agentWait
 // (observed: agent-update-prompt, action-required); ready/started
-// come only from bounded agents[].state / agents[].programStatus.
+// come only from bounded agents[].state / agents[].programStatus.state
+// (live Orca reports programStatus as an object {state, observedAt};
+// a bare string is tolerated). 'done' is ready only with a live PTY
+// and no agentWait — a finished program on a dead PTY is not ready.
 const READY_STATUSES = new Set(['tui-idle', 'agent-ready', 'idle', 'ready']);
 const STARTED_STATUSES = new Set([
   'working',
@@ -59,6 +62,16 @@ export function classifyTerminalStatus(raw) {
   if (STARTED_STATUSES.has(status)) return 'started';
   if (BLOCKED_AGENT_WAITS.has(status)) return 'blocked';
   return 'unknown';
+}
+
+function programStatusValue(programStatus) {
+  if (typeof programStatus === 'string') return programStatus;
+  if (programStatus && typeof programStatus === 'object') {
+    return typeof programStatus.state === 'string'
+      ? programStatus.state
+      : null;
+  }
+  return null;
 }
 
 function boundedWaitValue(agentWait) {
@@ -81,11 +94,24 @@ export function classifyAgentReadiness(agent) {
   if (wait != null && BLOCKED_AGENT_WAITS.has(wait.trim().toLowerCase())) {
     return 'blocked';
   }
-  const classes = [agent?.state, agent?.programStatus].map((raw) =>
-    classifyTerminalStatus(raw),
-  );
+  // An explicitly dead PTY fails closed whatever the state claims.
+  if (agent?.hasLivePty === false) return 'unknown';
+  const statuses = [agent?.state, programStatusValue(agent?.programStatus)]
+    .filter((raw) => typeof raw === 'string')
+    .map((raw) => raw.trim().toLowerCase());
+  const classes = statuses.map((raw) => classifyTerminalStatus(raw));
   if (classes.includes('started')) return 'started';
   if (classes.includes('ready')) return 'ready';
+  // Live-probe idle shape: state/programStatus.state 'done' with a
+  // live PTY and no agentWait. An unrecognized agentWait (present but
+  // not a bounded blocked value) or a missing PTY fails closed.
+  if (
+    statuses.includes('done') &&
+    agent?.hasLivePty === true &&
+    agent?.agentWait == null
+  ) {
+    return 'ready';
+  }
   return 'unknown';
 }
 

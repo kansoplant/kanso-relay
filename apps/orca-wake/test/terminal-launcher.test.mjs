@@ -162,7 +162,13 @@ function psEnvelope(exactAgents, extraWorktrees = []) {
         {
           path: 'C:\\work\\other-project',
           agents: [
-            { address: 'term-other', state: 'idle', programStatus: 'ready' },
+            {
+              address: 'term-other',
+              state: 'done',
+              programStatus: { state: 'done', observedAt: 1797090000000 },
+              hasLivePty: true,
+              agentWait: null,
+            },
             {
               address: 't-ready',
               state: 'working',
@@ -179,14 +185,28 @@ function psEnvelope(exactAgents, extraWorktrees = []) {
 
 test('terminalStatus uses worktree ps --agent-wait envelope scoped to exact worktree', async () => {
   const envelope = psEnvelope([
-    { address: 't-ready', state: 'tui-idle', programStatus: 'idle' },
+    {
+      address: 't-ready',
+      state: 'tui-idle',
+      programStatus: { state: 'idle', observedAt: 1797090000000 },
+      hasLivePty: true,
+      agentWait: null,
+    },
+    // Bare-string programStatus stays tolerated.
     { address: 't-agent', programStatus: 'agent-ready' },
-    { address: 't-work', state: 'working', programStatus: 'idle' },
+    {
+      address: 't-work',
+      state: 'working',
+      programStatus: { state: 'idle', observedAt: 1797090000000 },
+      hasLivePty: true,
+      agentWait: null,
+    },
     {
       address: 't-update',
       state: 'idle',
-      programStatus: 'ready',
-      agentWait: 'agent-update-prompt',
+      programStatus: { state: 'ready', observedAt: 1797090000000 },
+      hasLivePty: true,
+      agentWait: { reason: 'agent-update-prompt' },
     },
     { address: 't-menu', state: 'idle', agentWait: 'action-required' },
     { address: 't-weird', state: 'something-else', agentWait: 'mystery' },
@@ -216,6 +236,54 @@ test('terminalStatus uses worktree ps --agent-wait envelope scoped to exact work
     classifyAgentReadiness({ state: 'idle', agentWait: { reason: 'action-required' } }),
     'blocked',
   );
+});
+
+// Byte-for-shape copy of the live Orca idle row (2026-12-12 probe):
+// programStatus is an object, agentWait is null, PTY is live.
+const LIVE_IDLE_ROW = {
+  address: 't-live-idle',
+  state: 'done',
+  programStatus: { state: 'done', observedAt: 1797090000000 },
+  hasLivePty: true,
+  mainAgent: true,
+  activity: { lastOutputAt: 1797089999000, turnActive: false },
+  agentWait: null,
+};
+
+test('live-probe idle row (done + live PTY) classifies ready', async () => {
+  assert.equal(classifyAgentReadiness(LIVE_IDLE_ROW), 'ready');
+  const envelope = psEnvelope([
+    LIVE_IDLE_ROW,
+    // done on a dead or missing PTY fails closed.
+    { ...LIVE_IDLE_ROW, address: 't-done-dead', hasLivePty: false },
+    { ...LIVE_IDLE_ROW, address: 't-done-nopty', hasLivePty: undefined },
+    // Blocked agentWait object wins over done-ready.
+    {
+      ...LIVE_IDLE_ROW,
+      address: 't-done-blocked',
+      agentWait: { reason: 'action-required' },
+    },
+    // Unrecognized agentWait object fails closed for done.
+    {
+      ...LIVE_IDLE_ROW,
+      address: 't-done-wait',
+      agentWait: { reason: 'mystery' },
+    },
+    // Explicit dead PTY overrides a ready-looking state.
+    { address: 't-idle-dead', state: 'idle', hasLivePty: false },
+  ]);
+  const { execImpl } = fakeExec(async () => ({
+    code: 0,
+    stdout: JSON.stringify(envelope),
+    stderr: '',
+  }));
+  const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
+  assert.equal(await launcher.terminalStatus('t-live-idle'), 'ready');
+  assert.equal(await launcher.terminalStatus('t-done-dead'), 'unknown');
+  assert.equal(await launcher.terminalStatus('t-done-nopty'), 'unknown');
+  assert.equal(await launcher.terminalStatus('t-done-blocked'), 'blocked');
+  assert.equal(await launcher.terminalStatus('t-done-wait'), 'unknown');
+  assert.equal(await launcher.terminalStatus('t-idle-dead'), 'unknown');
 });
 
 test('terminalStatus fails closed on ambiguity and missing exact worktree', async () => {

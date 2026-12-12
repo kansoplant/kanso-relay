@@ -79,7 +79,8 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    update menu), activates the lease, waits for the terminal to
    report ready in `orca worktree ps --agent-wait --json` (exact
    worktree, agents[].address matched to the handle; blocked only
-   from agents[].agentWait), delivers the normal orchestration
+   from agents[].agentWait; state 'done' is ready only with a live
+   PTY and no agentWait), delivers the normal orchestration
    wake, and renews the lease while it owns the terminal. A held
    orchestration receipt (`recipient_delivery_held`) is not delivery:
    no wake cooldown is recorded and later ticks re-check readiness

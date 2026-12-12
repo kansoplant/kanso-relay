@@ -179,8 +179,12 @@ terminal must report ready before the wake is sent, read from the
 real `orca worktree ps --agent-wait --json` envelope scoped to the
 exact worktree — agents[].address matched to the launched handle,
 ready/started classified only from bounded agents[].state /
-agents[].programStatus, blocked only from agents[].agentWait
-(agent-update-prompt / action-required). Unrelated worktrees/agents
+agents[].programStatus.state (live Orca reports programStatus as an
+object {state, observedAt}; a bare string is tolerated), blocked
+only from agents[].agentWait (agent-update-prompt / action-required,
+which wins over ready). A 'done' state is ready only with
+hasLivePty=true and no agentWait; a dead or missing PTY, or an
+unrecognized agentWait, fails closed to unknown. Unrelated worktrees/agents
 in the envelope never classify the handle; a missing handle is
 exited and ambiguity is blocked, so no wake is sent. An
 action-required terminal is waited on, never typed into. A held

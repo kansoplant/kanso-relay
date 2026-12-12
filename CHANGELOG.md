@@ -41,6 +41,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   exact-worktree scoped with agents[].address matched to the launched
   handle, ready/started from bounded state/programStatus, blocked
   from agentWait, fail closed on ambiguity/missing handle.
+  Live-probe correction: programStatus is an object
+  {state, observedAt}; state 'done' is ready only with
+  hasLivePty=true and no agentWait, dead/missing PTY fails closed.
+  Stub coverage 99 tests.
 
 ### Added (Orca wake adapter spike acceptance — 2026-12-12)
 
