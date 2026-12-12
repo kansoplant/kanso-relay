@@ -7,6 +7,9 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      // Same source alias as vite.config.ts: web tests must run from a
+      // clean checkout without a pre-built packages/shared/dist.
+      '@kanso-relay/shared': path.resolve(__dirname, '../../packages/shared/src/index.ts'),
     },
   },
   test: {

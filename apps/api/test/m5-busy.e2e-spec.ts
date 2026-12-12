@@ -167,7 +167,17 @@ describe('M5 busy worker: second batch serialises behind a running worker (real 
         }
       }
       if (nowMs() - infoStarted > 60_000) {
-        throw new Error('worker.info never showed a claimed batch for batch 1');
+        // Diagnostics, not a longer wait: without the loop's own log
+        // this failure is indistinguishable between "hook deferred /
+        // dry-run / 401" and "loop process died" (Review V2 6.2).
+        const info = existsSync(workerInfoPath)
+          ? readFileSync(workerInfoPath, 'utf8').trim()
+          : '<missing>';
+        throw new Error(
+          'worker.info never showed a claimed batch for batch 1 ' +
+            `(worker.info=${JSON.stringify(info)}, loopRunning=${hook.loopRunning}, ` +
+            `loop log tail: ${hook.loopOutput().slice(-2000)})`,
+        );
       }
       await sleep(250);
     }
@@ -331,6 +341,63 @@ describe('M5 busy worker: second batch serialises behind a running worker (real 
       expect(batch2SendToWakeMs).toBeLessThanOrEqual(180_000);
       // The slow wake really ran ~its configured length.
       expect(wake1DurationMs).toBeGreaterThanOrEqual(SLOW_WAKE_SECONDS * 1000 - 2000);
+    }
+  });
+
+  // Review V2 6.2 regressions (harness, not hook semantics):
+  // (a) stopLoop must return when the loop child already exited on
+  //     its own — the old code attached its 'exit' listener inside
+  //     stopLoop, missed the event, and hung afterAll past 300 s.
+  // (b) leaked hook env (fallback mode / dry-run / token file) must
+  //     not reach hook children — HOOK_FALLBACK_MODE=1 alone defers
+  //     a fresh batch for 60 s, exactly the claim wait above.
+  it('harness regressions: stopLoop after loop death returns; leaked hook env is scrubbed', async () => {
+    const dead = new HookHarness({
+      relayUrl: testApp.relayUrl,
+      token: recipientToken,
+      pollIntervalSeconds: 1,
+      wakeCommand: '/nonexistent/wake.sh', // hook.sh exits 2 at config check
+    });
+    dead.startLoop();
+    await sleep(1500);
+    await Promise.race([
+      dead.stopLoop(),
+      sleep(8000).then(() => {
+        throw new Error('stopLoop hung after the loop child had already exited');
+      }),
+    ]);
+    dead.cleanup();
+
+    const leaked = {
+      HOOK_FALLBACK_MODE: '1',
+      HATCH_HOOK_DRY_RUN: '1',
+      KANSO_RELAY_TOKEN_FILE: '/nonexistent/token',
+    };
+    const saved = new Map<string, string | undefined>();
+    for (const [key, value] of Object.entries(leaked)) {
+      saved.set(key, process.env[key]);
+      process.env[key] = value;
+    }
+    try {
+      // Queue is empty (batch 1+2 acked above): a primary-mode poll
+      // reports "queue empty"; fallback/dry-run/token-file leakage
+      // would each produce a different line (or exit 2). Fresh harness
+      // (own lock dir) so the still-running loop cannot defer it.
+      const probe = new HookHarness({
+        relayUrl: testApp.relayUrl,
+        token: recipientToken,
+      });
+      try {
+        const once = await probe.runOnce();
+        expect(once.stderr).toContain('kanso-relay queue empty');
+      } finally {
+        probe.cleanup();
+      }
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
     }
   });
 });

@@ -14,11 +14,24 @@
 #
 # Environment:
 #   RELAY_API_URL           relay base URL (default http://localhost:3000)
-#   RELAY_TOKEN             agent Bearer token (required)
+#   KANSO_RELAY_URL         same, hook.sh name (RELAY_API_URL wins)
+#   RELAY_TOKEN             agent Bearer token
+#   KANSO_RELAY_TOKEN       same, hook.sh name
+#   KANSO_RELAY_TOKEN_FILE  file holding the token (hook.sh name;
+#                           lowest precedence, as in hook.sh the file
+#                           is the installed-hook source)
 #   RENEW_INTERVAL_SECONDS  heartbeat interval (default 150; --interval wins)
 #
-# The hook (or operator) starts this in the background with the worker's
-# PID right after a successful claim, and kills it after ack:
+# Who starts this: NOT the hook. On the real harness path the hook
+# process exits as soon as `wake` prints its result (ADR-0014), so it
+# cannot heartbeat for a worker it does not own and whose PID it never
+# learns. The WORKER starts this (or renews once itself) immediately
+# at worker start — the 300 s lease runs from CLAIM time, so a wake
+# that starts late may have little lease left; the first renew call
+# below is immediate and extends a still-live lease to 300 s from
+# worker start. A lease already expired at worker start cannot be
+# renewed (422): the batch is requeued and re-delivered, and a late
+# ack lands in `missing` (ack is bound to batch + live lease).
 #   apps/hook/renew.sh --batch-id "$BATCH_ID" --pid "$WORKER_PID" &
 #   RENEW_PID=$!
 #   ... worker runs ...
@@ -26,7 +39,8 @@
 # Without --pid the loop runs until a renew fails or it is killed.
 set -uo pipefail
 
-RELAY_API_URL="${RELAY_API_URL:-http://localhost:3000}"
+RELAY_API_URL="${RELAY_API_URL:-${KANSO_RELAY_URL:-http://localhost:3000}}"
+RELAY_API_URL="${RELAY_API_URL%/}"
 RENEW_INTERVAL_SECONDS="${RENEW_INTERVAL_SECONDS:-150}"
 
 BATCH_ID=""
@@ -46,8 +60,14 @@ if [ -z "$BATCH_ID" ]; then
   printf 'renew.sh: --batch-id is required\n' >&2
   exit 2
 fi
-if [ -z "${RELAY_TOKEN:-}" ]; then
-  printf 'renew.sh: RELAY_TOKEN is required\n' >&2
+RELAY_TOKEN="${RELAY_TOKEN:-${KANSO_RELAY_TOKEN:-}}"
+if [ -z "$RELAY_TOKEN" ] && [ -n "${KANSO_RELAY_TOKEN_FILE:-}" ]; then
+  [ -f "$KANSO_RELAY_TOKEN_FILE" ] \
+    || { printf 'renew.sh: token file not found: %s\n' "$KANSO_RELAY_TOKEN_FILE" >&2; exit 2; }
+  RELAY_TOKEN="$(tr -d '[:space:]' < "$KANSO_RELAY_TOKEN_FILE")"
+fi
+if [ -z "$RELAY_TOKEN" ]; then
+  printf 'renew.sh: RELAY_TOKEN, KANSO_RELAY_TOKEN or KANSO_RELAY_TOKEN_FILE is required\n' >&2
   exit 2
 fi
 if ! [[ "$INTERVAL" =~ ^[0-9]+$ ]] || [ "$INTERVAL" -lt 1 ]; then

@@ -119,8 +119,32 @@ stop_stub
 # --- Case 3: argument / env validation. ---
 bash "$RENEW" --interval 1 >"$TMP/renew3.log" 2>&1
 check "missing --batch-id exits 2" test "$?" = "2"
-RELAY_TOKEN= bash "$RENEW" --batch-id "$BATCH_ID" >"$TMP/renew4.log" 2>&1
-check "missing RELAY_TOKEN exits 2" test "$?" = "2"
+env -u KANSO_RELAY_TOKEN -u KANSO_RELAY_TOKEN_FILE RELAY_TOKEN= \
+  bash "$RENEW" --batch-id "$BATCH_ID" >"$TMP/renew4.log" 2>&1
+check "missing token (all env names) exits 2" test "$?" = "2"
+
+# --- Case 4: hook.sh env names (KANSO_RELAY_URL + token file) work. ---
+# The real wake path only carries the hook names; renew.sh used to
+# require RELAY_* and exited 2 when the worker prompt told it to run.
+: > "$TMP/calls4.jsonl"
+start_stub ok "$TMP/calls4.jsonl"
+printf '%s\n' "$RELAY_TOKEN" > "$TMP/token"
+sleep 3 &
+WORKER_PID=$!
+env -u RELAY_API_URL -u RELAY_TOKEN \
+  KANSO_RELAY_URL="$RELAY_API_URL" KANSO_RELAY_TOKEN_FILE="$TMP/token" \
+  bash "$RENEW" --batch-id "$BATCH_ID" --pid "$WORKER_PID" --interval 1 \
+  >"$TMP/renew5.log" 2>&1 &
+RENEW_PID=$!
+wait "$WORKER_PID" 2>/dev/null || true
+for _ in $(seq 1 50); do
+  pid_gone "$RENEW_PID" && break
+  sleep 0.1
+done
+check "KANSO_RELAY_* env heartbeat exits after worker exits" pid_gone "$RENEW_PID"
+check "KANSO_RELAY_* env heartbeat renewed at least twice" \
+  test "$(wc -l < "$TMP/calls4.jsonl")" -ge 2
+stop_stub
 
 echo "renew.test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

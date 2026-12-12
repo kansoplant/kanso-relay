@@ -132,6 +132,16 @@ export class Message {
   @Column({ name: 'expires_at', type: 'timestamptz' })
   expiresAt!: Date;
 
+  /**
+   * When retention marked this message `expired` (Review V2 6.4).
+   * The purge step only deletes `expired` rows marked at least one
+   * retention interval ago, so the `expired` state stays visible for
+   * a full run. NULL for rows never marked — and for rows marked
+   * before the `expired_at` migration, which remain purgeable.
+   */
+  @Column({ name: 'expired_at', type: 'timestamptz', nullable: true })
+  expiredAt!: Date | null;
+
   // ---- Relations ---------------------------------------------------------
 
   @OneToMany(() => QueueEntry, (entry) => entry.message)

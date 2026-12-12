@@ -318,6 +318,7 @@ log or ticket.**
 | `MASTER_KEY` | 64 hex chars (32 bytes), generated with `openssl rand -hex 32`. **Holder and custody per D-2.** Only the `crypto` module reads it (`apps/api/src/crypto/`). Store it in the secret store the Owner designates; the `.env` file is the fallback only if the Owner approves that custody. Keep the key-version history (`encryption_key_id`) so a restore can still read older messages |
 | `APP_VERSION` | The deployed version (e.g. `0.1.0`) |
 | `DATABASE_LOGGING` | Leave unset (default off). Set to `true` only while debugging a DB problem — TypeORM query logs can contain parameter values |
+| `TRUSTED_PROXY_HOPS` | Number of proxies that append to `X-Forwarded-For` between the client and the API; the pre-auth rate limiter keys on the entry the outermost trusted proxy appended. Default `0` = ignore the header, key on the socket (all clients behind a proxy then share one budget). Set to the exact chain length only — e.g. `1` for a single nginx reverse proxy (§5.7), `2` when Cloudflare (Tunnel or proxied DNS) sits in front of that nginx. Declaring more hops than really append trusts client-spoofable entries and lets callers bypass the pre-auth limit by rotating the header; invalid values fall back to `0` |
 
 No `JWT_SECRET`/`TOKEN_SECRET` variable exists in the implemented
 auth: agent/admin tokens are random `kr_` strings whose SHA-256 hash

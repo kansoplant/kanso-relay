@@ -6,6 +6,120 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (Review V2 remediation, W4/coordinator — 6.6 image digest, 6.8 metadata)
+
+- 6.6 — Every container image is now pinned `tag@sha256:<digest>`
+  (node, nginx, postgres in both Dockerfiles, both Compose files and
+  the CI postgres service; digests are the multi-arch OCI index
+  digests resolved from the Docker Hub registry). An exact tag alone
+  is a mutable name, so `scripts/check-pinned-images.sh` now requires
+  a valid digest as well as a full version tag; its test grew to
+  11 cases (tag-only, digest-without-tag and malformed digest fail).
+- 6.8 — CI header/step label and dev Compose comments no longer
+  claim M1 / "no DB needed" / Docker unverified; E2E is labelled as
+  running against the PostgreSQL service.
+
+### Fixed (Review V2 remediation W1 — 6.1 typecheck, 6.7 warnings, 6.8 metadata)
+
+- 6.1 — Root `pnpm typecheck` now passes from a clean checkout (no
+  `packages/shared/dist`, no web `*.d.ts`, no `*.tsbuildinfo`) and
+  emits nothing: API/web tsconfigs resolve `@kanso-relay/shared` to
+  its source via `paths`; the API build config clears `paths` and
+  pins `rootDir=src`, so emit layout and runtime resolution are
+  unchanged. Web drops the composite project reference behind the
+  TS6305 failures; app and node config files are checked by
+  separate `noEmit` configs. Vitest gains the shared-source alias
+  Vite already had, so web tests also run without shared dist.
+- 6.7 — ts-jest `allowJs` warnings gone: Jest (unit + e2e) maps
+  `@kanso-relay/shared` to source and transforms `.ts` only.
+  React `act(...)` warnings in web tests gone (28 → 0): the
+  QueuesPage fake-timer test advances timers inside `act`, and
+  the SecurityPage nav test waits for the Tokens tab load.
+  API unit 176/176, web 68/68, both verified without shared dist.
+- 6.8 — `apps/api/package.json` description no longer claims
+  WebSocket (clients poll, ADR-0008); the `format` script states
+  the current reality (no formatter in repo; ESLint + typecheck).
+### Fixed (Review V2 remediation, worker W2)
+
+- 6.3 — Queue ack records the `processed_events` row with
+  `INSERT ... ON CONFLICT DO NOTHING` instead of find-then-insert, so
+  two recipients acking the same group message concurrently both
+  succeed (previously the loser hit `UQ_processed_events_message_handler`
+  23505 and its ack rolled back). Repro e2e
+  `queue-processed-event-race` 2/2 (30 + 10 concurrent rounds, exactly
+  one processed-event row per message); ack batch/lease semantics
+  unchanged.
+- 6.4 — Retention runs can no longer overlap destructively: each run
+  holds `pg_try_advisory_xact_lock` in one transaction (a concurrent
+  run returns `skipped: true` with zero counts), and the `expired`
+  purge now requires the mark to be at least one retention interval
+  old via the new nullable `messages.expired_at` column (migration
+  `MessageExpiredAt20261212090000`, reversible; legacy NULL marks stay
+  purgeable). Back-to-back manual runs no longer delete a message
+  that was just marked. Unit 5/5, e2e `messaging-queue-retention`
+  17/17 incl. a deterministic lock-holder overlap test.
+- 6.7 — Fixed the pg `client.query()` deprecation warning (an error
+  in pg@9): `QueueService.claim`/`renew` persisted the batch with
+  `repo.save(array)`, and TypeORM's SubjectExecutor runs update
+  subjects in parallel (`Promise.all`) on the transaction's single pg
+  client. Both now use one `UPDATE ... WHERE id = ANY(...)`. Verified
+  with `--trace-deprecation`: warning present before (stack through
+  `queue.service.ts` claim), absent after across the queue/retention/
+  REST-MCP e2e suites. Other array saves are inserts (bulk single
+  INSERT) and the policy `Promise.all` reads use separate pool
+  clients, so no other site needed changing.
+### Fixed (Review V2 remediation, W3 — 6.5 X-Forwarded-For trust)
+
+- 6.5 — The pre-auth rate limiter no longer trusts the first
+  `X-Forwarded-For` entry (client-controlled; rotating a spoofed
+  header bypassed the 300/min unauthenticated budget). New env
+  `TRUSTED_PROXY_HOPS` (default `0` = ignore the header, key on
+  the socket) declares how many appending proxies sit in front of
+  the API; the identity is then the entry the outermost trusted
+  proxy appended. Trial chain (Cloudflare Tunnel → nginx → API)
+  is 2 hops — `.env.trial.example` and the deployment docs now
+  say so. **Deploy note: set `TRUSTED_PROXY_HOPS=2` in the trial
+  `.env.trial` when deploying this; without it all clients share
+  one pre-auth budget keyed on the nginx container (safe, but
+  coarse).** This supersedes the ADR-0018 4.7d trade-off note
+  ("first entry is trusted"); `docs/api/rest.md` §3 wording needs
+  the same update at merge time.
+### Fixed (Review V2 remediation 6.2 — m5-busy e2e + ack/lease renew activation)
+
+- 6.2 (test harness) — `m5-busy` failed with "worker.info never
+  showed a claimed batch" and `afterAll` hung past 300 s. Root
+  causes, both in `apps/api/test/m3/harness.ts`, neither in hook or
+  queue semantics: (1) hook children inherited the shell env, so a
+  leaked `HOOK_FALLBACK_MODE=1` deferred the fresh batch for the
+  60 s staleness threshold (exactly the spec's claim wait),
+  `HATCH_HOOK_DRY_RUN=1` never claimed, and a leaked
+  `KANSO_RELAY_TOKEN_FILE` overrode the harness token inside
+  `hook.sh` (401 on every poll) — hook env is now scrubbed, with
+  explicit per-spec overrides still allowed; (2) `stopLoop` attached
+  its `exit` listener only when called, so a loop that had already
+  died hung teardown forever, and its SIGKILL escalation checked
+  `child.killed` (signal sent, not exited) so it never fired —
+  exit is now tracked from spawn, the loop runs in its own process
+  group (wake children die with it), and teardown is bounded. The
+  m5-busy claim-wait error now carries `worker.info` + the loop log
+  tail. Regression test added to `m5-busy.e2e-spec.ts`; no timeout
+  was widened and no assertion weakened.
+- 6.2 (ack/lease) — `renew.sh` existed but nothing activated it on
+  the real wake path: the hook process exits when `wake` prints its
+  result (ADR-0014) and never learns the worker PID, and the worker
+  prompt only said to renew after ~240 s of processing, while the
+  300 s lease runs from claim time. The hook/fallback worker prompts
+  now renew once immediately at worker start (extending a still-live
+  lease to 300 s from worker start) and heartbeat every ~150 s for
+  long processing; `renew.sh` now also accepts the hook env names
+  (`KANSO_RELAY_URL` / `KANSO_RELAY_TOKEN` /
+  `KANSO_RELAY_TOKEN_FILE`) instead of exiting 2 on the names the
+  real path actually carries. Ack/renew semantics unchanged (bound
+  to batch + live lease): a lease already expired at worker start
+  still cannot be renewed or acked — the batch is requeued and
+  re-delivered (dead-letter after 5 attempts); any late-ack grace
+  would be a semantics change for Owner decision.
+
 ### Fixed (Independent technical review remediation, Codex 2026-12-08, 7.2/10)
 
 All findings 4.1–4.9 verified independently against source; every

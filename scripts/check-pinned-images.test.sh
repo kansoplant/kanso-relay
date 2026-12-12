@@ -25,13 +25,13 @@ check() { # check <name> <expected-exit> <command...>
 mkfixture() { # mkfixture <dir> — one Dockerfile + one Compose file
   mkdir -p "$1"
   cat > "$1/Dockerfile" <<'EOF'
-FROM node:22.23.5-bookworm-slim AS build
-FROM nginx:1.30.8-alpine3.24 AS runtime
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
+FROM nginx:1.30.8-alpine3.24@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3 AS runtime
 EOF
   cat > "$1/docker-compose.yml" <<'EOF'
 services:
   postgres:
-    image: postgres:16.16
+    image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
 EOF
 }
 
@@ -56,7 +56,7 @@ check "image postgres:16 fails" 1 bash "$SCRIPT" --root "$TMP/pg-major"
 
 # 5. image: postgres (implicit latest, no tag at all).
 mkfixture "$TMP/pg-notag"
-sed -i 's/postgres:16.16/postgres/' "$TMP/pg-notag/docker-compose.yml"
+sed -i 's|postgres:16.16@sha256:[0-9a-f]*|postgres|' "$TMP/pg-notag/docker-compose.yml"
 check "image postgres (no tag) fails" 1 bash "$SCRIPT" --root "$TMP/pg-notag"
 
 # 6. image: nginx:latest.
@@ -69,12 +69,22 @@ mkfixture "$TMP/node-minor"
 sed -i 's/node:22.23.5-bookworm-slim/node:22.23/' "$TMP/node-minor/Dockerfile"
 check "FROM node:22.23 fails" 1 bash "$SCRIPT" --root "$TMP/node-minor"
 
-# 8. Digest pin passes.
-mkfixture "$TMP/digest"
-sed -i 's|nginx:1.30.8-alpine3.24|nginx@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef|' "$TMP/digest/Dockerfile"
-check "digest-pinned image passes" 0 bash "$SCRIPT" --root "$TMP/digest"
+# 8. Digest without a version tag fails (pin is tag@digest, Review V2 6.6).
+mkfixture "$TMP/digest-notag"
+sed -i 's|nginx:1.30.8-alpine3.24@|nginx@|' "$TMP/digest-notag/Dockerfile"
+check "digest without tag fails" 1 bash "$SCRIPT" --root "$TMP/digest-notag"
 
-# 9. The real repo (all image tags pinned by 4.8a) passes.
+# 9. Exact version tag WITHOUT digest fails (tag is mutable, 6.6).
+mkfixture "$TMP/tag-only"
+sed -i 's|@sha256:[0-9a-f]*||' "$TMP/tag-only/Dockerfile"
+check "exact tag without digest fails" 1 bash "$SCRIPT" --root "$TMP/tag-only"
+
+# 10. Malformed digest (too short) fails.
+mkfixture "$TMP/bad-digest"
+sed -i 's|@sha256:[0-9a-f]*|@sha256:abc123|' "$TMP/bad-digest/docker-compose.yml"
+check "malformed digest fails" 1 bash "$SCRIPT" --root "$TMP/bad-digest"
+
+# 11. The real repo (all images pinned tag@digest, 6.6) passes.
 check "real repo passes" 0 bash "$SCRIPT" --root "$SCRIPT_DIR/.."
 
 echo "check-pinned-images.test: $pass passed, $fail failed"

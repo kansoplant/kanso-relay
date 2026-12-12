@@ -31,6 +31,7 @@ import { Init20261207210000 } from '../src/database/migrations/20261207210000-In
 import { Allowlist20261207220000 } from '../src/database/migrations/20261207220000-Allowlist';
 import { RenewalCount20261207233000 } from '../src/database/migrations/20261207233000-RenewalCount';
 import { DmPairIndex20261208180000 } from '../src/database/migrations/20261208180000-DmPairIndex';
+import { MessageExpiredAt20261212090000 } from '../src/database/migrations/20261212090000-MessageExpiredAt';
 
 export const TEST_DB_HOST = process.env.TEST_DATABASE_HOST ?? 'localhost';
 export const TEST_DB_PORT = Number(process.env.TEST_DATABASE_PORT ?? 5432);
@@ -63,6 +64,7 @@ export const TEST_MIGRATIONS = [
   Allowlist20261207220000,
   RenewalCount20261207233000,
   DmPairIndex20261208180000,
+  MessageExpiredAt20261212090000,
 ];
 
 export function testDbOptions(): {

@@ -1,7 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { CryptoService } from '../crypto/crypto.service';
 import { Message, MessageStatus } from '../database/entities/message.entity';
-import { ProcessedEvent } from '../database/entities/processed-event.entity';
 import {
   QueueEntry,
   QueueEntryStatus,
@@ -136,6 +135,14 @@ describe('QueueService (mocked repositories)', () => {
       expect(res.messages).toHaveLength(2);
       expect(res.messages[0].text).toBe('hello Peter');
       expect(res.messages[0].queueEntryId).toBe(entry.id);
+      // 6.7: the batch is persisted with ONE update, never
+      // repo.save(array) (TypeORM parallel updates on one pg client).
+      expect(entryRepo.save).not.toHaveBeenCalled();
+      const claimUpdates = db.manager.query.mock.calls.filter(([sql]) =>
+        String(sql).includes("SET status = 'claimed'"),
+      );
+      expect(claimUpdates).toHaveLength(1);
+      expect(claimUpdates[0][1][4]).toEqual([entry.id, entry2.id]);
     });
 
     it('rejects a limit above 100 with 422', async () => {
@@ -150,17 +157,13 @@ describe('QueueService (mocked repositories)', () => {
     it('second ack for the same entry lands in missing (idempotent)', async () => {
       const { db, service } = buildService();
       const entryRepo = db.repoFor(QueueEntry);
-      const eventRepo = db.repoFor(ProcessedEvent);
       // Batch-existence check (where.batchId) -> found; per-entry lookup
-      // (where.id) -> claimed entry; processed event -> already recorded.
+      // (where.id) -> claimed entry.
       entryRepo.findOne.mockImplementation(async (opts: {
         where: { batchId?: string; id?: string };
       }) => {
         if (opts.where.batchId) return pendingEntry({ status: QueueEntryStatus.Acked });
         return pendingEntry({ status: QueueEntryStatus.Claimed, batchId: BATCH_ID });
-      });
-      eventRepo.findOne.mockResolvedValue({
-        eventId: `ack:${MESSAGE_ID}:${PETER.id}`,
       });
       // Conditional UPDATE matches nothing (already acked).
       db.manager.query.mockResolvedValue([[], 0]);
@@ -200,7 +203,6 @@ describe('QueueService (mocked repositories)', () => {
     it('acks a claimed entry under the requested batch with a live lease', async () => {
       const { db, service } = buildService();
       const entryRepo = db.repoFor(QueueEntry);
-      const eventRepo = db.repoFor(ProcessedEvent);
       const messageRepo = db.repoFor(Message);
       entryRepo.findOne.mockImplementation(async (opts: {
         where: { batchId?: string; id?: string };
@@ -210,12 +212,15 @@ describe('QueueService (mocked repositories)', () => {
         }
         return null;
       });
-      // Conditional UPDATE matches the row (batch + live lease).
-      db.manager.query.mockResolvedValue([
-        [{ id: ENTRY_ID, message_id: MESSAGE_ID }],
-        1,
-      ]);
-      eventRepo.findOne.mockResolvedValue(null);
+      // Conditional UPDATE matches the row (batch + live lease); the
+      // processed-event INSERT ... ON CONFLICT DO NOTHING (6.3) is the
+      // second raw query in the same transaction.
+      db.manager.query.mockImplementation(async (sql: string) => {
+        if (sql.includes('UPDATE queue_entries')) {
+          return [[{ id: ENTRY_ID, message_id: MESSAGE_ID }], 1];
+        }
+        return [[], 0];
+      });
       messageRepo.count.mockResolvedValue(0);
       messageRepo.findOne.mockResolvedValue({
         id: MESSAGE_ID,
@@ -227,7 +232,17 @@ describe('QueueService (mocked repositories)', () => {
       const res = await service.ack(PETER.id, BATCH_ID, [ENTRY_ID]);
       expect(res.acked).toEqual([ENTRY_ID]);
       expect(res.missing).toEqual([]);
-      expect(eventRepo.save).toHaveBeenCalled();
+      // 6.3: the processed event is recorded idempotently at the DB,
+      // not find-then-insert (which raced on group messages).
+      const insertCall = db.manager.query.mock.calls.find(([sql]) =>
+        String(sql).includes('INSERT INTO processed_events'),
+      );
+      expect(insertCall).toBeDefined();
+      expect(String(insertCall?.[0])).toContain('ON CONFLICT DO NOTHING');
+      expect(insertCall?.[1]).toEqual([
+        `ack:${MESSAGE_ID}:${PETER.id}`,
+        MESSAGE_ID,
+      ]);
       expect(messageRepo.save).toHaveBeenCalled();
     });
 
@@ -281,6 +296,13 @@ describe('QueueService (mocked repositories)', () => {
       expect(entry.leasedUntil?.getTime()).toBe(
         new Date(res.leasedUntil).getTime(),
       );
+      // 6.7: single UPDATE, no repo.save(array).
+      expect(db.repoFor(QueueEntry).save).not.toHaveBeenCalled();
+      const renewUpdates = db.manager.query.mock.calls.filter(([sql]) =>
+        String(sql).includes('renewal_count = renewal_count + 1'),
+      );
+      expect(renewUpdates).toHaveLength(1);
+      expect(renewUpdates[0][1][2]).toEqual([ENTRY_ID]);
     });
 
     it('partially renews: acked entries land in notRenewable', async () => {

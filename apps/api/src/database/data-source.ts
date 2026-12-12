@@ -24,6 +24,7 @@ import { Init20261207210000 } from './migrations/20261207210000-Init';
 import { Allowlist20261207220000 } from './migrations/20261207220000-Allowlist';
 import { RenewalCount20261207233000 } from './migrations/20261207233000-RenewalCount';
 import { DmPairIndex20261208180000 } from './migrations/20261208180000-DmPairIndex';
+import { MessageExpiredAt20261212090000 } from './migrations/20261212090000-MessageExpiredAt';
 
 /**
  * DataSource dùng cho TypeORM CLI (migration:run / migration:revert).
@@ -60,7 +61,7 @@ export const AppDataSource = new DataSource({
     ProcessedEvent,
     AuditLog,
   ],
-  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000],
+  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000, MessageExpiredAt20261212090000],
   synchronize: false,
   logging: process.env.DATABASE_LOGGING === 'true',
 });

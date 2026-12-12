@@ -427,12 +427,21 @@ above is the proposed routine, not yet in force.
 The API runs a daily retention job (in-process `setInterval`,
 24 h, `RetentionService` — no separate cron needed). Expiry
 filtering is SQL-side: each step is one `UPDATE`/`DELETE ... WHERE
-status = ... AND expires_at <= now` (already-`expired` rows are
-deleted by status alone — they are by definition due), so a run
-never loads message rows into memory. The `expires_at` predicate is
+status = ... AND expires_at <= now` (the `expired` purge filters on
+`status` plus the age of the `expired_at` mark), so a run never
+loads message rows into memory. The `expires_at` predicate is
 served by `IDX_messages_expires_at`. No `@nestjs/schedule` and no
 `pg_cron`: the MVP runs a single API instance, so a durable external
 scheduler is out of scope.
+
+Overlap safety (Review V2 6.4): each run holds a
+`pg_try_advisory_xact_lock` for its transaction; a concurrent run
+(timer vs manual trigger, or a second instance) skips safely and
+reports `skipped: true` with zero counts instead of interleaving.
+Independently, a message is purged only after it has been in the
+`expired` state for at least one retention interval (24 h since
+`expired_at`), so back-to-back manual runs cannot delete a message
+that was just marked.
 
 | Data | Rule |
 |---|---|

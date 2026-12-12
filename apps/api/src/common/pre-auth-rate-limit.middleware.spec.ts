@@ -65,28 +65,71 @@ describe('PreAuthRateLimitMiddleware', () => {
     expect(verifyToken).not.toHaveBeenCalled();
   });
 
-  it('keys on the first X-Forwarded-For entry, not the proxy socket', () => {
-    const middleware = new PreAuthRateLimitMiddleware(new PreAuthRateLimiter());
-    for (let i = 0; i < LIMIT; i++) {
-      middleware.use(
-        mockReq('10.0.0.9', '203.0.113.7, 10.0.0.1'),
-        mockRes().res,
-        jest.fn(),
+  // Review V2 finding 6.5: replaces the old "keys on the first
+  // X-Forwarded-For entry" expectation. That entry is
+  // client-controlled; trusting it let a caller mint a fresh
+  // budget per request by rotating the header.
+  it('by default ignores X-Forwarded-For: rotating a spoofed header from one socket still trips the limit', () => {
+    const saved = process.env.TRUSTED_PROXY_HOPS;
+    delete process.env.TRUSTED_PROXY_HOPS;
+    try {
+      const middleware = new PreAuthRateLimitMiddleware(
+        new PreAuthRateLimiter(),
       );
+      for (let i = 0; i < LIMIT; i++) {
+        middleware.use(
+          mockReq('10.0.0.9', `198.51.100.${i % 250}, 10.0.0.1`),
+          mockRes().res,
+          jest.fn(),
+        );
+      }
+      const { res, status } = mockRes();
+      const next: NextFunction = jest.fn();
+      middleware.use(mockReq('10.0.0.9', '203.0.113.99, 10.0.0.1'), res, next);
+      expect(status).toHaveBeenCalledWith(429);
+      expect(next).not.toHaveBeenCalled();
+    } finally {
+      if (saved === undefined) delete process.env.TRUSTED_PROXY_HOPS;
+      else process.env.TRUSTED_PROXY_HOPS = saved;
     }
-    // Same client IP behind the proxy: limited even from a new socket.
-    const { res, status } = mockRes();
-    const next: NextFunction = jest.fn();
-    middleware.use(mockReq('10.0.0.9', '203.0.113.7, 10.0.0.1'), res, next);
-    expect(status).toHaveBeenCalledWith(429);
-    expect(next).not.toHaveBeenCalled();
-    // A different forwarded client is unaffected.
-    const otherNext: NextFunction = jest.fn();
-    middleware.use(
-      mockReq('10.0.0.9', '203.0.113.8, 10.0.0.1'),
-      mockRes().res,
-      otherNext,
-    );
-    expect(otherNext).toHaveBeenCalledTimes(1);
+  });
+
+  it('with TRUSTED_PROXY_HOPS=2 keys on the real client behind Cloudflare + nginx, not the spoofed prefix', () => {
+    const saved = process.env.TRUSTED_PROXY_HOPS;
+    process.env.TRUSTED_PROXY_HOPS = '2';
+    try {
+      const middleware = new PreAuthRateLimitMiddleware(
+        new PreAuthRateLimiter(),
+      );
+      // Client rotates a spoofed first entry; Cloudflare appends
+      // the real client, nginx appends the tunnel address.
+      for (let i = 0; i < LIMIT; i++) {
+        middleware.use(
+          mockReq('10.0.0.9', `198.51.100.${i % 250}, 203.0.113.7, 172.18.0.1`),
+          mockRes().res,
+          jest.fn(),
+        );
+      }
+      const { res, status } = mockRes();
+      const next: NextFunction = jest.fn();
+      middleware.use(
+        mockReq('10.0.0.9', '1.2.3.4, 203.0.113.7, 172.18.0.1'),
+        res,
+        next,
+      );
+      expect(status).toHaveBeenCalledWith(429);
+      expect(next).not.toHaveBeenCalled();
+      // A different real client behind the same proxies is unaffected.
+      const otherNext: NextFunction = jest.fn();
+      middleware.use(
+        mockReq('10.0.0.9', '1.2.3.4, 203.0.113.8, 172.18.0.1'),
+        mockRes().res,
+        otherNext,
+      );
+      expect(otherNext).toHaveBeenCalledTimes(1);
+    } finally {
+      if (saved === undefined) delete process.env.TRUSTED_PROXY_HOPS;
+      else process.env.TRUSTED_PROXY_HOPS = saved;
+    }
   });
 });

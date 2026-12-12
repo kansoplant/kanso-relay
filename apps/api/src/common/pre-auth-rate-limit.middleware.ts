@@ -9,17 +9,14 @@
  */
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
-import {
-  getClientIp,
-  PreAuthRateLimiter,
-} from './pre-auth-rate-limiter.service';
+import { PreAuthRateLimiter } from './pre-auth-rate-limiter.service';
 
 @Injectable()
 export class PreAuthRateLimitMiddleware implements NestMiddleware {
   constructor(private readonly limiter: PreAuthRateLimiter) {}
 
   use(req: Request, res: Response, next: NextFunction): void {
-    if (!this.limiter.allow(getClientIp(req))) {
+    if (!this.limiter.allow(this.limiter.clientIp(req))) {
       res.setHeader('Retry-After', String(this.limiter.windowSeconds));
       // Same error shape as the rest of the API (rest.md §3); this
       // middleware runs before the exception filter, so the body is

@@ -26,12 +26,12 @@
   "name": "@kanso-relay/web",
   "private": true,
   "scripts": {
-    "build": "tsc -b && vite build",
+    "build": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && vite build",
     "dev": "vite",
     "lint": "eslint src vite.config.ts vitest.config.ts",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json"
   },
   "version": "0.1.0",
   "type": "module"

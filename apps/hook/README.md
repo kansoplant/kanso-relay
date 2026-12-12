@@ -68,7 +68,18 @@ Thư mục làm việc (mặc định = thư mục chứa `hook.sh`, đổi đư
 
 Worker xử lý batch dài hơn lease 300 giây thì mất batch giữa chừng.
 `renew.sh` giữ lease sống bằng cách gọi `POST /queue/renew` mỗi
-150 giây (nửa lease) trong lúc worker còn chạy:
+150 giây (nửa lease) trong lúc worker còn chạy. **Worker** là bên
+khởi động heartbeat ngay khi bắt đầu xử lý — hook không làm được việc
+này: trên đường harness thật, tiến trình hook thoát ngay khi `wake`
+in kết quả (ADR-0014) và không biết PID của worker. Lease 300 giây
+tính từ lúc **claim**, nên worker thức dậy muộn có thể chỉ còn rất ít
+lease; lần renew đầu tiên của `renew.sh` chạy ngay lập tức và kéo dài
+lease còn sống thành 300 giây tính từ lúc worker bắt đầu. Lease đã
+hết hạn trước khi worker bắt đầu thì không renew được nữa (422):
+batch được requeue/re-deliver và ack muộn rơi vào `missing` (ack gắn
+batch + lease còn sống). `renew.sh` nhận cả env của hook
+(`KANSO_RELAY_URL`, `KANSO_RELAY_TOKEN`, `KANSO_RELAY_TOKEN_FILE`)
+lẫn tên cũ (`RELAY_API_URL`, `RELAY_TOKEN`):
 
 ```bash
 apps/hook/renew.sh --batch-id "$BATCH_ID" --pid "$WORKER_PID" &

@@ -29,10 +29,7 @@ import { AuthService } from '../auth/auth.service';
 import type { AuthenticatedAgent } from '../auth/authenticated-agent';
 import { RateLimiterService } from '../auth/rate-limiter.service';
 import { extractBearerToken } from '../auth/token.util';
-import {
-  getClientIp,
-  PreAuthRateLimiter,
-} from '../common/pre-auth-rate-limiter.service';
+import { PreAuthRateLimiter } from '../common/pre-auth-rate-limiter.service';
 import { toRelayError } from '../common/relay-error';
 import { McpService } from './mcp.service';
 import { TokenScope } from '../database/entities/agent-token.entity';
@@ -93,7 +90,7 @@ export class McpController {
     // The request authenticated: give its pre-auth budget back, so
     // only unauthenticated / failed-auth traffic consumes the
     // per-IP limit (finding 4.7d) — same refund as BearerAuthGuard.
-    this.preAuth.refund(getClientIp(req));
+    this.preAuth.refund(this.preAuth.clientIp(req));
 
     const capacity =
       agent.scope === TokenScope.Admin

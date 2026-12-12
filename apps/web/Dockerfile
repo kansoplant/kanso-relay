@@ -10,7 +10,7 @@
 # node 22.23.5 is the current Node 22 patch on Docker Hub
 # (https://hub.docker.com/_/node). Never use a floating tag
 # (node:22, latest) here — enforced by scripts/check-pinned-images.sh (CI).
-FROM node:22.23.5-bookworm-slim AS build
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
 WORKDIR /app
 ARG VITE_API_URL
 ENV VITE_API_URL=${VITE_API_URL}
@@ -30,7 +30,7 @@ RUN pnpm --filter @kanso-relay/shared build \
 # mainline is 1.31.10. Both carry the November 2026 CVE fixes; stable
 # was chosen for the trial/prod dashboard. The previous `nginx:alpine`
 # floated on mainline. `alpine3.24` pins the Alpine base too.
-FROM nginx:1.30.8-alpine3.24 AS runtime
+FROM nginx:1.30.8-alpine3.24@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3 AS runtime
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 COPY apps/web/nginx.trial.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80

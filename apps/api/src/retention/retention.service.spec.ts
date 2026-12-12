@@ -10,6 +10,7 @@ interface Row {
   status: MessageStatus;
   expiresAt: Date;
   createdAt: Date;
+  expiredAt?: Date | null;
 }
 
 function statusFilter(where: { status?: unknown }): MessageStatus[] | null {
@@ -27,13 +28,18 @@ function statusFilter(where: { status?: unknown }): MessageStatus[] | null {
 /**
  * Does one row match a TypeORM `where` criteria object, as the
  * database would evaluate it? Supports the shapes RetentionService
- * uses: `id: In([...])`, `status` (plain or `In([...])`) and
- * `expiresAt: LessThanOrEqual(date)`.
+ * uses: `id: In([...])`, `status` (plain or `In([...])`),
+ * `expiresAt: LessThanOrEqual(date)`, `expiredAt: IsNull()` /
+ * `LessThanOrEqual(date)`, and a criteria ARRAY (OR of objects, as
+ * the expired-purge step passes since Review V2 6.4).
  */
 function matchesCriteria(
   row: Row,
-  criteria: Record<string, unknown>,
+  criteria: Record<string, unknown> | Record<string, unknown>[],
 ): boolean {
+  if (Array.isArray(criteria)) {
+    return criteria.some((c) => matchesCriteria(row, c));
+  }
   const id = criteria.id as { value?: string[] } | undefined;
   if (id && Array.isArray(id.value) && !id.value.includes(row.id)) {
     return false;
@@ -44,7 +50,42 @@ function matchesCriteria(
   if (expiresAt?.value instanceof Date && row.expiresAt > expiresAt.value) {
     return false;
   }
+  const expiredAt = criteria.expiredAt as
+    | { type?: string; value?: Date }
+    | undefined;
+  if (expiredAt) {
+    if (expiredAt.type === 'isNull') {
+      if (row.expiredAt != null) return false;
+    } else if (expiredAt.value instanceof Date) {
+      if (row.expiredAt == null || row.expiredAt > expiredAt.value) {
+        return false;
+      }
+    }
+  }
   return true;
+}
+
+/**
+ * Fake DataSource for RetentionService since Review V2 6.4: runOnce
+ * executes in a transaction holding a pg advisory try-lock, so the
+ * fake provides `transaction(cb)` with a manager whose `query`
+ * answers the lock probe and whose `getRepository` returns the fake
+ * message repo. `locked: false` simulates a concurrent run.
+ */
+function createDataSource(
+  repo: unknown,
+  locked = true,
+): { dataSource: never; lockQuery: jest.Mock } {
+  const lockQuery = jest.fn(async () => [{ locked }]);
+  const manager = {
+    getRepository: jest.fn(() => repo),
+    query: lockQuery,
+  };
+  const dataSource = {
+    getRepository: jest.fn(() => repo),
+    transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)),
+  };
+  return { dataSource: dataSource as never, lockQuery };
 }
 
 /**
@@ -60,7 +101,7 @@ function createMessageRepo(rows: Row[]) {
   });
   const update = jest.fn(
     async (
-      criteria: Record<string, unknown>,
+      criteria: Record<string, unknown> | Record<string, unknown>[],
       patch: Partial<Row>,
     ) => {
       let affected = 0;
@@ -73,7 +114,8 @@ function createMessageRepo(rows: Row[]) {
       return { affected };
     },
   );
-  const del = jest.fn(async (criteria: Record<string, unknown>) => {
+  const del = jest.fn(
+    async (criteria: Record<string, unknown> | Record<string, unknown>[]) => {
     let affected = 0;
     for (let i = rows.length - 1; i >= 0; i--) {
       if (matchesCriteria(rows[i], criteria)) {
@@ -81,8 +123,9 @@ function createMessageRepo(rows: Row[]) {
         affected++;
       }
     }
-    return { affected };
-  });
+      return { affected };
+    },
+  );
   return { rows, repo: { find, update, delete: del } };
 }
 
@@ -105,23 +148,32 @@ describe('RetentionService (mocked repositories)', () => {
     const { repo } = createMessageRepo(rows);
     const audit = createFakeAudit();
     audit.purgeExpired.mockResolvedValue(2);
-    const dataSource = { getRepository: jest.fn(() => repo) };
-    const service = new RetentionService(
-      dataSource as never,
-      audit as never,
-    );
+    const { dataSource } = createDataSource(repo);
+    const service = new RetentionService(dataSource, audit as never);
 
     const first = await service.runOnce(NOW);
+    expect(first.skipped).toBe(false);
     expect(first.markedExpired).toBe(1);
     expect(first.purgedExpired).toBe(0);
-    expect(rows.find((r) => r.id === 'm-unacked-old')?.status).toBe('expired');
+    const marked = rows.find((r) => r.id === 'm-unacked-old');
+    expect(marked?.status).toBe('expired');
+    expect(marked?.expiredAt).toEqual(NOW); // mark is stamped (6.4)
     expect(rows).toHaveLength(2); // expired state exists before purge
 
+    // 6.4: an immediate second run must NOT purge the just-marked row
+    // (minimum one retention interval in the `expired` state).
     const second = await service.runOnce(NOW);
     expect(second.markedExpired).toBe(0);
-    expect(second.purgedExpired).toBe(1);
+    expect(second.purgedExpired).toBe(0);
+    expect(rows.find((r) => r.id === 'm-unacked-old')).toBeDefined();
+
+    // A run one interval later purges it.
+    const later = new Date(NOW.getTime() + DAY + 1000);
+    const third = await service.runOnce(later);
+    expect(third.markedExpired).toBe(0);
+    expect(third.purgedExpired).toBe(1);
     expect(rows.find((r) => r.id === 'm-unacked-old')).toBeUndefined();
-    expect(audit.purgeExpired).toHaveBeenCalledWith(NOW);
+    expect(audit.purgeExpired).toHaveBeenCalledWith(later);
   });
 
   it('purges acked and dead-letter messages past their TTL', async () => {
@@ -147,8 +199,8 @@ describe('RetentionService (mocked repositories)', () => {
     ];
     const { repo } = createMessageRepo(rows);
     const audit = createFakeAudit();
-    const dataSource = { getRepository: jest.fn(() => repo) };
-    const service = new RetentionService(dataSource as never, audit as never);
+    const { dataSource } = createDataSource(repo);
+    const service = new RetentionService(dataSource, audit as never);
 
     const res = await service.runOnce(NOW);
     expect(res.purgedAcked).toBe(1);
@@ -165,9 +217,9 @@ describe('RetentionService (mocked repositories)', () => {
    * into memory. The fixed service must never `find` message rows
    * for retention and must pass an `expiresAt` predicate (a TypeORM
    * `LessThanOrEqual(now)` operator) on every status update/delete
-   * that depends on expiry. The step-1 purge is the exception: rows
-   * already `expired` are by definition due, so it deletes by status
-   * alone with no expiry predicate.
+   * that depends on expiry. The step-1 purge is the exception: it
+   * filters on `status = expired` plus the `expired_at` age guard
+   * (Review V2 6.4), not on `expires_at`.
    */
   it('4.5: expiry filtering is SQL-side — no find, expiresAt predicate on update/delete', async () => {
     const rows: Row[] = [
@@ -216,8 +268,8 @@ describe('RetentionService (mocked repositories)', () => {
     ];
     const { repo } = createMessageRepo(rows);
     const audit = createFakeAudit();
-    const dataSource = { getRepository: jest.fn(() => repo) };
-    const service = new RetentionService(dataSource as never, audit as never);
+    const { dataSource } = createDataSource(repo);
+    const service = new RetentionService(dataSource, audit as never);
 
     const res = await service.runOnce(NOW);
     expect(res.markedExpired).toBe(10);
@@ -233,8 +285,9 @@ describe('RetentionService (mocked repositories)', () => {
     expect(repo.find).not.toHaveBeenCalled();
 
     // Every expiry-dependent update/delete carries an expiresAt
-    // predicate bound to `now`; only the already-expired purge
-    // (status-only) may omit it.
+    // predicate bound to `now`; only the already-expired purge may
+    // omit it — it carries the `expired_at` age guard instead (6.4):
+    // legacy NULL marks, or marks at least one interval old.
     const expiresAtValue = (criteria: Record<string, unknown>): unknown => {
       const op = criteria.expiresAt as { value?: unknown } | undefined;
       return op?.value;
@@ -245,15 +298,104 @@ describe('RetentionService (mocked repositories)', () => {
       expect(expiresAtValue(criteria)).toEqual(NOW);
     }
     expect(repo.update.mock.calls.length).toBeGreaterThan(0);
-    for (const [criteria] of repo.delete.mock.calls as unknown as [
-      Record<string, unknown>,
-    ][]) {
+    const flatDeleteCriteria = (
+      repo.delete.mock.calls as unknown as [
+        Record<string, unknown> | Record<string, unknown>[],
+      ][]
+    ).flatMap(([criteria]) =>
+      Array.isArray(criteria) ? criteria : [criteria],
+    );
+    for (const criteria of flatDeleteCriteria) {
       if (criteria.status === MessageStatus.Expired) {
         expect(criteria.expiresAt).toBeUndefined();
+        const guard = criteria.expiredAt as
+          | { type?: string; value?: unknown }
+          | undefined;
+        expect(guard).toBeDefined();
+        if (guard?.type !== 'isNull') {
+          expect(guard?.value).toEqual(new Date(NOW.getTime() - DAY));
+        }
       } else {
         expect(expiresAtValue(criteria)).toEqual(NOW);
       }
     }
     expect(repo.delete.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  /**
+   * Review V2 6.4: overlapping runs. When another run holds the
+   * advisory lock, runOnce must skip safely — no marking, no purging,
+   * no audit purge — and report `skipped: true`.
+   */
+  it('6.4: skips safely when another run holds the execution lock', async () => {
+    const rows: Row[] = [
+      {
+        id: 'm-unacked-old',
+        status: MessageStatus.Queued,
+        expiresAt: new Date(NOW.getTime() - DAY),
+        createdAt: new Date(NOW.getTime() - 8 * DAY),
+      },
+    ];
+    const { repo } = createMessageRepo(rows);
+    const audit = createFakeAudit();
+    const { dataSource, lockQuery } = createDataSource(repo, false);
+    const service = new RetentionService(dataSource, audit as never);
+
+    const res = await service.runOnce(NOW);
+    expect(res).toEqual({
+      markedExpired: 0,
+      purgedExpired: 0,
+      purgedAcked: 0,
+      purgedDeadLetter: 0,
+      purgedAudit: 0,
+      skipped: true,
+    });
+    expect(lockQuery).toHaveBeenCalledWith(
+      expect.stringContaining('pg_try_advisory_xact_lock'),
+      ['kanso-relay:retention'],
+    );
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(repo.delete).not.toHaveBeenCalled();
+    expect(audit.purgeExpired).not.toHaveBeenCalled();
+    expect(rows[0].status).toBe(MessageStatus.Queued);
+  });
+
+  /**
+   * Review V2 6.4: minimum mark age. A row marked `expired` an hour
+   * ago survives; a legacy row marked before the `expired_at` column
+   * existed (NULL) and a row marked two days ago are purged.
+   */
+  it('6.4: purge respects the minimum expired-mark age, legacy NULL marks purge', async () => {
+    const rows: Row[] = [
+      {
+        id: 'm-just-marked',
+        status: MessageStatus.Expired,
+        expiresAt: new Date(NOW.getTime() - DAY),
+        createdAt: new Date(NOW.getTime() - 8 * DAY),
+        expiredAt: new Date(NOW.getTime() - 3600 * 1000),
+      },
+      {
+        id: 'm-legacy-marked',
+        status: MessageStatus.Expired,
+        expiresAt: new Date(NOW.getTime() - DAY),
+        createdAt: new Date(NOW.getTime() - 8 * DAY),
+        expiredAt: null,
+      },
+      {
+        id: 'm-old-marked',
+        status: MessageStatus.Expired,
+        expiresAt: new Date(NOW.getTime() - 2 * DAY),
+        createdAt: new Date(NOW.getTime() - 9 * DAY),
+        expiredAt: new Date(NOW.getTime() - 2 * DAY),
+      },
+    ];
+    const { repo } = createMessageRepo(rows);
+    const audit = createFakeAudit();
+    const { dataSource } = createDataSource(repo);
+    const service = new RetentionService(dataSource, audit as never);
+
+    const res = await service.runOnce(NOW);
+    expect(res.purgedExpired).toBe(2);
+    expect(rows.map((r) => r.id)).toEqual(['m-just-marked']);
   });
 });

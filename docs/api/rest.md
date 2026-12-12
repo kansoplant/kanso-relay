@@ -60,9 +60,12 @@ Authorization: Bearer kr_<32 byte ngẫu nhiên>
   Vượt quá -> `429 RATE_LIMITED` mà không chạm database. Request nào
   xác thực thành công được hoàn lại budget, nên giới hạn này thực chất
   chỉ tính traffic chưa xác thực / xác thực thất bại; dashboard và hook
-  dùng token hợp lệ không bao giờ chạm ngưỡng. IP lấy từ
-  `X-Forwarded-For` đầu tiên (API chỉ đi qua nginx, port 3000 không
-  public), nếu không có thì lấy socket address.
+  dùng token hợp lệ không bao giờ chạm ngưỡng. IP client chỉ lấy từ
+  `X-Forwarded-For` khi khai `TRUSTED_PROXY_HOPS` đúng số proxy append
+  vào header giữa client và API (Review V2 6.5; mặc định `0` = không
+  tin header, khóa theo socket address — trial Cloudflare Tunnel +
+  nginx là `2`). Prefix client tự khai trước entry proxy tin cậy append
+  bị bỏ qua, xoay header giả không đổi được identity.
 
 ## 3. Format lỗi chuẩn
 
@@ -736,15 +739,23 @@ Job chạy mỗi ngày (M2):
 - Backup/snapshot giữ tối đa 7 ngày (xem STORAGE.md §7).
 
 Lọc hết hạn chạy phía SQL: mỗi bước là một `UPDATE`/`DELETE ... WHERE
-status = ... AND expires_at <= now` (bước purge `expired` xóa theo
-status, không cần điều kiện hết hạn), không load message vào bộ nhớ.
+status = ... AND expires_at <= now` (bước purge `expired` lọc theo
+`status` + tuổi của dấu `expired_at`), không load message vào bộ nhớ.
+Chống chạy chồng lấn (Review V2 6.4): mỗi lần chạy giữ advisory lock
+`pg_try_advisory_xact_lock` trong một transaction — lần chạy chồng lấn
+bỏ qua an toàn (`"skipped": true`, các số đếm bằng 0); message chỉ bị
+purge khi đã ở trạng thái `expired` ít nhất một chu kỳ retention
+(24 giờ) kể từ `expired_at`, nên chạy tay hai lần liên tiếp không xóa
+sớm message vừa được đánh dấu.
 Timer 24 h chạy trong tiến trình nên reset khi restart — xem
 `docs/deployment/operations.md` §7.3.
 
 #### `POST /admin/retention/run` — chạy retention ngay (admin, backfill)
 
 Response `200`: `{ "markedExpired": n, "purgedExpired": n,
-"purgedAcked": n, "purgedDeadLetter": n, "purgedAudit": n }`. Dùng
+"purgedAcked": n, "purgedDeadLetter": n, "purgedAudit": n,
+"skipped": false }` (`skipped: true` khi một lần chạy khác đang giữ
+khóa thực thi — lần chạy này không làm gì). Dùng
 sau downtime thay vì chờ tối đa 24 h tới lần chạy tự động. Mỗi lần
 chạy ghi audit `retention.run` (chỉ số lượng). Lỗi:
 `403 FORBIDDEN` (token messaging-scope).

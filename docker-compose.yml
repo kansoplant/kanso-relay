@@ -1,7 +1,8 @@
-# KANSO Relay — development stack (M1).
-# NOTE: Docker is NOT installed on the current dev machine, so this file
-# has NOT been verified by running `docker compose config` or `up`.
-# Verify it on a machine with Docker before relying on it.
+# KANSO Relay — development stack.
+# The Compose/Docker path is verified in practice by the Windows trial
+# stack (docker-compose.trial.yml, running since 2026-12-08); this dev
+# file itself is for local development only — the trial host uses the
+# separate trial file.
 # Usage: cp .env.example .env  (edit secrets)  then
 #   docker compose up -d postgres        # database only (default)
 #   docker compose --profile dev up      # also builds + runs api + web
@@ -16,7 +17,7 @@ services:
       retries: 10
       test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-kanso_relay} -d ${DATABASE_NAME:-kanso_relay_dev}"]
       timeout: 5s
-    image: postgres:16.16
+    image: postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
     ports:
       - "${DATABASE_PORT:-5432}:5432"
     volumes:

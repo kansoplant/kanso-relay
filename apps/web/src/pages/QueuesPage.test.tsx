@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueuesPage } from './QueuesPage';
 import { ApiError } from '@/lib/api';
@@ -173,11 +173,18 @@ describe('QueuesPage', () => {
     vi.useFakeTimers();
     const api = mockApi();
     render(<QueuesPage api={api} pollIntervalMs={1000} />);
-    await vi.advanceTimersByTimeAsync(100);
+    // Advancing fake timers fires the polling interval; the async
+    // load it triggers resolves and setStates, so the advance must
+    // run inside act() or React warns the update was not wrapped.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
     expect(screen.getAllByText('Pending').length).toBeGreaterThan(0);
     expect(api.getQueueDepth).toHaveBeenCalledTimes(1);
     expect(api.listDeadLetter).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(2500);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2500);
+    });
     expect(api.getQueueDepth).toHaveBeenCalledTimes(3);
     expect(api.listDeadLetter).toHaveBeenCalledTimes(3);
   });

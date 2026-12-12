@@ -10,7 +10,7 @@
 # (https://hub.docker.com/_/node). bookworm-slim keeps the runtime
 # small. Never use a floating tag (node:22, latest) here — enforced by
 # scripts/check-pinned-images.sh (CI).
-FROM node:22.23.5-bookworm-slim AS build
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
 # Install dependencies first (cached unless manifests change).
@@ -24,7 +24,7 @@ RUN pnpm --filter @kanso-relay/shared build \
  && pnpm --filter @kanso-relay/api build \
  && pnpm --filter @kanso-relay/api deploy --prod /deploy
 
-FROM node:22.23.5-bookworm-slim AS runtime
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS runtime
 WORKDIR /app
 # Prod-only runtime (finding 4.8b): /deploy is the `pnpm deploy --prod`
 # output — the API package with production dependencies only. No

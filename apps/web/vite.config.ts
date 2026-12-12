@@ -13,8 +13,9 @@ export default defineConfig({
       // production build cannot statically resolve named *value* exports
       // (e.g. DEFAULT_PAGE_LIMIT) from that CJS output, so the build
       // fails with "is not exported by .../dist/index.js". Alias the
-      // package to its TypeScript source for the web bundle instead;
-      // type-checking still uses the dist `.d.ts` via node_modules.
+      // package to its TypeScript source for the web bundle instead.
+      // Type-checking resolves the same source via `paths` in
+      // tsconfig.json, so neither needs a pre-built shared dist.
       // (M4 integration fix: the failure only surfaced once App.tsx
       // actually imported the client — B's worktree build passed
       // because its placeholder App never bundled api.ts.)

@@ -450,6 +450,8 @@ export class HookHarness {
   private readonly wakeCommand?: string;
   private runCount = 0;
   private loopChild: ChildProcess | null = null;
+  private loopExited: Promise<void> | null = null;
+  private loopHasExited = false;
   private loopStderr = '';
 
   constructor(opts: HookOptions) {
@@ -481,8 +483,27 @@ export class HookHarness {
       KANSO_RELAY_TOKEN: this.token,
       HOOK_BASE_DIR: this.dir,
       HOOK_POLL_INTERVAL_SECONDS: String(this.pollIntervalSeconds),
-      ...extra,
     };
+    // Hermetic hook env: a leaked shell variable must not change what
+    // the spec exercises. Each of these silently breaks claiming in a
+    // different way — HOOK_FALLBACK_MODE=1 defers a fresh batch for
+    // HOOK_STALE_AFTER_SECONDS (60 s, exactly the m5-busy claim wait),
+    // HATCH_HOOK_DRY_RUN=1 never claims, and KANSO_RELAY_TOKEN_FILE
+    // overrides KANSO_RELAY_TOKEN inside hook.sh, so a stale real
+    // token file makes every poll 401. Specs that need one of these
+    // pass it explicitly via `extra` (applied below, after the scrub).
+    for (const key of [
+      'KANSO_RELAY_TOKEN_FILE',
+      'HOOK_FALLBACK_MODE',
+      'HOOK_STALE_AFTER_SECONDS',
+      'HATCH_HOOK_DRY_RUN',
+      'HOOK_SEEN_TTL_SECONDS',
+      'HOOK_SEEN_MAX_LINES',
+      'HOOK_HTTP_TIMEOUT_SECONDS',
+    ]) {
+      delete env[key];
+    }
+    Object.assign(env, extra);
     // Test mode by default: wakes go to results/wakes.jsonl. A
     // configured wakeCommand (M5 busy-worker runs) replaces that
     // with a real synchronous wake, e.g. a blocking worker script.
@@ -523,9 +544,13 @@ export class HookHarness {
    */
   startLoop(): void {
     if (this.loopChild) throw new Error('hook loop already running');
+    // detached: own process group, so stopLoop can kill the whole
+    // tree — a synchronous WAKE_COMMAND child (slow-wake) inherits
+    // the worker flock fd and must not outlive the loop as an orphan.
     const child = spawn('bash', [HOOK_SCRIPT, '--loop'], {
       env: this.hookEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
     });
     child.stderr?.on('data', (chunk: Buffer) => {
       this.loopStderr += chunk.toString();
@@ -534,21 +559,72 @@ export class HookHarness {
       // The hook writes nothing to stdout; drain anyway.
     });
     this.loopChild = child;
+    this.loopHasExited = false;
+    // Attach the exit listener NOW, not in stopLoop: a loop that dies
+    // on its own (config error, kill) emits 'exit' exactly once, and
+    // a listener attached afterwards never fires — stopLoop then
+    // hung forever and afterAll blew its 300 s timeout (Review V2
+    // 6.2: m5-busy claim wait failed, then teardown never returned).
+    this.loopExited = new Promise<void>((resolveExit) => {
+      child.once('exit', () => {
+        this.loopHasExited = true;
+        resolveExit();
+      });
+    });
   }
 
-  /** Stop a running `--loop` (SIGTERM, then SIGKILL after 5 s). */
+  private killLoopGroup(signal: NodeJS.Signals): void {
+    const child = this.loopChild;
+    if (!child || this.loopHasExited) return;
+    try {
+      if (child.pid) process.kill(-child.pid, signal);
+      else child.kill(signal);
+    } catch {
+      try {
+        child.kill(signal);
+      } catch {
+        // Already gone; the exit promise settles stopLoop.
+      }
+    }
+  }
+
+  /**
+   * Stop a running `--loop`: SIGTERM to the process group, SIGKILL
+   * after a 5 s grace. Never hangs: returns at once when the loop
+   * already exited on its own, and gives up after the SIGKILL grace
+   * rather than blocking afterAll (bash defers its TERM trap while a
+   * foreground wake/curl runs, and `child.killed` only means a signal
+   * was SENT — the old escalation check therefore never fired).
+   */
   async stopLoop(): Promise<void> {
     const child = this.loopChild;
     if (!child) return;
+    const exited = this.loopExited ?? Promise.resolve();
+    // Race with a clearable timer: a bare sleep(5000) loser keeps the
+    // jest process alive for the full grace after the loop is gone
+    // ("Jest did not exit one second after the test run completed").
+    const withinGrace = async (): Promise<boolean> => {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        return await Promise.race([
+          exited.then(() => true),
+          new Promise<boolean>((resolveGrace) => {
+            timer = setTimeout(() => resolveGrace(false), 5000);
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    };
+    if (!this.loopHasExited) {
+      this.killLoopGroup('SIGTERM');
+      if (!(await withinGrace())) {
+        this.killLoopGroup('SIGKILL');
+        await withinGrace();
+      }
+    }
     this.loopChild = null;
-    const exited = new Promise<void>((resolveExit) => {
-      child.once('exit', () => resolveExit());
-    });
-    child.kill('SIGTERM');
-    const timeout = sleep(5000).then(() => {
-      if (!child.killed) child.kill('SIGKILL');
-    });
-    await Promise.race([exited, timeout.then(() => exited)]);
+    this.loopExited = null;
   }
 
   get loopRunning(): boolean {
@@ -645,7 +721,12 @@ export class HookHarness {
   }
 
   cleanup(): void {
-    void this.stopLoop().catch(() => undefined);
+    // Synchronous last resort (specs call this after stopLoop): if a
+    // loop is somehow still alive, SIGKILL its group before removing
+    // the dir, so no orphan wake recreates/writes into it afterwards.
+    if (this.loopChild && !this.loopHasExited) this.killLoopGroup('SIGKILL');
+    this.loopChild = null;
+    this.loopExited = null;
     rmSync(this.dir, { recursive: true, force: true });
   }
 }

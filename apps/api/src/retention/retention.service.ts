@@ -5,7 +5,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { DataSource, In, LessThanOrEqual } from 'typeorm';
+import { DataSource, In, IsNull, LessThanOrEqual } from 'typeorm';
 import { RETENTION_INTERVAL_MS } from '@kanso-relay/shared';
 import { Message, MessageStatus } from '../database/entities/message.entity';
 import {
@@ -24,7 +24,29 @@ export interface RetentionResult {
   purgedDeadLetter: number;
   /** Audit rows past their 30 d TTL, purged. */
   purgedAudit: number;
+  /**
+   * True when another retention run held the execution lock and this
+   * run did nothing (Review V2 6.4). All counts are 0 in that case;
+   * the run that holds the lock covers the same work.
+   */
+  skipped: boolean;
 }
+
+/**
+ * Advisory-lock key serialising retention runs across processes
+ * (Review V2 6.4). Taken with `pg_try_advisory_xact_lock`, so it is
+ * released automatically when the run's transaction commits or rolls
+ * back — there is no unlock path to forget.
+ */
+export const RETENTION_LOCK_KEY = 'kanso-relay:retention';
+
+/**
+ * Minimum age of the `expired` mark before the row may be purged:
+ * one full retention interval, so the `expired` state is visible for
+ * at least one run (one day) even if runs are triggered back to back
+ * (Review V2 6.4).
+ */
+export const EXPIRED_PURGE_MIN_AGE_MS = RETENTION_INTERVAL_MS;
 
 /**
  * RetentionService — daily purge job per TTL (specification §6.2,
@@ -34,25 +56,37 @@ export interface RetentionResult {
  *
  * Two-phase expiry (deliberate): a run FIRST purges messages that were
  * already marked `expired` in an earlier run, and only THEN marks
- * newly-overdue messages `expired`. The `expired` state therefore
- * exists for at least one full run (one day) so the dashboard/audit can
- * see it — expiry is never a silent delete. A message that becomes
- * overdue is marked on run N and physically purged on run N+1.
+ * newly-overdue messages `expired` (stamping `expired_at`). The
+ * `expired` state therefore exists for at least one full run (one
+ * day) so the dashboard/audit can see it — expiry is never a silent
+ * delete. A message that becomes overdue is marked on run N and
+ * physically purged on a run at least one interval later.
+ *
+ * Overlap safety (Review V2 6.4), two independent guards:
+ * - Execution lock: the whole run executes in one transaction holding
+ *   `pg_try_advisory_xact_lock`. A concurrent run (timer + manual
+ *   trigger, or a second API instance) does not queue up behind it —
+ *   it returns immediately with `skipped: true` and zero counts.
+ * - Minimum mark age: the purge step only deletes `expired` rows
+ *   whose `expired_at` is at least `EXPIRED_PURGE_MIN_AGE_MS` old
+ *   (rows marked before the `expired_at` migration have it NULL and
+ *   remain purgeable). Even a run that somehow bypassed the lock
+ *   cannot purge a row another run just marked.
  *
  * - Un-acked (`queued`/`delivered`) past 7 days -> `expired`, then purge.
  * - `acked` past 24 h after `ackedAt` -> purge.
  * - `dead_letter` past 14 days -> purge (queue entries cascade with
  *   the message row).
- * - Audit log past 30 days -> purge via `IAuditLogger`
- *   (TODO at merge: Worker A's `AuditService`).
+ * - Audit log past 30 days -> purge via `IAuditLogger`.
  *
  * Expiry filtering is SQL-side: every step is a single
  * `UPDATE`/`DELETE ... WHERE status = ... AND expires_at <= :now`
- * (step 1 deletes by `status = expired` alone — already-expired rows
- * are by definition due). No step loads message rows into memory, so
- * a run's memory use does not grow with the number of live messages.
- * The `expires_at` predicate is served by `IDX_messages_expires_at`.
- * There is no `IN (...)` id list anywhere, so no chunking is needed.
+ * (step 1 filters on `status = expired` + the `expired_at` age
+ * guard). No step loads message rows into memory, so a run's memory
+ * use does not grow with the number of live messages. The
+ * `expires_at` predicate is served by `IDX_messages_expires_at`, the
+ * purge predicate by `IDX_messages_status_expired_at`. There is no
+ * `IN (...)` id list anywhere, so no chunking is needed.
  *
  * Scheduling: `@nestjs/schedule` is NOT installed (and no new
  * dependency may be added in this task), so the daily run uses a plain
@@ -95,59 +129,98 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   }
 
   async runOnce(now: Date = new Date()): Promise<RetentionResult> {
-    const messageRepo = this.dataSource.getRepository(Message);
+    const result = await this.dataSource.transaction(
+      async (manager): Promise<RetentionResult> => {
+        // Execution lock (6.4): try-lock, never wait. The lock is
+        // transaction-scoped, so commit/rollback always releases it.
+        const lockRows: { locked: boolean }[] = await manager.query(
+          `SELECT pg_try_advisory_xact_lock(hashtext($1)::bigint) AS locked`,
+          [RETENTION_LOCK_KEY],
+        );
+        if (!lockRows[0]?.locked) {
+          return {
+            markedExpired: 0,
+            purgedExpired: 0,
+            purgedAcked: 0,
+            purgedDeadLetter: 0,
+            purgedAudit: 0,
+            skipped: true,
+          };
+        }
 
-    // 1. Purge messages already `expired` in an EARLIER run.
-    // Already-expired rows are by definition due: delete by status
-    // alone, no expiry predicate, no row load.
-    const purgedExpired =
-      (
-        await messageRepo.delete({
-          status: MessageStatus.Expired,
-        })
-      ).affected ?? 0;
+        const messageRepo = manager.getRepository(Message);
 
-    // 2. Mark newly-overdue un-acked messages `expired` (kept this run).
-    const markedExpired =
-      (
-        await messageRepo.update(
-          {
-            status: In([MessageStatus.Queued, MessageStatus.Delivered]),
-            expiresAt: LessThanOrEqual(now),
-          },
-          { status: MessageStatus.Expired },
-        )
-      ).affected ?? 0;
+        // 1. Purge messages marked `expired` at least one retention
+        // interval ago. `expired_at IS NULL` rows were marked before
+        // the column existed (an earlier run by definition) and stay
+        // purgeable; freshly marked rows are never deleted here.
+        const purgeCutoff = new Date(now.getTime() - EXPIRED_PURGE_MIN_AGE_MS);
+        const purgedExpired =
+          (
+            await messageRepo.delete([
+              { status: MessageStatus.Expired, expiredAt: IsNull() },
+              {
+                status: MessageStatus.Expired,
+                expiredAt: LessThanOrEqual(purgeCutoff),
+              },
+            ])
+          ).affected ?? 0;
 
-    // 3. Purge acked messages past their TTL (expiresAt = ackedAt + 24 h).
-    const purgedAcked =
-      (
-        await messageRepo.delete({
-          status: MessageStatus.Acked,
-          expiresAt: LessThanOrEqual(now),
-        })
-      ).affected ?? 0;
+        // 2. Mark newly-overdue un-acked messages `expired`, stamping
+        // `expired_at` (kept this run and for one full interval).
+        const markedExpired =
+          (
+            await messageRepo.update(
+              {
+                status: In([MessageStatus.Queued, MessageStatus.Delivered]),
+                expiresAt: LessThanOrEqual(now),
+              },
+              { status: MessageStatus.Expired, expiredAt: now },
+            )
+          ).affected ?? 0;
 
-    // 4. Purge dead-letter messages past their TTL (14 days).
-    const purgedDeadLetter =
-      (
-        await messageRepo.delete({
-          status: MessageStatus.DeadLetter,
-          expiresAt: LessThanOrEqual(now),
-        })
-      ).affected ?? 0;
+        // 3. Purge acked messages past their TTL (expiresAt = ackedAt + 24 h).
+        const purgedAcked =
+          (
+            await messageRepo.delete({
+              status: MessageStatus.Acked,
+              expiresAt: LessThanOrEqual(now),
+            })
+          ).affected ?? 0;
 
-    // 5. Purge audit rows past 30 days (AuditService computes the cutoff).
-    const purgedAudit = await this.audit.purgeExpired(now);
+        // 4. Purge dead-letter messages past their TTL (14 days).
+        const purgedDeadLetter =
+          (
+            await messageRepo.delete({
+              status: MessageStatus.DeadLetter,
+              expiresAt: LessThanOrEqual(now),
+            })
+          ).affected ?? 0;
 
-    const result: RetentionResult = {
-      markedExpired,
-      purgedExpired,
-      purgedAcked,
-      purgedDeadLetter,
-      purgedAudit,
-    };
-    this.logger.log(`Retention run: ${JSON.stringify(result)}`);
+        // 5. Purge audit rows past 30 days (AuditService computes the
+        // cutoff). This runs on the audit module's own connection,
+        // inside the lock's scope but outside this transaction; it is
+        // a single idempotent DELETE of rows past their TTL, so it
+        // stays correct even if this transaction were to roll back.
+        const purgedAudit = await this.audit.purgeExpired(now);
+
+        return {
+          markedExpired,
+          purgedExpired,
+          purgedAcked,
+          purgedDeadLetter,
+          purgedAudit,
+          skipped: false,
+        };
+      },
+    );
+    if (result.skipped) {
+      this.logger.warn(
+        'Retention run skipped: another run holds the execution lock',
+      );
+    } else {
+      this.logger.log(`Retention run: ${JSON.stringify(result)}`);
+    }
     return result;
   }
 }

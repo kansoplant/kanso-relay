@@ -19,10 +19,7 @@ import {
 } from '@kanso-relay/shared';
 import { TokenScope } from '../database/entities/agent-token.entity';
 import { UnauthorizedError, RateLimitedError } from '../common/errors';
-import {
-  getClientIp,
-  PreAuthRateLimiter,
-} from '../common/pre-auth-rate-limiter.service';
+import { PreAuthRateLimiter } from '../common/pre-auth-rate-limiter.service';
 import { AuthService } from './auth.service';
 import { RateLimiterService } from './rate-limiter.service';
 import { extractBearerToken } from './token.util';
@@ -49,7 +46,7 @@ export class BearerAuthGuard implements CanActivate {
     // only unauthenticated / failed-auth traffic consumes the
     // per-IP limit (finding 4.7d). The per-agent bucket below is the
     // control for authenticated overuse.
-    this.preAuth.refund(getClientIp(request));
+    this.preAuth.refund(this.preAuth.clientIp(request));
     request.user = agent;
     const capacity =
       agent.scope === TokenScope.Admin

@@ -126,9 +126,13 @@ describe('SecurityPage integration (shared mock client)', () => {
 });
 
 describe('SecurityPage responsive layout (class/render level)', () => {
-  it('uses a collapsible row nav on narrow screens and a sidebar from lg', () => {
+  it('uses a collapsible row nav on narrow screens and a sidebar from lg', async () => {
     const client = new MockRelayApiClient();
     const { container } = render(<SecurityPage client={client} />);
+    // The default Tokens tab loads agents/tokens asynchronously;
+    // wait for that to settle inside the test, otherwise its
+    // setState lands after the test ends (act(...) warning).
+    expect(await screen.findByText('kr_9f2c')).toBeInTheDocument();
     const nav = container.querySelector('nav[aria-label="Security sections"]');
     expect(nav).not.toBeNull();
     // Narrow: horizontal scroll row; wide (lg): fixed vertical sidebar.

@@ -15,7 +15,7 @@
     "rxjs": "^7.8.2",
     "typeorm": "^0.3.26"
   },
-  "description": "KANSO Relay API — NestJS backend (REST + MCP in M2, WebSocket when needed).",
+  "description": "KANSO Relay API — NestJS backend (REST + MCP; no WebSocket — clients poll, ADR-0008).",
   "devDependencies": {
     "@nestjs/cli": "^11.0.7",
     "@nestjs/testing": "^11.1.0",
@@ -49,14 +49,17 @@
     "testEnvironment": "node",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
-      "^.+\\.(t|j)s$": "ts-jest"
+      "^.+\\.ts$": "ts-jest"
+    },
+    "moduleNameMapper": {
+      "^@kanso-relay/shared$": "<rootDir>/../../../packages/shared/src/index.ts"
     }
   },
   "name": "@kanso-relay/api",
   "private": true,
   "scripts": {
     "build": "nest build",
-    "format": "echo \"format: not configured in M1 (see CI lint/typecheck)\"",
+    "format": "echo \"format: no formatter configured in this repo; style is enforced by ESLint + typecheck (pnpm lint, pnpm typecheck)\"",
     "lint": "eslint src test",
     "start": "node dist/main",
     "start:dev": "nest start --watch",

@@ -21,12 +21,19 @@
  * `GET /health`) are never refunded; dashboard polling is far below
  * the budget.
  *
- * Client IP: the first `X-Forwarded-For` entry when present (the API
- * is only ever reached through nginx — port 3000 is never public —
- * so the proxy-supplied header is trusted), else the socket address.
- * All agents behind one shared NAT egress share one budget; that is
- * the intended trade-off for a pre-auth limit, and 300/min of
- * *failed* auth is far above legitimate use.
+ * Client IP: the socket address, unless `TRUSTED_PROXY_HOPS`
+ * declares how many appending proxies sit between the client and
+ * this API (Review V2 finding 6.5). `X-Forwarded-For` is
+ * client-controlled at its left end — any caller can prepend fake
+ * entries — so the header is only trusted when the deployment
+ * states the proxy chain, and then only the entry the outermost
+ * trusted proxy appended is used (see `getClientIp`). Default is
+ * 0 hops: the header is ignored entirely and every request keys on
+ * the socket, so rotating a spoofed header cannot mint fresh
+ * budgets. All agents behind one shared NAT egress (or one proxy,
+ * when trust is off) share one budget; that is the intended
+ * trade-off for a pre-auth limit, and 300/min of *failed* auth is
+ * far above legitimate use.
  */
 import { Injectable } from '@nestjs/common';
 import {
@@ -46,6 +53,23 @@ export class PreAuthRateLimiter {
   private readonly buckets = new Map<string, IpBucket>();
   private readonly limit = PRE_AUTH_RATE_LIMIT_REQUESTS_PER_MINUTE;
   private readonly windowMs = PRE_AUTH_RATE_LIMIT_WINDOW_MS;
+  /**
+   * Appending proxies trusted in front of the API, from
+   * `TRUSTED_PROXY_HOPS` (read once at startup; default 0 = trust
+   * no `X-Forwarded-For`). See `resolveTrustedProxyHops`.
+   */
+  readonly trustedProxyHops = resolveTrustedProxyHops(
+    process.env.TRUSTED_PROXY_HOPS,
+  );
+
+  /**
+   * Rate-limit identity for a request under the configured proxy
+   * trust. Middleware, guard and MCP refund path must all key
+   * through here so counting and refunding always agree.
+   */
+  clientIp(req: ClientIpRequest): string {
+    return getClientIp(req, this.trustedProxyHops);
+  }
 
   /** Requests allowed per IP per window (for 429 messages). */
   get requestsPerMinute(): number {
@@ -107,12 +131,67 @@ export interface ClientIpRequest {
   socket?: { remoteAddress?: string };
 }
 
-/** First `X-Forwarded-For` entry, else the socket address. */
-export function getClientIp(req: ClientIpRequest): string {
+/**
+ * Parse `TRUSTED_PROXY_HOPS`: a non-negative integer count of
+ * proxies that append to `X-Forwarded-For` between the client and
+ * this API. Unset, empty or invalid values resolve to 0 — trust
+ * nothing, key on the socket (fail closed; a typo must never turn
+ * a spoofable header into the rate-limit identity).
+ */
+export function resolveTrustedProxyHops(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === '') return 0;
+  const hops = Number(raw);
+  if (!Number.isInteger(hops) || hops < 0) {
+    console.warn(
+      `TRUSTED_PROXY_HOPS=${JSON.stringify(raw)} is not a non-negative ` +
+        'integer; ignoring X-Forwarded-For (0 trusted hops)',
+    );
+    return 0;
+  }
+  return hops;
+}
+
+/**
+ * Rate-limit identity for a request.
+ *
+ * With `trustedProxyHops = 0` (the default) `X-Forwarded-For` is
+ * ignored and the socket address is the identity.
+ *
+ * With N > 0, exactly N proxies in front of the API are assumed
+ * to append the address they received the request from to
+ * `X-Forwarded-For` (nginx `$proxy_add_x_forwarded_for`, the
+ * Cloudflare edge, …). The entry appended by the outermost
+ * trusted proxy — index `entries.length - N` — is the real client
+ * as seen by that proxy; everything to its left is
+ * client-supplied and ignored, so prepending fake entries cannot
+ * change the identity. Example, trial chain (Cloudflare Tunnel →
+ * nginx → API, N = 2): a client sending `X-Forwarded-For: 1.2.3.4`
+ * arrives as `1.2.3.4, <real client>, <cloudflared>` and keys on
+ * `<real client>`.
+ *
+ * If the header has fewer entries than the declared chain, the
+ * request did not traverse the declared proxies (direct access,
+ * a health check, a misconfigured hop count) — the header cannot
+ * be verified, so fall back to the socket address rather than
+ * trusting a shorter, possibly fully client-written chain.
+ *
+ * The socket address is preferred over `req.ip`: Express only
+ * derives `req.ip` from `X-Forwarded-For` when its `trust proxy`
+ * setting is enabled (it is not — see `main.ts`), and this
+ * function must stay correct even if that ever changes. This is
+ * the only place in the API that reads `X-Forwarded-For`.
+ */
+export function getClientIp(
+  req: ClientIpRequest,
+  trustedProxyHops = 0,
+): string {
+  const socketIp = req.socket?.remoteAddress ?? req.ip ?? 'unknown';
+  if (trustedProxyHops <= 0) return socketIp;
   const forwarded = req.headers?.['x-forwarded-for'];
-  const first = Array.isArray(forwarded)
-    ? forwarded[0]
-    : forwarded?.split(',')[0]?.trim();
-  if (first) return first;
-  return req.ip ?? req.socket?.remoteAddress ?? 'unknown';
+  const entries = (Array.isArray(forwarded) ? forwarded.join(',') : forwarded)
+    ?.split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (!entries || entries.length < trustedProxyHops) return socketIp;
+  return entries[entries.length - trustedProxyHops];
 }

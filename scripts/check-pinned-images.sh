@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# KANSO Relay — fail on unpinned container image tags (finding 4.8a).
+# KANSO Relay — fail on container images not pinned by digest
+# (finding 4.8a, tightened by Review V2 6.6).
 #
 # Scans every Dockerfile, Compose file and CI workflow for FROM and
-# image: references and fails when a tag is floating: missing (implicit
-# `latest`), `latest`, a bare major (`node:22`, `postgres:16`), a bare
-# minor (`node:22.23`), or a bare variant (`nginx:alpine`,
-# `nginx:stable`). A pinned tag names the full upstream version, e.g.
-# `node:22.23.5-bookworm-slim`, `nginx:1.30.8-alpine3.24`,
-# `postgres:16.16`. PostgreSQL has no patch component, so `16.16`
-# (major.minor) IS its full version and is allowed; a digest pin
-# (`image@sha256:...`) is allowed for any image.
+# image: references. Every reference must be `image:<full-version-tag>
+# @sha256:<64 hex>` — an exact version tag alone is NOT enough, because
+# a tag is a mutable registry name and two pulls can return different
+# bytes; the digest (of the multi-arch OCI index/manifest list) is the
+# immutable pin. Floating tags also fail: missing (implicit `latest`),
+# `latest`, a bare major (`node:22`, `postgres:16`), a bare minor
+# (`node:22.23`), or a bare variant (`nginx:alpine`, `nginx:stable`).
+# PostgreSQL has no patch component, so `16.16` (major.minor) IS its
+# full version tag. To update an image: resolve the new tag's index
+# digest from the registry (HEAD .../v2/<image>/manifests/<tag>,
+# Docker-Content-Digest) and change tag + digest together.
 #
 # The check applies the `:(latest|[0-9]+|alpine)$` rule to the
 # EXTRACTED tag, not to the raw line: a FROM line carries a trailing
@@ -84,8 +88,19 @@ check_file() {
     fi
     [ -n "$ref" ] || continue
     checked=$((checked + 1))
-    # A digest pin is pinned regardless of tag.
-    if [[ "$ref" == *"@sha256:"* ]]; then continue; fi
+    # Review V2 6.6: a digest is mandatory. Split it off first so the
+    # tag rules below see the bare tag; a missing or malformed digest
+    # (not exactly 64 lowercase hex) fails even with a full tag.
+    local digest=""
+    if [[ "$ref" == *"@sha256:"* ]]; then
+      digest="${ref##*@sha256:}"
+      ref="${ref%%@sha256:*}"
+    fi
+    if [[ ! "$digest" =~ ^[0-9a-f]{64}$ ]]; then
+      echo "UNPINNED (no valid @sha256 digest): $file:$lineno: $ref"
+      fail=1
+      continue
+    fi
     image="${ref%%:*}"
     if [[ "$ref" == *":"* ]]; then tag="${ref##*:}"; else tag=""; fi
     # A registry port (localhost:5000/img) has no tag after the last

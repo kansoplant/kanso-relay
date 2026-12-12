@@ -18,7 +18,10 @@ import { MessagingService } from '../src/messaging/messaging.service';
 import { MessagingModule } from '../src/messaging/messaging.module';
 import { QueueService } from '../src/queue/queue.service';
 import { QueueModule } from '../src/queue/queue.module';
-import { RetentionService } from '../src/retention/retention.service';
+import {
+  RETENTION_LOCK_KEY,
+  RetentionService,
+} from '../src/retention/retention.service';
 import { RetentionModule } from '../src/retention/retention.module';
 import { TEST_ENTITIES, dropTestDb, resetTestDb, testDbOptions } from './test-db';
 import { restoreTestEnv } from './test-env';
@@ -398,6 +401,23 @@ describe('Messaging + Queue + Retention (integration, real PostgreSQL)', () => {
       .getRepository(Message)
       .findOne({ where: { id: sent.messageId } });
     expect(marked?.status).toBe('expired');
+    expect(marked?.expiredAt).not.toBeNull();
+    // 6.4: an immediate second run must not purge the just-marked row
+    // (the `expired` state is visible for at least one full interval).
+    const immediate = await retention.runOnce();
+    expect(immediate.skipped).toBe(false);
+    expect(
+      await ds
+        .getRepository(Message)
+        .findOne({ where: { id: sent.messageId } }),
+    ).not.toBeNull();
+    // Simulate one retention interval passing since the mark.
+    await ds
+      .getRepository(Message)
+      .update(
+        { id: sent.messageId },
+        { expiredAt: new Date(Date.now() - DAY - 1000) },
+      );
     const second = await retention.runOnce();
     expect(second.purgedExpired).toBeGreaterThanOrEqual(1);
     const gone = await ds
@@ -548,7 +568,14 @@ describe('Messaging + Queue + Retention (integration, real PostgreSQL)', () => {
       .findOne({ where: { id: ackedFuture.messageId } });
     expect(ackedFutureRow?.status).toBe('acked');
 
-    // Run N+1 purges the marked row; the future-expiry rows survive.
+    // Run N+1 (one interval after the mark — simulated by backdating
+    // `expired_at`, 6.4) purges the marked row; future rows survive.
+    await ds
+      .getRepository(Message)
+      .update(
+        { id: overdue.messageId },
+        { expiredAt: new Date(Date.now() - DAY - 1000) },
+      );
     const second = await retention.runOnce();
     expect(second.purgedExpired).toBeGreaterThanOrEqual(1);
     expect(
@@ -566,6 +593,90 @@ describe('Messaging + Queue + Retention (integration, real PostgreSQL)', () => {
         .findOne({ where: { id: ackedFuture.messageId } }),
     ).toMatchObject({ status: 'acked' });
   });
+
+  it('6.4: a run overlapping the lock holder skips safely and deletes nothing early', async () => {
+    const thread = await messaging.createThread(hanah.id, ThreadKind.Direct, [
+      peter.handle,
+    ]);
+    const sent = await messaging.sendMessage(
+      hanah.id,
+      thread.id,
+      'overlap guard',
+      randomUUID(),
+    );
+    await ds
+      .getRepository(Message)
+      .update({ id: sent.messageId }, { expiresAt: new Date(Date.now() - 1000) });
+
+    // Hold the retention advisory lock in a separate transaction, as a
+    // concurrent run (timer vs manual trigger, or a second instance)
+    // would. The run under test must skip, not interleave.
+    let releaseLock!: () => void;
+    let signalHeld!: () => void;
+    const lockHeld = new Promise<void>((resolve) => {
+      signalHeld = resolve;
+    });
+    const lockTx = ds.transaction(async (manager) => {
+      await manager.query(
+        `SELECT pg_advisory_xact_lock(hashtext($1)::bigint)`,
+        [RETENTION_LOCK_KEY],
+      );
+      signalHeld();
+      await new Promise<void>((r) => {
+        releaseLock = r;
+      });
+    });
+    await lockHeld;
+    try {
+      const skipped = await retention.runOnce();
+      expect(skipped.skipped).toBe(true);
+      expect(skipped.markedExpired).toBe(0);
+      expect(skipped.purgedExpired).toBe(0);
+      const row = await ds
+        .getRepository(Message)
+        .findOne({ where: { id: sent.messageId } });
+      expect(row).not.toBeNull();
+      expect(row?.status).not.toBe(MessageStatus.Expired);
+    } finally {
+      releaseLock();
+      await lockTx; // lock is released only when the holder commits
+    }
+
+    // After the holder finishes, a normal run marks it expired...
+    const marked = await retention.runOnce();
+    expect(marked.skipped).toBe(false);
+    expect(marked.markedExpired).toBeGreaterThanOrEqual(1);
+    const row = await ds
+      .getRepository(Message)
+      .findOne({ where: { id: sent.messageId } });
+    expect(row?.status).toBe(MessageStatus.Expired);
+    expect(row?.expiredAt).not.toBeNull();
+
+    // ...and five concurrent runs right after cannot purge it early:
+    // at most one runs at a time (the rest skip or find nothing due),
+    // and the minimum mark age protects the row regardless.
+    await Promise.all(Array.from({ length: 5 }, () => retention.runOnce()));
+    expect(
+      await ds
+        .getRepository(Message)
+        .findOne({ where: { id: sent.messageId } }),
+    ).not.toBeNull();
+
+    // One interval after the mark, it purges normally.
+    await ds
+      .getRepository(Message)
+      .update(
+        { id: sent.messageId },
+        { expiredAt: new Date(Date.now() - DAY - 1000) },
+      );
+    const purged = await retention.runOnce();
+    expect(purged.purgedExpired).toBeGreaterThanOrEqual(1);
+    expect(
+      await ds
+        .getRepository(Message)
+        .findOne({ where: { id: sent.messageId } }),
+    ).toBeNull();
+  }, 60_000);
 
   it('queueDepth reports system totals and per-agent counts', async () => {
     const depth = await queue.queueDepth();

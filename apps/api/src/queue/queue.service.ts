@@ -19,7 +19,6 @@ import {
 } from '@kanso-relay/shared';
 import { CryptoService } from '../crypto/crypto.service';
 import { Message, MessageStatus } from '../database/entities/message.entity';
-import { ProcessedEvent } from '../database/entities/processed-event.entity';
 import {
   QueueEntry,
   QueueEntryStatus,
@@ -274,7 +273,21 @@ export class QueueService {
         entry.renewalCount = 0;
         entry.nextRetryAt = null;
       }
-      await repo.save(ordered);
+      // One UPDATE for the whole batch (Review V2 6.7): the rows are
+      // already locked by the SELECT ... FOR UPDATE above.
+      // `repo.save(ordered)` made TypeORM run one UPDATE per entry in
+      // parallel (SubjectExecutor Promise.all) on this transaction's
+      // single pg client — the `client.query()` deprecation warning
+      // that pg@9 turns into an error.
+      await manager.query(
+        `UPDATE queue_entries
+          SET status = 'claimed', batch_id = $1, claimed_by = $2,
+              claimed_at = $3, leased_until = $4,
+              attempt_count = attempt_count + 1, renewal_count = 0,
+              next_retry_at = NULL, updated_at = $3
+        WHERE id = ANY($5::uuid[])`,
+        [batchId, recipientAgentId, now, leasedUntil, ordered.map((e) => e.id)],
+      );
       const messageIds = [...new Set(ordered.map((e) => e.messageId))];
       for (const messageId of messageIds) {
         await this.syncDeliveredMessage(manager, messageId);
@@ -370,7 +383,16 @@ export class QueueService {
             'Batch has no live lease to renew',
           );
         }
-        await repo.save(toSave);
+        // One UPDATE for the batch, not `repo.save(toSave)` — see the
+        // claim path (Review V2 6.7): TypeORM updates saved entities
+        // in parallel on the transaction's single pg client.
+        await manager.query(
+          `UPDATE queue_entries
+            SET leased_until = $1, renewal_count = renewal_count + 1,
+                updated_at = $2
+          WHERE id = ANY($3::uuid[])`,
+          [leasedUntil, now, toSave.map((e) => e.id)],
+        );
         return { renewed, notRenewable };
       },
     );
@@ -705,7 +727,6 @@ export class QueueService {
     entryIds: string[],
   ): Promise<{ acked: string[]; missing: string[] }> {
     const entryRepo = manager.getRepository(QueueEntry);
-    const eventRepo = manager.getRepository(ProcessedEvent);
     const messageRepo = manager.getRepository(Message);
     const acked: string[] = [];
     const missing: string[] = [];
@@ -730,29 +751,28 @@ export class QueueService {
         continue;
       }
       const messageId = rows[0].message_id;
-      // Worker C fix (M2): the (messageId, handler) pair is UNIQUE, but
-      // a group message is acked once per recipient — the second
-      // recipient's ack would violate the unique constraint and fail
-      // the whole ack with a 500. Per-agent idempotency is already
+      // The (messageId, handler) pair is UNIQUE, but a group message
+      // is acked once per recipient, so the handler event is recorded
+      // only once per message. Per-agent idempotency is already
       // enforced by the conditional UPDATE above (a repeat ack by the
-      // same agent finds the entry `acked`, not `claimed`), so the
-      // handler event is recorded only once per message. Residual race:
-      // two recipients acking the same message concurrently can both
-      // pass this check; the loser fails and retries (ack is
-      // idempotent — the retry then finds the entry already acked).
-      const handlerRecorded = await eventRepo.findOne({
-        where: { messageId, handler: 'queue.ack' },
-      });
-      if (!handlerRecorded) {
-        await eventRepo.save(
-          eventRepo.create({
-            eventId: `ack:${messageId}:${agentId}`,
-            messageId,
-            handler: 'queue.ack',
-            processedAt: new Date(),
-          }),
-        );
-      }
+      // same agent finds the entry `acked`, not `claimed`).
+      //
+      // Review V2 finding 6.3: this used to be find-then-insert, so
+      // two recipients acking the same group message concurrently
+      // could both pass the find and the loser's INSERT violated
+      // `UQ_processed_events_message_handler` (23505), failing a
+      // legitimate ack and rolling back its entry update. A single
+      // `INSERT ... ON CONFLICT DO NOTHING` (no conflict target, so
+      // it covers both the `event_id` and the `(message_id, handler)`
+      // unique constraints) makes the record idempotent at the DB:
+      // the concurrent loser waits for the winner's transaction and
+      // then inserts nothing, without aborting its own transaction.
+      await manager.query(
+        `INSERT INTO processed_events (event_id, message_id, handler, processed_at)
+         VALUES ($1, $2, 'queue.ack', now())
+         ON CONFLICT DO NOTHING`,
+        [`ack:${messageId}:${agentId}`, messageId],
+      );
       acked.push(entryId);
       touchedMessageIds.add(messageId);
     }

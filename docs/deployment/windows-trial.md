@@ -184,6 +184,7 @@ container. Cloudflare Tunnel trỏ tới
 | `DATABASE_URL` | `postgres://kanso_relay:<mật-khẩu-DB>@postgres:5432/kanso_relay_trial` — **giá trị hiệu lực do `docker-compose.trial.yml` tự dựng** từ `DATABASE_PASSWORD` (mục `environment:` của service `api`); dòng `DATABASE_URL` trong `.env.trial` bị Compose ghi đè nên chỉ giữ đúng placeholder như file mẫu. Host `postgres` là tên service trong mạng Docker, không phải `localhost` |
 | `MASTER_KEY` | 64 ký tự hex — giá trị Owner giữ (§5.1), không sinh mới ở đây |
 | `CORS_ORIGINS` | `https://relay.cucmamxoi.com` — chỉ origin này, không `localhost`, không `*` |
+| `TRUSTED_PROXY_HOPS` | `2` — chuỗi trial có 2 proxy append vào `X-Forwarded-For`: Cloudflare edge (append IP client thật) → cloudflared → nginx web (`$proxy_add_x_forwarded_for` append địa chỉ tunnel) → api. Rate limiter pre-auth lấy entry Cloudflare append làm IP client, bỏ qua prefix client tự khai (spoof được). Đổi topology thì đếm lại: khai cao hơn thực tế = tin entry spoof được, bypass được limit bằng cách xoay header; `0` = mọi client chung một budget theo container nginx. Mặc định trong code là `0` (không tin header) |
 
 **Không có biến `JWT_SECRET` / `TOKEN_SECRET`.** Token là chuỗi
 `kr_` ngẫu nhiên, server chỉ lưu SHA-256 hash của token
