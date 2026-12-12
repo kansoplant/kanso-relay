@@ -61,7 +61,15 @@
 import '../test-env';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -460,6 +468,18 @@ export class HookHarness {
     this.token = opts.token;
     this.pollIntervalSeconds = opts.pollIntervalSeconds ?? 10;
     this.wakeCommand = opts.wakeCommand;
+    // The hook refuses a non-executable WAKE_COMMAND. Snapshot-style
+    // uploads to GitHub do not preserve file modes, so a fresh CI
+    // checkout can lose the +x bit on slow-wake.sh even though git
+    // records it as 100755 — restore it here instead of depending on
+    // checkout modes.
+    if (this.wakeCommand && existsSync(this.wakeCommand)) {
+      try {
+        chmodSync(this.wakeCommand, 0o755);
+      } catch {
+        // Read-only checkout: leave it; the hook error will surface.
+      }
+    }
   }
 
   /** Hook `--once` polls performed so far (loop cycles not counted). */
