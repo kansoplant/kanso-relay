@@ -1,0 +1,238 @@
+# orca-wake — KANSO Relay ↔ Orca wake adapter (spike)
+
+Status: **spike** on branch `spike/orca-wake-adapter`. Not merged, not
+deployed, and the fallback automation ships **disabled**. Owner
+approved opening this scope 2026-12-12; acceptance against real Orca
+on the Windows host is run by Codex during independent review. The
+binding interface spec is [`CONTRACT.md`](./CONTRACT.md).
+
+## Purpose
+
+An Orca-managed agent only acts when something wakes it. This adapter
+watches the agent's KANSO Relay mailbox for pending queue entries and
+wakes the agent so it can claim, process, and ACK the work itself.
+
+## Invariants
+
+- **Wake only.** Neither layer claims or ACKs. The woken agent claims,
+  processes, then ACKs against Relay. Duplicate wakes are harmless.
+- **KANSO Relay is the durable source of truth.** The adapter holds no
+  task state; losing its state file can only cause a duplicate wake,
+  never lost work.
+- **No task logic in Relay core**, no DB/schema change, no file/image
+  transfer.
+- **No secrets or content in state or logs.** State and logs carry
+  queue entry / message IDs and timestamps only — never the token,
+  never message content.
+- **Fast path sends via `orca orchestration send`**, never by typing
+  into a terminal. Exactly one notification per entry within the
+  cooldown.
+- **Fallback automation is initially disabled.** Its precheck wakes a
+  session only when an entry stays pending beyond the grace period
+  (default 60 s). Running the automation manually bypasses the
+  precheck and is not the normal path.
+- **Stale Orca handles are recovered by re-discovery** — never
+  dual-send to old and replacement handles, never send to another
+  workspace. Zero or ambiguous workspace matches are an error, not a
+  guess.
+- **The adapter targets Orca, not a provider.** Switching the
+  Orca-managed provider must not change Relay-facing logic.
+
+## Architecture — two layers
+
+```
+KANSO Relay ──probe (metadata only, no claim)──▶ watcher ──▶ Orca inbox
+   ▲  source of truth                              │  fast path: orca
+   │                                               │  orchestration send
+   └── agent claims / processes / ACKs ◀── woken agent
+                                                   │
+              fallback: Orca automation (DISABLED) ┘
+              precheck wakes a session only if an entry
+              is still pending after the grace period
+```
+
+1. **Fast path (watcher).** `watch` polls Relay's pending queue
+   (`GET /queue?status=pending`, metadata only) every `WAKE_POLL_MS`.
+   For each entry not woken within `WAKE_COOLDOWN_MS`, it resolves the
+   Orca agent for exactly `ORCA_WORKSPACE` and sends one wake via
+   `orca orchestration send`. A successful send is recorded in the
+   state file; a failed/unavailable Orca is **not** recorded, so the
+   entry stays eligible for the next tick and for the fallback layer.
+2. **Fallback (automation).** An Orca automation definition
+   (`automation/orca-automation.template.json`, disabled by default)
+   whose precheck is `node bin/orca-wake.mjs precheck`. Exit `0` wakes
+   a session (some entry has been pending longer than
+   `WAKE_GRACE_MS`); exit `3` skips with no model run; exit `1` is a
+   probe error. This covers watcher downtime or a dead fast path.
+
+Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
+`src/fallback.mjs` (WP-C), `src/state.mjs` + `src/watcher.mjs` +
+`bin/orca-wake.mjs` (WP-D). Interfaces are fixed in `CONTRACT.md`.
+
+## Configuration
+
+All configuration is via environment variables. The token is read
+from the environment or a file and is never printed, logged, or
+stored in state.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `KANSO_RELAY_URL` | `https://relay.cucmamxoi.com` | Relay base URL |
+| `KANSO_RELAY_TOKEN` | — (required*) | Relay agent token |
+| `KANSO_RELAY_TOKEN_FILE` | — | File containing the token (alternative to the env var; contents are trimmed) |
+| `ORCA_BIN` | `orca.exe` on Windows; `orca` elsewhere | Orca CLI executable. Use the native `.exe` on Windows because the `.cmd` shim refuses message bodies. |
+| `ORCA_WORKSPACE` | — (required for `watch`/`diagnose`) | Exact workspace path the Orca agent must match |
+| `ORCA_AGENT_SELECTOR` | — | Optional agent selector within the workspace |
+| `WAKE_COOLDOWN_MS` | `300000` | Minimum interval between wakes for the same entry |
+| `WAKE_GRACE_MS` | `60000` | Fallback precheck grace period |
+| `WAKE_POLL_MS` | `10000` | Watcher poll interval |
+| `WAKE_STATE_PATH` | `~/.kanso-relay/orca-wake-state.json` | Wake registry file (IDs + timestamps only) |
+| `WAKE_STATE_TTL_MS` | `86400000` | Registry entries older than this are pruned at watcher start |
+
+\* One of `KANSO_RELAY_TOKEN` / `KANSO_RELAY_TOKEN_FILE` is required;
+without a token every command exits `1` with setup guidance (the
+token value itself is never echoed).
+
+## Usage
+
+Requires Node ≥ 20. No dependencies to install.
+
+```bash
+cd apps/orca-wake
+
+# Pending-entry metadata as JSON. Exit 0 = pending, 3 = none, 1 = error.
+node bin/orca-wake.mjs probe
+
+# One watcher tick (probe + wake), then exit. Exit 0, or 1 on probe error.
+node bin/orca-wake.mjs watch --once
+
+# Continuous watcher: JSON-lines metadata logs, Ctrl+C / SIGTERM stops cleanly.
+node bin/orca-wake.mjs watch
+
+# Fallback precheck. Exit 0 = wake, 3 = skip, 1 = probe error.
+node bin/orca-wake.mjs precheck
+
+# Config / Relay / Orca health as JSON (token presence only, never the value).
+node bin/orca-wake.mjs diagnose
+```
+
+Exit codes are shared across `probe`/`precheck`: `0` = pending work,
+`3` = no work / within grace (skip, no model run), `1` = error.
+
+## Install — Windows + Orca
+
+The watcher runs **locally on the Windows host where Orca runs** —
+it must be able to execute the `orca` CLI against the local Orca
+installation. Nothing here is deployed server-side.
+
+1. Install Node ≥ 20 on the Windows host and check out this branch.
+2. Set the environment (PowerShell example; use a token file so the
+   token does not land in shell history):
+
+   ```powershell
+   $env:KANSO_RELAY_TOKEN_FILE = "$HOME\.kanso-relay\token.txt"
+   $env:ORCA_WORKSPACE = "C:\path\to\the\agent\workspace"
+   # optional: $env:ORCA_BIN, $env:ORCA_AGENT_SELECTOR, WAKE_* tuning
+   ```
+
+3. Verify wiring before starting anything long-lived:
+
+   ```powershell
+   node bin\orca-wake.mjs diagnose   # config + Relay probe + Orca target
+   node bin\orca-wake.mjs probe      # pending metadata, if any
+   node bin\orca-wake.mjs watch --once
+   ```
+
+4. Run the watcher under whatever local supervisor the host already
+   uses (e.g. a scheduled task at logon, or a terminal session):
+   `node bin\orca-wake.mjs watch`. It logs one JSON line per event
+   (metadata only) and stops cleanly on Ctrl+C / SIGTERM.
+
+### Fallback automation — disabled by default
+
+`automation/orca-automation.template.json` is a **template** for the
+Orca automation fallback and ships **disabled**. Do not enable it as
+part of installing the watcher. Enabling is a separate step that
+requires Owner approval. Orca 1.4.267's automation CLI was verified
+during acceptance: create the disabled automation with
+`orca automations create --trigger "* * * * *" --precheck ...
+--provider codex --workspace <exact-selector> --reuse-session --disabled`.
+Use the workspace-root-relative precheck command
+`node apps/orca-wake/bin/orca-wake.mjs precheck`. The Orca app
+environment must provide `KANSO_RELAY_TOKEN` or
+`KANSO_RELAY_TOKEN_FILE`, just as the watcher environment does. Use
+a prompt restricted to reading/processing the Relay inbox, and only
+then flip it from disabled to enabled. Do not use a manual
+"run automation" action as the normal path — it bypasses the
+precheck and wakes a session even when there is no pending work.
+
+## Rollback
+
+1. Disable the Orca automation (if it was ever enabled).
+2. Stop the watcher process (Ctrl+C / SIGTERM, or remove its
+   scheduled task).
+3. Optionally delete the state file (`WAKE_STATE_PATH`); it holds only
+   entry IDs and timestamps.
+
+Rollback has no Relay-side effect: pending entries simply stay
+pending in Relay until the agent next runs by other means. No schema,
+data, or Relay configuration was changed by this spike.
+
+## Diagnostics
+
+- `node bin/orca-wake.mjs diagnose` — per-part JSON status: config
+  (token present or not, never the value), Relay probe result with
+  pending count, and Orca target resolution. Exit `0` only if Relay
+  and Orca are both OK, `1` otherwise.
+- `probe` exit `3` with `{"entries":[]}` means Relay is reachable and
+  the mailbox is empty — that is healthy, not an error.
+- Watcher logs: `wake-sent`, `wake-skipped-cooldown`,
+  `wake-unavailable` (Orca could not be woken; entry not recorded,
+  fallback remains responsible), `probe-error` (Relay unreachable;
+  watcher keeps polling), plus a `tick` summary per poll. All lines
+  are metadata only.
+- A corrupt state file is renamed to `<statePath>.corrupt-<timestamp>`
+  and the watcher starts with a fresh registry instead of crashing;
+  the worst case is one duplicate wake per pending entry.
+
+## Real-Orca verification
+
+Verified on Windows against Orca 1.4.267:
+
+- target discovery uses `orca terminal list --worktree
+  path:<exact-workspace> --json`; returned `worktreePath` values are
+  rechecked exactly and `handle` is the wake address;
+- wake delivery uses native `orca.exe orchestration send --to ...
+  --subject ... --body ... --json`;
+- automation creation uses CLI flags, including `--precheck`,
+  `--workspace`, `--reuse-session`, and `--disabled` (this JSON file is
+  a reviewed configuration template, not an importable Orca schema).
+
+The pending Relay → Orca wake acceptance passed with one wake and a
+cooldown-suppressed second tick. Still pending before enabling: repeat
+the flow after switching the Orca-managed provider.
+
+## Acceptance checklist (maps to CONTRACT.md)
+
+Stub-tested in this repo (`node --test test/`):
+
+- [x] Empty queue → no wake
+- [x] One entry → exactly one wake, wake text carries the entry ID
+- [x] Duplicate polls within cooldown → still one wake
+- [x] Orca unavailable → entry unrecorded, next tick retries;
+      fallback evaluation wakes after the grace period
+- [x] Precheck within grace → exit 3; past grace → exit 0;
+      probe error → exit 1 without throwing
+- [x] Restart → registry persists across instances, cooldown holds
+- [x] Corrupt state file → renamed aside, fresh registry, no crash
+- [x] State and logs contain no token and no message content
+- [x] Stale handle → re-discovery, single send, wrong workspace
+      never selected (WP-B tests)
+
+For Codex on the Windows host (real Orca):
+
+- [x] Confirm Orca CLI surface; adjust `listArgs`/`sendArgs` defaults
+- [x] Confirm automation CLI; keep automation disabled until
+      Owner approves enabling
+- [x] Pending Relay entry wakes the agent with no manual input
+- [ ] Provider switch in Orca does not change Relay-facing behaviour

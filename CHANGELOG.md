@@ -6,6 +6,18 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (Orca wake adapter spike acceptance — 2026-12-12)
+
+- Added the Relay-to-Orca wake adapter spike under `apps/orca-wake`.
+  Windows acceptance against Orca 1.4.267 corrected target discovery
+  to scoped `terminal list`, corrected orchestration delivery flags,
+  selected native `orca.exe`, and verified one pending Relay entry
+  produces one IDs-only wake while a second tick is cooldown-suppressed.
+- Failed Orca sends are no longer recorded as successful wakes; they
+  remain eligible for retry and the disabled fallback automation.
+  Stub coverage is 54/54. The fallback remains disabled and provider-
+  switch acceptance remains open.
+
 ### Fixed (Review V2 remediation, W4/coordinator — 6.6 image digest, 6.8 metadata)
 
 - 6.6 — Every container image is now pinned `tag@sha256:<digest>`

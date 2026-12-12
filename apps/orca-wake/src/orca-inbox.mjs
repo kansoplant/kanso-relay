@@ -1,0 +1,369 @@
+// WP-B — Orca inbox fast path (spike, see ../CONTRACT.md).
+//
+// The default CLI surface was verified against Orca 1.4.267 on the Owner's
+// Windows host. Command templates remain injectable for stub tests and
+// future Orca compatibility changes.
+//
+// Invariants: this layer only wakes. It never claims or ACKs on Relay
+// (the woken agent does claim -> process -> ACK), never types into a
+// terminal, and the wake text carries IDs only — no message content,
+// no token. A send receipt means wake acceptance only.
+
+import { execFile } from 'node:child_process';
+
+export class OrcaUnavailableError extends Error {
+  constructor(message, options) {
+    super(message, options);
+    this.name = 'OrcaUnavailableError';
+  }
+}
+
+// Verified against Orca 1.4.267 on Windows. Scope discovery to the exact
+// workspace instead of dumping every Orca worktree (which can exceed the
+// child-process buffer on busy hosts).
+const DEFAULT_LIST_ARGS = [
+  'terminal',
+  'list',
+  '--worktree',
+  'path:{workspace}',
+  '--json',
+];
+const DEFAULT_SEND_ARGS = [
+  'orchestration',
+  'send',
+  '--to',
+  '{handle}',
+  '--subject',
+  'KANSO Relay wake',
+  '--body',
+  '{text}',
+  '--json',
+];
+
+const STALE_HANDLE_PATTERN =
+  /stale|not found|no such|unknown (handle|terminal|agent)|disconnected/i;
+
+const MAX_ERROR_CHARS = 200;
+
+/**
+ * Wake notification text: queue entry / message IDs and the recipient
+ * handle only. No message content ever travels through this layer.
+ */
+export function buildWakeText({ entryId, messageId, recipientHandle } = {}) {
+  const lines = ['[KANSO Relay wake] You have pending work in your KANSO Relay inbox.'];
+  if (entryId != null && entryId !== '') lines.push(`Queue entry ID: ${entryId}`);
+  if (messageId != null && messageId !== '') lines.push(`Message ID: ${messageId}`);
+  if (recipientHandle != null && recipientHandle !== '') {
+    lines.push(`Recipient: ${recipientHandle}`);
+  }
+  lines.push(
+    'Claim the entry from Relay, process it, then ACK it on Relay. ' +
+      'This notification carries IDs only, no message content.',
+  );
+  return lines.join('\n');
+}
+
+function defaultExecImpl(cmd, args) {
+  return new Promise((resolve, reject) => {
+    // No shell: args are passed verbatim, so wake text / paths need no
+    // quoting and cannot be reinterpreted by a shell.
+    execFile(
+      cmd,
+      args,
+      { windowsHide: true, maxBuffer: 1024 * 1024, timeout: 30_000 },
+      (error, stdout, stderr) => {
+        if (error && typeof error.code !== 'number') {
+          // Spawn failure (ENOENT, EACCES, timeout kill, …): the command
+          // did not run to a definitive exit code.
+          reject(error);
+          return;
+        }
+        resolve({
+          code: error ? error.code : 0,
+          stdout: stdout ?? '',
+          stderr: stderr ?? '',
+        });
+      },
+    );
+  });
+}
+
+function substituteArgs(template, values) {
+  return template.map((arg) =>
+    String(arg)
+      .replaceAll('{workspace}', values.workspace ?? '')
+      .replaceAll('{handle}', values.handle ?? '')
+      .replaceAll('{text}', values.text ?? '')
+      .replaceAll('{selector}', values.selector ?? ''),
+  );
+}
+
+function shortError(raw, redactText) {
+  let text = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  if (redactText) text = text.replaceAll(redactText, '[wake text redacted]');
+  if (text.length > MAX_ERROR_CHARS) text = `${text.slice(0, MAX_ERROR_CHARS)}…`;
+  return text;
+}
+
+/**
+ * Normalize a path for exact-workspace comparison: unify slashes,
+ * collapse duplicate separators and `.`/`..` segments lexically, drop a
+ * trailing slash, and compare case-insensitively (Windows paths).
+ * This is still an exact match after normalization — never a prefix or
+ * "close enough" match, so another workspace can never be selected.
+ */
+function normalizeWorkspacePath(value) {
+  if (value == null) return '';
+  const unified = String(value).trim().replaceAll('\\', '/');
+  if (unified === '') return '';
+  const isAbsolute = unified.startsWith('/') || /^[a-zA-Z]:\//.test(unified);
+  const segments = [];
+  for (const segment of unified.split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') {
+      if (segments.length > 0 && segments[segments.length - 1] !== '..') {
+        segments.pop();
+      } else if (!isAbsolute) {
+        segments.push(segment);
+      }
+      continue;
+    }
+    segments.push(segment);
+  }
+  let normalized = segments.join('/');
+  if (unified.startsWith('/')) normalized = `/${normalized}`;
+  return normalized.toLowerCase();
+}
+
+function agentWorkspace(agent) {
+  // The first field is injected from worktree.path by parseAgentList.
+  // Keep legacy spellings for compatibility with custom list commands.
+  const raw =
+    agent?.workspace ??
+    agent?.worktreePath ??
+    agent?.workspacePath ??
+    agent?.cwd ??
+    agent?.workingDirectory ??
+    agent?.path;
+  if (raw != null && typeof raw === 'object') {
+    return raw.path ?? raw.workspacePath ?? raw.name ?? '';
+  }
+  return raw ?? '';
+}
+
+function agentHandle(agent) {
+  const handle =
+    agent?.address ?? agent?.handle ?? agent?.terminalHandle ?? agent?.id ?? agent?.name;
+  return handle == null ? '' : String(handle);
+}
+
+function matchesSelector(agent, selector) {
+  const wanted = String(selector).toLowerCase();
+  return [
+    agent?.address,
+    agent?.handle,
+    agent?.terminalHandle,
+    agent?.orcaSessionId,
+    agent?.id,
+    agent?.name,
+  ].some(
+    (field) => field != null && String(field).toLowerCase() === wanted,
+  );
+}
+
+function parseAgentList(stdout) {
+  const text = String(stdout ?? '').trim();
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // Tolerate preamble/trailing noise around a JSON payload.
+    const start = Math.min(
+      ...['[', '{'].map((ch) => {
+        const idx = text.indexOf(ch);
+        return idx === -1 ? Number.POSITIVE_INFINITY : idx;
+      }),
+    );
+    const end = Math.max(text.lastIndexOf(']'), text.lastIndexOf('}'));
+    if (!Number.isFinite(start) || end <= start) {
+      throw new OrcaUnavailableError('Orca list output is not valid JSON');
+    }
+    try {
+      parsed = JSON.parse(text.slice(start, end + 1));
+    } catch {
+      throw new OrcaUnavailableError('Orca list output is not valid JSON');
+    }
+  }
+  // Orca 1.4.267 terminal-list envelope.
+  if (Array.isArray(parsed?.result?.terminals)) return parsed.result.terminals;
+
+  // Also accept worktree-ps output for custom/legacy listArgs.
+  // Copy the parent path onto each agent so exact-workspace matching stays
+  // fail-closed even though the agent row itself has no workspace field.
+  const worktrees = parsed?.result?.worktrees ?? parsed?.worktrees;
+  if (Array.isArray(worktrees)) {
+    return worktrees.flatMap((worktree) =>
+      Array.isArray(worktree?.agents)
+        ? worktree.agents.map((agent) => ({ ...agent, workspace: worktree.path }))
+        : [],
+    );
+  }
+  if (Array.isArray(parsed)) return parsed;
+  for (const key of ['agents', 'data', 'terminals', 'items', 'results']) {
+    if (Array.isArray(parsed?.[key])) return parsed[key];
+  }
+  throw new OrcaUnavailableError(
+    'Orca list output has no agent array (expected array, {agents:[...]} or {data:[...]})',
+  );
+}
+
+export function createOrcaInbox({
+  orcaBin = 'orca',
+  workspacePath,
+  agentSelector,
+  execImpl = defaultExecImpl,
+  listArgs = DEFAULT_LIST_ARGS,
+  sendArgs = DEFAULT_SEND_ARGS,
+} = {}) {
+  async function runOrca(args, redactText) {
+    let result;
+    try {
+      result = await execImpl(orcaBin, args);
+    } catch (error) {
+      if (error instanceof OrcaUnavailableError) throw error;
+      const code = error?.code ? ` (${error.code})` : '';
+      throw new OrcaUnavailableError(
+        `Orca CLI unavailable${code}: ${shortError(error?.message ?? error, redactText)}`,
+        { cause: error },
+      );
+    }
+    return {
+      code: result?.code ?? 0,
+      stdout: result?.stdout ?? '',
+      stderr: result?.stderr ?? '',
+    };
+  }
+
+  /**
+   * Discover the single agent for exactly `workspacePath` (and
+   * `agentSelector` when given). Zero or ambiguous matches throw
+   * OrcaUnavailableError — never guess, never another workspace.
+   * Returns { handle }.
+   */
+  async function resolveTarget() {
+    if (!workspacePath) {
+      throw new OrcaUnavailableError('Orca workspace path is not configured');
+    }
+    const args = substituteArgs(listArgs, {
+      workspace: workspacePath,
+      selector: agentSelector,
+    });
+    const { code, stdout, stderr } = await runOrca(args);
+    if (code !== 0) {
+      throw new OrcaUnavailableError(
+        `Orca list failed (exit ${code}): ${shortError(stderr || stdout)}`,
+      );
+    }
+    const agents = parseAgentList(stdout);
+    const wantedWorkspace = normalizeWorkspacePath(workspacePath);
+    const matches = agents.filter((agent) => {
+      if (normalizeWorkspacePath(agentWorkspace(agent)) !== wantedWorkspace) return false;
+      if (agentSelector != null && agentSelector !== '' && !matchesSelector(agent, agentSelector)) {
+        return false;
+      }
+      return true;
+    });
+    if (matches.length === 0) {
+      throw new OrcaUnavailableError(
+        `No Orca agent found for workspace ${workspacePath}` +
+          (agentSelector ? ` matching selector ${agentSelector}` : ''),
+      );
+    }
+    if (matches.length > 1) {
+      throw new OrcaUnavailableError(
+        `Ambiguous Orca agents for workspace ${workspacePath}: ${matches.length} matches` +
+          (agentSelector ? ` for selector ${agentSelector}` : ' (set an agent selector)'),
+      );
+    }
+    const handle = agentHandle(matches[0]);
+    if (handle === '') {
+      throw new OrcaUnavailableError(
+        `Orca agent for workspace ${workspacePath} has no usable handle`,
+      );
+    }
+    return { handle };
+  }
+
+  /**
+   * Send one wake notification to a resolved handle. A receipt means
+   * wake acceptance only — not Relay processing or ACK. Spawn failure
+   * throws OrcaUnavailableError; a definitive non-zero exit returns
+   * { ok: false, staleHandle, error }.
+   */
+  async function sendWake({ handle, text } = {}) {
+    if (!handle) {
+      return { ok: false, staleHandle: false, error: 'No Orca handle to send to' };
+    }
+    const args = substituteArgs(sendArgs, {
+      workspace: workspacePath,
+      handle,
+      text,
+      selector: agentSelector,
+    });
+    const { code, stdout, stderr } = await runOrca(args, text);
+    if (code === 0) {
+      return { ok: true, receipt: String(stdout).trim() };
+    }
+    const detail = shortError(stderr || stdout, text);
+    return {
+      ok: false,
+      staleHandle: STALE_HANDLE_PATTERN.test(`${stderr}\n${stdout}`),
+      error: detail ? `Orca send failed (exit ${code}): ${detail}` : `Orca send failed (exit ${code})`,
+    };
+  }
+
+  /**
+   * Resolve + send exactly one wake. On a stale-handle failure (the
+   * first send definitively failed, so no dual-send risk) re-resolve
+   * once and, only if the handle changed, send once to the replacement.
+   * First-resolve failure throws OrcaUnavailableError; a failed
+   * re-resolve or unchanged handle returns { ok: false, ... }.
+   */
+  async function wakeOnce({ text } = {}) {
+    const { handle } = await resolveTarget();
+    const first = await sendWake({ handle, text });
+    if (first.ok) {
+      return { ok: true, handle, receipt: first.receipt, recovered: false };
+    }
+    if (!first.staleHandle) {
+      return { ok: false, handle, recovered: false, error: first.error };
+    }
+
+    let replacement;
+    try {
+      replacement = await resolveTarget();
+    } catch (error) {
+      return {
+        ok: false,
+        handle,
+        recovered: false,
+        error: `${first.error}; re-resolve failed: ${shortError(error?.message ?? error, text)}`,
+      };
+    }
+    if (replacement.handle === handle) {
+      return {
+        ok: false,
+        handle,
+        recovered: false,
+        error: `${first.error}; re-resolved handle is unchanged, not resending`,
+      };
+    }
+    const second = await sendWake({ handle: replacement.handle, text });
+    if (second.ok) {
+      return { ok: true, handle: replacement.handle, receipt: second.receipt, recovered: true };
+    }
+    return { ok: false, handle: replacement.handle, recovered: false, error: second.error };
+  }
+
+  return { resolveTarget, sendWake, wakeOnce };
+}
