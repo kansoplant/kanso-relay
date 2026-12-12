@@ -9,7 +9,7 @@
   "name": "@kanso-relay/orca-wake",
   "private": true,
   "scripts": {
-    "lint": "node --check bin/orca-wake.mjs && for f in src/*.mjs test/*.mjs; do node --check \"$f\" || exit 1; done",
+    "lint": "node scripts/lint.mjs",
     "test": "node --test \"test/**/*.test.mjs\""
   },
   "type": "module",

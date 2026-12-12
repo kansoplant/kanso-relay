@@ -151,7 +151,8 @@ default, fallback automation still disabled. Base:
 is run by Codex after push.
 
 Modules: `src/pool-client.mjs` (health/acquire/activate/renew/
-release/fail, auth header, bounded errors, injectable fetch),
+release/fail/refresh/profile, auth header, bounded errors, injectable
+fetch and UUID generator),
 `src/terminal-launcher.mjs` (exact-worktree `terminal create`, receipt
 validation, argv-only spawn), `src/session-supervisor.mjs`
 (`ensureWakeTarget`, renew/exit/reconcile/rotation budget),
@@ -168,6 +169,19 @@ excludeProfiles, TTL bounded 30..600, default 120) -> validate profile
 `orca.exe terminal create --worktree path:<exact> --title <bounded>
 --command "codex-tk N" --json` -> activate with bounded terminalRef ->
 orchestration wake to the new handle -> renew per renewAfterSeconds.
+Pool wire contract: health is `GET /api/v1/health`; every lease
+mutation (activate/renew/release/fail) sends a fresh UUID `requestId`
+plus `leaseToken`; release sends `outcome` in
+completed|operator_stopped|adapter_shutdown|launch_failed; fail sends
+`failureCode` in quota_exhausted|auth_failed|provider_unavailable|
+rate_limit_probe_failed|terminal_launch_failed|terminal_exited_early
+(`auth_required` maps to `auth_failed`, anything unknown maps to an
+allowed code, never raw text). `NO_ELIGIBLE_PROFILE` arrives as HTTP
+409 with `error.code`; only allowlisted error codes are read, the rest
+of the body is discarded. During supervision each renew first calls
+`POST /api/v1/refresh` and `GET /api/v1/profiles/:profile`; a leased
+profile reporting quota_exhausted/auth_required is failed with the
+valid code and replacement waits for the old terminal to exit.
 Create/activate/wake failure reports `terminal_launch_failed`, records
 no wake success, entry stays pending. Pool unreachable / no eligible
 profile: no claim/ACK, no guessed profile, no terminal, bounded log

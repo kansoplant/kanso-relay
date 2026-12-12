@@ -19,7 +19,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 - Lease token is memory-only; persisted session state is non-secret
   and a restart with an orphan session enters reconcile-required
   instead of acquiring a duplicate. Rotation is bounded (default
-  3 per 15 minutes). Stub coverage grew from 54 to 85 tests; real
+  3 per 15 minutes). Rework round 1 (Codex review): Pool health path corrected to
+  `/api/v1/health`, lease mutations carry UUID `requestId` +
+  `leaseToken`, release `outcome` / fail `failureCode` enums with
+  `auth_required` -> `auth_failed`, HTTP 409 `NO_ELIGIBLE_PROFILE`
+  allowlist parsing, refresh + profile inspection during supervision,
+  cross-platform Node lint script. Stub coverage grew from 54 to 91
+  tests including a strict local HTTP contract stub; real
   Windows/Pool acceptance is pending Codex review.
 
 ### Added (Orca wake adapter spike acceptance — 2026-12-12)

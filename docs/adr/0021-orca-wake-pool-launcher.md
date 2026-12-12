@@ -90,3 +90,14 @@ launcher. No second app. Boundaries:
   threat model.
 - Typing the wake prompt into the terminal TUI: rejected — the
   orchestration inbox is the verified delivery surface.
+
+## Rework round 1 (Codex review, 2026-12-12)
+
+Pool wire contract corrected: health `GET /api/v1/health`; lease
+mutations carry UUID `requestId` + `leaseToken`; release `outcome`
+and fail `failureCode` use Pool enums (`auth_required` maps to
+`auth_failed`); HTTP 409 `NO_ELIGIBLE_PROFILE` is parsed by allowlist
+only; supervision refreshes (`POST /api/v1/refresh`) and inspects the
+leased profile (`GET /api/v1/profiles/:profile`) before renew, failing
+quota/auth profiles with a valid code behind the replacement guard.
+Lint is a Node script so it exits 0 on Windows cmd.exe and Linux.

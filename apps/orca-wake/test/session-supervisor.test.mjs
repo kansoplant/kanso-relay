@@ -67,6 +67,14 @@ function fakePool(overrides = {}) {
       calls.push(['fail', args]);
       return { ok: true };
     },
+    refresh: async () => {
+      calls.push(['refresh']);
+      return { ok: true };
+    },
+    profile: async (profile) => {
+      calls.push(['profile', profile]);
+      return { profile, status: 'available' };
+    },
     ...overrides,
   };
   return pool;
@@ -181,9 +189,9 @@ test('C: launch path acquire tk3 -> create codex-tk 3 -> activate -> wake -> ren
   assert.equal(shutdown.released, true);
   assert.deepEqual(
     pool.calls.map((c) => c[0]),
-    ['health', 'acquire', 'activate', 'renew', 'release'],
+    ['health', 'acquire', 'activate', 'refresh', 'profile', 'renew', 'release'],
   );
-  assert.equal(pool.calls[4][1].reason, 'adapter_shutdown');
+  assert.equal(pool.calls[6][1].outcome, 'adapter_shutdown');
 
   // State file carries no secrets.
   const raw = readFileSync(statePath, 'utf8');
@@ -222,7 +230,7 @@ test('E: terminal create failure fails lease, no wake success', async () => {
     pool.calls.map((c) => c[0]),
     ['health', 'acquire', 'fail'],
   );
-  assert.equal(pool.calls[2][1].code, 'terminal_launch_failed');
+  assert.equal(pool.calls[2][1].failureCode, 'terminal_launch_failed');
   assert.equal(sessionState.getSession(), null);
 });
 
@@ -281,7 +289,7 @@ test('G: quota_exhausted excludes profile and replaces only after terminal exit'
   const acquires = pool.calls.filter((c) => c[0] === 'acquire');
   assert.equal(acquires.length, 2);
   assert.deepEqual(acquires[1][1].excludeProfiles, ['tk3']);
-  assert.ok(pool.calls.some((c) => c[0] === 'fail' && c[1].code === 'quota_exhausted'));
+  assert.ok(pool.calls.some((c) => c[0] === 'fail' && c[1].failureCode === 'quota_exhausted'));
   assert.equal(supervisor.status().activeProfile, 'tk4');
 });
 
@@ -406,4 +414,24 @@ test('watcher integration: failed launch is not recorded as wake', async () => {
   assert.equal(result.unavailable, true);
   assert.deepEqual(result.woken, []);
   assert.equal(registry.shouldWake('e1', 300_000), true);
+});
+
+test('G: supervision refresh+inspect finds auth_required, fails auth_failed, replacement guarded', async () => {
+  const pool = fakePool({
+    profile: async (profile) => {
+      pool.calls.push(['profile', profile]);
+      return { profile, status: 'auth_required' };
+    },
+  });
+  const launcher = fakeLauncher({ listHandles: async () => ['term-1'] });
+  const { supervisor } = makeSupervisor({ pool, launcher });
+  const launched = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.equal(launched.ok, true);
+  const result = await supervisor.renewOnce();
+  assert.deepEqual(result, { ok: false, code: 'auth_required' });
+  const failCall = pool.calls.find((c) => c[0] === 'fail');
+  assert.equal(failCall[1].failureCode, 'auth_failed');
+  // Old terminal still alive: no replacement acquire.
+  assert.equal(pool.calls.filter((c) => c[0] === 'acquire').length, 1);
+  assert.ok(pool.calls.some((c) => c[0] === 'refresh'));
 });

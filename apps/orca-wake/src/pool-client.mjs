@@ -8,6 +8,8 @@
 //
 // Wake-only boundary: nothing here claims or ACKs on KANSO Relay.
 
+import { randomUUID } from 'node:crypto';
+
 export class PoolError extends Error {
   constructor(code, message) {
     super(message ?? code);
@@ -18,19 +20,60 @@ export class PoolError extends Error {
 
 export const PROFILE_PATTERN = /^tk[1-9][0-9]*$/;
 
-// Bounded failure codes the adapter may report back to Pool / logs.
-// Anything outside this set is collapsed to 'adapter_error' so raw
-// provider text can never leak through a fail reason.
+// Failure codes Pool accepts on POST /leases/:id/fail (failureCode).
+// Anything outside this set is mapped to an allowed code so raw
+// provider text can never leak through a fail report.
 export const BOUNDED_FAIL_CODES = new Set([
-  'terminal_launch_failed',
   'quota_exhausted',
-  'auth_required',
-  'adapter_shutdown',
-  'adapter_error',
+  'auth_failed',
+  'provider_unavailable',
+  'rate_limit_probe_failed',
+  'terminal_launch_failed',
+  'terminal_exited_early',
+]);
+
+const FAIL_CODE_ALIASES = new Map([
+  ['auth_required', 'auth_failed'],
+  ['adapter_error', 'provider_unavailable'],
+  ['pool_unreachable', 'provider_unavailable'],
+  ['pool_http_error', 'provider_unavailable'],
 ]);
 
 export function boundedFailCode(code) {
-  return BOUNDED_FAIL_CODES.has(code) ? code : 'adapter_error';
+  if (BOUNDED_FAIL_CODES.has(code)) return code;
+  return FAIL_CODE_ALIASES.get(code) ?? 'provider_unavailable';
+}
+
+// Outcomes Pool accepts on POST /leases/:id/release (outcome).
+export const BOUNDED_RELEASE_OUTCOMES = new Set([
+  'completed',
+  'operator_stopped',
+  'adapter_shutdown',
+  'launch_failed',
+]);
+
+const RELEASE_OUTCOME_ALIASES = new Map([
+  ['terminal_launch_failed', 'launch_failed'],
+  ['adapter_error', 'completed'],
+  ['terminal_exited', 'completed'],
+]);
+
+export function boundedReleaseOutcome(outcome) {
+  if (BOUNDED_RELEASE_OUTCOMES.has(outcome)) return outcome;
+  return RELEASE_OUTCOME_ALIASES.get(outcome) ?? 'completed';
+}
+
+// Only these Pool error.code values are ever read from an error body;
+// everything else in the body is discarded unread.
+const ALLOWLISTED_ERROR_CODES = new Map([
+  ['NO_ELIGIBLE_PROFILE', 'no_eligible_profile'],
+]);
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function isUuid(value) {
+  return typeof value === 'string' && UUID_PATTERN.test(value);
 }
 
 /**
@@ -83,16 +126,24 @@ function boundedString(value, max = 200) {
  * @param {string} deps.token Pool API token (never logged)
  * @param {typeof fetch} [deps.fetchImpl] injectable for tests
  * @param {number} [deps.timeoutMs]
+ * @param {() => string} [deps.uuid] UUID generator for requestId
  */
 export function createPoolClient({
   baseUrl,
   token,
   fetchImpl = fetch,
   timeoutMs = 10_000,
+  uuid = randomUUID,
 } = {}) {
   if (!baseUrl) throw new PoolError('pool_not_configured', 'Pool URL missing');
   if (!token) throw new PoolError('pool_not_configured', 'Pool token missing');
   const root = String(baseUrl).replace(/\/+$/, '');
+
+  // Every Pool mutation carries a fresh UUID requestId. A caller may
+  // inject one for idempotency; anything non-UUID is replaced.
+  function requestId(value) {
+    return isUuid(value) ? value : uuid();
+  }
 
   async function request(method, path, body) {
     let response;
@@ -119,26 +170,31 @@ export function createPoolClient({
       parsed = null;
     }
     if (!response.ok) {
-      // Map status to a bounded code; never surface the raw body.
+      // Read only an allowlisted error.code (e.g. HTTP 409
+      // NO_ELIGIBLE_PROFILE); never surface any other body content.
+      const rawCode = parsed?.error?.code;
+      const allowlisted =
+        typeof rawCode === 'string'
+          ? ALLOWLISTED_ERROR_CODES.get(rawCode)
+          : undefined;
       const code =
-        response.status === 401 || response.status === 403
+        allowlisted ??
+        (response.status === 401 || response.status === 403
           ? 'pool_auth_failed'
           : response.status === 404
             ? 'pool_not_found'
             : response.status === 409
               ? 'pool_conflict'
-              : response.status === 422
-                ? 'no_eligible_profile'
-                : 'pool_http_error';
+              : 'pool_http_error');
       throw new PoolError(code, `Kanso Pool request failed (${response.status})`);
     }
     return parsed ?? {};
   }
 
   return {
-    /** GET /health -> { ok, schemaVersion } (bounded fields only). */
+    /** GET /api/v1/health -> { ok, schemaVersion } (bounded fields). */
     async health() {
-      const body = await request('GET', '/health');
+      const body = await request('GET', '/api/v1/health');
       const schemaVersion = pick(body, 'schemaVersion', 'schema_version');
       return {
         ok: body.ok === true || body.status === 'ok',
@@ -153,10 +209,10 @@ export function createPoolClient({
      * renewAfterSeconds, expiresAt } with the profile pair validated.
      * leaseToken is a secret: keep in memory only, never persist/log.
      */
-    async acquire({ consumerId, requestId, purpose, excludeProfiles, ttlSeconds }) {
+    async acquire({ consumerId, requestId: givenRequestId, purpose, excludeProfiles, ttlSeconds }) {
       const body = await request('POST', '/api/v1/leases/acquire', {
         consumerId,
-        requestId,
+        requestId: requestId(givenRequestId),
         purpose,
         excludeProfiles: Array.isArray(excludeProfiles) ? excludeProfiles : [],
         ttlSeconds,
@@ -186,10 +242,11 @@ export function createPoolClient({
     },
 
     /** POST /api/v1/leases/:id/activate with a bounded terminalRef. */
-    async activate({ leaseId, leaseToken, terminalRef }) {
+    async activate({ leaseId, leaseToken, terminalRef, requestId: given }) {
       const ref = boundedString(terminalRef);
       if (!ref) throw new PoolError('invalid_terminal_ref', 'terminalRef invalid');
       await request('POST', `/api/v1/leases/${encodeURIComponent(leaseId)}/activate`, {
+        requestId: requestId(given),
         leaseToken,
         terminalRef: ref,
       });
@@ -197,11 +254,11 @@ export function createPoolClient({
     },
 
     /** POST /api/v1/leases/:id/renew -> { renewAfterSeconds, expiresAt } */
-    async renew({ leaseId, leaseToken, ttlSeconds }) {
+    async renew({ leaseId, leaseToken, ttlSeconds, requestId: given }) {
       const body = await request(
         'POST',
         `/api/v1/leases/${encodeURIComponent(leaseId)}/renew`,
-        { leaseToken, ttlSeconds },
+        { requestId: requestId(given), leaseToken, ttlSeconds },
       );
       const lease = body.lease ?? body;
       const renewAfterSeconds = pick(lease, 'renewAfterSeconds', 'renew_after_seconds');
@@ -222,22 +279,58 @@ export function createPoolClient({
       };
     },
 
-    /** POST /api/v1/leases/:id/release with a bounded reason. */
-    async release({ leaseId, leaseToken, reason }) {
+    /** POST /api/v1/leases/:id/release with a bounded outcome. */
+    async release({ leaseId, leaseToken, outcome, reason, requestId: given }) {
       await request('POST', `/api/v1/leases/${encodeURIComponent(leaseId)}/release`, {
+        requestId: requestId(given),
         leaseToken,
-        reason: boundedFailCode(reason),
+        outcome: boundedReleaseOutcome(outcome ?? reason),
       });
       return { ok: true };
     },
 
-    /** POST /api/v1/leases/:id/fail with a bounded code only. */
-    async fail({ leaseId, leaseToken, code }) {
+    /** POST /api/v1/leases/:id/fail with a bounded failureCode only. */
+    async fail({ leaseId, leaseToken, failureCode, code, requestId: given }) {
       await request('POST', `/api/v1/leases/${encodeURIComponent(leaseId)}/fail`, {
+        requestId: requestId(given),
         leaseToken,
-        code: boundedFailCode(code),
+        failureCode: boundedFailCode(failureCode ?? code),
       });
       return { ok: true };
+    },
+
+    /**
+     * POST /api/v1/refresh: ask Pool to refresh profile quota/auth
+     * state from the provider. Response body is discarded; callers
+     * inspect a single profile via profile() afterwards.
+     */
+    async refresh() {
+      await request('POST', '/api/v1/refresh', {});
+      return { ok: true };
+    },
+
+    /**
+     * GET /api/v1/profiles/:profile -> { profile, status } with only
+     * a bounded status string surfaced (e.g. quota_exhausted,
+     * auth_required). No provider body, email or account ID.
+     */
+    async profile(profile) {
+      if (typeof profile !== 'string' || !PROFILE_PATTERN.test(profile)) {
+        throw new PoolError('invalid_profile', 'Pool profile failed validation');
+      }
+      const body = await request(
+        'GET',
+        `/api/v1/profiles/${encodeURIComponent(profile)}`,
+      );
+      const record = body.profile && typeof body.profile === 'object' ? body.profile : body;
+      const status = pick(record, 'status', 'state');
+      return {
+        profile,
+        status:
+          typeof status === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(status)
+            ? status
+            : null,
+      };
     },
   };
 }

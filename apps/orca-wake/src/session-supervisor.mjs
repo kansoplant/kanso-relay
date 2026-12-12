@@ -85,7 +85,7 @@ export function createSessionSupervisor({
       await pool.fail({
         leaseId: lease.leaseId,
         leaseToken: lease.leaseToken,
-        code: boundedFailCode(code),
+        failureCode: boundedFailCode(code),
       });
     } catch {
       diagnostic('pool_fail_report_failed', { profile: lease.profile });
@@ -127,8 +127,37 @@ export function createSessionSupervisor({
     }
   }
 
+  // Refresh Pool quota/auth state and inspect the leased profile.
+  // Returns a bounded unusable code (quota_exhausted/auth_required)
+  // or null. Inspection failure is diagnostic only: the lease renew
+  // still proceeds so a Pool hiccup cannot strand a live terminal.
+  async function inspectLeasedProfile() {
+    if (!active || typeof pool.refresh !== 'function' || typeof pool.profile !== 'function') {
+      return null;
+    }
+    try {
+      await pool.refresh();
+      const inspected = await pool.profile(active.profile);
+      if (inspected?.status === 'quota_exhausted' || inspected?.status === 'auth_required') {
+        return inspected.status;
+      }
+      return null;
+    } catch (error) {
+      diagnostic('pool_profile_inspect_failed', {
+        poolCode: error?.code ?? 'pool_inspect_failed',
+        profile: active.profile,
+      });
+      return null;
+    }
+  }
+
   async function renewOnce() {
     if (!active) return { ok: false, code: 'no_active_lease' };
+    const unusable = await inspectLeasedProfile();
+    if (unusable) {
+      await handleProfileUnusable(unusable);
+      return { ok: false, code: unusable };
+    }
     let result;
     try {
       result = await pool.renew({
@@ -172,7 +201,7 @@ export function createSessionSupervisor({
         await pool.release({
           leaseId: lease.leaseId,
           leaseToken: lease.leaseToken,
-          reason: 'adapter_error',
+          outcome: 'completed',
         });
       } catch {
         diagnostic('pool_release_failed', { profile: lease.profile });
@@ -359,7 +388,7 @@ export function createSessionSupervisor({
         await pool.release({
           leaseId: lease.leaseId,
           leaseToken: lease.leaseToken,
-          reason: 'adapter_shutdown',
+          outcome: 'adapter_shutdown',
         });
         return { released: true };
       } catch {
