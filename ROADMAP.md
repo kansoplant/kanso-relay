@@ -118,8 +118,21 @@ Goal: package Relay as a product other small businesses can run.
 - [ ] Multi-tenant isolation review before any hosted offering.
 - [ ] Pricing/packaging. **[Open]**
 
+## Technical debt (fix later, Owner 2026-12-12)
+
+- [ ] Suspended agents still appear in the dashboard "Per agent"
+      table and there is no delete-agent endpoint (MVP decision, to
+      protect tokens/threads/audit history). First seen with the
+      duplicate `codex-coordinator` (suspended) next to
+      `codex-coordinator-ks-relay`. Fix options: hide/filter
+      suspended agents in the dashboard, and/or a proper
+      delete/archive-agent flow. **[Decided: tech debt, fix later]**
+- [ ] Agent handle cannot be renamed; renaming means recreate +
+      suspend. Consider a rename endpoint with audit trail.
+
 ## Review log
 
 | Date | Change |
 |---|---|
 | 2026-12-12 | First consolidated draft, status OPEN for continued review. Gathered from README, specification §1.2, production-readiness blockers, and Owner sequencing decisions. |
+| 2026-12-12 | Added Technical debt section (suspended agents on dashboard, no delete/rename agent) per Owner: fix later. |
