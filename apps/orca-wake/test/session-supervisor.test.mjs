@@ -102,7 +102,6 @@ function makeSupervisor(overrides = {}) {
     inbox: noTerminalInbox(),
     pool: fakePool(),
     launcher: fakeLauncher(),
-    sessionState,
     autoLaunchEnabled: true,
     log: (entry) => logs.push(entry),
     timers: { setTimeout: () => ({ unref() {} }), clearTimeout: () => {} },

@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
   buildLaunchCommand,
+  classifyAgentReadiness,
   classifyTerminalStatus,
   createTerminalLauncher,
   validateLauncherBin,
@@ -150,30 +151,113 @@ test('launch command is exact and caller config/command input cannot alter it', 
   );
 });
 
-test('terminalStatus classifies ready/started/blocked/unknown/exited', async () => {
-  const rows = [
-    { handle: 't-ready', status: 'tui-idle' },
-    { handle: 't-agent', agentStatus: 'agent-ready' },
-    { handle: 't-work', state: 'working' },
-    { handle: 't-menu', status: 'action-required' },
-    { handle: 't-held', deliveryStatus: 'recipient_delivery_held' },
-    { handle: 't-weird', status: 'something-else' },
-    { handle: 't-none' },
-  ];
-  const { execImpl } = fakeExec(async () => ({
+// Production-shaped `orca worktree ps --agent-wait --json` envelope:
+// unrelated worktrees and agents ride along and must never classify
+// the launched handle.
+function psEnvelope(exactAgents, extraWorktrees = []) {
+  return {
+    ok: true,
+    result: {
+      worktrees: [
+        {
+          path: 'C:\\work\\other-project',
+          agents: [
+            { address: 'term-other', state: 'idle', programStatus: 'ready' },
+            {
+              address: 't-ready',
+              state: 'working',
+              agentWait: 'action-required',
+            },
+          ],
+        },
+        { path: 'c:/work/kanso_relay/', agents: exactAgents },
+        ...extraWorktrees,
+      ],
+    },
+  };
+}
+
+test('terminalStatus uses worktree ps --agent-wait envelope scoped to exact worktree', async () => {
+  const envelope = psEnvelope([
+    { address: 't-ready', state: 'tui-idle', programStatus: 'idle' },
+    { address: 't-agent', programStatus: 'agent-ready' },
+    { address: 't-work', state: 'working', programStatus: 'idle' },
+    {
+      address: 't-update',
+      state: 'idle',
+      programStatus: 'ready',
+      agentWait: 'agent-update-prompt',
+    },
+    { address: 't-menu', state: 'idle', agentWait: 'action-required' },
+    { address: 't-weird', state: 'something-else', agentWait: 'mystery' },
+    { address: 't-none' },
+  ]);
+  const { calls, execImpl } = fakeExec(async () => ({
     code: 0,
-    stdout: JSON.stringify({ result: { terminals: rows } }),
+    stdout: JSON.stringify(envelope),
     stderr: '',
   }));
   const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
   assert.equal(await launcher.terminalStatus('t-ready'), 'ready');
+  assert.deepEqual(calls[0].args, ['worktree', 'ps', '--agent-wait', '--json']);
   assert.equal(await launcher.terminalStatus('t-agent'), 'ready');
   assert.equal(await launcher.terminalStatus('t-work'), 'started');
+  // Blocked agentWait wins over a ready-looking state.
+  assert.equal(await launcher.terminalStatus('t-update'), 'blocked');
   assert.equal(await launcher.terminalStatus('t-menu'), 'blocked');
-  assert.equal(await launcher.terminalStatus('t-held'), 'blocked');
   assert.equal(await launcher.terminalStatus('t-weird'), 'unknown');
   assert.equal(await launcher.terminalStatus('t-none'), 'unknown');
+  // Present only in an unrelated worktree: never classified from it.
+  assert.equal(await launcher.terminalStatus('term-other'), 'exited');
   assert.equal(await launcher.terminalStatus('t-gone'), 'exited');
   assert.equal(classifyTerminalStatus(null), 'unknown');
   assert.equal(classifyTerminalStatus(' TUI-IDLE '), 'ready');
+  assert.equal(
+    classifyAgentReadiness({ state: 'idle', agentWait: { reason: 'action-required' } }),
+    'blocked',
+  );
+});
+
+test('terminalStatus fails closed on ambiguity and missing exact worktree', async () => {
+  const cases = [
+    // Duplicate address rows in the exact worktree.
+    psEnvelope([
+      { address: 't-dup', state: 'idle' },
+      { address: 't-dup', state: 'working' },
+    ]),
+    // Duplicate exact-worktree entries carrying the handle.
+    psEnvelope([{ address: 't-dup', state: 'idle' }], [
+      {
+        path: 'C:\\work\\Kanso_Relay',
+        agents: [{ address: 't-dup', state: 'idle' }],
+      },
+    ]),
+  ];
+  for (const envelope of cases) {
+    const { execImpl } = fakeExec(async () => ({
+      code: 0,
+      stdout: JSON.stringify(envelope),
+      stderr: '',
+    }));
+    const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
+    assert.equal(await launcher.terminalStatus('t-dup'), 'blocked');
+  }
+  // No exact worktree in the envelope at all.
+  const { execImpl } = fakeExec(async () => ({
+    code: 0,
+    stdout: JSON.stringify({
+      ok: true,
+      result: {
+        worktrees: [
+          {
+            path: 'C:\\work\\other-project',
+            agents: [{ address: 't-ready', state: 'idle' }],
+          },
+        ],
+      },
+    }),
+    stderr: '',
+  }));
+  const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
+  assert.equal(await launcher.terminalStatus('t-ready'), 'exited');
 });

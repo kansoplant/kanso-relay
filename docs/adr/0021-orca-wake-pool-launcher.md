@@ -118,7 +118,11 @@ terminal action-required, orchestration delivery was held
 (`recipient_delivery_held`), and the agent never claimed. The
 adapter wrongly treated stored/held mail as wake success. Fixes:
 the fixed `check_for_update_on_startup=false` launch override above;
-a readiness gate that waits for tui-idle/agent-ready before sending
+a readiness gate that waits for a ready state in the real
+`orca worktree ps --agent-wait --json` envelope (exact-worktree
+scoped, agents[].address matched to the launched handle, blocked
+only from agents[].agentWait agent-update-prompt/action-required,
+fail closed on ambiguity or a missing handle) before sending
 to a newly launched terminal; held receipts classified as not
 delivered, recording no Relay wake cooldown, with the lease kept
 renewing and later ticks re-checking terminal status without

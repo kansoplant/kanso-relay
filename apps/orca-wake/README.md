@@ -77,7 +77,9 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    (automated terminals disable the startup update prompt because
    updates are centrally managed; the adapter never auto-answers an
    update menu), activates the lease, waits for the terminal to
-   report tui-idle/agent-ready, delivers the normal orchestration
+   report ready in `orca worktree ps --agent-wait --json` (exact
+   worktree, agents[].address matched to the handle; blocked only
+   from agents[].agentWait), delivers the normal orchestration
    wake, and renews the lease while it owns the terminal. A held
    orchestration receipt (`recipient_delivery_held`) is not delivery:
    no wake cooldown is recorded and later ticks re-check readiness

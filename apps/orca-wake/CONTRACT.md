@@ -175,8 +175,15 @@ terminals disable the startup update prompt because updates are
 centrally managed, and no caller/API/config input may add or alter
 config text. The adapter never auto-answers an update menu.
 Readiness gate (rework round 2, real-E2E finding): a newly launched
-terminal must report tui-idle/agent-ready before the wake is sent;
-an action-required terminal is waited on, never typed into. A held
+terminal must report ready before the wake is sent, read from the
+real `orca worktree ps --agent-wait --json` envelope scoped to the
+exact worktree — agents[].address matched to the launched handle,
+ready/started classified only from bounded agents[].state /
+agents[].programStatus, blocked only from agents[].agentWait
+(agent-update-prompt / action-required). Unrelated worktrees/agents
+in the envelope never classify the handle; a missing handle is
+exited and ambiguity is blocked, so no wake is sent. An
+action-required terminal is waited on, never typed into. A held
 orchestration receipt (`recipient_delivery_held`: mail stored, no
 turn started) is not delivery and records no wake cooldown; the
 lease keeps renewing and later ticks re-check terminal status

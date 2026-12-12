@@ -35,6 +35,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   and a held orchestration receipt (`recipient_delivery_held`) no
   longer records wake success/cooldown — later ticks re-check
   readiness without duplicate mail. Stub coverage 97 tests.
+  Correction round: fixed a duplicate `sessionState` key in the
+  supervisor tests (pnpm lint no-dupe-keys) and moved the readiness
+  gate to the real `orca worktree ps --agent-wait --json` envelope,
+  exact-worktree scoped with agents[].address matched to the launched
+  handle, ready/started from bounded state/programStatus, blocked
+  from agentWait, fail closed on ambiguity/missing handle.
 
 ### Added (Orca wake adapter spike acceptance — 2026-12-12)
 

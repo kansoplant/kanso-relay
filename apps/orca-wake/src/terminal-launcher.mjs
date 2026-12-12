@@ -37,8 +37,11 @@ export function buildLaunchCommand(bin, launcherProfile) {
   return `${validateLauncherBin(bin)} ${launcherProfile} ${UPDATE_CHECK_OVERRIDE}`;
 }
 
-// Bounded terminal status vocabulary for the readiness gate. Anything
-// outside these sets is 'unknown' and never treated as ready proof.
+// Bounded readiness vocabulary for the `worktree ps --agent-wait`
+// envelope. Anything outside these sets is 'unknown' and never
+// treated as ready proof. Blocked comes only from agents[].agentWait
+// (observed: agent-update-prompt, action-required); ready/started
+// come only from bounded agents[].state / agents[].programStatus.
 const READY_STATUSES = new Set(['tui-idle', 'agent-ready', 'idle', 'ready']);
 const STARTED_STATUSES = new Set([
   'working',
@@ -47,21 +50,70 @@ const STARTED_STATUSES = new Set([
   'turn_started',
   'busy',
 ]);
-const BLOCKED_STATUSES = new Set([
-  'action-required',
-  'action_required',
-  'recipient_delivery_held',
-  'delivery-held',
-  'held',
-]);
+const BLOCKED_AGENT_WAITS = new Set(['agent-update-prompt', 'action-required']);
 
 export function classifyTerminalStatus(raw) {
   if (typeof raw !== 'string') return 'unknown';
   const status = raw.trim().toLowerCase();
   if (READY_STATUSES.has(status)) return 'ready';
   if (STARTED_STATUSES.has(status)) return 'started';
-  if (BLOCKED_STATUSES.has(status)) return 'blocked';
+  if (BLOCKED_AGENT_WAITS.has(status)) return 'blocked';
   return 'unknown';
+}
+
+function boundedWaitValue(agentWait) {
+  if (typeof agentWait === 'string') return agentWait;
+  if (agentWait && typeof agentWait === 'object') {
+    for (const key of ['reason', 'code', 'status', 'kind']) {
+      if (typeof agentWait[key] === 'string') return agentWait[key];
+    }
+  }
+  return null;
+}
+
+/**
+ * Classify one agent row from `orca worktree ps --agent-wait --json`:
+ * 'ready' | 'started' | 'blocked' | 'unknown'. A blocked agentWait
+ * wins over any state; started wins over ready (a turn has begun).
+ */
+export function classifyAgentReadiness(agent) {
+  const wait = boundedWaitValue(agent?.agentWait);
+  if (wait != null && BLOCKED_AGENT_WAITS.has(wait.trim().toLowerCase())) {
+    return 'blocked';
+  }
+  const classes = [agent?.state, agent?.programStatus].map((raw) =>
+    classifyTerminalStatus(raw),
+  );
+  if (classes.includes('started')) return 'started';
+  if (classes.includes('ready')) return 'ready';
+  return 'unknown';
+}
+
+// Exact-worktree path comparison: unify slashes, collapse duplicate
+// separators and `.`/`..` segments lexically, drop trailing slash,
+// case-insensitive (Windows paths). Exact after normalization only —
+// never a prefix match, so another worktree can never be selected.
+function normalizeWorkspacePath(value) {
+  if (value == null) return '';
+  const unified = String(value).trim().replaceAll('\\', '/');
+  if (unified === '') return '';
+  const isAbsolute = unified.startsWith('/') || /^[a-zA-Z]:\//.test(unified);
+  const segments = [];
+  for (const segment of unified.split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') {
+      if (segments.length > 0 && segments[segments.length - 1] !== '..') {
+        segments.pop();
+      } else if (!isAbsolute) {
+        segments.push(segment);
+      }
+      continue;
+    }
+    segments.push(segment);
+  }
+  let normalized = segments.join('/');
+  if (unified.startsWith('/')) normalized = `/${normalized}`;
+  return normalized.toLowerCase();
 }
 
 function terminalStatusOf(terminal) {
@@ -284,14 +336,52 @@ export function createTerminalLauncher({
     },
 
     /**
-     * Readiness of one terminal: 'ready' | 'started' | 'blocked' |
-     * 'unknown' | 'exited'. Unknown is never proof of readiness.
+     * Readiness of the launched terminal from the real
+     * `orca worktree ps --agent-wait --json` envelope, scoped to the
+     * exact configured worktree: only agents[] rows under a worktree
+     * whose path exactly matches, matched by agents[].address to the
+     * launched handle, are classified. Unrelated worktrees/agents in
+     * the envelope are ignored. Returns 'ready' | 'started' |
+     * 'blocked' | 'unknown' | 'exited'. Fail closed: a handle absent
+     * from the exact worktree is 'exited' (never classified from
+     * another worktree), and ambiguity (duplicate exact worktrees or
+     * duplicate address rows) is 'blocked' so no wake is sent.
+     * Unknown is never proof of readiness.
      */
     async terminalStatus(handle) {
-      const rows = await this.listTerminals();
-      const row = rows.find((candidate) => candidate.handle === handle);
-      if (!row) return 'exited';
-      return classifyTerminalStatus(row.status);
+      const { code, stdout } = await runOrca([
+        'worktree',
+        'ps',
+        '--agent-wait',
+        '--json',
+      ]);
+      if (code !== 0) {
+        throw new LaunchError(
+          'orca_list_failed',
+          `Orca worktree ps failed (exit ${code})`,
+        );
+      }
+      const parsed = parseJsonLoose(stdout);
+      const worktrees = parsed?.result?.worktrees ?? parsed?.worktrees;
+      if (!Array.isArray(worktrees)) {
+        throw new LaunchError(
+          'invalid_terminal_list',
+          'Orca worktree ps has no worktrees array',
+        );
+      }
+      const wanted = normalizeWorkspacePath(workspacePath);
+      const exact = worktrees.filter(
+        (worktree) => normalizeWorkspacePath(worktree?.path) === wanted,
+      );
+      if (exact.length === 0) return 'exited';
+      const matches = exact.flatMap((worktree) =>
+        Array.isArray(worktree?.agents)
+          ? worktree.agents.filter((agent) => agent?.address === handle)
+          : [],
+      );
+      if (matches.length === 0) return 'exited';
+      if (exact.length > 1 || matches.length > 1) return 'blocked';
+      return classifyAgentReadiness(matches[0]);
     },
   };
 }
