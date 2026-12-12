@@ -69,10 +69,10 @@ jobs:
         run: |
           pnpm --filter @kanso-relay/api test
           pnpm --filter @kanso-relay/web test
-
+          
       # Build before E2E: the M3 A10 recovery test spawns the built
         # API (apps/api/dist/main.js) as a real process.      
-         - name: Build shared + API + web
+      - name: Build shared + API + web
           run: |
         pnpm --filter @kanso-relay/shared build
         pnpm --filter @kanso-relay/api build
