@@ -82,7 +82,7 @@ host console) actually reports.
 | 16 | Rollback: can the previous version be restored (previous checkout + previous database dump available)? | §6 — confirm before go-live | _UNKNOWN_ |
 | 17 | Monitoring: how will the operator notice the relay is down (health endpoint polled from where, alert to whom)? | Monitoring setup (§9) | _UNKNOWN_ |
 | 18 | Clock: NTP synchronised (lease expiry, retention TTLs and audit timestamps depend on the clock) | `timedatectl` | _UNKNOWN_ |
-| 19 | Code source: how does the code reach the host? The remote is `kansoplant/kanso-relay` (Private), but the first push is **blocked on GitHub App write access** (REMOTE.md) — until the remote is ready, the only source is a reviewed local checkout transferred by the operator | `git ls-remote` / transfer record | _UNKNOWN_ |
+| 19 | Code source: how does the code reach the host? The remote `kansoplant/kanso-relay` is active with full history on `main`, CI, and the branch/pull-request flow (REMOTE.md); code reaches the host by cloning/fetching an approved commit or tag from that remote, never from an unreviewed branch. Confirm the production host's read access to the remote | `git ls-remote` / approved commit record | _UNKNOWN_ |
 | 20 | Outbound network: can the host reach the npm registry (for `pnpm install`) and can agents reach the host on 443? | `curl -sI https://registry.npmjs.org`, agent-side `curl https://<relay-host>/health` | _UNKNOWN_ |
 
 ### Trial host (Windows, 2026-12-08)
@@ -272,10 +272,12 @@ Without that snapshot there is nothing to roll back to.
 
 ```bash
 sudo -u kanso-relay git clone <remote> /opt/kanso-relay
-# remote: kansoplant/kanso-relay (Private) — see REMOTE.md.
-# First push is blocked on GitHub App write access; until the remote
-# is ready, deploy from a reviewed local checkout transferred by the
-# operator — never from an unreviewed branch.
+# remote: kansoplant/kanso-relay — active, see REMOTE.md.
+# Deploy only an approved commit/tag that reached main through the
+# branch/pull-request flow with independent review — never from an
+# unreviewed branch. Operator bundle transfer is an emergency
+# fallback only, from a reviewed checkout, recorded in the go-live
+# checklist.
 cd /opt/kanso-relay
 sudo -u kanso-relay git checkout <approved-tag-or-commit>  # record it
 sudo -u kanso-relay pnpm install --frozen-lockfile
@@ -929,5 +931,5 @@ answered or the missing piece is built.
 | G-10 | **No admin-token bootstrap CLI** | First admin token needs manual SQL (§5.4 step 3) | Accept manual SQL with the Owner present, or approve a reviewed bootstrap script as a follow-up task |
 | G-11 | **VM-replacement recovery unverified on a real host** | M-3 PASS in simulation only; the drill plan exists but has not been run and needs a separate Owner approval of the plan | Approve the drill plan (`docs/recovery/vm-replacement-drill-plan.md`) and a window to run it on a real fresh host |
 | G-12 | **No load test / host sizing unconfirmed** | §4.2 minimum (2 vCPU / 2 GB / 20 GB SSD) is an estimate; no concurrent-agent or sustained-volume test exists | Accept the estimate for MVP scale, or approve a load test before sizing/ordering |
-| G-13 | **Remote not pushable yet** | Repo `kansoplant/kanso-relay` (Private) exists; first push blocked on GitHub App write access (REMOTE.md) — still **403 after 5 attempts**, including 2026-12-08 14:50 after the Owner reinstalled the App and explicitly selected `kanso-relay` | Code reaches the Windows trial host by operator bundle transfer, not via GitHub (§5.2). GitHub push stays blocked until the connector path is fixed server-side; do not retry the push as a substitute for the bundle |
+| G-13 | **Remote push access — RESOLVED 2026-12-13** | Repo `kansoplant/kanso-relay` is active with full history on `main`, CI, and the branch/pull-request flow (REMOTE.md); PR #2 and PR #3 merged to `main`, PR #4 in review. The early first-push block (GitHub App write access, 403s in December 2026) is historical only | No Owner action. Code reaches hosts by cloning/fetching an approved commit or tag from the remote (§5.2); operator bundle transfer is an emergency fallback only, from a reviewed checkout |
 | G-14 | **No key-rotation procedure** | Rotation needs a key-versioned re-encryption plan; none exists | Owner decision on rotation scope/timing (D-2); the plan itself is a separate design task, not part of this deployment plan |

@@ -1,10 +1,10 @@
 # KANSO Relay — Post-MVP development roadmap
 
-Status: **Draft proposal for Owner review** (brainstorm 2026-12-12,
-standardised 2026-12-13). This document is the **canonical roadmap** for
+Status: **M6–M10 direction and order Owner-approved 2026-12-13**
+(brainstorm 2026-12-12, standardised 2026-12-13). This document is the **canonical roadmap** for
 KANSO Relay. The root `ROADMAP.md` is a pointer to this file and must not
-carry a second, diverging roadmap. This document proposes an order for
-post-MVP work after M5. It does not change the completed M1–M5 acceptance
+carry a second, diverging roadmap. This document records the
+Owner-approved direction and order for post-MVP work after M5. It does not change the completed M1–M5 acceptance
 record in `docs/specification.md`. Owner approved standardising this
 document on 2026-12-13 and approved the M6–M10 direction and order
 on 2026-12-13. The numeric wire limits in M6 and ADR-0019/0020 remain
@@ -401,7 +401,7 @@ and automation decisions follow Owner approval rules.
 
 ## 6. Deliberately unresolved decisions
 
-If approved, the roadmap would fix sequence and boundaries, not every
+The approved roadmap fixes sequence and boundaries, not every
 implementation detail. These choices remain milestone decisions backed by a
 spike and ADR:
 

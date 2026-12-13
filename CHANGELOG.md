@@ -15,6 +15,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   into the canonical document. Fresh pool-opening remains unproven
   until the quota-exhausted session closes. Proposed numeric metadata
   bounds added for Owner approval; ADR-0019/0020 remain Proposed.
+  The M6–M10 direction and order were Owner-approved 2026-12-13;
+  remaining draft only: numeric wire limits, ADR-0019/0020, and
+  per-milestone implementation approvals. `docs/deployment/production.md`
+  remote/code-source text aligned with the active branch/PR flow
+  (checklist row 19, §5.2, gap G-13 resolved).
 
 ### Added (Post-MVP roadmap proposal — 2026-12-13)
 

@@ -120,10 +120,12 @@ Each milestone must produce verifiable results; testing starts in M1,
 not after the whole project. Acceptance criteria: 14 items in
 `docs/specification.md` §8 — none may be lowered to declare completion.
 
-The draft post-MVP roadmap proposes the gated sequence M6 Canonical Typed
+The post-MVP roadmap's gated sequence — M6 Canonical Typed
 Messages · M7 Assets/Files · M8 Read-only Conversation UI · M9 Human
-Participation · M10 External Adapters. See `docs/roadmap.md`; it remains
-subject to Owner approval. The proposal preserves Relay's communication-only
+Participation · M10 External Adapters — was Owner-approved in direction
+and order on 2026-12-13. See `docs/roadmap.md`; still proposed only are
+the M6 numeric wire limits, ADR-0019/0020, and each milestone's
+implementation approval. The roadmap preserves Relay's communication-only
 boundary; file exchange does not add document management.
 
 ## Security
