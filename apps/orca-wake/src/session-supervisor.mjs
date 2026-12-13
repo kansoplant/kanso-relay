@@ -68,9 +68,10 @@ export function createSessionSupervisor({
   knownTerminals = {},
   // Wake delivered with no claim/ACK progress beyond this is unhealthy.
   noProgressMs = 300_000,
-  // Liveness of the hosting watcher process (PID/heartbeat identity
-  // validated by caller). Stale watcher => gate fails closed.
-  getWatcherAlive = () => true,
+  // Sole validated liveness snapshot for the hosting watcher process.
+  // It must cover live process, fresh heartbeat, exact workspace,
+  // exact recipient and independently observed process identity.
+  getWatcherHealthSnapshot = () => null,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = () => Date.now(),
   uuid = randomUUID,
@@ -119,7 +120,7 @@ export function createSessionSupervisor({
     now,
   });
   const healthProvider = createHealthSnapshotProvider({
-    getWatcherAlive,
+    getWatcherHealthSnapshot,
     now,
     noProgressMs,
     readStatus: async (handle) => {
@@ -127,11 +128,16 @@ export function createSessionSupervisor({
       const st = await readTerminalStatus(handle);
       return st === 'unavailable' || st === 'error' ? 'unknown' : st;
     },
-    inspectQuota: async (handle) => {
-      if (active && active.handle === handle) return inspectLeasedProfile();
-      // Operator-registered legacy profile + ready status (checked in
-      // snapshot) is the health evidence; unregistered stays unknown.
-      return knownTerminals[handle] ? 'available' : 'unknown';
+    inspectQuota: async (handle, { adapterManaged, profile }) => {
+      if (adapterManaged === true && profile) {
+        return { status: await inspectPoolProfile(profile), source: 'pool' };
+      }
+      // Operator registration supplies routing/profile identity only.
+      // Never synthesize availability for a legacy terminal.
+      return {
+        status: 'unknown',
+        source: knownTerminals[handle] ? 'operator_registration' : 'unknown',
+      };
     },
   });
 
@@ -234,18 +240,18 @@ export function createSessionSupervisor({
   // Returns a bounded unusable code (quota_exhausted/auth_required)
   // or null. Inspection failure is diagnostic only: the lease renew
   // still proceeds so a Pool hiccup cannot strand a live terminal.
-  async function inspectLeasedProfile() {
-    if (!active || typeof pool.refresh !== 'function' || typeof pool.profile !== 'function') {
+  async function inspectPoolProfile(profile = active?.profile) {
+    if (!profile || typeof pool?.refresh !== 'function' || typeof pool?.profile !== 'function') {
       return 'unknown';
     }
     try {
       await pool.refresh();
-      const inspected = await pool.profile(active.profile);
+      const inspected = await pool.profile(profile);
       return typeof inspected?.status === 'string' ? inspected.status : 'unknown';
     } catch (error) {
       diagnostic('pool_profile_inspect_failed', {
         poolCode: error?.code ?? 'pool_inspect_failed',
-        profile: active.profile,
+        profile,
       });
       return 'unknown';
     }
@@ -253,7 +259,7 @@ export function createSessionSupervisor({
 
   async function renewOnce() {
     if (!active) return { ok: false, code: 'no_active_lease' };
-    const inspected = await inspectLeasedProfile();
+    const inspected = await inspectPoolProfile();
     const unusable = inspected === 'quota_exhausted' || inspected === 'auth_required' ? inspected : null;
     if (unusable) {
       await handleProfileUnusable(unusable);
@@ -385,9 +391,47 @@ export function createSessionSupervisor({
     scheduleRenew();
   }
 
+  async function evaluateTargetHealth({
+    handle,
+    profile,
+    adapterManaged,
+    deliveryKey = null,
+  }) {
+    const prior = deliveryKey ? deliveries.get(deliveryKey) : null;
+    return healthProvider.evaluate({
+      handle,
+      workspaceExact: true,
+      profileKnown: Boolean(profile),
+      adapterManaged,
+      profile,
+      lastWakeAt: prior && prior.handle === handle ? prior.at : null,
+      lastProgressAt: null,
+    });
+  }
+
   // Send the wake to a newly launched, ready terminal and classify
   // the outcome. Held mail stays pending under the live lease.
   async function deliverToLaunched(lease, handle, text, meta = {}) {
+    const gate = await evaluateTargetHealth({
+      handle,
+      profile: lease.profile,
+      adapterManaged: true,
+      deliveryKey: meta.entryId ?? meta.messageId ?? null,
+    });
+    if (!gate.healthy) {
+      diagnostic(gate.code, { profile: lease.profile, action: gate.action });
+      if (gate.action === 'rotate') {
+        excludedProfiles.add(lease.profile);
+        await failLeaseQuietly(lease, gate.code);
+        sessionState.clearSession();
+        return launchAndWake(text, meta);
+      }
+      // The gate failed before delivery. Preserve the terminal, but
+      // relinquish this lease so no unverified target absorbs a wake.
+      await failLeaseQuietly(lease, 'terminal_launch_failed');
+      sessionState.clearSession();
+      return { ok: false, code: gate.code, action: gate.action };
+    }
     const wake = await inbox.sendWake({ handle, text });
     if (wake?.held === true || wake?.code === 'recipient_delivery_held') {
       markSeen(handle);
@@ -686,14 +730,11 @@ export function createSessionSupervisor({
         ? active.profile
         : knownTerminals[target.handle] ?? null;
       {
-        const prior = deliveryKey ? deliveries.get(deliveryKey) : null;
-        const gate = await healthProvider.evaluate({
+        const gate = await evaluateTargetHealth({
           handle: target.handle,
-          workspaceExact: true,
-          profileKnown: Boolean(knownProfile),
+          profile: knownProfile,
           adapterManaged,
-          lastWakeAt: prior && prior.handle === target.handle ? prior.at : null,
-          lastProgressAt: null,
+          deliveryKey,
         });
         if (!gate.healthy) {
           if (gate.action === 'rotate') {

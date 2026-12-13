@@ -10,6 +10,7 @@
 // skip), 1 = error. See README.md for configuration.
 
 import { readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -25,6 +26,7 @@ import { createSessionSupervisor } from '../src/session-supervisor.mjs';
 import {
   parseWatcherRecord,
   evaluateWatcherLiveness,
+  createWatcherHealthSnapshot,
   createRestartLedger,
 } from '../src/watcher-lifecycle.mjs';
 
@@ -254,7 +256,7 @@ function scrub(config, text) {
   return out;
 }
 
-function makeSupervisor(config, inbox, log) {
+function makeSupervisor(config, inbox, log, getWatcherHealthSnapshot) {
   const poolConfig = config.pool;
   const sessionState = createSessionState({
     statePath: poolConfig.sessionStatePath,
@@ -284,8 +286,7 @@ function makeSupervisor(config, inbox, log) {
     recipientHandle: config.recipientHandle,
     workspacePath: config.workspacePath,
     knownTerminals: config.knownTerminals,
-    getWatcherAlive: () =>
-      readWatcherRecord(config)?.pid === process.pid,
+    getWatcherHealthSnapshot,
     log,
   });
 }
@@ -340,20 +341,22 @@ function processAlive(pid) {
   }
 }
 
-function watcherHealth(config) {
+function watcherHealth(config, {
+  observedProcessIdentity = null,
+  requireExactIdentity = false,
+} = {}) {
   const record = readWatcherRecord(config);
-  const liveness = evaluateWatcherLiveness({
+  const input = {
     record,
     processAlive: record ? processAlive(record.pid) : false,
     heartbeatStaleMs: config.heartbeatStaleMs,
     expectedWorkspacePath: config.workspacePath,
     expectedRecipientHandle: config.recipientHandle,
-    // PID-reuse guard for our own record: identity embeds start time.
-    observedProcessIdentity:
-      record && record.pid === process.pid
-        ? `${record.pid}:${record.startedAt}`
-        : null,
-  });
+    observedProcessIdentity,
+  };
+  const liveness = requireExactIdentity
+    ? createWatcherHealthSnapshot(input)
+    : evaluateWatcherLiveness(input);
   return {
     ...liveness,
     // Restart policy is wired for the supervising service/Scheduled
@@ -369,15 +372,12 @@ function watcherHealth(config) {
       record,
       expectedWorkspacePath: config.workspacePath,
       expectedRecipientHandle: config.recipientHandle,
-      observedProcessIdentity:
-        record && record.pid === process.pid
-          ? `${record.pid}:${record.startedAt}`
-          : null,
+      observedProcessIdentity,
     }),
   };
 }
 
-function writeWatcherRecord(config, startedAt) {
+function writeWatcherRecord(config, startedAt, processIdentity) {
   mkdirSync(dirname(config.pidPath), { recursive: true });
   writeFileSync(
     config.pidPath,
@@ -387,7 +387,7 @@ function writeWatcherRecord(config, startedAt) {
       heartbeatAt: Date.now(),
       workspacePath: config.workspacePath,
       recipientHandle: config.recipientHandle,
-      processIdentity: `${process.pid}:${startedAt}`,
+      processIdentity,
     }),
   );
 }
@@ -426,7 +426,6 @@ async function cmdWatch(config, { once }) {
   const inbox = makeInbox(config);
   const log = (entry) =>
     process.stdout.write(`${JSON.stringify(entry)}\n`);
-  const supervisor = makeSupervisor(config, inbox, log);
   // Watcher lifecycle: a leftover PID file is not proof of life.
   // Refuse a duplicate live watcher; clean up a stale PID record.
   const priorHealth = watcherHealth(config);
@@ -438,7 +437,21 @@ async function cmdWatch(config, { once }) {
     rmSync(config.pidPath, { force: true });
   }
   const watcherStartedAt = Date.now();
-  writeWatcherRecord(config, watcherStartedAt);
+  // Held in this process and independently compared with the record
+  // on every pre-delivery gate. It is never reconstructed from the
+  // record or reduced to a PID-only equality check.
+  const watcherProcessIdentity = `${process.pid}:${randomUUID()}`;
+  writeWatcherRecord(config, watcherStartedAt, watcherProcessIdentity);
+  const getWatcherHealthSnapshot = () => watcherHealth(config, {
+    observedProcessIdentity: watcherProcessIdentity,
+    requireExactIdentity: true,
+  });
+  const supervisor = makeSupervisor(
+    config,
+    inbox,
+    log,
+    getWatcherHealthSnapshot,
+  );
 
   const tick = async () => {
     const result = await runTick({
@@ -449,7 +462,7 @@ async function cmdWatch(config, { once }) {
       log,
       ensureTarget: (args) => supervisor.ensureWakeTarget(args),
     });
-    writeWatcherRecord(config, watcherStartedAt);
+    writeWatcherRecord(config, watcherStartedAt, watcherProcessIdentity);
     log({ event: 'tick', ...result });
     return result;
   };

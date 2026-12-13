@@ -289,16 +289,19 @@ the active worktree or nearest live terminal, and a wake addressed
 to another recipient fails closed.
 
 Before delivering a wake into an existing terminal **or** opening a
-new one, the pre-delivery health gate (`src/health-gate.mjs`) checks:
-watcher process alive (not a stale PID), exact-workspace terminal
-identity and profile known, terminal not quota-exhausted /
+new one, the pre-delivery health gate (`src/health-gate.mjs`) consumes
+one validated watcher snapshot: live process, fresh heartbeat, exact
+workspace, exact recipient, and an independently held process identity.
+It also checks exact-workspace terminal identity, authoritative Pool
+profile status for an adapter-owned lease, terminal not quota-exhausted /
 usage-limited / action-required, and recent claim/ACK progress
 healthy. Unhealthy adapter-managed leased terminals rotate with a
 bound (default max 3 rotations per 15 minutes), never killing the
 old terminal, redelivering the same IDs-only wake text (same message
-ID / idempotency key). Unknown legacy terminals fail closed for
-operator reconciliation; register a reconciled terminal with
-`ORCA_KNOWN_TERMINAL_HANDLE` + `ORCA_KNOWN_TERMINAL_PROFILE`.
+ID / idempotency key). Legacy terminals, including registered known
+handles, fail closed for operator reconciliation: registration is
+routing/profile metadata only and never synthesizes availability or
+authorizes automatic delivery/rotation.
 
 The watcher writes a PID/heartbeat record (`WAKE_PID_PATH`, default
 `~/.kanso-relay/orca-wake.pid.json`), refuses a duplicate live
@@ -358,3 +361,10 @@ machine covers launched/owned/existing targets: held mail is never
 resent, no-progress is tracked and surfaces after the bound. Restart
 bound is enforced by a supervisor-owned persisted restart ledger with
 independent workspace/recipient/process-identity validation.
+
+Final P1 hardening: automatic rotation and delivery health are
+available only for adapter-owned leases whose status was read from
+Pool. Known/legacy terminals always require operator reconciliation.
+Every send gate consumes one watcher-health snapshot validated from
+the heartbeat record against the live process and an in-memory UUID
+identity; PID equality alone is not accepted.

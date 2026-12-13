@@ -281,3 +281,9 @@ command lines. No auth.json/CODEX_HOME/email/account ID exposure; no
   shared held-delivery state machine (no resend, no-progress bound),
   supervisor-owned persisted restart ledger with independent
   identity validation.
+- Final P1 gate: only adapter-owned leases with authoritative Pool
+  profile status may deliver or rotate automatically. Known/legacy
+  registrations remain operator-reconciliation metadata. The single
+  pre-delivery watcher snapshot requires a live process, fresh
+  heartbeat, exact workspace, exact recipient and independently
+  observed process identity; PID-only equality is insufficient.

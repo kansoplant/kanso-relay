@@ -91,6 +91,7 @@ function fakeLauncher(overrides = {}) {
       return { handle: `term-${counter}` };
     },
     listHandles: async () => ['term-1', 'term-2', 'term-3', 'term-4'],
+    terminalStatus: async () => 'ready',
     ...overrides,
   };
 }
@@ -105,6 +106,7 @@ function makeSupervisor(overrides = {}) {
     pool: fakePool(),
     launcher: fakeLauncher(),
     autoLaunchEnabled: true,
+    getWatcherHealthSnapshot: () => ({ alive: true, code: 'alive' }),
     log: (entry) => logs.push(entry),
     timers: { setTimeout: () => ({ unref() {} }), clearTimeout: () => {} },
     ...overrides,
@@ -116,7 +118,7 @@ function makeSupervisor(overrides = {}) {
   return { supervisor, logs, statePath, sessionState };
 }
 
-test('B: registered healthy terminal fast path never calls Pool, even if Pool is down', async () => {
+test('B: registered legacy terminal fails closed; registration never synthesizes health', async () => {
   const pool = fakePool({
     health: async () => {
       throw Object.assign(new Error('down'), { code: 'pool_unreachable' });
@@ -137,7 +139,11 @@ test('B: registered healthy terminal fast path never calls Pool, even if Pool is
     knownTerminals: { 'term-live': 'tk3' },
   });
   const result = await supervisor.ensureWakeTarget({ text: TEXT });
-  assert.deepEqual(result, { ok: true, via: 'existing', handle: 'term-live' });
+  assert.deepEqual(result, {
+    ok: false,
+    code: 'terminal_health_unknown',
+    action: 'operator_reconciliation',
+  });
   assert.equal(pool.calls.length, 0);
 });
 
@@ -182,7 +188,7 @@ test('C: launch path acquire tk3 -> create codex-tk 3 -> activate -> wake -> ren
   assert.equal(result.profile, 'tk3');
   assert.deepEqual(
     pool.calls.map((c) => c[0]),
-    ['health', 'acquire', 'activate'],
+    ['health', 'acquire', 'activate', 'refresh', 'profile'],
   );
   const acquireArgs = pool.calls[1][1];
   assert.equal(acquireArgs.purpose, 'relay-wake');
@@ -198,9 +204,9 @@ test('C: launch path acquire tk3 -> create codex-tk 3 -> activate -> wake -> ren
   assert.equal(shutdown.released, true);
   assert.deepEqual(
     pool.calls.map((c) => c[0]),
-    ['health', 'acquire', 'activate', 'refresh', 'profile', 'renew', 'release'],
+    ['health', 'acquire', 'activate', 'refresh', 'profile', 'refresh', 'profile', 'renew', 'release'],
   );
-  assert.equal(pool.calls[6][1].outcome, 'adapter_shutdown');
+  assert.equal(pool.calls[8][1].outcome, 'adapter_shutdown');
 
   // State file carries no secrets.
   const raw = readFileSync(statePath, 'utf8');
@@ -441,16 +447,18 @@ test('watcher integration: failed launch is not recorded as wake', async () => {
 });
 
 test('G: supervision refresh+inspect finds auth_required, fails auth_failed, replacement guarded', async () => {
+  let profileStatus = 'available';
   const pool = fakePool({
     profile: async (profile) => {
       pool.calls.push(['profile', profile]);
-      return { profile, status: 'auth_required' };
+      return { profile, status: profileStatus };
     },
   });
   const launcher = fakeLauncher({ listHandles: async () => ['term-1'] });
   const { supervisor } = makeSupervisor({ pool, launcher });
   const launched = await supervisor.ensureWakeTarget({ text: TEXT });
   assert.equal(launched.ok, true);
+  profileStatus = 'auth_required';
   const result = await supervisor.renewOnce();
   assert.deepEqual(result, { ok: false, code: 'auth_required' });
   const failCall = pool.calls.find((c) => c[0] === 'fail');
@@ -489,7 +497,7 @@ test('readiness gate: blocked terminal is waited on, wake sent only after tui-id
   });
   const result = await supervisor.ensureWakeTarget({ text: TEXT });
   assert.equal(result.ok, true);
-  assert.deepEqual(order, ['status:blocked', 'status:blocked', 'status:ready', 'send']);
+  assert.deepEqual(order, ['status:blocked', 'status:blocked', 'status:ready', 'status:ready', 'send']);
 });
 
 test('readiness gate: action-required timeout sends nothing, next tick sends once when ready', async () => {
@@ -664,7 +672,7 @@ test('registration grace: handle absent from first ps calls then ready -> 1 acqu
   assert.equal(pool.calls.filter((c) => c[0] === 'fail').length, 0);
   assert.equal(creates, 1);
   assert.equal(sends, 1);
-  assert.equal(psCalls, 4);
+  assert.equal(psCalls, 5);
   assert.equal(sessionState.rotationsInWindow(900_000, nowMs).length, 1);
 });
 

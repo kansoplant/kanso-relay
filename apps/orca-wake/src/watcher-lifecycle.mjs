@@ -55,6 +55,7 @@ export function evaluateWatcherLiveness({
   expectedWorkspacePath = null,
   expectedRecipientHandle = null,
   observedProcessIdentity = null,
+  requireExactIdentity = false,
 } = {}) {
   const parsed = parseWatcherRecord(record);
   if (!parsed) {
@@ -62,13 +63,19 @@ export function evaluateWatcherLiveness({
   }
   // Identity validation: a record for another workspace/recipient,
   // or a PID reused by a different process, is not this watcher.
+  const workspaceExact = expectedWorkspacePath != null &&
+    parsed.workspacePath === expectedWorkspacePath;
+  const recipientExact = expectedRecipientHandle != null &&
+    parsed.recipientHandle === expectedRecipientHandle;
+  const processIdentityExact = observedProcessIdentity != null &&
+    parsed.processIdentity === observedProcessIdentity;
   if (
-    (expectedWorkspacePath != null &&
-      parsed.workspacePath !== expectedWorkspacePath) ||
-    (expectedRecipientHandle != null &&
-      parsed.recipientHandle !== expectedRecipientHandle) ||
-    (observedProcessIdentity != null &&
-      parsed.processIdentity !== observedProcessIdentity)
+    (requireExactIdentity && (!workspaceExact || !recipientExact || !processIdentityExact)) ||
+    (!requireExactIdentity && (
+      (expectedWorkspacePath != null && !workspaceExact) ||
+      (expectedRecipientHandle != null && !recipientExact) ||
+      (observedProcessIdentity != null && !processIdentityExact)
+    ))
   ) {
     return {
       alive: false,
@@ -90,6 +97,50 @@ export function evaluateWatcherLiveness({
     };
   }
   return { alive: true, code: 'alive', cleanupStalePid: false };
+}
+
+/**
+ * Build the sole watcher-health snapshot accepted by the delivery gate.
+ * The observed identity must come from the supervising process, never
+ * be reconstructed from the PID record being validated.
+ */
+export function createWatcherHealthSnapshot({
+  record,
+  processAlive = false,
+  observedProcessIdentity = null,
+  expectedWorkspacePath,
+  expectedRecipientHandle,
+  now = Date.now(),
+  heartbeatStaleMs = DEFAULT_HEARTBEAT_STALE_MS,
+} = {}) {
+  const parsed = parseWatcherRecord(record);
+  const liveness = evaluateWatcherLiveness({
+    record,
+    processAlive,
+    observedProcessIdentity,
+    expectedWorkspacePath,
+    expectedRecipientHandle,
+    now,
+    heartbeatStaleMs,
+    requireExactIdentity: true,
+  });
+  return {
+    ...liveness,
+    liveProcess: processAlive === true,
+    freshHeartbeat: Boolean(
+      parsed?.heartbeatAt != null && now - parsed.heartbeatAt <= heartbeatStaleMs,
+    ),
+    workspaceExact: Boolean(
+      expectedWorkspacePath != null && parsed?.workspacePath === expectedWorkspacePath,
+    ),
+    recipientExact: Boolean(
+      expectedRecipientHandle != null && parsed?.recipientHandle === expectedRecipientHandle,
+    ),
+    processIdentityExact: Boolean(
+      observedProcessIdentity != null &&
+      parsed?.processIdentity === observedProcessIdentity,
+    ),
+  };
 }
 
 /** Bounded exponential restart delay: 5s, 10s, 20s, ... capped 120s. */

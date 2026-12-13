@@ -15,12 +15,13 @@ export const ROTATABLE_CODES = new Set([
 
 /**
  * @param {object} input
- * @param {boolean} [input.watcherAlive] watcher process alive (not stale PID)
+ * @param {object} [input.watcherHealth] one validated watcher-health snapshot
  * @param {object} [input.terminal]
  * @param {string} [input.terminal.handle]
  * @param {boolean} [input.terminal.workspaceExact] exact canonical workspace match
  * @param {boolean} [input.terminal.profileKnown] profile authoritatively mapped
  * @param {boolean} [input.terminal.adapterManaged] adapter-owned leased terminal
+ * @param {string} [input.terminal.profileStatusSource] pool|operator_registration|unknown
  * @param {string} [input.terminal.status] ready|started|blocked|quota_exhausted|unknown|absent|exited
  * @param {string} [input.terminal.quotaStatus] available|quota_exhausted|auth_required
  * @param {number|null} [input.terminal.lastWakeAt] epoch ms of last wake delivery
@@ -30,14 +31,18 @@ export const ROTATABLE_CODES = new Set([
  * @returns {{ healthy: boolean, code: string, action: 'deliver'|'rotate'|'operator_reconciliation'|'fail_closed' }}
  */
 export function evaluatePreDeliveryHealth({
-  watcherAlive = true,
+  watcherHealth = null,
   terminal = {},
   now = Date.now(),
   noProgressMs = 300_000,
 } = {}) {
   const decide = (code) => {
     if (code === 'healthy') return { healthy: true, code, action: 'deliver' };
-    if (ROTATABLE_CODES.has(code) && terminal.adapterManaged === true) {
+    if (
+      ROTATABLE_CODES.has(code) &&
+      terminal.adapterManaged === true &&
+      terminal.profileStatusSource === 'pool'
+    ) {
       return { healthy: false, code, action: 'rotate' };
     }
     if (
@@ -55,12 +60,23 @@ export function evaluatePreDeliveryHealth({
     return { healthy: false, code, action: 'fail_closed' };
   };
 
-  if (watcherAlive !== true) return decide('watcher_stale');
+  if (watcherHealth?.alive !== true) {
+    return decide(watcherHealth?.code ?? 'watcher_stale');
+  }
   if (!terminal.handle || terminal.workspaceExact !== true) {
     return decide('terminal_identity_unknown');
   }
   if (terminal.profileKnown !== true) {
     return decide('terminal_profile_unknown');
+  }
+  // A configured legacy handle/profile is routing information only.
+  // It is not an authoritative health source and can never make a
+  // pre-existing terminal eligible for automatic delivery/rotation.
+  if (
+    terminal.adapterManaged !== true ||
+    terminal.profileStatusSource !== 'pool'
+  ) {
+    return decide('terminal_health_unknown');
   }
   if (
     terminal.quotaStatus === 'quota_exhausted' ||
@@ -100,20 +116,30 @@ export function evaluatePreDeliveryHealth({
  * Single HealthSnapshot provider: the only place terminal/profile/
  * watcher observations are assembled into a gate snapshot, so no
  * caller can invent a healthy default for unknown health.
- * deps: getWatcherAlive(), readStatus(handle), inspectQuota(handle)
+ * deps: getWatcherHealthSnapshot(), readStatus(handle), inspectQuota(handle)
  *   -> 'available'|'quota_exhausted'|'auth_required'|'unknown'|null
  */
-export function createHealthSnapshotProvider({ getWatcherAlive, readStatus, inspectQuota, now = () => Date.now(), noProgressMs = 300_000 } = {}) {
+export function createHealthSnapshotProvider({ getWatcherHealthSnapshot, readStatus, inspectQuota, now = () => Date.now(), noProgressMs = 300_000 } = {}) {
   return {
-    async snapshot({ handle, workspaceExact, profileKnown, adapterManaged, lastWakeAt = null, lastProgressAt = null }) {
+    async snapshot({ handle, workspaceExact, profileKnown, adapterManaged, profile = null, lastWakeAt = null, lastProgressAt = null }) {
+      let watcherHealth = null;
+      try { watcherHealth = await getWatcherHealthSnapshot?.(); } catch { watcherHealth = null; }
       let status = 'unknown';
       try { status = (await readStatus?.(handle)) ?? 'unknown'; } catch { status = 'unknown'; }
       let quotaStatus = 'unknown';
-      try { quotaStatus = (await inspectQuota?.(handle)) ?? 'unknown'; } catch { quotaStatus = 'unknown'; }
+      let profileStatusSource = 'unknown';
+      try {
+        const inspected = await inspectQuota?.(handle, { adapterManaged, profile });
+        if (typeof inspected === 'string') quotaStatus = inspected;
+        else if (inspected && typeof inspected === 'object') {
+          quotaStatus = inspected.status ?? 'unknown';
+          profileStatusSource = inspected.source ?? 'unknown';
+        }
+      } catch { quotaStatus = 'unknown'; }
       return {
-        watcherAlive: getWatcherAlive?.() === true,
+        watcherHealth,
         now: now(), noProgressMs,
-        terminal: { handle, workspaceExact: workspaceExact === true, profileKnown: profileKnown === true, adapterManaged: adapterManaged === true, status, quotaStatus, lastWakeAt, lastProgressAt },
+        terminal: { handle, workspaceExact: workspaceExact === true, profileKnown: profileKnown === true, adapterManaged: adapterManaged === true, profileStatusSource, status, quotaStatus, lastWakeAt, lastProgressAt },
       };
     },
     async evaluate(args) { return evaluatePreDeliveryHealth(await this.snapshot(args)); },

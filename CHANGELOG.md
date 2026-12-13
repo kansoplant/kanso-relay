@@ -8,6 +8,14 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Fixed (Watcher health gate and lifecycle — 2026-12-13)
 
+- PR #5 final P1 hardening: auto-delivery/rotation now requires an
+  adapter-owned lease and authoritative Pool profile status; known
+  legacy terminals always fail closed for operator reconciliation.
+  The pre-delivery gate consumes one watcher-health snapshot covering
+  live process, fresh heartbeat, exact workspace/recipient and an
+  independently held process identity (no PID-only tautology), with
+  unit and local HTTP Pool/watcher integration coverage.
+
 - Pre-delivery pool/terminal health gate before waking an existing
   terminal or opening a new one; quota-exhausted/action-required/
   no-progress adapter-managed terminals rotate within a bound

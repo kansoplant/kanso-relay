@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 
 import { evaluatePreDeliveryHealth } from '../src/health-gate.mjs';
 import {
+  createWatcherHealthSnapshot,
   evaluateWatcherLiveness,
   evaluateRestartPolicy,
   restartDelayMs,
@@ -14,6 +16,9 @@ import { evaluateFallback } from '../src/fallback.mjs';
 import { createSessionSupervisor } from '../src/session-supervisor.mjs';
 import { createSessionState } from '../src/session-state.mjs';
 import { OrcaUnavailableError } from '../src/orca-inbox.mjs';
+import { createPoolClient } from '../src/pool-client.mjs';
+import { createWakeRegistry } from '../src/state.mjs';
+import { runTick } from '../src/watcher.mjs';
 
 const NOW = 1_700_000_000_000;
 const healthyTerminal = {
@@ -21,19 +26,21 @@ const healthyTerminal = {
   workspaceExact: true,
   profileKnown: true,
   adapterManaged: true,
+  profileStatusSource: 'pool',
   status: 'ready',
   quotaStatus: 'available',
 };
 
 test('healthy terminal passes pre-delivery gate', () => {
   assert.deepEqual(
-    evaluatePreDeliveryHealth({ terminal: healthyTerminal, now: NOW }),
+    evaluatePreDeliveryHealth({ watcherHealth: { alive: true, code: 'alive' }, terminal: healthyTerminal, now: NOW }),
     { healthy: true, code: 'healthy', action: 'deliver' },
   );
 });
 
 test('quota-exhausted adapter terminal rotates, never absorbs wake', () => {
   const gate = evaluatePreDeliveryHealth({
+    watcherHealth: { alive: true, code: 'alive' },
     terminal: { ...healthyTerminal, quotaStatus: 'quota_exhausted' },
     now: NOW,
   });
@@ -43,6 +50,7 @@ test('quota-exhausted adapter terminal rotates, never absorbs wake', () => {
 
 test('unknown-profile legacy terminal fails closed for reconciliation', () => {
   const gate = evaluatePreDeliveryHealth({
+    watcherHealth: { alive: true, code: 'alive' },
     terminal: { ...healthyTerminal, profileKnown: false, adapterManaged: false },
     now: NOW,
   });
@@ -65,11 +73,11 @@ test('stale watcher PID and stale heartbeat are detected and cleaned', () => {
   });
   assert.equal(staleHeartbeat.code, 'watcher_stale_heartbeat');
   const gate = evaluatePreDeliveryHealth({
-    watcherAlive: false,
+    watcherHealth: { alive: false, code: 'watcher_stale_heartbeat' },
     terminal: healthyTerminal,
     now: NOW,
   });
-  assert.equal(gate.code, 'watcher_stale');
+  assert.equal(gate.code, 'watcher_stale_heartbeat');
 });
 
 test('fallback: stale watcher + empty queue never wakes a model', () => {
@@ -117,6 +125,50 @@ test('watcher identity validation: workspace/recipient/PID-reuse mismatch', () =
   }
 });
 
+test('delivery snapshot requires independent process identity and exact routing', () => {
+  const record = {
+    pid: 4242, startedAt: NOW, heartbeatAt: NOW,
+    workspacePath: '/ws/a', recipientHandle: 'agent-a',
+    processIdentity: 'independent-token',
+  };
+  const healthy = createWatcherHealthSnapshot({
+    record, processAlive: true, now: NOW,
+    expectedWorkspacePath: '/ws/a',
+    expectedRecipientHandle: 'agent-a',
+    observedProcessIdentity: 'independent-token',
+  });
+  assert.equal(healthy.alive, true);
+  assert.deepEqual(
+    {
+      liveProcess: healthy.liveProcess,
+      freshHeartbeat: healthy.freshHeartbeat,
+      workspaceExact: healthy.workspaceExact,
+      recipientExact: healthy.recipientExact,
+      processIdentityExact: healthy.processIdentityExact,
+    },
+    {
+      liveProcess: true,
+      freshHeartbeat: true,
+      workspaceExact: true,
+      recipientExact: true,
+      processIdentityExact: true,
+    },
+  );
+  for (const override of [
+    { observedProcessIdentity: null },
+    { expectedWorkspacePath: '/ws/other', observedProcessIdentity: 'independent-token' },
+    { expectedRecipientHandle: 'agent-b', observedProcessIdentity: 'independent-token' },
+  ]) {
+    const snapshot = createWatcherHealthSnapshot({
+      record, processAlive: true, now: NOW,
+      expectedWorkspacePath: '/ws/a', expectedRecipientHandle: 'agent-a',
+      ...override,
+    });
+    assert.equal(snapshot.alive, false);
+    assert.equal(snapshot.code, 'watcher_identity_mismatch');
+  }
+});
+
 test('restart policy is bounded with backoff', () => {
   assert.equal(restartDelayMs(0), 5_000);
   assert.equal(restartDelayMs(99), 120_000);
@@ -131,6 +183,7 @@ test('restart policy is bounded with backoff', () => {
 
 test('no-progress wake is unhealthy', () => {
   const gate = evaluatePreDeliveryHealth({
+    watcherHealth: { alive: true, code: 'alive' },
     terminal: { ...healthyTerminal, lastWakeAt: NOW - 600_000 },
     now: NOW,
     noProgressMs: 300_000,
@@ -139,7 +192,7 @@ test('no-progress wake is unhealthy', () => {
   assert.equal(gate.action, 'rotate');
 });
 
-function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = {}, getWatcherAlive, recipientHandle = 'codex-coordinator-ks-relay', sendResult, terminalStatus = 'ready', nowFn } = {}) {
+function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = {}, getWatcherHealthSnapshot, recipientHandle = 'codex-coordinator-ks-relay', sendResult, terminalStatus = 'ready', nowFn } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'orca-wake-health-'));
   const sessionState = createSessionState({
     statePath: join(dir, 'session.json'),
@@ -147,7 +200,7 @@ function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = 
   });
   const sent = [];
   let target = null;
-  let profileStatus = 'available';
+  const profileStatuses = new Map();
   let leaseCounter = 0;
   let terminalCounter = 0;
   const inbox = {
@@ -184,7 +237,10 @@ function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = 
     release: async () => ({ ok: true }),
     fail: async () => ({ ok: true }),
     refresh: async () => ({ ok: true }),
-    profile: async (profile) => ({ profile, status: profileStatus }),
+    profile: async (profile) => ({
+      profile,
+      status: profileStatuses.get(profile) ?? 'available',
+    }),
   };
   const launcher = {
     launch: async () => {
@@ -204,7 +260,7 @@ function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = 
     knownTerminals,
     recipientHandle,
     workspacePath: '/ws/kanso-relay',
-    ...(getWatcherAlive ? { getWatcherAlive } : {}),
+    getWatcherHealthSnapshot: getWatcherHealthSnapshot ?? (() => ({ alive: true, code: 'alive' })),
     maxRotations,
     now: nowFn ?? (() => NOW),
     timers: { setTimeout: () => ({ unref() {} }), clearTimeout: () => {} },
@@ -217,7 +273,7 @@ function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = 
     sent,
     sessionState,
     setProfileStatus: (status) => {
-      profileStatus = status;
+      profileStatuses.set(`tk${leaseCounter + 2}`, status);
     },
     setTarget: (handle) => {
       target = handle;
@@ -320,20 +376,22 @@ test('health gate applies to legacy terminal with auto-launch off', async () => 
   });
   known.setTarget('term-legacy');
   const r2 = await known.supervisor.ensureWakeTarget({ text: TEXT });
-  assert.equal(r2.ok, true);
-  assert.equal(r2.handle, 'term-legacy');
+  assert.equal(r2.ok, false);
+  assert.equal(r2.code, 'terminal_health_unknown');
+  assert.equal(r2.action, 'operator_reconciliation');
+  assert.equal(known.sent.length, 0);
 });
 
 test('stale watcher: supervisor gate fails closed, no wake absorbed', async () => {
   const h = harness({
     autoLaunchEnabled: false,
     knownTerminals: { 'term-legacy': 'tk3' },
-    getWatcherAlive: () => false,
+    getWatcherHealthSnapshot: () => ({ alive: false, code: 'watcher_stale_heartbeat' }),
   });
   h.setTarget('term-legacy');
   const result = await h.supervisor.ensureWakeTarget({ text: TEXT });
   assert.equal(result.ok, false);
-  assert.equal(result.code, 'watcher_stale');
+  assert.equal(result.code, 'watcher_stale_heartbeat');
   assert.equal(h.sent.length, 0);
 });
 
@@ -359,6 +417,7 @@ test('omitted entry recipient fails closed', async () => {
 
 test('unknown Pool profile health is not healthy', async () => {
   const gate = evaluatePreDeliveryHealth({
+    watcherHealth: { alive: true, code: 'alive' },
     terminal: { ...healthyTerminal, quotaStatus: 'unknown' }, now: NOW,
   });
   assert.equal(gate.healthy, false);
@@ -373,29 +432,19 @@ test('unknown Pool profile health is not healthy', async () => {
   assert.equal(h.sent.length, 1);
 });
 
-test('held delivery on existing target: no resend, no-progress tracked', async () => {
-  let clock = NOW;
-  let status = 'ready';
+test('registered legacy target never reaches held delivery path', async () => {
   const h = harness({
     autoLaunchEnabled: false,
     knownTerminals: { 'term-legacy': 'tk3' },
     sendResult: { ok: false, held: true, code: 'recipient_delivery_held' },
-    terminalStatus: () => status,
-    nowFn: () => clock,
+    terminalStatus: 'ready',
+    nowFn: () => NOW,
   });
   h.setTarget('term-legacy');
   const first = await h.supervisor.ensureWakeTarget({ text: TEXT, entryId: 'entry-1' });
-  assert.equal(first.code, 'recipient_delivery_held');
-  assert.equal(h.sent.length, 1);
-  status = 'blocked';
-  const second = await h.supervisor.ensureWakeTarget({ text: TEXT, entryId: 'entry-1' });
-  assert.equal(second.code, 'recipient_delivery_held');
-  assert.equal(h.sent.length, 1); // held mail never resent
-  clock = NOW + 600_000; // beyond no-progress bound
-  const third = await h.supervisor.ensureWakeTarget({ text: TEXT, entryId: 'entry-1' });
-  assert.equal(third.code, 'terminal_no_progress');
-  assert.equal(third.action, 'operator_reconciliation');
-  assert.equal(h.sent.length, 1);
+  assert.equal(first.code, 'terminal_health_unknown');
+  assert.equal(first.action, 'operator_reconciliation');
+  assert.equal(h.sent.length, 0);
 });
 
 test('restart ledger: identity independently validated, bound enforced from ledger', async () => {
@@ -425,4 +474,80 @@ test('restart ledger: identity independently validated, bound enforced from ledg
   assert.equal(limited.restart, false);
   assert.equal(limited.code, 'restart_limit_reached');
   assert.equal(h.sessionState.restartsInWindow(900_000, NOW).length, 5);
+});
+
+test('local Pool + watcher tick gates delivery on one validated health snapshot', async (t) => {
+  const requests = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk) => { raw += chunk; });
+    req.on('end', () => {
+      requests.push(`${req.method} ${req.url}`);
+      const send = (payload) => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(payload));
+      };
+      if (req.url === '/api/v1/health') return send({ ok: true, schemaVersion: 2 });
+      if (req.url === '/api/v1/leases/acquire') return send({
+        leaseId: 'lease-local', leaseToken: 'simulated-token',
+        profile: 'tk3', launcherProfile: 3, renewAfterSeconds: 60,
+      });
+      if (req.url === '/api/v1/leases/lease-local/activate') return send({ ok: true });
+      if (req.url === '/api/v1/refresh') return send({ ok: true });
+      if (req.url === '/api/v1/profiles/tk3') return send({ profile: 'tk3', status: 'available' });
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { code: 'NOT_FOUND' } }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+
+  const dir = mkdtempSync(join(tmpdir(), 'orca-wake-local-pool-'));
+  const pool = createPoolClient({
+    baseUrl: `http://127.0.0.1:${server.address().port}`,
+    token: 'simulated-pool-token',
+  });
+  const sent = [];
+  let snapshotCalls = 0;
+  const supervisor = createSessionSupervisor({
+    inbox: {
+      resolveTarget: async () => { throw new OrcaUnavailableError('none', { code: 'no_terminal' }); },
+      sendWake: async ({ handle, text }) => { sent.push({ handle, text }); return { ok: true }; },
+    },
+    pool,
+    launcher: {
+      launch: async () => ({ handle: 'term-local' }),
+      listHandles: async () => ['term-local'],
+      terminalStatus: async () => 'ready',
+    },
+    sessionState: createSessionState({ statePath: join(dir, 'session.json') }),
+    autoLaunchEnabled: true,
+    recipientHandle: 'agent-local',
+    workspacePath: '/simulated/workspace',
+    getWatcherHealthSnapshot: () => {
+      snapshotCalls += 1;
+      return { alive: true, code: 'alive' };
+    },
+    timers: { setTimeout: () => ({ unref() {} }), clearTimeout: () => {} },
+  });
+  const registry = createWakeRegistry({ statePath: join(dir, 'wake.json') });
+  const result = await runTick({
+    probe: async () => ({ entries: [{
+      entryId: 'entry-local', messageId: 'message-local',
+      recipientHandle: 'agent-local',
+    }] }),
+    inbox: {}, registry,
+    ensureTarget: (args) => supervisor.ensureWakeTarget(args),
+  });
+
+  assert.deepEqual(result.woken, ['entry-local']);
+  assert.equal(snapshotCalls, 1);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(requests, [
+    'GET /api/v1/health',
+    'POST /api/v1/leases/acquire',
+    'POST /api/v1/leases/lease-local/activate',
+    'POST /api/v1/refresh',
+    'GET /api/v1/profiles/tk3',
+  ]);
 });
