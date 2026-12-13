@@ -94,8 +94,14 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    A held
    orchestration receipt (`recipient_delivery_held`) is not delivery:
    no wake cooldown is recorded and later ticks re-check readiness
-   without sending duplicate mail. With a live terminal the fast path is used and Pool is
-   never called, so Pool downtime cannot break wake delivery.
+   without sending duplicate mail. The fast path is used only for an
+   adapter-owned terminal that passes the health gate. A uniquely
+   resolved unmanaged terminal is never woken, trusted, closed, or
+   considered healthy: with auto-launch enabled it is bypassed for a
+   freshly leased, adapter-owned launch; with auto-launch disabled it
+   fails closed. Zero or ambiguous targets always fail closed and
+   never launch. Pool is never called for the owned fast path, so Pool
+   downtime cannot break that delivery path.
    Auto-launch defaults off; rotation is bounded (default 3 per
    15 minutes); the lease token is memory-only and a restart with an
    orphan session enters reconcile-required instead of opening a
@@ -369,7 +375,9 @@ observation never writes it; recording is explicit after a real restart.
 
 Final P1 hardening: automatic rotation and delivery health are
 available only for adapter-owned leases whose status was read from
-Pool. Known/legacy terminals always require operator reconciliation.
+Pool. Known/legacy terminals are never delivery targets; auto-launch
+bypasses a uniquely resolved unmanaged terminal with a new owned
+terminal, while auto-launch-off requires operator reconciliation.
 Every send gate consumes one watcher-health snapshot validated from
 the heartbeat record against the live process and OS-observed process
 start identity; PID equality alone is not accepted.

@@ -118,33 +118,64 @@ function makeSupervisor(overrides = {}) {
   return { supervisor, logs, statePath, sessionState };
 }
 
-test('B: registered legacy terminal fails closed; registration never synthesizes health', async () => {
-  const pool = fakePool({
-    health: async () => {
-      throw Object.assign(new Error('down'), { code: 'pool_unreachable' });
-    },
-    acquire: async () => {
-      throw new Error('must not be called');
-    },
-  });
+test('B: unmanaged terminal is bypassed for a Pool-owned launch and is never woken', async () => {
+  const pool = fakePool();
+  const sent = [];
+  let legacyStatusReads = 0;
   const inbox = {
     resolveTarget: async () => ({ handle: 'term-live' }),
     wakeOnce: async () => ({ ok: true, handle: 'term-live' }),
+    sendWake: async (args) => {
+      sent.push(args);
+      return { ok: true };
+    },
+  };
+  const { supervisor, logs } = makeSupervisor({
+    inbox,
+    pool,
+    launcher: fakeLauncher({
+      terminalStatus: async (handle) => {
+        if (handle === 'term-live') legacyStatusReads += 1;
+        return 'ready';
+      },
+    }),
+  });
+  const result = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.equal(result.ok, true);
+  assert.equal(result.via, 'launched');
+  assert.equal(result.handle, 'term-1');
+  assert.deepEqual(sent, [{ handle: 'term-1', text: TEXT }]);
+  assert.equal(legacyStatusReads, 0);
+  assert.equal(pool.calls.filter((call) => call[0] === 'acquire').length, 1);
+  assert.ok(logs.some((entry) => entry.code === 'unmanaged_terminal_bypassed'));
+});
+
+test('B: AUTO_LAUNCH off leaves an unmanaged terminal fail-closed and untouched', async () => {
+  const pool = fakePool({
+    health: async () => {
+      throw new Error('Pool must not be called');
+    },
+  });
+  const launcher = fakeLauncher({ terminalStatus: async () => 'ready' });
+  const inbox = {
+    resolveTarget: async () => ({ handle: 'term-live' }),
+    wakeOnce: async () => ({ ok: true }),
     sendWake: async () => ({ ok: true }),
   };
   const { supervisor } = makeSupervisor({
     inbox,
     pool,
-    launcher: fakeLauncher({ terminalStatus: async () => 'ready' }),
-    knownTerminals: { 'term-live': 'tk3' },
+    launcher,
+    autoLaunchEnabled: false,
   });
   const result = await supervisor.ensureWakeTarget({ text: TEXT });
   assert.deepEqual(result, {
     ok: false,
-    code: 'terminal_health_unknown',
+    code: 'terminal_profile_unknown',
     action: 'operator_reconciliation',
   });
   assert.equal(pool.calls.length, 0);
+  assert.equal(launcher.calls.length, 0);
 });
 
 test('A: AUTO_LAUNCH off + no terminal keeps legacy wake-unavailable, Pool untouched', async () => {

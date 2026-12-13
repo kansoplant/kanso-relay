@@ -8,6 +8,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Fixed (Watcher health gate and lifecycle — 2026-12-13)
 
+- Prevented an unmanaged existing Orca terminal from blocking pending
+  Relay delivery when Pool auto-launch is enabled: it is never woken,
+  trusted, closed, or treated as healthy; the adapter instead acquires
+  and binds a fresh Pool-owned terminal. Auto-launch off and ambiguous
+  target resolution remain fail-closed, and launch/reconcile bounds
+  continue to prevent duplicate delivery.
+
 - PR #5 final P1 hardening: auto-delivery/rotation now requires an
   adapter-owned lease and authoritative Pool profile status; known
   legacy terminals always fail closed for operator reconciliation.

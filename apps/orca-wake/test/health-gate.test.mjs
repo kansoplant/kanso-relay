@@ -320,14 +320,14 @@ test('rotation bound stops further launches', async () => {
   assert.equal(result.code, 'rotation_limit_reached');
 });
 
-test('unknown legacy terminal is not woken and does not launch', async () => {
+test('unknown legacy terminal is not woken and is bypassed for one owned launch', async () => {
   const h = harness();
   h.setTarget('term-legacy');
   const result = await h.supervisor.ensureWakeTarget({ text: TEXT });
-  assert.equal(result.ok, false);
-  assert.equal(result.code, 'terminal_profile_unknown');
-  assert.equal(result.action, 'operator_reconciliation');
-  assert.equal(h.sent.length, 0);
+  assert.equal(result.ok, true);
+  assert.equal(result.via, 'launched');
+  assert.equal(result.handle, 'term-1');
+  assert.deepEqual(h.sent, [{ handle: 'term-1', text: TEXT }]);
 });
 
 test('metadata forwards through public API: recipient mismatch fails closed', async () => {

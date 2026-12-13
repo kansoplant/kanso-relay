@@ -167,9 +167,14 @@ validation, argv-only spawn), `src/session-supervisor.mjs`
 `watcher.runTick` accepts an optional `ensureTarget`; without it the
 legacy fast path is unchanged.
 
-Behaviour: exactly one valid terminal -> fast-path wake, Pool never
-called. No terminal + `AUTO_LAUNCH_ENABLED=false` -> wake-unavailable,
-unchanged. No terminal + enabled -> Pool health -> acquire
+Behaviour: exactly one adapter-owned, health-validated terminal ->
+fast-path wake, Pool never called. A uniquely resolved pre-existing
+(unmanaged) terminal is never woken, trusted, closed, or used as
+health evidence: with `AUTO_LAUNCH_ENABLED=true` it is bypassed and
+the normal Pool-owned launch path is used; with auto-launch off it
+fails closed for operator reconciliation. Zero or ambiguous targets
+fail closed and never launch. No terminal + `AUTO_LAUNCH_ENABLED=false`
+-> wake-unavailable, unchanged. No terminal + enabled -> Pool health -> acquire
 (consumerId stable, UUID requestId, purpose `relay-wake`,
 excludeProfiles, TTL bounded 30..600, default 120) -> validate profile
 `^tk[1-9][0-9]*$` and matching positive-integer launcherProfile ->
@@ -259,9 +264,11 @@ command lines. No auth.json/CODEX_HOME/email/account ID exposure; no
   terminal or opening a new one (watcher alive, identity/profile
   known, not quota-exhausted/action-required, progress healthy).
 - Bounded rotation (default 3/15 min) for adapter-managed leased
-  terminals only; never kill the old terminal; unknown legacy
-  terminals fail closed for operator reconciliation; redelivery
-  carries the same message ID / idempotency key, IDs only.
+  terminals only; never kill the old terminal. An unmanaged uniquely
+  resolved terminal is bypassed for a new owned launch only when
+  auto-launch is enabled; otherwise it fails closed for operator
+  reconciliation. Ambiguity never launches. Redelivery carries the
+  same message ID / idempotency key, IDs only.
 - Watcher PID/heartbeat lifecycle with stale-PID cleanup; fallback
   detects stale watcher, not only stale pending entries; pure bounded
   restart recommendation for the supervising service/Scheduled Task.

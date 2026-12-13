@@ -1,8 +1,10 @@
 // Session supervisor (ADR-0021): account-aware wake targeting.
 //
 // ensureWakeTarget(text):
-//   1. Exactly one valid terminal -> existing fast path wake. Pool is
-//      never called; Pool/Cockpit being down cannot break this path.
+//   1. Exactly one adapter-owned healthy terminal -> existing fast path
+//      wake. An unowned terminal is never trusted or woken. With
+//      auto-launch enabled it is bypassed in favour of a freshly leased,
+//      adapter-owned terminal; with auto-launch off it fails closed.
 //   2. No terminal + AUTO_LAUNCH off -> wake-unavailable, unchanged
 //      legacy behaviour (no cooldown recorded by the watcher).
 //   3. No terminal + AUTO_LAUNCH on -> Pool health -> acquire lease ->
@@ -718,6 +720,20 @@ export function createSessionSupervisor({
       }
     }
     if (target) {
+      // A terminal discovered before this adapter acquired a lease is
+      // unowned, even if an operator registered a profile mapping for it.
+      // Do not inspect it into health, wake it, close it, or otherwise
+      // treat it as a delivery target. When launching is enabled, its
+      // presence must not permanently block the pending Relay entry:
+      // acquire and bind a fresh Pool-owned terminal instead. Ambiguity
+      // never reaches this branch (resolveTarget fails closed above).
+      const adapterManaged = Boolean(active && active.handle === target.handle);
+      if (!adapterManaged && autoLaunchEnabled) {
+        diagnostic('unmanaged_terminal_bypassed', {
+          action: 'launch_owned_target',
+        });
+        return launchAndWake(text, lastWakeMeta);
+      }
       // Mandatory pre-delivery health gate: watcher alive, exact
       // workspace terminal identity/profile known, not
       // quota-exhausted/action-required, recent progress healthy.
@@ -725,7 +741,6 @@ export function createSessionSupervisor({
       // legacy/pre-existing ones with auto-launch off. Unknown
       // profile/status fails closed for operator reconciliation;
       // there is no legacy bypass.
-      const adapterManaged = Boolean(active && active.handle === target.handle);
       const knownProfile = adapterManaged
         ? active.profile
         : knownTerminals[target.handle] ?? null;
