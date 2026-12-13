@@ -62,7 +62,12 @@ export async function runTick({
       // fast path when configured; both return { ok } and neither
       // claims/ACKs. A non-ok result is never recorded as a wake.
       const wake = ensureTarget
-        ? await ensureTarget({ text: buildWakeText(entry) })
+        ? await ensureTarget({
+            text: buildWakeText(entry),
+            entryId: entry.entryId ?? null,
+            messageId: entry.messageId ?? null,
+            recipientHandle: entry.recipientHandle ?? null,
+          })
         : await inbox.wakeOnce({ text: buildWakeText(entry) });
       if (wake?.ok !== true) {
         unavailable = true;
@@ -94,6 +99,7 @@ export async function runPrecheck({
   probe,
   graceMs = 60_000,
   now = Date.now(),
+  watcherHealth = null,
 }) {
   let entries;
   try {
@@ -110,6 +116,7 @@ export async function runPrecheck({
     entries: Array.isArray(entries) ? entries : [],
     now,
     graceMs,
+    watcherHealth,
   });
   return {
     exitCode: result.shouldWake ? 0 : 3,

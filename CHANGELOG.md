@@ -6,6 +6,22 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (Watcher health gate and lifecycle — 2026-12-13)
+
+- Pre-delivery pool/terminal health gate before waking an existing
+  terminal or opening a new one; quota-exhausted/action-required/
+  no-progress adapter-managed terminals rotate within a bound
+  (default 3 per 15 minutes), never killing the old terminal, with
+  idempotent IDs-only redelivery. Unknown legacy terminals fail
+  closed for operator reconciliation. Exact recipient-handle to
+  canonical-workspace routing; no active-worktree guessing.
+- Watcher PID/heartbeat lifecycle: stale-PID cleanup, duplicate
+  watcher refusal, fallback stale-watcher detection, bounded
+  restart policy. `relay-agent.mjs` config discovery via explicit
+  path or Git common-dir, not branch-main search. Watcher
+  restart/deploy still requires separate Owner authorization with
+  the documented acceptance probe; not executed here.
+
 ### Changed (Roadmap standardisation — 2026-12-13)
 
 - `docs/roadmap.md` is now the single canonical roadmap, updated to

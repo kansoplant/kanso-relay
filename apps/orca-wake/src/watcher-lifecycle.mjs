@@ -1,0 +1,111 @@
+// Watcher lifecycle: PID validation, stale-PID cleanup decision,
+// heartbeat freshness, and bounded restart policy.
+//
+// Incident 2026-12-13: the watcher process died but its PID file
+// remained, so AUTO_LAUNCH_ENABLED=true had no effect and wakes were
+// silently absorbed nowhere. A PID file is never proof of life: the
+// process must exist AND its heartbeat must be fresh.
+
+export const DEFAULT_HEARTBEAT_STALE_MS = 120_000;
+export const DEFAULT_RESTART_MAX = 5;
+export const DEFAULT_RESTART_WINDOW_MS = 900_000;
+
+/** Parse a PID/heartbeat record; returns null on any malformed input. */
+export function parseWatcherRecord(raw) {
+  let parsed = raw;
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== 'object') return null;
+  const pid = Number(parsed.pid);
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  const heartbeatAt = Number(parsed.heartbeatAt);
+  return {
+    pid,
+    startedAt: Number.isFinite(Number(parsed.startedAt))
+      ? Number(parsed.startedAt)
+      : null,
+    heartbeatAt: Number.isFinite(heartbeatAt) ? heartbeatAt : null,
+    workspacePath:
+      typeof parsed.workspacePath === 'string' ? parsed.workspacePath : null,
+    recipientHandle:
+      typeof parsed.recipientHandle === 'string'
+        ? parsed.recipientHandle
+        : null,
+  };
+}
+
+/**
+ * Decide watcher liveness from its record.
+ * @returns {{ alive: boolean, code: 'alive'|'watcher_missing'|'watcher_stale_pid'|'watcher_stale_heartbeat', cleanupStalePid: boolean }}
+ */
+export function evaluateWatcherLiveness({
+  record = null,
+  processAlive = false,
+  now = Date.now(),
+  heartbeatStaleMs = DEFAULT_HEARTBEAT_STALE_MS,
+} = {}) {
+  const parsed = parseWatcherRecord(record);
+  if (!parsed) {
+    return { alive: false, code: 'watcher_missing', cleanupStalePid: false };
+  }
+  if (processAlive !== true) {
+    return { alive: false, code: 'watcher_stale_pid', cleanupStalePid: true };
+  }
+  if (
+    parsed.heartbeatAt == null ||
+    now - parsed.heartbeatAt > heartbeatStaleMs
+  ) {
+    return {
+      alive: false,
+      code: 'watcher_stale_heartbeat',
+      cleanupStalePid: true,
+    };
+  }
+  return { alive: true, code: 'alive', cleanupStalePid: false };
+}
+
+/** Bounded exponential restart delay: 5s, 10s, 20s, ... capped 120s. */
+export function restartDelayMs(attempt, { baseMs = 5_000, maxMs = 120_000 } = {}) {
+  const n = Math.max(0, Math.floor(Number(attempt) || 0));
+  return Math.min(maxMs, baseMs * 2 ** n);
+}
+
+/**
+ * Restart policy decision for the supervising service/Scheduled Task:
+ * restart a stale watcher with backoff, but stop after
+ * DEFAULT_RESTART_MAX restarts inside the window and surface for
+ * operator reconciliation instead of looping forever.
+ */
+export function evaluateRestartPolicy({
+  liveness,
+  restartTimestamps = [],
+  now = Date.now(),
+  maxRestarts = DEFAULT_RESTART_MAX,
+  windowMs = DEFAULT_RESTART_WINDOW_MS,
+} = {}) {
+  if (liveness?.alive === true) {
+    return { restart: false, code: 'watcher_alive', delayMs: 0 };
+  }
+  const recent = restartTimestamps.filter(
+    (at) => typeof at === 'number' && now - at < windowMs,
+  );
+  if (recent.length >= maxRestarts) {
+    return {
+      restart: false,
+      code: 'restart_limit_reached',
+      delayMs: 0,
+      action: 'operator_reconciliation',
+    };
+  }
+  return {
+    restart: true,
+    code: liveness?.code ?? 'watcher_missing',
+    delayMs: restartDelayMs(recent.length),
+    cleanupStalePid: liveness?.cleanupStalePid === true,
+  };
+}

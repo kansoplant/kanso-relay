@@ -280,3 +280,51 @@ For Codex on the Windows host (real Orca):
       Owner approves enabling
 - [x] Pending Relay entry wakes the agent with no manual input
 - [ ] Provider switch in Orca does not change Relay-facing behaviour
+
+## Watcher health gate and lifecycle (incident 2026-12-13)
+
+Routing is explicit: `ORCA_RECIPIENT_HANDLE` maps to the exact
+canonical workspace in `ORCA_WORKSPACE`. The adapter never guesses
+the active worktree or nearest live terminal, and a wake addressed
+to another recipient fails closed.
+
+Before delivering a wake into an existing terminal **or** opening a
+new one, the pre-delivery health gate (`src/health-gate.mjs`) checks:
+watcher process alive (not a stale PID), exact-workspace terminal
+identity and profile known, terminal not quota-exhausted /
+usage-limited / action-required, and recent claim/ACK progress
+healthy. Unhealthy adapter-managed leased terminals rotate with a
+bound (default max 3 rotations per 15 minutes), never killing the
+old terminal, redelivering the same IDs-only wake text (same message
+ID / idempotency key). Unknown legacy terminals fail closed for
+operator reconciliation; register a reconciled terminal with
+`ORCA_KNOWN_TERMINAL_HANDLE` + `ORCA_KNOWN_TERMINAL_PROFILE`.
+
+The watcher writes a PID/heartbeat record (`WAKE_PID_PATH`, default
+`~/.kanso-relay/orca-wake.pid.json`), refuses a duplicate live
+watcher, cleans up a stale PID record on start, and heartbeats every
+tick. The fallback precheck detects a stale watcher (dead process or
+stale heartbeat), not only stale pending entries. Restart policy for
+the supervising service / Scheduled Task: restart a stale watcher
+with bounded exponential backoff (5s doubling, cap 120s), stop after
+5 restarts in 15 minutes and surface for operator reconciliation
+(`src/watcher-lifecycle.mjs`).
+
+Config discovery for `scripts/relay-agent.mjs`: explicit
+`KANSO_RELAY_AGENT_CONFIG` wins; otherwise the canonical workspace is
+resolved from `git rev-parse --git-common-dir`. It never searches
+worktrees for the one holding branch `main`.
+
+### Acceptance probe (requires separate Owner authorization)
+
+Restart/deploy of the watcher is **not** part of this change and
+needs separate Owner authorization. Authorized probe: (1) record
+watcher PID/heartbeat and queue state; (2) restart the watcher via
+its service/Scheduled Task; (3) confirm stale-PID cleanup log and a
+fresh heartbeat; (4) send one real Relay message to the routed
+recipient; (5) verify exactly one healthy terminal receives the
+wake, claim/ACK completes, lease returns to 0, and no duplicate
+terminal opens; (6) repeat with a quota-exhausted terminal present
+and verify bounded rotation to a fresh Pool terminal with the same
+message ID. Roll back by stopping the watcher and restoring the
+previous build; Relay entries remain queued safely throughout.

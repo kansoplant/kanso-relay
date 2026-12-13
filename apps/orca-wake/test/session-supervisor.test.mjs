@@ -111,7 +111,7 @@ function makeSupervisor(overrides = {}) {
   return { supervisor, logs, statePath, sessionState };
 }
 
-test('B: existing terminal fast path never calls Pool, even if Pool is down', async () => {
+test('B: registered healthy terminal fast path never calls Pool, even if Pool is down', async () => {
   const pool = fakePool({
     health: async () => {
       throw Object.assign(new Error('down'), { code: 'pool_unreachable' });
@@ -125,7 +125,12 @@ test('B: existing terminal fast path never calls Pool, even if Pool is down', as
     wakeOnce: async () => ({ ok: true, handle: 'term-live' }),
     sendWake: async () => ({ ok: true }),
   };
-  const { supervisor } = makeSupervisor({ inbox, pool });
+  const { supervisor } = makeSupervisor({
+    inbox,
+    pool,
+    launcher: fakeLauncher({ terminalStatus: async () => 'ready' }),
+    knownTerminals: { 'term-live': 'tk3' },
+  });
   const result = await supervisor.ensureWakeTarget({ text: TEXT });
   assert.deepEqual(result, { ok: true, via: 'existing', handle: 'term-live' });
   assert.equal(pool.calls.length, 0);

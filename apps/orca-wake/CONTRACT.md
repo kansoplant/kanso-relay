@@ -250,3 +250,22 @@ optional validated `AUTO_LAUNCH_EXCLUDE_PROFILES` (comma-separated
 only. Pool token never enters Relay messages, git, logs, state or
 command lines. No auth.json/CODEX_HOME/email/account ID exposure; no
 9Router/CLIAPI calls.
+
+## Watcher health gate extension (incident 2026-12-13)
+
+- Exact routing: recipient handle -> exact canonical workspace,
+  explicit configuration only; no active-worktree guessing.
+- Mandatory pre-delivery health check before waking an existing
+  terminal or opening a new one (watcher alive, identity/profile
+  known, not quota-exhausted/action-required, progress healthy).
+- Bounded rotation (default 3/15 min) for adapter-managed leased
+  terminals only; never kill the old terminal; unknown legacy
+  terminals fail closed for operator reconciliation; redelivery
+  carries the same message ID / idempotency key, IDs only.
+- Watcher PID/heartbeat lifecycle with stale-PID cleanup; fallback
+  detects stale watcher, not only stale pending entries; bounded
+  restart policy for the supervising service/Scheduled Task.
+- Config discovery via explicit path or Git common-dir, never
+  branch-main worktree search.
+- Restart/deploy requires separate Owner authorization with the
+  acceptance probe in README.md; not executed by this change.

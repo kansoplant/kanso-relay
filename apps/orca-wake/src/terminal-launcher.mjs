@@ -67,6 +67,9 @@ const BLOCKED_AGENT_WAITS = new Set([
   'folder-trust-prompt',
 ]);
 const TRUST_AGENT_WAIT_PATTERN = /(^|-)trust($|-)/;
+// Quota/usage-limit waits: terminal is alive but unusable; it must
+// never absorb a wake (incident 2026-12-13).
+const QUOTA_PATTERN = /quota|usage[-_ ]?limit|rate[-_ ]?limit|auth[-_ ]?required/;
 
 function isBlockedAgentWait(wait) {
   const value = wait.trim().toLowerCase();
@@ -109,6 +112,9 @@ function boundedWaitValue(agentWait) {
  */
 export function classifyAgentReadiness(agent) {
   const wait = boundedWaitValue(agent?.agentWait);
+  if (wait != null && QUOTA_PATTERN.test(wait.trim().toLowerCase())) {
+    return 'quota_exhausted';
+  }
   if (wait != null && isBlockedAgentWait(wait)) {
     return 'blocked';
   }
@@ -117,6 +123,9 @@ export function classifyAgentReadiness(agent) {
   const statuses = [agent?.state, programStatusValue(agent?.programStatus)]
     .filter((raw) => typeof raw === 'string')
     .map((raw) => raw.trim().toLowerCase());
+  if (statuses.some((raw) => QUOTA_PATTERN.test(raw))) {
+    return 'quota_exhausted';
+  }
   const classes = statuses.map((raw) => classifyTerminalStatus(raw));
   if (classes.includes('started')) return 'started';
   if (classes.includes('ready')) return 'ready';

@@ -62,7 +62,12 @@ function parseTimestampMs(value) {
  *   first. `oldestAgeMs` is the age of the oldest parseable entry,
  *   clamped at 0 (0 when there is no parseable entry).
  */
-export function evaluateFallback({ entries, now, graceMs = DEFAULT_GRACE_MS } = {}) {
+export function evaluateFallback({ entries, now, graceMs = DEFAULT_GRACE_MS, watcherHealth = null } = {}) {
+  // Fallback must detect a stale watcher, not only stale pending
+  // entries: a dead watcher with a leftover PID file silently
+  // disables auto-launch (incident 2026-12-13).
+  const watcherStale =
+    watcherHealth != null && watcherHealth.alive !== true;
   if (entries == null) entries = [];
   if (!Array.isArray(entries)) {
     throw new TypeError('evaluateFallback: entries must be an array');
@@ -77,7 +82,10 @@ export function evaluateFallback({ entries, now, graceMs = DEFAULT_GRACE_MS } = 
   }
 
   if (entries.length === 0) {
-    return { shouldWake: false, reason: 'no-pending', oldestAgeMs: 0, staleEntryIds: [] };
+    if (watcherStale) {
+      return { shouldWake: true, reason: 'watcher-stale', oldestAgeMs: 0, staleEntryIds: [], watcherStale: true };
+    }
+    return { shouldWake: false, reason: 'no-pending', oldestAgeMs: 0, staleEntryIds: [], watcherStale: false };
   }
 
   const parsed = [];
@@ -95,10 +103,11 @@ export function evaluateFallback({ entries, now, graceMs = DEFAULT_GRACE_MS } = 
 
   if (parsed.length === 0) {
     return {
-      shouldWake: false,
-      reason: 'no-parseable-pending-timestamps',
+      reason: watcherStale ? 'watcher-stale' : 'no-parseable-pending-timestamps',
       oldestAgeMs: 0,
       staleEntryIds: [],
+      watcherStale,
+      shouldWake: watcherStale,
     };
   }
 
@@ -110,7 +119,10 @@ export function evaluateFallback({ entries, now, graceMs = DEFAULT_GRACE_MS } = 
     .map((entry) => entry.entryId);
 
   if (staleEntryIds.length > 0) {
-    return { shouldWake: true, reason: 'grace-exceeded', oldestAgeMs, staleEntryIds };
+    return { shouldWake: true, reason: 'grace-exceeded', oldestAgeMs, staleEntryIds, watcherStale };
   }
-  return { shouldWake: false, reason: 'within-grace', oldestAgeMs, staleEntryIds: [] };
+  if (watcherStale) {
+    return { shouldWake: true, reason: 'watcher-stale', oldestAgeMs, staleEntryIds: [], watcherStale: true };
+  }
+  return { shouldWake: false, reason: 'within-grace', oldestAgeMs, staleEntryIds: [], watcherStale: false };
 }

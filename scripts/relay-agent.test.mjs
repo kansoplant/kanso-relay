@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { RelayAgentError, runRelayAgent } from './relay-agent.mjs';
+import { RelayAgentError, resolveConfigPath, runRelayAgent } from './relay-agent.mjs';
 
 const TOKEN = ['kr', 'test', 'token', 'value'].join('_');
 const ENTRY_ID = 'entry-1';
@@ -274,4 +274,24 @@ test('claim mismatch fails closed and does not ACK', async () => {
     (error) => error.code === 'claim_mismatch',
   );
   assert.equal(ackCalls, 0);
+});
+
+test('config discovery uses git-common-dir, never branch-main search', () => {
+  const calls = [];
+  const git = (cmd, args) => {
+    calls.push([cmd, args]);
+    return '/repo/.git\n';
+  };
+  const resolved = resolveConfigPath({ env: {}, cwd: '/repo-worktree', git });
+  assert.equal(resolved, path.join('/repo', '.local', 'relay-agent.local.json'));
+  assert.deepEqual(calls, [['git', ['rev-parse', '--git-common-dir']]]);
+});
+
+test('explicit config path wins over git discovery', () => {
+  const resolved = resolveConfigPath({
+    env: { KANSO_RELAY_AGENT_CONFIG: 'custom/config.json' },
+    cwd: '/repo-worktree',
+    git: () => { throw new Error('must not be called'); },
+  });
+  assert.equal(resolved, path.join('/repo-worktree', 'custom/config.json'));
 });
