@@ -14,8 +14,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   state to prevent a second launch beside an unverified terminal.
   Auto-launch now opens a normal exact-worktree shell, waits for it,
   starts Codex through the shell, then requires TUI readiness before
-  delivery; Pool launcher profiles are fail-closed to tk1/tk5/tk8/
-  tk9/tk10/tk11.
+  delivery; profile/launcher validation stays generic (`tkN` with the
+  matching positive integer), while Pool remains authoritative for
+  eligible runtime profiles.
 
 - Prevented an unmanaged existing Orca terminal from blocking pending
   Relay delivery when Pool auto-launch is enabled: it is never woken,

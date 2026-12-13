@@ -21,7 +21,7 @@ function fakeExec(handler) {
   return { calls, execImpl };
 }
 
-test('launch creates an exact-worktree shell then starts allowlisted codex-tk after shell readiness', async () => {
+test('launch creates an exact-worktree shell then starts codex-tk after shell readiness', async () => {
   const { calls, execImpl } = fakeExec(async (_cmd, args) => {
     if (args[1] === 'create') return {
       code: 0, stdout: JSON.stringify({ result: { terminal: { handle: 'term-abc' } } }), stderr: '',
@@ -59,7 +59,7 @@ test('launch creates an exact-worktree shell then starts allowlisted codex-tk af
 test('launch rejects non-integer launcherProfile without spawning', async () => {
   const { calls, execImpl } = fakeExec(async () => ({ code: 0, stdout: '{}', stderr: '' }));
   const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
-  for (const bad of ['3', 3, 3.5, 0, -2, '3; rm -rf /', null, undefined]) {
+  for (const bad of ['3', 3.5, 0, -2, '3; rm -rf /', null, undefined]) {
     await assert.rejects(
       launcher.launch({ launcherProfile: bad }),
       (err) => err instanceof LaunchError,

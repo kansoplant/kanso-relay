@@ -19,7 +19,6 @@ export class PoolError extends Error {
 }
 
 export const PROFILE_PATTERN = /^tk[1-9][0-9]*$/;
-export const ALLOWED_PROFILE_NUMBERS = new Set([1, 5, 8, 9, 10, 11]);
 
 // Failure codes Pool accepts on POST /leases/:id/fail (failureCode).
 // Anything outside this set is mapped to an allowed code so raw
@@ -80,8 +79,8 @@ export function isUuid(value) {
 /**
  * Validate a Pool profile/launcher pair fail-closed.
  * profile must match ^tk[1-9][0-9]*$, launcherProfile must be a
- * positive integer equal to the numeric part of profile and one of
- * the Pool-authorized launcher homes.
+ * positive integer equal to the numeric part of profile. Pool remains
+ * authoritative for runtime profile eligibility.
  * Returns the validated integer N. Throws PoolError otherwise.
  */
 export function validateProfilePair(profile, launcherProfile) {
@@ -103,12 +102,6 @@ export function validateProfilePair(profile, launcherProfile) {
     throw new PoolError(
       'profile_launcher_mismatch',
       'Pool profile and launcherProfile do not match',
-    );
-  }
-  if (!ALLOWED_PROFILE_NUMBERS.has(numeric)) {
-    throw new PoolError(
-      'profile_not_allowed',
-      'Pool profile is not authorized for this launcher',
     );
   }
   return launcherProfile;

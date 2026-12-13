@@ -13,7 +13,6 @@
 // This layer never closes/kills a terminal and never switches UI focus.
 
 import { execFile } from 'node:child_process';
-import { ALLOWED_PROFILE_NUMBERS } from './pool-client.mjs';
 
 export class LaunchError extends Error {
   constructor(code, message) {
@@ -35,9 +34,6 @@ const MAX_TITLE_CHARS = 80;
 export const UPDATE_CHECK_OVERRIDE = '-c check_for_update_on_startup=false';
 
 export function buildLaunchCommand(bin, launcherProfile) {
-  if (!ALLOWED_PROFILE_NUMBERS.has(launcherProfile)) {
-    throw new LaunchError('invalid_launcher_profile', 'launcherProfile is not Pool-authorized');
-  }
   return `${validateLauncherBin(bin)} ${launcherProfile} ${UPDATE_CHECK_OVERRIDE}`;
 }
 
@@ -343,7 +339,7 @@ export function createTerminalLauncher({
       if (
         typeof launcherProfile !== 'number' ||
         !Number.isInteger(launcherProfile) ||
-        !ALLOWED_PROFILE_NUMBERS.has(launcherProfile)
+        launcherProfile <= 0
       ) {
         throw new LaunchError(
           'invalid_launcher_profile',

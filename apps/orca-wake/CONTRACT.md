@@ -176,8 +176,9 @@ fails closed for operator reconciliation. An ambiguous target fails
 closed and never launches. No terminal + `AUTO_LAUNCH_ENABLED=false`
 -> wake-unavailable, unchanged. No terminal + enabled -> Pool health -> acquire
 (consumerId stable, UUID requestId, purpose `relay-wake`,
-excludeProfiles, TTL bounded 30..600, default 120) -> validate only
-`tk1/1`, `tk5/5`, `tk8/8`, `tk9/9`, `tk10/10`, or `tk11/11` ->
+excludeProfiles, TTL bounded 30..600, default 120) -> validate a
+`tkN` profile and matching positive-integer launcher `N` (Pool is
+authoritative for runtime eligibility) ->
 `orca.exe terminal create --worktree path:<exact> --title <bounded>
 --json` (a normal shell) -> wait for shell idle -> `orca.exe terminal
 send` the fixed `codex-tk N -c check_for_update_on_startup=false` ->

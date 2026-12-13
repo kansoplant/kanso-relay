@@ -25,8 +25,8 @@ function jsonResponse(status, body) {
   return { ok: status >= 200 && status < 300, status, json: async () => body };
 }
 
-test('validateProfilePair accepts only the authorized Pool profiles', () => {
-  for (const n of [1, 5, 8, 9, 10, 11]) {
+test('validateProfilePair accepts matching tkN profile/launcher pairs', () => {
+  for (const n of [1, 3, 5, 8, 9, 10, 11, 14]) {
     assert.equal(validateProfilePair(`tk${n}`, n), n);
   }
   for (const [profile, launcher] of [
@@ -35,8 +35,6 @@ test('validateProfilePair accepts only the authorized Pool profiles', () => {
     ['tk5', '5'],
     ['tk5', 0],
     ['tk5', -1],
-    ['tk3', 3],
-    ['tk14', 14],
     ['tk0', 0],
     ['tk03', 3],
     ['tk5; rm -rf /', 5],
