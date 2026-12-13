@@ -102,7 +102,7 @@ Strategy, coverage targets and CI: `docs/testing/strategy.md`.
 - Specification (MVP, incl. 14 acceptance criteria mapped to
   milestones): `docs/specification.md`
 - Architecture: `ARCHITECTURE.md`
-- Architecture Decision Records: `docs/adr/` (0001–0016)
+- Architecture Decision Records: `docs/adr/` (0001–0021; 0019/0020 proposed, see `docs/roadmap.md`)
 - API contract: `docs/api/` (M1 deliverable; REST + MCP)
 - Deployment: `docs/deployment/` (development, docker)
 - Backup & restore: `docs/recovery/backup-restore.md`

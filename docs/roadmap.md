@@ -25,20 +25,27 @@ Baseline evidence, recorded as fact rather than future deliverables:
 - `AUTO_LAUNCH_ENABLED=true` for the orca-wake watcher; fallback
   automation remains **off**.
 - Stability monitoring runs every 30 minutes, exception-only
-  reporting (health, dead-letter growth, stuck/growing pending).
-- Wake quota measured after PR #3: one real wake costs 1 tool call
-  and about 9.7 seconds on the Codex side (17.4 seconds including the
-  Orca mailbox check), versus a >90 second multi-tool-call baseline.
-- Known baseline queue state: 14 dead-letter entries, all
-  `muse-peter`, from ack timing; June has no wake hook and checks
-  Relay only when the Owner reminds her, so her pending entries wait
-  safely and are not an instability signal.
+  reporting (health, dead-letter growth, stuck/growing pending)
+  (Owner-approved 2026-12-11; run evidence in Hanah's stability-watch
+  state record, latest checks 2026-12-13).
+- Wake quota measured after PR #3 (Codex report via KANSO Relay,
+  2026-12-13): one real wake costs 1 tool call and about 9.7 seconds
+  on the Codex side (17.4 seconds including the Orca mailbox check),
+  versus a >90 second multi-tool-call baseline observed the same
+  morning. Single measurement; re-measure during Gate 0.
+- Known baseline queue state is recorded in the stability-watch
+  audit record held by Hanah (cross-agent counts are not reproduced
+  here; see the access boundary in `AGENTS.md`). One agent has no
+  wake hook and checks Relay only when the Owner reminds her, so
+  waiting entries for that agent are expected, not instability.
 - **Fresh pool-opening is not yet proven.** The first auto-launch
   test reused the already-open Codex terminal (delivery/claim/ACK,
   one wake, one terminal and lease returning to 0 all passed), so it
   did not prove that the pool opens a fresh terminal. Proof is
   scheduled after the current quota-exhausted session closes
-  naturally; see Gate 0.
+  naturally (Owner decision 2026-12-13); see Gate 0. Until that
+  proof exists, fresh pool-opening remains an open Gate 0 criterion,
+  not an achieved capability.
 
 ## 1. Product boundary
 
@@ -120,8 +127,9 @@ Deliverables/evidence:
   terminal, claim/process/ACK, and return the lease to 0. Until this
   passes, pool-opening is recorded as unproven, not complete.
 - Stability-gate evidence accumulates from the 30-minute monitoring
-  (dead-letter count versus the 14-entry baseline, stuck pending
-  excluding June's known waiting pattern, wake latency/tool-call
+  (dead-letter count versus the recorded baseline in Hanah's
+  stability-watch audit record, stuck pending excluding the known
+  no-wake-hook waiting pattern, wake latency/tool-call
   cost versus the 9.7 second / 1 tool call measurement). The Owner
   decides the gate duration and declares Relay stable; Agent Relay
   polling stays as backup until then. **[Decided sequencing
@@ -177,12 +185,20 @@ becoming an unvalidated second payload:
 | Envelope metadata (excluding parts) | ≤ 4 KiB serialised |
 | Extensions total | ≤ 8 KiB serialised |
 | Extension keys | ≤ 16, namespaced `vendor.key`, lowercase `[a-z0-9._-]` |
+| Extension value size | Each value ≤ 2 KiB serialised, nesting depth ≤ 4, scalars/strings only beyond one level (no unbounded nested payloads) |
+| **Total envelope size** | **≤ 256 KiB serialised, hard cap** — sum of all parts, metadata and extensions; validation rejects any envelope over the cap regardless of individual part bounds |
 | Extension key allowlist | Config-driven registry in repo; unknown keys rejected, adding a key needs Hanah review, expanding to a new vendor namespace needs Owner approval |
 | Correlation/reply IDs, timestamps | Fixed-format fields, not free-form metadata |
 
 Exceeding a bound fails validation before encryption with a typed
 error; bounds are configuration with these defaults, not constants
 buried in code, so the Owner can retune without a schema change.
+The per-part bounds are maxima per part, not a licence to fill every
+part: 16 parts at 64 KiB would exceed the total cap, so the total
+256 KiB envelope cap is the binding constraint and is checked last
+over the fully serialised envelope. Extensions are bounded in total
+(8 KiB), per key count (16) and per value (2 KiB, depth ≤ 4), so
+they cannot become an unbounded second payload.
 
 Related decision: ADR-0019.
 
@@ -327,7 +343,7 @@ dropped; each item keeps its approval owner.
 
 | Former item | Now tracked as | Approval |
 |---|---|---|
-| Phase 0: deploy remediation to trial, hook reinstall, CI green | Done 2026-12-13 (`d277db7` deployed); CI evidence in Gate 0 | Owner approved deployment |
+| Phase 0: deploy remediation to trial, hook reinstall, CI green | Deploy done 2026-12-13 (`d277db7`, health/database ok, no pending migrations). Hook reinstall for lease renew-at-start: **pending verification** — not confirmed in the 2026-12-13 deployment report. CI green on current main: **pending evidence** in Gate 0 (PR #2 CI was green; PR #4 checks were pending/unstable at review) | Owner approved deployment |
 | Phase 0: measure dead-letter rate, then grace-ACK decision | Gate 0 measurement; grace-ACK is an Owner semantics/security decision after data, recorded as ADR before any implementation | Owner decides; Hanah presents options |
 | Phase 0: stability watch until Owner declares stable | Gate 0, running every 30 minutes | Owner declares stable |
 | Section 7 verification: long-load/soak, monitoring/alert evidence, backup/restore, key rotation, host-loss recovery | Gate 0 verification campaign, in that risk order; destructive steps need explicit windows | Hanah approves test plans; Owner approves live key rotation, host-loss drill and acceptance |
