@@ -1,9 +1,44 @@
 # KANSO Relay — Post-MVP development roadmap
 
-Status: **Draft proposal for Owner review** (brainstorm, 2026-12-12). This
-document proposes an order for post-MVP work after M5. It does not change the
-completed M1–M5 acceptance record in `docs/specification.md`, and no roadmap
-item is approved until the Owner accepts it after review.
+Status: **Draft proposal for Owner review** (brainstorm 2026-12-12,
+standardised 2026-12-13). This document is the **canonical roadmap** for
+KANSO Relay. The root `ROADMAP.md` is a pointer to this file and must not
+carry a second, diverging roadmap. This document proposes an order for
+post-MVP work after M5. It does not change the completed M1–M5 acceptance
+record in `docs/specification.md`, and no roadmap item is approved until
+the Owner accepts it after review. Owner approved standardising this
+document on 2026-12-13; the roadmap directions themselves are reviewed
+after standardisation.
+
+## 0. Current state (2026-12-13)
+
+Baseline evidence, recorded as fact rather than future deliverables:
+
+- PR #2 (Orca wake pool launcher) merged to `main` as `30599cb`;
+  PR #3 (Relay channel-routing workflow: one-command receive/send,
+  config-driven sender/recipient allowlists, routing policy in
+  `AGENTS.md`) merged as `d277db7`.
+- Trial deployed to `d277db7` on the Owner's Windows machine
+  (Docker/Linux); health and database `ok`, no pending migrations,
+  Finance containers untouched, backup and rollback point recorded
+  before deployment.
+- `AUTO_LAUNCH_ENABLED=true` for the orca-wake watcher; fallback
+  automation remains **off**.
+- Stability monitoring runs every 30 minutes, exception-only
+  reporting (health, dead-letter growth, stuck/growing pending).
+- Wake quota measured after PR #3: one real wake costs 1 tool call
+  and about 9.7 seconds on the Codex side (17.4 seconds including the
+  Orca mailbox check), versus a >90 second multi-tool-call baseline.
+- Known baseline queue state: 14 dead-letter entries, all
+  `muse-peter`, from ack timing; June has no wake hook and checks
+  Relay only when the Owner reminds her, so her pending entries wait
+  safely and are not an instability signal.
+- **Fresh pool-opening is not yet proven.** The first auto-launch
+  test reused the already-open Codex terminal (delivery/claim/ACK,
+  one wake, one terminal and lease returning to 0 all passed), so it
+  did not prove that the pool opens a fresh terminal. Proof is
+  scheduled after the current quota-exhausted session closes
+  naturally; see Gate 0.
 
 ## 1. Product boundary
 
@@ -80,6 +115,17 @@ Deliverables/evidence:
   Owner approval and an audit record.
 - Remaining production-readiness gaps are recorded rather than silently
   reclassified as complete.
+- Fresh-terminal auto-launch proof: after the quota-exhausted Codex
+  session closes, one real message must open exactly one fresh Pool
+  terminal, claim/process/ACK, and return the lease to 0. Until this
+  passes, pool-opening is recorded as unproven, not complete.
+- Stability-gate evidence accumulates from the 30-minute monitoring
+  (dead-letter count versus the 14-entry baseline, stuck pending
+  excluding June's known waiting pattern, wake latency/tool-call
+  cost versus the 9.7 second / 1 tool call measurement). The Owner
+  decides the gate duration and declares Relay stable; Agent Relay
+  polling stays as backup until then. **[Decided sequencing
+  2026-12-11]**
 
 Gate: no schema expansion merges while a required baseline check is red.
 
@@ -115,6 +161,28 @@ Acceptance gate:
 - Duplicate idempotency keys still produce one stored message and one set of
   queue entries.
 - No plaintext content appears in database columns, logs, audit or dashboard.
+
+Proposed numeric bounds **[Proposal — values need Owner approval, not
+decided]**. Rationale: keep ordinary messages inside today's 64 KiB
+guidance and the 256 KiB hard cap, and stop `metadata`/extensions
+becoming an unvalidated second payload:
+
+| Bound | Proposed value |
+|---|---|
+| Parts per message | ≤ 16 |
+| `text` part size | ≤ 64 KiB UTF-8 |
+| `data` part size (serialised JSON) | ≤ 64 KiB |
+| `data` nesting depth | ≤ 8 |
+| `data` total nodes (objects + arrays + scalars) | ≤ 4,096 |
+| Envelope metadata (excluding parts) | ≤ 4 KiB serialised |
+| Extensions total | ≤ 8 KiB serialised |
+| Extension keys | ≤ 16, namespaced `vendor.key`, lowercase `[a-z0-9._-]` |
+| Extension key allowlist | Config-driven registry in repo; unknown keys rejected, adding a key needs Hanah review, expanding to a new vendor namespace needs Owner approval |
+| Correlation/reply IDs, timestamps | Fixed-format fields, not free-form metadata |
+
+Exceeding a bound fails validation before encryption with a typed
+error; bounds are configuration with these defaults, not constants
+buried in code, so the Owner can retune without a schema change.
 
 Related decision: ADR-0019.
 
@@ -251,7 +319,35 @@ Acceptance gate:
 - Duplicate provider events do not create duplicate KANSO effects.
 - Disabling or removing an adapter leaves core Relay delivery operational.
 
-## 4. Cross-cutting rules for every milestone
+## 4. Operational track mapped from the former root roadmap
+
+The former root `ROADMAP.md` (Phase 0–4, OPEN draft 2026-12-12) is
+consolidated here so there is one canonical roadmap. Nothing below is
+dropped; each item keeps its approval owner.
+
+| Former item | Now tracked as | Approval |
+|---|---|---|
+| Phase 0: deploy remediation to trial, hook reinstall, CI green | Done 2026-12-13 (`d277db7` deployed); CI evidence in Gate 0 | Owner approved deployment |
+| Phase 0: measure dead-letter rate, then grace-ACK decision | Gate 0 measurement; grace-ACK is an Owner semantics/security decision after data, recorded as ADR before any implementation | Owner decides; Hanah presents options |
+| Phase 0: stability watch until Owner declares stable | Gate 0, running every 30 minutes | Owner declares stable |
+| Section 7 verification: long-load/soak, monitoring/alert evidence, backup/restore, key rotation, host-loss recovery | Gate 0 verification campaign, in that risk order; destructive steps need explicit windows | Hanah approves test plans; Owner approves live key rotation, host-loss drill and acceptance |
+| Provider-switch acceptance | After Gate 0 baseline, before production reliance; equivalence criteria defined by Hanah, verified independently | Owner approves provider/account use |
+| Phase 1: production host/domain/TLS, master-key custody/rotation, admin token holder, production backup, VM/host recovery drill, fallback activation, monitoring/alerting, go-live | Production blocker closure register, reviewed as one go/no-go list; isolated PASS results do not imply production readiness | Owner owns each blocker and go/no-go |
+| Phase 2: File Exchange | M7 (assets/files); entry criterion remains Relay declared stable | Owner approves milestone scope |
+| Phase 2: Local Node (D-06), Storage Adapter | M7 storage adapter boundary; Local Node design stays a separate Owner decision and must not create a second official data source or violate Single Writer | Owner decides |
+| Phase 3: E2EE, WebSocket push, message edit/delete, search, presence, multi-region HA, moderation, multi-instance hardening | Later product features after M6–M10 gates; WebSocket/SSE only via the M8 transport ADR; ordering by real usage | Owner approves each feature |
+| Phase 4: standalone SME product, licensing, installer, multi-tenant review, pricing | After production readiness; no timeline | Owner decides |
+| Tech debt: suspended agents on dashboard, no delete-agent endpoint, no handle rename | Recorded tech debt, fix later **[Decided 2026-12-12]**; dashboard filter and/or archive flow with audit trail | Hanah schedules within scope |
+| GitHub collaboration standard: branch naming, scoped commits, independent review, evidence, merge ownership, App permission boundaries | Proven by PR #2/#3/#4 flow; standardise in repo `AGENTS.md`; organisation-wide rollout or permission expansion is separate | Hanah approves repo-local detail; Owner decides organisation-wide standard |
+| Access-control boundary: deployment access is not data access | Cross-cutting rule (section 5) and Gate 0; aggregate/cross-agent queue statistics need Owner approval plus audit | Owner approves exceptions |
+
+Working model for roadmap items **[Decided 2026-12-13]**: Codex
+discusses implementation direction and reviews; Hanah assigns
+implementation to her subagent team, coordinates and independently
+verifies; finished work returns to Codex for review; merge, deploy
+and automation decisions follow Owner approval rules.
+
+## 5. Cross-cutting rules for every milestone
 
 - One owning module per table and versioned, reversible migrations only.
 - Backward-compatible rollout before removal of an old contract.
@@ -266,7 +362,7 @@ Acceptance gate:
   the same change as behaviour.
 - Do not merge on a red required check.
 
-## 5. Deliberately unresolved decisions
+## 6. Deliberately unresolved decisions
 
 If approved, the roadmap would fix sequence and boundaries, not every
 implementation detail. These choices remain milestone decisions backed by a
@@ -274,6 +370,12 @@ spike and ADR:
 
 - Exact JSON Schema vocabulary/package and whether generated TypeScript types
   or hand-authored discriminated unions are authoritative (M6).
+- The proposed numeric metadata bounds in M6 (part count, sizes, depth,
+  extension limits and key allowlist) — values are proposals until the
+  Owner approves them.
+- Stability-gate duration and exit criteria before M6 schema work starts,
+  and the auto-launch/fallback posture during the gate (auto-launch on,
+  fallback off as of 2026-12-13).
 - Streaming-encryption format and upload chunking thresholds (M7).
 - Production storage provider and deployment topology (M7/operations).
 - Viewer identity and content-grant model (M8).

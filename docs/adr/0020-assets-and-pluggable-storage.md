@@ -1,6 +1,6 @@
 # ADR-0020: Asset references with pluggable binary storage
 
-- Status: Proposed (2026-12-12; pending Owner approval)
+- Status: Proposed (2026-12-12; standardised 2026-12-13; pending Owner approval)
 - Deciders: Owner (anh Trần), after roadmap review
 - Related: ADR-0005 (encryption and retention), ADR-0019 (multipart messages), post-MVP roadmap M7
 

@@ -1,6 +1,6 @@
 # ADR-0019: KANSO-owned canonical multipart messages
 
-- Status: Proposed (2026-12-12; pending Owner approval)
+- Status: Proposed (2026-12-12; standardised 2026-12-13; pending Owner approval)
 - Deciders: Owner (anh Trần), after roadmap review
 - Related: ADR-0004 (per-agent auth), ADR-0005 (encrypted storage), ADR-0008 (MCP transport), post-MVP roadmap M6
 

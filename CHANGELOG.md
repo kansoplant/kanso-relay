@@ -6,6 +6,16 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Changed (Roadmap standardisation — 2026-12-13)
+
+- `docs/roadmap.md` is now the single canonical roadmap, updated to
+  2026-12-13 reality (trial deployed `d277db7`, auto-launch enabled,
+  fallback off, 30-minute stability monitoring, measured wake quota);
+  root `ROADMAP.md` is a pointer, with its Phase 0–4 content mapped
+  into the canonical document. Fresh pool-opening remains unproven
+  until the quota-exhausted session closes. Proposed numeric metadata
+  bounds added for Owner approval; ADR-0019/0020 remain Proposed.
+
 ### Added (Post-MVP roadmap proposal — 2026-12-13)
 
 - Added a draft `docs/roadmap.md` for Owner review with gated M6–M10
