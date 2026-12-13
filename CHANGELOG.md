@@ -6,6 +6,65 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (Orca Wake pool launcher spike — 2026-12-12, branch spike/orca-wake-pool-launcher, not merged)
+
+- Fixed live-terminal exit detection after real Orca acceptance: a
+  handle omitted from `worktree ps` after registration grace is not
+  rotated while scoped `terminal list` still proves its PTY is live,
+  including trust/startup screens; readiness falls back to bounded
+  `terminal wait --for tui-idle` when the workspace is absent from ps.
+- Added consumer-scoped `AUTO_LAUNCH_EXCLUDE_PROFILES` so operators can
+  omit untrusted `tkN` homes from one watcher without disabling shared
+  Pool profiles globally.
+- Strengthened the fixed IDs-only wake guidance so a launched agent
+  performs claim/process/ACK immediately instead of stopping after it
+  merely reports the notification; ACK remains post-success only. The
+  guidance now also discovers the main-worktree Relay config safely
+  when a linked-worktree terminal has no Relay environment variables.
+- Extended `apps/orca-wake` into an account-aware terminal launcher
+  (ADR-0021): with `AUTO_LAUNCH_ENABLED=true` and no valid terminal,
+  the adapter acquires a Kanso Pool lease, validates the `tkN`
+  profile/launcher pair, creates the exact-worktree terminal running
+  `codex-tk N`, activates the lease, delivers the normal orchestration
+  wake, and renews while it owns the terminal. The existing fast path
+  never calls Pool. Auto-launch defaults off; fallback automation
+  remains disabled; Relay core and the Pool app are unchanged.
+- Lease token is memory-only; persisted session state is non-secret
+  and a restart with an orphan session enters reconcile-required
+  instead of acquiring a duplicate. Rotation is bounded (default
+  3 per 15 minutes). Rework round 1 (Codex review): Pool health path corrected to
+  `/api/v1/health`, lease mutations carry UUID `requestId` +
+  `leaseToken`, release `outcome` / fail `failureCode` enums with
+  `auth_required` -> `auth_failed`, HTTP 409 `NO_ELIGIBLE_PROFILE`
+  allowlist parsing, refresh + profile inspection during supervision,
+  cross-platform Node lint script. Stub coverage grew from 54 to 91
+  tests including a strict local HTTP contract stub; real
+  Windows/Pool acceptance is pending Codex review. Rework round 2
+  (real-E2E finding): launch command is exactly
+  `codex-tk N -c check_for_update_on_startup=false` (automated
+  terminals disable the startup update prompt; updates are centrally
+  managed; never auto-answer an update menu), a readiness gate waits
+  for tui-idle/agent-ready before waking a newly launched terminal,
+  and a held orchestration receipt (`recipient_delivery_held`) no
+  longer records wake success/cooldown — later ticks re-check
+  readiness without duplicate mail. Stub coverage 97 tests.
+  Correction round: fixed a duplicate `sessionState` key in the
+  supervisor tests (pnpm lint no-dupe-keys) and moved the readiness
+  gate to the real `orca worktree ps --agent-wait --json` envelope,
+  exact-worktree scoped with agents[].address matched to the launched
+  handle, ready/started from bounded state/programStatus, blocked
+  from agentWait, fail closed on ambiguity/missing handle.
+  Live-probe correction: programStatus is an object
+  {state, observedAt}; state 'done' is ready only with
+  hasLivePty=true and no agentWait, dead/missing PTY fails closed.
+  Stub coverage 99 tests. Registration-grace correction (real-E2E
+  blocker): a launched handle absent from `worktree ps` is
+  not-yet-registered inside a bounded 30s grace, not exited; exit
+  requires prior presence or grace expiry, so one launch no longer
+  rotates through profiles. Trust agentWait reasons classify
+  blocked; no auto-trust (Codex Homes pre-provision trust or Pool
+  marks the profile ineligible).
+
 ### Added (Orca wake adapter spike acceptance — 2026-12-12)
 
 - Added the Relay-to-Orca wake adapter spike under `apps/orca-wake`.

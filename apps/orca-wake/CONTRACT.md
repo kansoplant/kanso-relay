@@ -71,6 +71,13 @@ export function createOrcaInbox({ orcaBin = 'orca', workspacePath, agentSelector
   `OrcaUnavailableError` — never guess another workspace.
 - `sendWake` runs `orca orchestration send` to the resolved handle.
   A receipt means wake acceptance only, not Relay processing/ACK.
+- The fixed IDs-only wake guidance tells the recipient to act
+  immediately and not stop after merely reporting the notification;
+  ACK remains conditional on successful idempotent processing.
+  When Relay env vars are absent in a linked worktree, the same fixed
+  guidance locates the main worktree's non-secret
+  `.local/relay-agent.local.json`, resolves its relative token-file
+  path, and forbids printing/logging the token.
 - `wakeOnce` = resolve + send; on a stale-handle failure it re-resolves
   once and, only if the first send definitively failed and the handle
   changed, sends once to the replacement. Never dual-send.
@@ -141,3 +148,105 @@ re-discovery, single send, wrong workspace never selected; restart ->
 registry persists across instances; state/logs contain no token or
 content. Real-Orca acceptance (probe wake without manual input,
 provider switch) is for Codex on the Windows host.
+
+
+## Pool launcher extension (ADR-0021, branch spike/orca-wake-pool-launcher)
+
+Status: implemented with stub tests, not merged, auto-launch off by
+default, fallback automation still disabled. Base:
+`review/orca-wake-remediation` a3ebcc0. Real Windows/Pool acceptance
+is run by Codex after push.
+
+Modules: `src/pool-client.mjs` (health/acquire/activate/renew/
+release/fail/refresh/profile, auth header, bounded errors, injectable
+fetch and UUID generator),
+`src/terminal-launcher.mjs` (exact-worktree `terminal create`, receipt
+validation, argv-only spawn), `src/session-supervisor.mjs`
+(`ensureWakeTarget`, renew/exit/reconcile/rotation budget),
+`src/session-state.mjs` (non-secret persisted session + rotations).
+`watcher.runTick` accepts an optional `ensureTarget`; without it the
+legacy fast path is unchanged.
+
+Behaviour: exactly one valid terminal -> fast-path wake, Pool never
+called. No terminal + `AUTO_LAUNCH_ENABLED=false` -> wake-unavailable,
+unchanged. No terminal + enabled -> Pool health -> acquire
+(consumerId stable, UUID requestId, purpose `relay-wake`,
+excludeProfiles, TTL bounded 30..600, default 120) -> validate profile
+`^tk[1-9][0-9]*$` and matching positive-integer launcherProfile ->
+`orca.exe terminal create --worktree path:<exact> --title <bounded>
+--command "codex-tk N -c check_for_update_on_startup=false" --json`
+-> activate with bounded terminalRef -> readiness gate ->
+orchestration wake to the new handle -> renew per renewAfterSeconds.
+The update-check override is a fixed trusted suffix: automated
+terminals disable the startup update prompt because updates are
+centrally managed, and no caller/API/config input may add or alter
+config text. The adapter never auto-answers an update menu.
+Readiness gate (rework round 2, real-E2E finding): a newly launched
+terminal must report ready before the wake is sent, read from the
+real `orca worktree ps --agent-wait --json` envelope scoped to the
+exact worktree — agents[].address matched to the launched handle,
+ready/started classified only from bounded agents[].state /
+agents[].programStatus.state (live Orca reports programStatus as an
+object {state, observedAt}; a bare string is tolerated), blocked
+only from agents[].agentWait (agent-update-prompt / action-required /
+trust reasons such as trust-prompt, which win over ready). Trust
+menus are blocked only: the adapter never auto-answers a trust or
+update menu and never auto-trusts; Codex Homes must pre-provision
+trust for the configured repo, or Pool must mark the profile
+ineligible. A 'done' state is ready only with
+hasLivePty=true and no agentWait; a dead or missing PTY, or an
+unrecognized agentWait, fails closed to unknown. Unrelated worktrees/agents
+in the envelope never classify the handle; ambiguity is blocked, so
+no wake is sent. Registration grace (real-E2E correction): a
+just-created handle may not appear in `worktree ps` immediately, so
+absence is 'absent' (unknown/not-yet-registered), not exited. After
+prior presence (or a held/delivered wake) or a bounded 30s registration
+grace, scoped `terminal list` must also confirm the handle is gone
+before the supervisor classifies exit. A live handle remains pending
+without rotation. Inside grace the gate keeps polling / later
+ticks re-check the same terminal: no lease fail, no rotation, no
+replacement acquire. If Orca omits the workspace/handle from
+`worktree ps`, `terminal wait --for tui-idle` is the bounded fallback:
+satisfied is ready; a running but unsatisfied TUI is blocked. An
+action-required terminal is waited on, never typed into. A held
+orchestration receipt (`recipient_delivery_held`: mail stored, no
+turn started) is not delivery and records no wake cooldown; the
+lease keeps renewing and later ticks re-check terminal status
+without sending duplicate mail, recording the wake only once a
+ready/started state proves delivery. Pending delivery is bounded
+(15 minutes), then the lease is failed with a bounded code.
+Pool wire contract: health is `GET /api/v1/health`; every lease
+mutation (activate/renew/release/fail) sends a fresh UUID `requestId`
+plus `leaseToken`; release sends `outcome` in
+completed|operator_stopped|adapter_shutdown|launch_failed; fail sends
+`failureCode` in quota_exhausted|auth_failed|provider_unavailable|
+rate_limit_probe_failed|terminal_launch_failed|terminal_exited_early
+(`auth_required` maps to `auth_failed`, anything unknown maps to an
+allowed code, never raw text). `NO_ELIGIBLE_PROFILE` arrives as HTTP
+409 with `error.code`; only allowlisted error codes are read, the rest
+of the body is discarded. During supervision each renew first calls
+`POST /api/v1/refresh` and `GET /api/v1/profiles/:profile`; a leased
+profile reporting quota_exhausted/auth_required is failed with the
+valid code and replacement waits for the old terminal to exit.
+Create/activate/wake failure reports `terminal_launch_failed`, records
+no wake success, entry stays pending. Pool unreachable / no eligible
+profile: no claim/ACK, no guessed profile, no terminal, bounded log
+code, backoff retry. `quota_exhausted`/`auth_required` excludes the
+profile; replacement only after the old terminal exited/quiesced.
+Rotation default max 3 per 15 minutes per workspace, then stop with
+diagnostic. Graceful shutdown releases with `adapter_shutdown`.
+Lease token is memory-only; restart with an orphan session record
+enters reconcile-required until orphan TTL + grace. Never close/kill
+an unverified terminal; never switch UI focus.
+
+Config (fail-closed): `AUTO_LAUNCH_ENABLED=false`,
+`KANSO_POOL_URL=http://127.0.0.1:4273` (loopback only),
+`KANSO_POOL_TOKEN_FILE` preferred over `KANSO_POOL_TOKEN`,
+`CODEX_TK_BIN=codex-tk`, `POOL_LEASE_TTL_SECONDS=120`,
+`AUTO_LAUNCH_MAX_ROTATIONS=3`, `AUTO_LAUNCH_ROTATION_WINDOW_MS=900000`,
+optional validated `AUTO_LAUNCH_EXCLUDE_PROFILES` (comma-separated
+`tkN`, scoped to this consumer's acquire request; never a global disable),
+`WAKE_SESSION_STATE_PATH`. Diagnose reports Pool token present/absent
+only. Pool token never enters Relay messages, git, logs, state or
+command lines. No auth.json/CODEX_HOME/email/account ID exposure; no
+9Router/CLIAPI calls.

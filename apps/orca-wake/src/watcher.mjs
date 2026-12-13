@@ -17,6 +17,8 @@ import { evaluateFallback } from './fallback.mjs';
  * @param {ReturnType<import('./state.mjs').createWakeRegistry>} deps.registry
  * @param {number} [deps.cooldownMs]
  * @param {(entry: object) => void} [deps.log] metadata-only log sink
+ * @param {({ text: string }) => Promise<{ ok: boolean }>} [deps.ensureTarget]
+ *   optional account-aware wake targeting (session supervisor)
  * @returns {Promise<{ probed: number, woken: string[],
  *   skippedCooldown: string[], unavailable: boolean }>}
  *
@@ -30,6 +32,7 @@ export async function runTick({
   registry,
   cooldownMs = 300_000,
   log = () => {},
+  ensureTarget = null,
 }) {
   const { entries } = await probe();
   const list = Array.isArray(entries) ? entries : [];
@@ -55,7 +58,12 @@ export async function runTick({
       continue;
     }
     try {
-      const wake = await inbox.wakeOnce({ text: buildWakeText(entry) });
+      // ensureTarget (pool launcher, ADR-0021) supersedes the plain
+      // fast path when configured; both return { ok } and neither
+      // claims/ACKs. A non-ok result is never recorded as a wake.
+      const wake = ensureTarget
+        ? await ensureTarget({ text: buildWakeText(entry) })
+        : await inbox.wakeOnce({ text: buildWakeText(entry) });
       if (wake?.ok !== true) {
         unavailable = true;
         log({ event: 'wake-unavailable', ...meta });
