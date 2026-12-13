@@ -19,6 +19,7 @@ export class PoolError extends Error {
 }
 
 export const PROFILE_PATTERN = /^tk[1-9][0-9]*$/;
+export const ALLOWED_PROFILE_NUMBERS = new Set([1, 5, 8, 9, 10, 11]);
 
 // Failure codes Pool accepts on POST /leases/:id/fail (failureCode).
 // Anything outside this set is mapped to an allowed code so raw
@@ -79,7 +80,8 @@ export function isUuid(value) {
 /**
  * Validate a Pool profile/launcher pair fail-closed.
  * profile must match ^tk[1-9][0-9]*$, launcherProfile must be a
- * positive integer equal to the numeric part of profile.
+ * positive integer equal to the numeric part of profile and one of
+ * the Pool-authorized launcher homes.
  * Returns the validated integer N. Throws PoolError otherwise.
  */
 export function validateProfilePair(profile, launcherProfile) {
@@ -103,6 +105,12 @@ export function validateProfilePair(profile, launcherProfile) {
       'Pool profile and launcherProfile do not match',
     );
   }
+  if (!ALLOWED_PROFILE_NUMBERS.has(numeric)) {
+    throw new PoolError(
+      'profile_not_allowed',
+      'Pool profile is not authorized for this launcher',
+    );
+  }
   return launcherProfile;
 }
 
@@ -118,6 +126,12 @@ function boundedString(value, max = 200) {
   const trimmed = value.trim();
   if (trimmed === '' || trimmed.length > max) return null;
   return trimmed;
+}
+
+function boundedLeasePhase(value) {
+  return typeof value === 'string' && (value === 'reserved' || value === 'active')
+    ? value
+    : null;
 }
 
 /**
@@ -310,9 +324,11 @@ export function createPoolClient({
     },
 
     /**
-     * GET /api/v1/profiles/:profile -> { profile, status } with only
-     * a bounded status string surfaced (e.g. quota_exhausted,
-     * auth_required). No provider body, email or account ID.
+     * GET /api/v1/profiles/:profile -> { profile, status, leaseId,
+     * leasePhase }. A profile leased by this adapter is publicly
+     * `in_use`, so only a bounded UUID lease identity and its bounded
+     * reserved/active phase are surfaced alongside the status. No
+     * provider body, email or account ID is returned.
      */
     async profile(profile) {
       if (typeof profile !== 'string' || !PROFILE_PATTERN.test(profile)) {
@@ -324,12 +340,21 @@ export function createPoolClient({
       );
       const record = body.profile && typeof body.profile === 'object' ? body.profile : body;
       const status = pick(record, 'status', 'state');
+      const lease = record.lease && typeof record.lease === 'object'
+        ? record.lease
+        : null;
+      const leaseId = pick(lease, 'leaseId', 'lease_id', 'id') ??
+        pick(record, 'leaseId', 'lease_id');
+      const leasePhase = pick(lease, 'phase', 'leasePhase', 'lease_phase') ??
+        pick(record, 'leasePhase', 'lease_phase', 'phase');
       return {
         profile,
         status:
           typeof status === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(status)
             ? status
             : null,
+        leaseId: isUuid(leaseId) ? leaseId : null,
+        leasePhase: boundedLeasePhase(leasePhase),
       };
     },
   };

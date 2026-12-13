@@ -141,7 +141,7 @@ test('B: unmanaged terminal is bypassed for a Pool-owned launch and is never wok
     }),
   });
   const result = await supervisor.ensureWakeTarget({ text: TEXT });
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.via, 'launched');
   assert.equal(result.handle, 'term-1');
   assert.deepEqual(sent, [{ handle: 'term-1', text: TEXT }]);
@@ -243,6 +243,96 @@ test('C: launch path acquire tk3 -> create codex-tk 3 -> activate -> wake -> ren
   const raw = readFileSync(statePath, 'utf8');
   assert.ok(!raw.includes('lease-secret'));
 });
+
+test('Pool in_use is healthy only for the exact adapter-held live lease', async () => {
+  const leaseId = '11111111-1111-4111-8111-111111111111';
+  const pool = fakePool({
+    acquire: async (args) => {
+      pool.calls.push(['acquire', args]);
+      return {
+        leaseId,
+        leaseToken: 'lease-secret-live',
+        profile: 'tk11',
+        launcherProfile: 11,
+        renewAfterSeconds: 60,
+        expiresAt: null,
+      };
+    },
+    profile: async (profile) => {
+      pool.calls.push(['profile', profile]);
+      return { profile, status: 'in_use', leaseId, leasePhase: 'active' };
+    },
+  });
+  const sent = [];
+  const inbox = noTerminalInbox({
+    sendWake: async (args) => {
+      sent.push(args);
+      return { ok: true };
+    },
+  });
+  const { supervisor } = makeSupervisor({ pool, inbox });
+  const result = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.equal(result.ok, true);
+  assert.equal(result.via, 'launched');
+  assert.deepEqual(sent, [{ handle: 'term-1', text: TEXT }]);
+});
+
+for (const profileRecord of [
+  { status: 'in_use', leaseId: '22222222-2222-4222-8222-222222222222', leasePhase: 'active' },
+  { status: 'in_use', leaseId: null, leasePhase: null },
+]) {
+  test(`Pool in_use ${profileRecord.leaseId ? 'with another lease' : 'without lease identity'} fails closed without duplicate delivery`, async () => {
+    const leaseId = '11111111-1111-4111-8111-111111111111';
+    let target = null;
+    const pool = fakePool({
+      acquire: async (args) => {
+        pool.calls.push(['acquire', args]);
+        return {
+          leaseId,
+          leaseToken: 'lease-secret-live',
+          profile: 'tk11',
+          launcherProfile: 11,
+          renewAfterSeconds: 60,
+          expiresAt: null,
+        };
+      },
+      profile: async (profile) => {
+        pool.calls.push(['profile', profile]);
+        return { profile, ...profileRecord };
+      },
+    });
+    const launcher = fakeLauncher({
+      launch: async (args) => {
+        launcher.calls.push(['launch', args]);
+        target = 'term-1';
+        return { handle: target };
+      },
+    });
+    const sent = [];
+    const inbox = {
+      resolveTarget: async () => {
+        if (target) return { handle: target };
+        throw new OrcaUnavailableError('No Orca agent found', { code: 'no_terminal' });
+      },
+      sendWake: async (args) => {
+        sent.push(args);
+        return { ok: true };
+      },
+    };
+    const { supervisor, sessionState } = makeSupervisor({ pool, launcher, inbox });
+    const first = await supervisor.ensureWakeTarget({ text: TEXT });
+    assert.equal(first.ok, false);
+    assert.equal(first.code, 'terminal_health_unknown');
+    assert.equal(sent.length, 0);
+    assert.ok(sessionState.getSession());
+
+    const second = await supervisor.ensureWakeTarget({ text: TEXT });
+    assert.equal(second.code, 'reconcile_required');
+    assert.equal(pool.calls.filter((call) => call[0] === 'acquire').length, 1);
+    assert.equal(launcher.calls.filter((call) => call[0] === 'launch').length, 1);
+    assert.equal(sent.length, 0);
+  });
+}
 
 test('E: Pool down / no eligible -> no launch, bounded code, backoff', async () => {
   for (const code of ['pool_unreachable', 'no_eligible_profile']) {
@@ -647,6 +737,16 @@ test('registration grace: handle absent from first ps calls then ready -> 1 acqu
         stderr: '',
       };
     }
+    if (args[0] === 'terminal' && args[1] === 'wait') {
+      return {
+        code: 0,
+        stdout: JSON.stringify({ result: { wait: { handle: 'term-new', satisfied: true } } }),
+        stderr: '',
+      };
+    }
+    if (args[0] === 'terminal' && args[1] === 'send') {
+      return { code: 0, stdout: JSON.stringify({ accepted: true }), stderr: '' };
+    }
     if (args[0] === 'worktree' && args[1] === 'ps') {
       psCalls += 1;
       // First 3 ps calls omit the new handle (not yet registered);
@@ -675,7 +775,19 @@ test('registration grace: handle absent from first ps calls then ready -> 1 acqu
     throw new Error(`unexpected exec ${args.join(' ')}`);
   };
   const launcher = createTerminalLauncher({ workspacePath, execImpl });
-  const pool = fakePool();
+  const pool = fakePool({
+    acquire: async (args) => {
+      pool.calls.push(['acquire', args]);
+      return {
+        leaseId: '11111111-1111-4111-8111-111111111111',
+        leaseToken: 'lease-secret-registration',
+        profile: 'tk5',
+        launcherProfile: 5,
+        renewAfterSeconds: 60,
+        expiresAt: null,
+      };
+    },
+  });
   let sends = 0;
   const inbox = noTerminalInbox({
     sendWake: async () => {
@@ -696,7 +808,7 @@ test('registration grace: handle absent from first ps calls then ready -> 1 acqu
     registrationGraceMs: 30_000,
   });
   const result = await supervisor.ensureWakeTarget({ text: TEXT });
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.via, 'launched');
   assert.equal(result.handle, 'term-new');
   assert.equal(pool.calls.filter((c) => c[0] === 'acquire').length, 1);

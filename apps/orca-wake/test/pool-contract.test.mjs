@@ -59,8 +59,8 @@ async function startStub() {
         if (!strictKeys(body, [])) return bad('fields');
         return send(200, { ok: true });
       }
-      if (req.method === 'GET' && req.url === '/api/v1/profiles/tk3') {
-        return send(200, { profile: 'tk3', status: 'auth_required' });
+      if (req.method === 'GET' && req.url === '/api/v1/profiles/tk5') {
+        return send(200, { profile: 'tk5', status: 'auth_required' });
       }
       if (req.method === 'POST' && req.url === '/api/v1/leases/acquire') {
         if (
@@ -75,7 +75,7 @@ async function startStub() {
           return bad('fields');
         }
         if (!isUuid(body.requestId)) return bad('requestId');
-        if (body.excludeProfiles.includes('tk3')) {
+        if (body.excludeProfiles.includes('tk5')) {
           return send(409, {
             error: { code: 'NO_ELIGIBLE_PROFILE', message: 'raw detail' },
           });
@@ -83,8 +83,8 @@ async function startStub() {
         return send(200, {
           leaseId: 'lease-1',
           leaseToken: 'lease-secret',
-          profile: 'tk3',
-          launcherProfile: 3,
+          profile: 'tk5',
+          launcherProfile: 5,
           renewAfterSeconds: 60,
         });
       }
@@ -123,12 +123,14 @@ test('contract: full lease lifecycle passes strict Pool stub', async (t) => {
     excludeProfiles: [],
     ttlSeconds: 120,
   });
-  assert.equal(lease.profile, 'tk3');
+  assert.equal(lease.profile, 'tk5');
   await pool.activate({ ...lease, terminalRef: 'term-1' });
   await pool.refresh();
-  assert.deepEqual(await pool.profile('tk3'), {
-    profile: 'tk3',
+  assert.deepEqual(await pool.profile('tk5'), {
+    profile: 'tk5',
     status: 'auth_required',
+    leaseId: null,
+    leasePhase: null,
   });
   const renewed = await pool.renew({ ...lease, ttlSeconds: 120 });
   assert.equal(renewed.renewAfterSeconds, 45);
@@ -153,7 +155,7 @@ test('contract: NO_ELIGIBLE_PROFILE 409 maps bounded, body never leaks', async (
     pool.acquire({
       consumerId: 'orca-wake',
       purpose: 'relay-wake',
-      excludeProfiles: ['tk3'],
+      excludeProfiles: ['tk5'],
       ttlSeconds: 120,
     }),
     (err) =>

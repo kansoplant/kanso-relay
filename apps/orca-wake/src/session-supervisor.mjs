@@ -130,9 +130,12 @@ export function createSessionSupervisor({
       const st = await readTerminalStatus(handle);
       return st === 'unavailable' || st === 'error' ? 'unknown' : st;
     },
-    inspectQuota: async (handle, { adapterManaged, profile }) => {
+    inspectQuota: async (handle, { adapterManaged, profile, leaseId }) => {
       if (adapterManaged === true && profile) {
-        return { status: await inspectPoolProfile(profile), source: 'pool' };
+        return {
+          status: await inspectPoolProfile(profile, leaseId),
+          source: 'pool',
+        };
       }
       // Operator registration supplies routing/profile identity only.
       // Never synthesize availability for a legacy terminal.
@@ -242,14 +245,32 @@ export function createSessionSupervisor({
   // Returns a bounded unusable code (quota_exhausted/auth_required)
   // or null. Inspection failure is diagnostic only: the lease renew
   // still proceeds so a Pool hiccup cannot strand a live terminal.
-  async function inspectPoolProfile(profile = active?.profile) {
+  async function inspectPoolProfile(
+    profile = active?.profile,
+    expectedLeaseId = active?.leaseId,
+  ) {
     if (!profile || typeof pool?.refresh !== 'function' || typeof pool?.profile !== 'function') {
       return 'unknown';
     }
     try {
       await pool.refresh();
       const inspected = await pool.profile(profile);
-      return typeof inspected?.status === 'string' ? inspected.status : 'unknown';
+      const status = typeof inspected?.status === 'string'
+        ? inspected.status
+        : 'unknown';
+      if (status !== 'in_use') return status;
+      // Pool exposes a leased profile as `in_use`. That can be healthy
+      // only for this exact live lease; another consumer's lease (or a
+      // missing/malformed identity) must never authorize delivery.
+      if (
+        expectedLeaseId &&
+        inspected?.leaseId === expectedLeaseId &&
+        (inspected?.leasePhase === 'reserved' || inspected?.leasePhase === 'active')
+      ) {
+        return 'available';
+      }
+      diagnostic('pool_profile_lease_unverified', { profile });
+      return 'unknown';
     } catch (error) {
       diagnostic('pool_profile_inspect_failed', {
         poolCode: error?.code ?? 'pool_inspect_failed',
@@ -397,6 +418,7 @@ export function createSessionSupervisor({
     handle,
     profile,
     adapterManaged,
+    leaseId = null,
     deliveryKey = null,
   }) {
     const prior = deliveryKey ? deliveries.get(deliveryKey) : null;
@@ -406,6 +428,7 @@ export function createSessionSupervisor({
       profileKnown: Boolean(profile),
       adapterManaged,
       profile,
+      leaseId,
       lastWakeAt: prior && prior.handle === handle ? prior.at : null,
       lastProgressAt: null,
     });
@@ -418,6 +441,7 @@ export function createSessionSupervisor({
       handle,
       profile: lease.profile,
       adapterManaged: true,
+      leaseId: lease.leaseId,
       deliveryKey: meta.entryId ?? meta.messageId ?? null,
     });
     if (!gate.healthy) {
@@ -428,10 +452,12 @@ export function createSessionSupervisor({
         sessionState.clearSession();
         return launchAndWake(text, meta);
       }
-      // The gate failed before delivery. Preserve the terminal, but
-      // relinquish this lease so no unverified target absorbs a wake.
+      // The gate failed before delivery. Preserve the terminal and
+      // relinquish this lease so no unverified target absorbs a wake,
+      // but retain its non-secret session record through its bounded
+      // expiry/grace. A later tick must reconcile rather than launch a
+      // second terminal beside this unverified one.
       await failLeaseQuietly(lease, 'terminal_launch_failed');
-      sessionState.clearSession();
       return { ok: false, code: gate.code, action: gate.action };
     }
     const wake = await inbox.sendWake({ handle, text });
@@ -749,6 +775,7 @@ export function createSessionSupervisor({
           handle: target.handle,
           profile: knownProfile,
           adapterManaged,
+          leaseId: adapterManaged ? active.leaseId : null,
           deliveryKey,
         });
         if (!gate.healthy) {

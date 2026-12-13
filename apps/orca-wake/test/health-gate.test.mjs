@@ -373,7 +373,7 @@ test('health gate applies to legacy terminal with auto-launch off', async () => 
   assert.equal(unknown.sent.length, 0);
   const known = harness({
     autoLaunchEnabled: false,
-    knownTerminals: { 'term-legacy': 'tk3' },
+    knownTerminals: { 'term-legacy': 'tk5' },
   });
   known.setTarget('term-legacy');
   const r2 = await known.supervisor.ensureWakeTarget({ text: TEXT });
@@ -386,7 +386,7 @@ test('health gate applies to legacy terminal with auto-launch off', async () => 
 test('stale watcher: supervisor gate fails closed, no wake absorbed', async () => {
   const h = harness({
     autoLaunchEnabled: false,
-    knownTerminals: { 'term-legacy': 'tk3' },
+    knownTerminals: { 'term-legacy': 'tk5' },
     getWatcherHealthSnapshot: () => ({ alive: false, code: 'watcher_stale_heartbeat' }),
   });
   h.setTarget('term-legacy');
@@ -436,7 +436,7 @@ test('unknown Pool profile health is not healthy', async () => {
 test('registered legacy target never reaches held delivery path', async () => {
   const h = harness({
     autoLaunchEnabled: false,
-    knownTerminals: { 'term-legacy': 'tk3' },
+    knownTerminals: { 'term-legacy': 'tk5' },
     sendResult: { ok: false, held: true, code: 'recipient_delivery_held' },
     terminalStatus: 'ready',
     nowFn: () => NOW,
@@ -492,6 +492,7 @@ test('restart ledger records only an explicitly completed restart', () => {
 });
 
 test('local Pool + watcher tick gates delivery on one validated health snapshot', async (t) => {
+  const leaseId = '11111111-1111-4111-8111-111111111111';
   const requests = [];
   const server = createServer((req, res) => {
     req.resume();
@@ -503,12 +504,14 @@ test('local Pool + watcher tick gates delivery on one validated health snapshot'
       };
       if (req.url === '/api/v1/health') return send({ ok: true, schemaVersion: 2 });
       if (req.url === '/api/v1/leases/acquire') return send({
-        leaseId: 'lease-local', leaseToken: 'simulated-token',
-        profile: 'tk3', launcherProfile: 3, renewAfterSeconds: 60,
+        leaseId, leaseToken: 'simulated-token',
+        profile: 'tk5', launcherProfile: 5, renewAfterSeconds: 60,
       });
-      if (req.url === '/api/v1/leases/lease-local/activate') return send({ ok: true });
+      if (req.url === `/api/v1/leases/${leaseId}/activate`) return send({ ok: true });
       if (req.url === '/api/v1/refresh') return send({ ok: true });
-      if (req.url === '/api/v1/profiles/tk3') return send({ profile: 'tk3', status: 'available' });
+      if (req.url === '/api/v1/profiles/tk5') {
+        return send({ profile: 'tk5', status: 'in_use', leaseId, phase: 'active' });
+      }
       res.writeHead(404, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: { code: 'NOT_FOUND' } }));
     });
@@ -560,8 +563,8 @@ test('local Pool + watcher tick gates delivery on one validated health snapshot'
   assert.deepEqual(requests, [
     'GET /api/v1/health',
     'POST /api/v1/leases/acquire',
-    'POST /api/v1/leases/lease-local/activate',
+    `POST /api/v1/leases/${leaseId}/activate`,
     'POST /api/v1/refresh',
-    'GET /api/v1/profiles/tk3',
+    'GET /api/v1/profiles/tk5',
   ]);
 });

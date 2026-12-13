@@ -21,20 +21,24 @@ function fakeExec(handler) {
   return { calls, execImpl };
 }
 
-test('launch creates terminal in exact worktree with exact codex-tk N update-override argv', async () => {
-  const { calls, execImpl } = fakeExec(async () => ({
-    code: 0,
-    stdout: JSON.stringify({ result: { terminal: { handle: 'term-abc' } } }),
-    stderr: '',
-  }));
+test('launch creates an exact-worktree shell then starts allowlisted codex-tk after shell readiness', async () => {
+  const { calls, execImpl } = fakeExec(async (_cmd, args) => {
+    if (args[1] === 'create') return {
+      code: 0, stdout: JSON.stringify({ result: { terminal: { handle: 'term-abc' } } }), stderr: '',
+    };
+    if (args[1] === 'wait') return {
+      code: 0, stdout: JSON.stringify({ result: { wait: { handle: 'term-abc', satisfied: true } } }), stderr: '',
+    };
+    return { code: 0, stdout: JSON.stringify({ accepted: true }), stderr: '' };
+  });
   const launcher = createTerminalLauncher({
     orcaBin: 'orca.exe',
     workspacePath: WORKSPACE,
     execImpl,
   });
-  const { handle } = await launcher.launch({ launcherProfile: 3 });
+  const { handle } = await launcher.launch({ launcherProfile: 5 });
   assert.equal(handle, 'term-abc');
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 3);
   assert.equal(calls[0].cmd, 'orca.exe');
   assert.deepEqual(calls[0].args, [
     'terminal',
@@ -43,16 +47,19 @@ test('launch creates terminal in exact worktree with exact codex-tk N update-ove
     `path:${WORKSPACE}`,
     '--title',
     'KANSO Relay agent',
-    '--command',
-    'codex-tk 3 -c check_for_update_on_startup=false',
     '--json',
+  ]);
+  assert.deepEqual(calls[1].args.slice(0, 4), ['terminal', 'wait', '--terminal', 'term-abc']);
+  assert.deepEqual(calls[2].args, [
+    'terminal', 'send', '--terminal', 'term-abc', '--text',
+    'codex-tk 5 -c check_for_update_on_startup=false', '--enter', '--json',
   ]);
 });
 
 test('launch rejects non-integer launcherProfile without spawning', async () => {
   const { calls, execImpl } = fakeExec(async () => ({ code: 0, stdout: '{}', stderr: '' }));
   const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
-  for (const bad of ['3', 3.5, 0, -2, '3; rm -rf /', null, undefined]) {
+  for (const bad of ['3', 3, 3.5, 0, -2, '3; rm -rf /', null, undefined]) {
     await assert.rejects(
       launcher.launch({ launcherProfile: bad }),
       (err) => err instanceof LaunchError,
@@ -72,7 +79,7 @@ test('malicious or missing receipt handle fails closed', async () => {
     const { execImpl } = fakeExec(async () => ({ code: 0, stdout, stderr: '' }));
     const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
     await assert.rejects(
-      launcher.launch({ launcherProfile: 3 }),
+    launcher.launch({ launcherProfile: 5 }),
       (err) => err instanceof LaunchError,
     );
   }
@@ -85,7 +92,7 @@ test('terminal create non-zero exit is terminal_launch_failed', async () => {
     stderr: 'boom with secret-looking text',
   }));
   const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
-  await assert.rejects(launcher.launch({ launcherProfile: 3 }), (err) => {
+  await assert.rejects(launcher.launch({ launcherProfile: 5 }), (err) => {
     assert.equal(err.code, 'terminal_launch_failed');
     assert.ok(!err.message.includes('secret-looking'));
     return true;
@@ -128,26 +135,30 @@ test('listHandles parses terminal list and drops invalid handles', async () => {
 
 test('launch command is exact and caller config/command input cannot alter it', async () => {
   assert.equal(
-    buildLaunchCommand('codex-tk', 7),
-    'codex-tk 7 -c check_for_update_on_startup=false',
+    buildLaunchCommand('codex-tk', 5),
+    'codex-tk 5 -c check_for_update_on_startup=false',
   );
-  const { calls, execImpl } = fakeExec(async () => ({
-    code: 0,
-    stdout: JSON.stringify({ result: { terminal: { handle: 'term-x' } } }),
-    stderr: '',
-  }));
+  const { calls, execImpl } = fakeExec(async (_cmd, args) => {
+    if (args[1] === 'create') {
+      return { code: 0, stdout: JSON.stringify({ result: { terminal: { handle: 'term-x' } } }), stderr: '' };
+    }
+    if (args[1] === 'wait') {
+      return { code: 0, stdout: JSON.stringify({ result: { wait: { handle: 'term-x', satisfied: true } } }), stderr: '' };
+    }
+    return { code: 0, stdout: JSON.stringify({ accepted: true }), stderr: '' };
+  });
   const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
   await launcher.launch({
-    launcherProfile: 3,
+    launcherProfile: 5,
     command: 'codex-tk 3; evil',
     config: 'check_for_update_on_startup=true',
     args: ['-c', 'model=evil'],
     codexTkBin: 'evil',
   });
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 3);
   assert.equal(
-    calls[0].args[calls[0].args.indexOf('--command') + 1],
-    'codex-tk 3 -c check_for_update_on_startup=false',
+    calls[2].args[calls[2].args.indexOf('--text') + 1],
+    'codex-tk 5 -c check_for_update_on_startup=false',
   );
 });
 

@@ -13,6 +13,7 @@
 // This layer never closes/kills a terminal and never switches UI focus.
 
 import { execFile } from 'node:child_process';
+import { ALLOWED_PROFILE_NUMBERS } from './pool-client.mjs';
 
 export class LaunchError extends Error {
   constructor(code, message) {
@@ -34,6 +35,9 @@ const MAX_TITLE_CHARS = 80;
 export const UPDATE_CHECK_OVERRIDE = '-c check_for_update_on_startup=false';
 
 export function buildLaunchCommand(bin, launcherProfile) {
+  if (!ALLOWED_PROFILE_NUMBERS.has(launcherProfile)) {
+    throw new LaunchError('invalid_launcher_profile', 'launcherProfile is not Pool-authorized');
+  }
   return `${validateLauncherBin(bin)} ${launcherProfile} ${UPDATE_CHECK_OVERRIDE}`;
 }
 
@@ -276,6 +280,10 @@ export function createTerminalLauncher({
   }
   const bin = validateLauncherBin(codexTkBin);
   const worktreeSelector = `path:${workspacePath}`;
+  // A shell's tui-idle surface cannot prove that the command sent to
+  // it has become a Codex TUI. Adapter-created handles therefore need
+  // an exact worktree-ps agent observation before delivery.
+  const launchedHandles = new Set();
 
   async function runOrca(args) {
     let result;
@@ -320,8 +328,10 @@ export function createTerminalLauncher({
 
   return {
     /**
-     * Create one terminal in the exact worktree running
-     * `codex-tk N -c check_for_update_on_startup=false`.
+     * Create one normal shell terminal in the exact worktree, wait for
+     * that shell to become idle, then run the trusted `codex-tk N`
+     * command inside it. The supervisor subsequently requires Codex
+     * TUI readiness before it can deliver a Relay wake.
      * N must already be a validated positive integer. Extra caller
      * fields (command/config/args) are ignored by construction: the
      * command is built only from the trusted bin, N, and the fixed
@@ -333,7 +343,7 @@ export function createTerminalLauncher({
       if (
         typeof launcherProfile !== 'number' ||
         !Number.isInteger(launcherProfile) ||
-        launcherProfile <= 0
+        !ALLOWED_PROFILE_NUMBERS.has(launcherProfile)
       ) {
         throw new LaunchError(
           'invalid_launcher_profile',
@@ -344,7 +354,6 @@ export function createTerminalLauncher({
         0,
         MAX_TITLE_CHARS,
       );
-      const command = buildLaunchCommand(bin, launcherProfile);
       const args = [
         'terminal',
         'create',
@@ -352,8 +361,6 @@ export function createTerminalLauncher({
         worktreeSelector,
         '--title',
         boundedTitle,
-        '--command',
-        command,
         '--json',
       ];
       const { code, stdout } = await runOrca(args);
@@ -364,6 +371,18 @@ export function createTerminalLauncher({
         );
       }
       const handle = validateTerminalHandle(receiptHandle(parseJsonLoose(stdout)));
+      if (await terminalWaitStatus(handle) !== 'ready') {
+        throw new LaunchError('shell_not_ready', 'Orca shell did not become ready');
+      }
+      const command = buildLaunchCommand(bin, launcherProfile);
+      const sent = await runOrca([
+        'terminal', 'send', '--terminal', handle, '--text', command,
+        '--enter', '--json',
+      ]);
+      if (sent.code !== 0) {
+        throw new LaunchError('terminal_launch_failed', 'Orca terminal send failed');
+      }
+      launchedHandles.add(handle);
       return { handle };
     },
 
@@ -453,13 +472,17 @@ export function createTerminalLauncher({
       const exact = worktrees.filter(
         (worktree) => normalizeWorkspacePath(worktree?.path) === wanted,
       );
-      if (exact.length === 0) return terminalWaitStatus(handle);
+      if (exact.length === 0) {
+        return launchedHandles.has(handle) ? 'unknown' : terminalWaitStatus(handle);
+      }
       const matches = exact.flatMap((worktree) =>
         Array.isArray(worktree?.agents)
           ? worktree.agents.filter((agent) => agent?.address === handle)
           : [],
       );
-      if (matches.length === 0) return terminalWaitStatus(handle);
+      if (matches.length === 0) {
+        return launchedHandles.has(handle) ? 'unknown' : terminalWaitStatus(handle);
+      }
       if (exact.length > 1 || matches.length > 1) return 'blocked';
       return classifyAgentReadiness(matches[0]);
     },

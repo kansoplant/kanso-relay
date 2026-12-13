@@ -176,11 +176,12 @@ fails closed for operator reconciliation. An ambiguous target fails
 closed and never launches. No terminal + `AUTO_LAUNCH_ENABLED=false`
 -> wake-unavailable, unchanged. No terminal + enabled -> Pool health -> acquire
 (consumerId stable, UUID requestId, purpose `relay-wake`,
-excludeProfiles, TTL bounded 30..600, default 120) -> validate profile
-`^tk[1-9][0-9]*$` and matching positive-integer launcherProfile ->
+excludeProfiles, TTL bounded 30..600, default 120) -> validate only
+`tk1/1`, `tk5/5`, `tk8/8`, `tk9/9`, `tk10/10`, or `tk11/11` ->
 `orca.exe terminal create --worktree path:<exact> --title <bounded>
---command "codex-tk N -c check_for_update_on_startup=false" --json`
--> activate with bounded terminalRef -> readiness gate ->
+--json` (a normal shell) -> wait for shell idle -> `orca.exe terminal
+send` the fixed `codex-tk N -c check_for_update_on_startup=false` ->
+activate with bounded terminalRef -> require Codex TUI readiness ->
 orchestration wake to the new handle -> renew per renewAfterSeconds.
 The update-check override is a fixed trusted suffix: automated
 terminals disable the startup update prompt because updates are
@@ -210,10 +211,11 @@ grace, scoped `terminal list` must also confirm the handle is gone
 before the supervisor classifies exit. A live handle remains pending
 without rotation. Inside grace the gate keeps polling / later
 ticks re-check the same terminal: no lease fail, no rotation, no
-replacement acquire. If Orca omits the workspace/handle from
-`worktree ps`, `terminal wait --for tui-idle` is the bounded fallback:
-satisfied is ready; a running but unsatisfied TUI is blocked. An
-action-required terminal is waited on, never typed into. A held
+replacement acquire. `terminal wait --for tui-idle` proves only the
+new shell is ready before the fixed Codex command is sent; an
+adapter-created handle still requires its exact `worktree ps` Codex
+agent row before a wake. An action-required terminal is waited on,
+never typed into. A held
 orchestration receipt (`recipient_delivery_held`: mail stored, no
 turn started) is not delivery and records no wake cooldown; the
 lease keeps renewing and later ticks re-check terminal status
@@ -238,6 +240,13 @@ no wake success, entry stays pending. Pool unreachable / no eligible
 profile: no claim/ACK, no guessed profile, no terminal, bounded log
 code, backoff retry. `quota_exhausted`/`auth_required` excludes the
 profile; replacement only after the old terminal exited/quiesced.
+Pool reports a reserved or active profile as `in_use`; that status is
+healthy only when the bounded UUID lease ID and `reserved`/`active`
+phase returned by `profile()` exactly match this supervisor's live
+lease. Missing, malformed, or mismatched lease identity remains
+unknown/fail-closed. A pre-delivery health failure retains the
+non-secret session record until its expiry/grace so the next tick
+reconciles rather than launching beside the unverified terminal.
 Rotation default max 3 per 15 minutes per workspace, then stop with
 diagnostic. Graceful shutdown releases with `adapter_shutdown`.
 Lease token is memory-only; restart with an orphan session record

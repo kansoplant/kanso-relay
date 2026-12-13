@@ -71,10 +71,13 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
 
 3. **Pool auto-launch (opt-in, ADR-0021).** When no valid terminal
    exists for the exact workspace and `AUTO_LAUNCH_ENABLED=true`, the
-   session supervisor acquires a Kanso Pool lease, validates the
-   `tkN` profile/launcher pair, creates the terminal in the exact
-   worktree running `codex-tk N -c check_for_update_on_startup=false`
-   (automated terminals disable the startup update prompt because
+   session supervisor acquires a Kanso Pool lease, validates only the
+   authorized `tk1`, `tk5`, `tk8`, `tk9`, `tk10`, or `tk11`
+   profile/launcher pair, creates a normal shell terminal in the exact
+   worktree, waits for that shell to become idle, then sends the fixed
+   `codex-tk N -c check_for_update_on_startup=false` command in that
+   shell. It activates the lease and waits for the Codex TUI to report
+   ready before delivery (automated terminals disable the startup update prompt because
    updates are centrally managed; the adapter never auto-answers an
    update menu), activates the lease, waits for the terminal to
    report ready in `orca worktree ps --agent-wait --json` (exact
@@ -88,9 +91,10 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    exited; after grace or prior presence, scoped `terminal list` must
    also confirm the handle is gone before exit/rotation), delivers
    the normal orchestration wake, and renews the lease while it owns
-   the terminal. If `worktree ps` omits the workspace entirely, the
-   readiness gate falls back to `terminal wait --for tui-idle`; a
-   running but unsatisfied TUI remains blocked and is never typed into.
+   the terminal. `terminal wait --for tui-idle` proves only the newly
+   created shell is ready before starting Codex; delivery still
+   requires the exact `worktree ps` Codex-agent observation, so an
+   omitted workspace/handle remains unready and is never typed into.
    A held
    orchestration receipt (`recipient_delivery_held`) is not delivery:
    no wake cooldown is recorded and later ticks re-check readiness
@@ -310,6 +314,13 @@ ID / idempotency key). Legacy terminals, including registered known
 handles, fail closed for operator reconciliation: registration is
 routing/profile metadata only and never synthesizes availability or
 authorizes automatic delivery/rotation.
+
+Pool reports a reserved or active leased profile as `in_use`. The
+adapter accepts that status only when Pool's bounded UUID lease ID and
+`reserved`/`active` phase exactly match its in-memory lease; missing,
+malformed, or mismatched identity remains fail-closed. A pre-delivery
+failure retains only the non-secret session identity through the lease
+expiry/grace, preventing a second launch beside an unverified terminal.
 
 The watcher writes a PID/heartbeat record (`WAKE_PID_PATH`, default
 `~/.kanso-relay/orca-wake.pid.json`), refuses a duplicate live
