@@ -35,6 +35,8 @@ test('validateProfilePair accepts matching tkN profile/launcher pairs', () => {
     ['tk5', '5'],
     ['tk5', 0],
     ['tk5', -1],
+    ['tk9007199254740992', 9007199254740992],
+    ['tk9007199254740993', 9007199254740992],
     ['tk0', 0],
     ['tk03', 3],
     ['tk5; rm -rf /', 5],

@@ -79,8 +79,9 @@ export function isUuid(value) {
 /**
  * Validate a Pool profile/launcher pair fail-closed.
  * profile must match ^tk[1-9][0-9]*$, launcherProfile must be a
- * positive integer equal to the numeric part of profile. Pool remains
- * authoritative for runtime profile eligibility.
+ * positive safe integer whose canonical decimal form exactly matches
+ * the numeric part of profile. Pool remains authoritative for runtime
+ * profile eligibility.
  * Returns the validated integer N. Throws PoolError otherwise.
  */
 export function validateProfilePair(profile, launcherProfile) {
@@ -89,16 +90,15 @@ export function validateProfilePair(profile, launcherProfile) {
   }
   if (
     typeof launcherProfile !== 'number' ||
-    !Number.isInteger(launcherProfile) ||
+    !Number.isSafeInteger(launcherProfile) ||
     launcherProfile <= 0
   ) {
     throw new PoolError(
       'invalid_launcher_profile',
-      'Pool launcherProfile is not a positive integer',
+      'Pool launcherProfile is not a positive safe integer',
     );
   }
-  const numeric = Number(profile.slice(2));
-  if (numeric !== launcherProfile) {
+  if (profile.slice(2) !== String(launcherProfile)) {
     throw new PoolError(
       'profile_launcher_mismatch',
       'Pool profile and launcherProfile do not match',

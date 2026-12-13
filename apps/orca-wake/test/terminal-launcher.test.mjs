@@ -56,10 +56,19 @@ test('launch creates an exact-worktree shell then starts codex-tk after shell re
   ]);
 });
 
-test('launch rejects non-integer launcherProfile without spawning', async () => {
+test('launch rejects invalid launcherProfile without spawning', async () => {
   const { calls, execImpl } = fakeExec(async () => ({ code: 0, stdout: '{}', stderr: '' }));
   const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
-  for (const bad of ['3', 3.5, 0, -2, '3; rm -rf /', null, undefined]) {
+  for (const bad of [
+    '3',
+    3.5,
+    0,
+    -2,
+    Number.MAX_SAFE_INTEGER + 1,
+    '3; rm -rf /',
+    null,
+    undefined,
+  ]) {
     await assert.rejects(
       launcher.launch({ launcherProfile: bad }),
       (err) => err instanceof LaunchError,
@@ -138,6 +147,12 @@ test('launch command is exact and caller config/command input cannot alter it', 
     buildLaunchCommand('codex-tk', 5),
     'codex-tk 5 -c check_for_update_on_startup=false',
   );
+  for (const bad of ['3', 3.5, 0, -2, Number.MAX_SAFE_INTEGER + 1, '3; whoami']) {
+    assert.throws(
+      () => buildLaunchCommand('codex-tk', bad),
+      (err) => err instanceof LaunchError && err.code === 'invalid_launcher_profile',
+    );
+  }
   const { calls, execImpl } = fakeExec(async (_cmd, args) => {
     if (args[1] === 'create') {
       return { code: 0, stdout: JSON.stringify({ result: { terminal: { handle: 'term-x' } } }), stderr: '' };

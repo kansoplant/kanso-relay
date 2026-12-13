@@ -33,8 +33,23 @@ const MAX_TITLE_CHARS = 80;
 // no caller/API/config input may add, remove, or alter config text.
 export const UPDATE_CHECK_OVERRIDE = '-c check_for_update_on_startup=false';
 
+export function validateLauncherProfile(launcherProfile) {
+  if (
+    typeof launcherProfile !== 'number' ||
+    !Number.isSafeInteger(launcherProfile) ||
+    launcherProfile <= 0
+  ) {
+    throw new LaunchError(
+      'invalid_launcher_profile',
+      'launcherProfile is not a positive safe integer',
+    );
+  }
+  return launcherProfile;
+}
+
 export function buildLaunchCommand(bin, launcherProfile) {
-  return `${validateLauncherBin(bin)} ${launcherProfile} ${UPDATE_CHECK_OVERRIDE}`;
+  const profile = validateLauncherProfile(launcherProfile);
+  return `${validateLauncherBin(bin)} ${profile} ${UPDATE_CHECK_OVERRIDE}`;
 }
 
 // Bounded readiness vocabulary for the `worktree ps --agent-wait`
@@ -328,7 +343,7 @@ export function createTerminalLauncher({
      * that shell to become idle, then run the trusted `codex-tk N`
      * command inside it. The supervisor subsequently requires Codex
      * TUI readiness before it can deliver a Relay wake.
-     * N must already be a validated positive integer. Extra caller
+     * N must be a positive safe integer. Extra caller
      * fields (command/config/args) are ignored by construction: the
      * command is built only from the trusted bin, N, and the fixed
      * override. Returns { handle } from the validated receipt.
@@ -336,16 +351,7 @@ export function createTerminalLauncher({
      * wake success.
      */
     async launch({ launcherProfile, title } = {}) {
-      if (
-        typeof launcherProfile !== 'number' ||
-        !Number.isInteger(launcherProfile) ||
-        launcherProfile <= 0
-      ) {
-        throw new LaunchError(
-          'invalid_launcher_profile',
-          'launcherProfile is not a positive integer',
-        );
-      }
+      validateLauncherProfile(launcherProfile);
       const boundedTitle = String(title ?? 'KANSO Relay agent').slice(
         0,
         MAX_TITLE_CHARS,

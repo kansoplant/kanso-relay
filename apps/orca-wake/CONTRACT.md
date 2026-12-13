@@ -177,7 +177,7 @@ closed and never launches. No terminal + `AUTO_LAUNCH_ENABLED=false`
 -> wake-unavailable, unchanged. No terminal + enabled -> Pool health -> acquire
 (consumerId stable, UUID requestId, purpose `relay-wake`,
 excludeProfiles, TTL bounded 30..600, default 120) -> validate a
-`tkN` profile and matching positive-integer launcher `N` (Pool is
+`tkN` profile and matching positive-safe-integer launcher `N` (Pool is
 authoritative for runtime eligibility) ->
 `orca.exe terminal create --worktree path:<exact> --title <bounded>
 --json` (a normal shell) -> wait for shell idle -> `orca.exe terminal

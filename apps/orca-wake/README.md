@@ -72,7 +72,7 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
 3. **Pool auto-launch (opt-in, ADR-0021).** When no valid terminal
    exists for the exact workspace and `AUTO_LAUNCH_ENABLED=true`, the
    session supervisor acquires a Kanso Pool lease, validates the `tkN`
-   profile and matching positive-integer launcher pair (Pool decides
+   profile and matching positive-safe-integer launcher pair (Pool decides
    runtime eligibility), creates a normal shell terminal in the exact
    worktree, waits for that shell to become idle, then sends the fixed
    `codex-tk N -c check_for_update_on_startup=false` command in that

@@ -15,7 +15,7 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   Auto-launch now opens a normal exact-worktree shell, waits for it,
   starts Codex through the shell, then requires TUI readiness before
   delivery; profile/launcher validation stays generic (`tkN` with the
-  matching positive integer), while Pool remains authoritative for
+  matching positive safe integer), while Pool remains authoritative for
   eligible runtime profiles.
 
 - Prevented an unmanaged existing Orca terminal from blocking pending
