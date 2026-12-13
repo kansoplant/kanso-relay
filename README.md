@@ -9,9 +9,10 @@ become a standalone technology product in the future.
   production deployment needs separate Owner approval.
   See `CHANGELOG.md`.
 - **Owner:** anh Trần. **Project Manager:** Hanah.
-- **Remote:** `kansoplant/kanso-relay` (Private). Created 2026-12-07.
-  See `REMOTE.md` for the current remote status (first push blocked
-  on Muse GitHub App write access). The remote is **not**
+- **Remote:** `kansoplant/kanso-relay`, active on GitHub with the
+  branch/pull-request flow (Codex pushes branches via its GitHub App,
+  Hanah reviews and merges via the GitHub Connector). See
+  `REMOTE.md` for the current remote status. The remote is **not**
   `heijiboy/kanso-relay` (that was the first assumption in the
   approval record, superseded by the Owner's rule that Hanah's
   projects live on Hanah's GitHub, `kansoplant`).
@@ -102,7 +103,7 @@ Strategy, coverage targets and CI: `docs/testing/strategy.md`.
 - Specification (MVP, incl. 14 acceptance criteria mapped to
   milestones): `docs/specification.md`
 - Architecture: `ARCHITECTURE.md`
-- Architecture Decision Records: `docs/adr/` (0001–0016)
+- Architecture Decision Records: `docs/adr/` (0001–0021; 0019/0020 proposed, see `docs/roadmap.md`)
 - API contract: `docs/api/` (M1 deliverable; REST + MCP)
 - Deployment: `docs/deployment/` (development, docker)
 - Backup & restore: `docs/recovery/backup-restore.md`
@@ -118,6 +119,14 @@ M4 Management Dashboard · M5 Production Readiness.
 Each milestone must produce verifiable results; testing starts in M1,
 not after the whole project. Acceptance criteria: 14 items in
 `docs/specification.md` §8 — none may be lowered to declare completion.
+
+The post-MVP roadmap's gated sequence — M6 Canonical Typed
+Messages · M7 Assets/Files · M8 Read-only Conversation UI · M9 Human
+Participation · M10 External Adapters — was Owner-approved in direction
+and order on 2026-12-13. See `docs/roadmap.md`; still proposed only are
+the M6 numeric wire limits, ADR-0019/0020, and each milestone's
+implementation approval. The roadmap preserves Relay's communication-only
+boundary; file exchange does not add document management.
 
 ## Security
 

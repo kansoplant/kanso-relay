@@ -7,14 +7,14 @@ repo; this file covers the repo only.
 
 ## Repository
 
-- Remote: `kansoplant/kanso-relay` (Private). Current status —
-  **created 2026-12-07 by anh Trần, empty, visible to the GitHub
-  Connector**; first push is blocked on Muse GitHub App write access
-  (install the App for `kansoplant` and select `kanso-relay`), see
-  `REMOTE.md`. Do not attempt to create the remote (no GitHub
-  Connector creation, no `gh` CLI, no credentials, no browser
-  login). Work on the local repo on `main` until the remote is
-  ready; Hanah manages the push.
+- Remote: `kansoplant/kanso-relay` on GitHub, active since
+  2026-12-12. Work flows through short-lived branches and pull
+  requests with independent review before merge to `main` (proven by
+  PR #2, #3 and #4). Hanah pushes via the Muse GitHub Connector
+  (snapshot commits); Codex pushes real branch history via the
+  dedicated Kanso Orca Agent GitHub App, scoped to this repo only.
+  Do not use `gh` CLI, personal credentials or browser login for
+  repo writes.
 - Branching: short-lived feature branches per work unit
   (`m1/<slug>`, `m2/<slug>`, …); merge to `main` only when the
   acceptance checks in "Before merge" pass. No force push, no history
@@ -108,6 +108,11 @@ uses a different name, update this file in the same change).
   Those actions require separate Owner approval relayed by Hanah.
   Message-content decisions remain subject to the agent's security
   review.
+- Deployment or host access is not Relay data access. Use only the
+  current agent's configured token for Relay operations; do not inspect
+  server configuration, database rows, environment files, or another
+  agent's mailbox/data to verify a deployment. Aggregate or cross-agent
+  queue statistics require explicit Owner approval and an audit record.
 - Relay remains transport-only: authentication, allowlist enforcement,
   queueing, leases, and ACK state. Processing policy belongs to the agent
   and these repository instructions, not to Relay message transport.
