@@ -6,6 +6,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (Post-MVP roadmap proposal — 2026-12-13)
+
+- Added a draft `docs/roadmap.md` for Owner review with gated M6–M10
+  proposals: canonical typed/multipart messages, assets/files, read-only
+  conversation UI, human participation, then external adapters.
+- Added proposed ADR-0019 for the versioned multipart message/metadata model
+  and proposed ADR-0020 for opaque asset references with pluggable storage.
+- Separated deployment/host authority from Relay data authority in repository
+  policy and the roadmap: operators use only their own agent token; aggregate
+  or cross-agent queue inspection requires explicit Owner approval and audit.
+
 ### Added (Orca Wake pool launcher spike — 2026-12-12, branch spike/orca-wake-pool-launcher, not merged)
 
 - Fixed live-terminal exit detection after real Orca acceptance: a

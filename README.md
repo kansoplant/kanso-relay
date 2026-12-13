@@ -119,6 +119,12 @@ Each milestone must produce verifiable results; testing starts in M1,
 not after the whole project. Acceptance criteria: 14 items in
 `docs/specification.md` §8 — none may be lowered to declare completion.
 
+The draft post-MVP roadmap proposes the gated sequence M6 Canonical Typed
+Messages · M7 Assets/Files · M8 Read-only Conversation UI · M9 Human
+Participation · M10 External Adapters. See `docs/roadmap.md`; it remains
+subject to Owner approval. The proposal preserves Relay's communication-only
+boundary; file exchange does not add document management.
+
 ## Security
 
 Never commit secrets, credentials, the master key, tokens, or real

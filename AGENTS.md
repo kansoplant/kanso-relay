@@ -108,6 +108,11 @@ uses a different name, update this file in the same change).
   Those actions require separate Owner approval relayed by Hanah.
   Message-content decisions remain subject to the agent's security
   review.
+- Deployment or host access is not Relay data access. Use only the
+  current agent's configured token for Relay operations; do not inspect
+  server configuration, database rows, environment files, or another
+  agent's mailbox/data to verify a deployment. Aggregate or cross-agent
+  queue statistics require explicit Owner approval and an audit record.
 - Relay remains transport-only: authentication, allowlist enforcement,
   queueing, leases, and ACK state. Processing policy belongs to the agent
   and these repository instructions, not to Relay message transport.
