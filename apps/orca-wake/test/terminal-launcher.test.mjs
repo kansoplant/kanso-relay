@@ -21,13 +21,10 @@ function fakeExec(handler) {
   return { calls, execImpl };
 }
 
-test('launch creates an exact-worktree shell then starts codex-tk after shell readiness', async () => {
+test('launch creates an exact-worktree shell then sends the fixed codex-tk command', async () => {
   const { calls, execImpl } = fakeExec(async (_cmd, args) => {
     if (args[1] === 'create') return {
       code: 0, stdout: JSON.stringify({ result: { terminal: { handle: 'term-abc' } } }), stderr: '',
-    };
-    if (args[1] === 'wait') return {
-      code: 0, stdout: JSON.stringify({ result: { wait: { handle: 'term-abc', satisfied: true } } }), stderr: '',
     };
     return { code: 0, stdout: JSON.stringify({ accepted: true }), stderr: '' };
   });
@@ -38,7 +35,7 @@ test('launch creates an exact-worktree shell then starts codex-tk after shell re
   });
   const { handle } = await launcher.launch({ launcherProfile: 5 });
   assert.equal(handle, 'term-abc');
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2);
   assert.equal(calls[0].cmd, 'orca.exe');
   assert.deepEqual(calls[0].args, [
     'terminal',
@@ -49,8 +46,7 @@ test('launch creates an exact-worktree shell then starts codex-tk after shell re
     'KANSO Relay agent',
     '--json',
   ]);
-  assert.deepEqual(calls[1].args.slice(0, 4), ['terminal', 'wait', '--terminal', 'term-abc']);
-  assert.deepEqual(calls[2].args, [
+  assert.deepEqual(calls[1].args, [
     'terminal', 'send', '--terminal', 'term-abc', '--text',
     'codex-tk 5 -c check_for_update_on_startup=false', '--enter', '--json',
   ]);
@@ -157,9 +153,6 @@ test('launch command is exact and caller config/command input cannot alter it', 
     if (args[1] === 'create') {
       return { code: 0, stdout: JSON.stringify({ result: { terminal: { handle: 'term-x' } } }), stderr: '' };
     }
-    if (args[1] === 'wait') {
-      return { code: 0, stdout: JSON.stringify({ result: { wait: { handle: 'term-x', satisfied: true } } }), stderr: '' };
-    }
     return { code: 0, stdout: JSON.stringify({ accepted: true }), stderr: '' };
   });
   const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
@@ -170,9 +163,9 @@ test('launch command is exact and caller config/command input cannot alter it', 
     args: ['-c', 'model=evil'],
     codexTkBin: 'evil',
   });
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2);
   assert.equal(
-    calls[2].args[calls[2].args.indexOf('--text') + 1],
+    calls[1].args[calls[1].args.indexOf('--text') + 1],
     'codex-tk 5 -c check_for_update_on_startup=false',
   );
 });

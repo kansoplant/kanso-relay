@@ -737,13 +737,6 @@ test('registration grace: handle absent from first ps calls then ready -> 1 acqu
         stderr: '',
       };
     }
-    if (args[0] === 'terminal' && args[1] === 'wait') {
-      return {
-        code: 0,
-        stdout: JSON.stringify({ result: { wait: { handle: 'term-new', satisfied: true } } }),
-        stderr: '',
-      };
-    }
     if (args[0] === 'terminal' && args[1] === 'send') {
       return { code: 0, stdout: JSON.stringify({ accepted: true }), stderr: '' };
     }

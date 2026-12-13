@@ -74,7 +74,7 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    session supervisor acquires a Kanso Pool lease, validates the `tkN`
    profile and matching positive-safe-integer launcher pair (Pool decides
    runtime eligibility), creates a normal shell terminal in the exact
-   worktree, waits for that shell to become idle, then sends the fixed
+   worktree, then sends the fixed
    `codex-tk N -c check_for_update_on_startup=false` command in that
    shell. It activates the lease and waits for the Codex TUI to report
    ready before delivery (automated terminals disable the startup update prompt because
@@ -91,10 +91,11 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    exited; after grace or prior presence, scoped `terminal list` must
    also confirm the handle is gone before exit/rotation), delivers
    the normal orchestration wake, and renews the lease while it owns
-   the terminal. `terminal wait --for tui-idle` proves only the newly
-   created shell is ready before starting Codex; delivery still
+   the terminal. A plain shell does not satisfy Orca's TUI-idle
+   condition, so the adapter does not wait on the shell; delivery still
    requires the exact `worktree ps` Codex-agent observation, so an
-   omitted workspace/handle remains unready and is never typed into.
+   omitted workspace/handle remains unready and the Codex TUI is never
+   typed into.
    A held
    orchestration receipt (`recipient_delivery_held`) is not delivery:
    no wake cooldown is recorded and later ticks re-check readiness

@@ -180,7 +180,7 @@ excludeProfiles, TTL bounded 30..600, default 120) -> validate a
 `tkN` profile and matching positive-safe-integer launcher `N` (Pool is
 authoritative for runtime eligibility) ->
 `orca.exe terminal create --worktree path:<exact> --title <bounded>
---json` (a normal shell) -> wait for shell idle -> `orca.exe terminal
+--json` (a normal shell) -> `orca.exe terminal
 send` the fixed `codex-tk N -c check_for_update_on_startup=false` ->
 activate with bounded terminalRef -> require Codex TUI readiness ->
 orchestration wake to the new handle -> renew per renewAfterSeconds.
@@ -212,10 +212,10 @@ grace, scoped `terminal list` must also confirm the handle is gone
 before the supervisor classifies exit. A live handle remains pending
 without rotation. Inside grace the gate keeps polling / later
 ticks re-check the same terminal: no lease fail, no rotation, no
-replacement acquire. `terminal wait --for tui-idle` proves only the
-new shell is ready before the fixed Codex command is sent; an
-adapter-created handle still requires its exact `worktree ps` Codex
-agent row before a wake. An action-required terminal is waited on,
+replacement acquire. A plain shell never satisfies Orca's TUI-idle
+condition, so the fixed Codex command is sent after the validated
+terminal-create receipt; an adapter-created handle still requires its
+exact `worktree ps` Codex agent row before a wake. An action-required terminal is waited on,
 never typed into. A held
 orchestration receipt (`recipient_delivery_held`: mail stored, no
 turn started) is not delivery and records no wake cooldown; the

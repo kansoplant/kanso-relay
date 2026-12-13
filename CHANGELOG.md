@@ -12,8 +12,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   adapter-held lease (bounded UUID and live phase match); missing or
   mismatched identity remains fail-closed and retains reconciliation
   state to prevent a second launch beside an unverified terminal.
-  Auto-launch now opens a normal exact-worktree shell, waits for it,
-  starts Codex through the shell, then requires TUI readiness before
+  Auto-launch now opens a normal exact-worktree shell, starts Codex
+  through the shell without applying a TUI-idle wait to the plain
+  shell, then requires exact-handle Codex TUI readiness before
   delivery; profile/launcher validation stays generic (`tkN` with the
   matching positive safe integer), while Pool remains authoritative for
   eligible runtime profiles.

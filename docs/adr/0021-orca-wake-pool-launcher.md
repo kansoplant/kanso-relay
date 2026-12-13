@@ -38,9 +38,10 @@ launcher. No second app. Boundaries:
   (stable consumerId, UUID requestId, purpose `relay-wake`, excluded
   profiles, bounded TTL), validate `profile` against
   `^tk[1-9][0-9]*$` with `launcherProfile` a matching positive
-  integer, create the terminal in the exact worktree via native
-  `orca.exe terminal create` with command `codex-tk N` built only
-  from the trusted launcher config and the validated integer,
+  integer, create a shell terminal in the exact worktree via native
+  `orca.exe terminal create`, send command `codex-tk N` built only
+  from the trusted launcher config and the validated integer (without
+  waiting for TUI-idle on the plain shell),
   activate the lease with a bounded terminalRef, wait for the
   terminal to report tui-idle/agent-ready, deliver the normal
   orchestration wake to the new handle (never type into the TUI),

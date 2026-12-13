@@ -339,10 +339,11 @@ export function createTerminalLauncher({
 
   return {
     /**
-     * Create one normal shell terminal in the exact worktree, wait for
-     * that shell to become idle, then run the trusted `codex-tk N`
-     * command inside it. The supervisor subsequently requires Codex
-     * TUI readiness before it can deliver a Relay wake.
+     * Create one normal shell terminal in the exact worktree, then send
+     * the trusted `codex-tk N` command into that PTY. A plain shell never
+     * satisfies Orca's TUI-idle condition, so launch must not wait on it.
+     * The supervisor subsequently requires an exact-handle Codex TUI
+     * readiness observation before it can deliver a Relay wake.
      * N must be a positive safe integer. Extra caller
      * fields (command/config/args) are ignored by construction: the
      * command is built only from the trusted bin, N, and the fixed
@@ -373,9 +374,6 @@ export function createTerminalLauncher({
         );
       }
       const handle = validateTerminalHandle(receiptHandle(parseJsonLoose(stdout)));
-      if (await terminalWaitStatus(handle) !== 'ready') {
-        throw new LaunchError('shell_not_ready', 'Orca shell did not become ready');
-      }
       const command = buildLaunchCommand(bin, launcherProfile);
       const sent = await runOrca([
         'terminal', 'send', '--terminal', handle, '--text', command,
