@@ -33,8 +33,8 @@ wakes the agent so it can claim, process, and ACK the work itself.
   precheck and is not the normal path.
 - **Stale Orca handles are recovered by re-discovery** — never
   dual-send to old and replacement handles, never send to another
-  workspace. Zero or ambiguous workspace matches are an error, not a
-  guess.
+  workspace. Ambiguous workspace matches are an error, not a guess;
+  zero matches never select another workspace.
 - **The adapter targets Orca, not a provider.** Switching the
   Orca-managed provider must not change Relay-facing logic.
 
@@ -99,9 +99,11 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    resolved unmanaged terminal is never woken, trusted, closed, or
    considered healthy: with auto-launch enabled it is bypassed for a
    freshly leased, adapter-owned launch; with auto-launch disabled it
-   fails closed. Zero or ambiguous targets always fail closed and
-   never launch. Pool is never called for the owned fast path, so Pool
-   downtime cannot break that delivery path.
+   fails closed. An ambiguous target always fails closed and never
+   launches. With no terminal, auto-launch enabled takes the same
+   Pool-owned launch path, while auto-launch disabled returns
+   `wake_unavailable`. Pool is never called for the owned fast path,
+   so Pool downtime cannot break that delivery path.
    Auto-launch defaults off; rotation is bounded (default 3 per
    15 minutes); the lease token is memory-only and a restart with an
    orphan session enters reconcile-required instead of opening a

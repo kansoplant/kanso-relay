@@ -172,8 +172,8 @@ fast-path wake, Pool never called. A uniquely resolved pre-existing
 (unmanaged) terminal is never woken, trusted, closed, or used as
 health evidence: with `AUTO_LAUNCH_ENABLED=true` it is bypassed and
 the normal Pool-owned launch path is used; with auto-launch off it
-fails closed for operator reconciliation. Zero or ambiguous targets
-fail closed and never launch. No terminal + `AUTO_LAUNCH_ENABLED=false`
+fails closed for operator reconciliation. An ambiguous target fails
+closed and never launches. No terminal + `AUTO_LAUNCH_ENABLED=false`
 -> wake-unavailable, unchanged. No terminal + enabled -> Pool health -> acquire
 (consumerId stable, UUID requestId, purpose `relay-wake`,
 excludeProfiles, TTL bounded 30..600, default 120) -> validate profile
