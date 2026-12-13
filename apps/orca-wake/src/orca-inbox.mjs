@@ -98,8 +98,14 @@ export function buildWakeText({ entryId, messageId, recipientHandle } = {}) {
     lines.push(`Recipient: ${recipientHandle}`);
   }
   lines.push(
-    'Claim the entry from Relay, process it, then ACK it on Relay. ' +
+    'Act now: claim the entry from Relay, read and process its message ' +
+      'idempotently, then ACK it on Relay only after successful processing. ' +
+      'Do not stop after merely reporting this notification or its IDs. ' +
       'This notification carries IDs only, no message content.',
+    'If Relay environment variables are absent, use `git worktree list ' +
+      '--porcelain` to locate this repository\'s main worktree, read ' +
+      '`.local/relay-agent.local.json`, and resolve its `tokenFile` relative ' +
+      'to that config directory. Never print or log the token.',
   );
   return lines.join('\n');
 }

@@ -8,6 +8,19 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Added (Orca Wake pool launcher spike — 2026-12-12, branch spike/orca-wake-pool-launcher, not merged)
 
+- Fixed live-terminal exit detection after real Orca acceptance: a
+  handle omitted from `worktree ps` after registration grace is not
+  rotated while scoped `terminal list` still proves its PTY is live,
+  including trust/startup screens; readiness falls back to bounded
+  `terminal wait --for tui-idle` when the workspace is absent from ps.
+- Added consumer-scoped `AUTO_LAUNCH_EXCLUDE_PROFILES` so operators can
+  omit untrusted `tkN` homes from one watcher without disabling shared
+  Pool profiles globally.
+- Strengthened the fixed IDs-only wake guidance so a launched agent
+  performs claim/process/ACK immediately instead of stopping after it
+  merely reports the notification; ACK remains post-success only. The
+  guidance now also discovers the main-worktree Relay config safely
+  when a linked-worktree terminal has no Relay environment variables.
 - Extended `apps/orca-wake` into an account-aware terminal launcher
   (ADR-0021): with `AUTO_LAUNCH_ENABLED=true` and no valid terminal,
   the adapter acquires a Kanso Pool lease, validates the `tkN`

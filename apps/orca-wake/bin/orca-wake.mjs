@@ -56,6 +56,7 @@ Pool auto-launch (ADR-0021, off unless explicitly enabled):
   POOL_LEASE_TTL_SECONDS   default 120, bounded 30..600
   AUTO_LAUNCH_MAX_ROTATIONS        default 3
   AUTO_LAUNCH_ROTATION_WINDOW_MS   default 900000
+  AUTO_LAUNCH_EXCLUDE_PROFILES     comma-separated tkN profiles, default empty
   WAKE_SESSION_STATE_PATH  default ~/.kanso-relay/orca-wake-session.json
 `;
 
@@ -91,6 +92,16 @@ function parseBoundedInt(env, name, fallback, min, max) {
     );
   }
   return value;
+}
+
+function parseProfileList(env, name) {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === '') return [];
+  const profiles = raw.split(',').map((value) => value.trim());
+  if (profiles.some((profile) => !/^tk[1-9][0-9]*$/.test(profile))) {
+    throw new ConfigError(`${name} must be a comma-separated list of tkN profiles`);
+  }
+  return [...new Set(profiles)];
 }
 
 function loadPoolConfig(env) {
@@ -136,6 +147,10 @@ function loadPoolConfig(env) {
     poolLeaseTtlSeconds: parseBoundedInt(env, 'POOL_LEASE_TTL_SECONDS', 120, 30, 600),
     autoLaunchMaxRotations: parseBoundedInt(env, 'AUTO_LAUNCH_MAX_ROTATIONS', 3, 1, 20),
     autoLaunchRotationWindowMs: parseMs(env, 'AUTO_LAUNCH_ROTATION_WINDOW_MS', 900_000),
+    autoLaunchExcludeProfiles: parseProfileList(
+      env,
+      'AUTO_LAUNCH_EXCLUDE_PROFILES',
+    ),
     sessionStatePath:
       env.WAKE_SESSION_STATE_PATH ||
       join(homedir(), '.kanso-relay', 'orca-wake-session.json'),
@@ -235,6 +250,7 @@ function makeSupervisor(config, inbox, log) {
     ttlSeconds: poolConfig.poolLeaseTtlSeconds,
     maxRotations: poolConfig.autoLaunchMaxRotations,
     rotationWindowMs: poolConfig.autoLaunchRotationWindowMs,
+    initialExcludedProfiles: poolConfig.autoLaunchExcludeProfiles,
     log,
   });
 }
@@ -393,6 +409,7 @@ async function cmdDiagnose(config) {
       leaseTtlSeconds: config.pool.poolLeaseTtlSeconds,
       maxRotations: config.pool.autoLaunchMaxRotations,
       rotationWindowMs: config.pool.autoLaunchRotationWindowMs,
+      excludedProfiles: config.pool.autoLaunchExcludeProfiles,
     },
   };
 

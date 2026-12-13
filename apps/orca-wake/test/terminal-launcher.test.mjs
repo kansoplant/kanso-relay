@@ -291,6 +291,45 @@ test('live-probe idle row (done + live PTY) classifies ready', async () => {
   assert.equal(await launcher.terminalStatus('t-idle-dead'), 'unknown');
 });
 
+test('terminalStatus falls back to terminal wait when worktree ps omits the workspace', async () => {
+  const { calls, execImpl } = fakeExec(async (cmd, args) => {
+    if (args[0] === 'worktree') {
+      return {
+        code: 0,
+        stdout: JSON.stringify({ ok: true, result: { worktrees: [] } }),
+        stderr: '',
+      };
+    }
+    const handle = args[args.indexOf('--terminal') + 1];
+    const waits = {
+      't-idle': { handle, condition: 'tui-idle', satisfied: true, status: 'running' },
+      't-menu': { handle, condition: 'tui-idle', satisfied: false, status: 'running' },
+    };
+    if (handle === 't-gone') return { code: 1, stdout: '', stderr: '' };
+    return {
+      code: 0,
+      stdout: JSON.stringify({ ok: true, result: { wait: waits[handle] } }),
+      stderr: '',
+    };
+  });
+  const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
+
+  assert.equal(await launcher.terminalStatus('t-idle'), 'ready');
+  assert.deepEqual(calls[1].args, [
+    'terminal',
+    'wait',
+    '--terminal',
+    't-idle',
+    '--for',
+    'tui-idle',
+    '--timeout-ms',
+    '5000',
+    '--json',
+  ]);
+  assert.equal(await launcher.terminalStatus('t-menu'), 'blocked');
+  assert.equal(await launcher.terminalStatus('t-gone'), 'absent');
+});
+
 test('terminalStatus fails closed on ambiguity and missing exact worktree', async () => {
   const cases = [
     // Duplicate address rows in the exact worktree.

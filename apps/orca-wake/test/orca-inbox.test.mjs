@@ -68,8 +68,15 @@ test('buildWakeText carries IDs and recipient only, with claim/process/ACK guida
   assert.match(TEXT, /muse-codex/);
   assert.match(TEXT, /[Cc]laim/);
   assert.match(TEXT, /ACK/);
+  assert.match(TEXT, /Act now/);
+  assert.match(TEXT, /Do not stop after merely reporting/);
+  assert.match(TEXT, /only after successful processing/);
+  assert.match(TEXT, /git worktree list --porcelain/);
+  assert.match(TEXT, /\.local\/relay-agent\.local\.json/);
+  assert.match(TEXT, /resolve its `tokenFile` relative/);
+  assert.match(TEXT, /Never print or log the token/);
   // Nothing beyond the IDs / handle / fixed guidance: no content, no token.
-  assert.doesNotMatch(TEXT, /token|Bearer|password|secret/i);
+  assert.doesNotMatch(TEXT, /Bearer|password|secret/i);
   const withoutKnown = TEXT.replaceAll('entry-1', '')
     .replaceAll('msg-1', '')
     .replaceAll('muse-codex', '');

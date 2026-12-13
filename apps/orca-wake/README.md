@@ -85,9 +85,13 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    pre-provision trust for the configured repo or Pool must mark
    the profile ineligible; a just-created handle absent from ps is
    not-yet-registered inside a bounded 30s registration grace, not
-   exited, and only prior presence or grace expiry classifies
-   exit), delivers the normal orchestration
-   wake, and renews the lease while it owns the terminal. A held
+   exited; after grace or prior presence, scoped `terminal list` must
+   also confirm the handle is gone before exit/rotation), delivers
+   the normal orchestration wake, and renews the lease while it owns
+   the terminal. If `worktree ps` omits the workspace entirely, the
+   readiness gate falls back to `terminal wait --for tui-idle`; a
+   running but unsatisfied TUI remains blocked and is never typed into.
+   A held
    orchestration receipt (`recipient_delivery_held`) is not delivery:
    no wake cooldown is recorded and later ticks re-check readiness
    without sending duplicate mail. With a live terminal the fast path is used and Pool is
@@ -126,6 +130,7 @@ stored in state.
 | `POOL_LEASE_TTL_SECONDS` | `120` | Lease TTL, bounded 30..600 |
 | `AUTO_LAUNCH_MAX_ROTATIONS` | `3` | Max profile rotations per window |
 | `AUTO_LAUNCH_ROTATION_WINDOW_MS` | `900000` | Rotation window (15 minutes) |
+| `AUTO_LAUNCH_EXCLUDE_PROFILES` | — | Optional comma-separated `tkN` profiles excluded only from this watcher's Pool acquire requests; does not disable shared profiles |
 | `WAKE_SESSION_STATE_PATH` | `~/.kanso-relay/orca-wake-session.json` | Non-secret session state (no tokens) |
 
 \* One of `KANSO_RELAY_TOKEN` / `KANSO_RELAY_TOKEN_FILE` is required;

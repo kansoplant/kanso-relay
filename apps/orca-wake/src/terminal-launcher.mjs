@@ -285,6 +285,30 @@ export function createTerminalLauncher({
     };
   }
 
+  async function terminalWaitStatus(handle) {
+    const { code, stdout } = await runOrca([
+      'terminal',
+      'wait',
+      '--terminal',
+      handle,
+      '--for',
+      'tui-idle',
+      '--timeout-ms',
+      '5000',
+      '--json',
+    ]);
+    if (code !== 0) return 'absent';
+    const parsed = parseJsonLoose(stdout);
+    const wait = parsed?.result?.wait ?? parsed?.wait;
+    if (!wait || wait.handle !== handle) return 'absent';
+    if (wait.satisfied === true) return 'ready';
+    // A live TUI that has not reached idle (startup, trust/update menu,
+    // or active work) is blocked for wake purposes. Never type into it
+    // and never rotate merely because worktree ps omitted the workspace.
+    if (wait.status === 'running') return 'blocked';
+    return 'absent';
+  }
+
   return {
     /**
      * Create one terminal in the exact worktree running
@@ -420,13 +444,13 @@ export function createTerminalLauncher({
       const exact = worktrees.filter(
         (worktree) => normalizeWorkspacePath(worktree?.path) === wanted,
       );
-      if (exact.length === 0) return 'absent';
+      if (exact.length === 0) return terminalWaitStatus(handle);
       const matches = exact.flatMap((worktree) =>
         Array.isArray(worktree?.agents)
           ? worktree.agents.filter((agent) => agent?.address === handle)
           : [],
       );
-      if (matches.length === 0) return 'absent';
+      if (matches.length === 0) return terminalWaitStatus(handle);
       if (exact.length > 1 || matches.length > 1) return 'blocked';
       return classifyAgentReadiness(matches[0]);
     },

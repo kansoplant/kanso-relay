@@ -71,9 +71,13 @@ launcher. No second app. Boundaries:
   in `worktree ps` immediately (real E2E launched tk3/tk6/tk16 in
   sequence when absence was misread as exit). Absence is
   unknown/not-yet-registered inside a bounded 30s grace from
-  terminal create; exited is classified only after prior presence
-  was observed, or after that grace expires still absent. Inside
-  grace: no lease fail, no rotation, no replacement.
+  terminal create. After prior presence or grace expiry, scoped
+  `terminal list` must corroborate that the handle is gone before
+  exit is classified; a live handle remains pending without rotation.
+  When `worktree ps` omits an otherwise live workspace/handle, use
+  `terminal wait --for tui-idle` as the readiness fallback; a running
+  but unsatisfied TUI is blocked and never receives typed input.
+  Inside grace: no lease fail, no rotation, no replacement.
 - Trust menus: a trust agentWait reason (if Orca exposes one) is
   blocked, never auto-answered and never auto-trusted. Codex Homes
   must pre-provision trust for the configured repo, or Pool must

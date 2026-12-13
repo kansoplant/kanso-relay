@@ -215,6 +215,21 @@ test('E: Pool down / no eligible -> no launch, bounded code, backoff', async () 
   }
 });
 
+test('operator exclusions are scoped to acquire without disabling shared profiles', async () => {
+  const pool = fakePool();
+  const launcher = fakeLauncher({ terminalStatus: async () => 'ready' });
+  const { supervisor } = makeSupervisor({
+    pool,
+    launcher,
+    initialExcludedProfiles: ['tk1', 'tk7', 'tk1'],
+  });
+  const result = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.equal(result.ok, true);
+  const acquire = pool.calls.find((call) => call[0] === 'acquire');
+  assert.deepEqual(acquire[1].excludeProfiles, ['tk1', 'tk7']);
+  assert.deepEqual(supervisor.status().excludedProfiles, ['tk1', 'tk7']);
+});
+
 test('E: terminal create failure fails lease, no wake success', async () => {
   const pool = fakePool();
   const launcher = fakeLauncher({
@@ -646,7 +661,10 @@ test('registration grace: handle absent from first ps calls then ready -> 1 acqu
 test('registration grace expiry: never-registered handle becomes exited only after grace bound', async () => {
   let nowMs = 8_000_000;
   const pool = fakePool();
-  const launcher = fakeLauncher({ terminalStatus: async () => 'absent' });
+  const launcher = fakeLauncher({
+    terminalStatus: async () => 'absent',
+    listHandles: async () => [],
+  });
   const { supervisor, logs } = makeSupervisor({
     pool,
     launcher,
@@ -670,12 +688,62 @@ test('registration grace expiry: never-registered handle becomes exited only aft
   assert.ok(logs.some((l) => l.code === 'terminal_exited_before_ready'));
 });
 
+test('registration grace expiry does not rotate while scoped terminal list proves handle is live', async () => {
+  let nowMs = 8_500_000;
+  let status = 'absent';
+  let sends = 0;
+  const pool = fakePool();
+  const launcher = fakeLauncher({
+    terminalStatus: async () => status,
+    listHandles: async () => ['term-1'],
+  });
+  const inbox = noTerminalInbox({
+    sendWake: async () => {
+      sends += 1;
+      return { ok: true };
+    },
+  });
+  const { supervisor } = makeSupervisor({
+    inbox,
+    pool,
+    launcher,
+    now: () => nowMs,
+    sleep: async (ms) => {
+      nowMs += ms;
+    },
+    readinessTimeoutMs: 35_000,
+    readinessPollMs: 5_000,
+    registrationGraceMs: 30_000,
+  });
+
+  const first = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.deepEqual(first, {
+    ok: false,
+    code: 'terminal_not_ready',
+    pending: true,
+    handle: 'term-1',
+  });
+  assert.equal(pool.calls.filter((c) => c[0] === 'acquire').length, 1);
+  assert.equal(pool.calls.filter((c) => c[0] === 'fail').length, 0);
+  assert.equal(launcher.calls.length, 1);
+  assert.equal(sends, 0);
+
+  status = 'ready';
+  const second = await supervisor.ensureWakeTarget({ text: TEXT });
+  assert.equal(second.ok, true);
+  assert.equal(second.handle, 'term-1');
+  assert.equal(pool.calls.filter((c) => c[0] === 'acquire').length, 1);
+  assert.equal(launcher.calls.length, 1);
+  assert.equal(sends, 1);
+});
+
 test('seen-then-absent is exited immediately, no grace wait', async () => {
   let nowMs = 9_000_000;
   const statuses = ['blocked', 'absent'];
   const pool = fakePool();
   const launcher = fakeLauncher({
     terminalStatus: async () => statuses.shift() ?? 'absent',
+    listHandles: async () => [],
   });
   const { supervisor } = makeSupervisor({
     pool,

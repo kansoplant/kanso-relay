@@ -43,6 +43,7 @@ export function createSessionSupervisor({
   ttlSeconds = 120,
   maxRotations = 3,
   rotationWindowMs = 900_000,
+  initialExcludedProfiles = [],
   backoffBaseMs = 5_000,
   backoffMaxMs = 120_000,
   readinessTimeoutMs = 60_000,
@@ -103,7 +104,10 @@ export function createSessionSupervisor({
     }
     return 'exited';
   }
-  const excludedProfiles = new Set();
+  // Operator-supplied exclusions are scoped to this watcher/consumer and
+  // sent through Pool's existing acquire contract. They do not disable a
+  // shared profile globally. Runtime failures add to the same bounded set.
+  const excludedProfiles = new Set(initialExcludedProfiles);
 
   function diagnostic(code, extra = {}) {
     log({ event: 'auto-launch-diagnostic', code, ...extra });
@@ -277,8 +281,14 @@ export function createSessionSupervisor({
       const status = await launcher.terminalStatus(handle);
       if (status === 'absent' || status === 'exited') {
         // 'exited' from a status surface is only absence evidence;
-        // the grace/prior-presence rule decides actual exit.
-        return classifyAbsent(handle);
+        // the grace/prior-presence rule decides when exit is possible,
+        // then the scoped terminal list must corroborate it. Real Orca
+        // can keep a live PTY at a trust/startup screen without exposing
+        // an agents[] row in `worktree ps` even after registration grace.
+        // Rotating in that state would strand a live terminal and lease.
+        const classified = classifyAbsent(handle);
+        if (classified !== 'exited') return classified;
+        return (await terminalExited(handle)) ? 'exited' : 'absent';
       }
       if (['ready', 'started', 'blocked', 'unknown'].includes(status)) {
         // A classified row means the handle is registered in ps.

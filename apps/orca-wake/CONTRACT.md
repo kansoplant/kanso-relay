@@ -71,6 +71,13 @@ export function createOrcaInbox({ orcaBin = 'orca', workspacePath, agentSelector
   `OrcaUnavailableError` — never guess another workspace.
 - `sendWake` runs `orca orchestration send` to the resolved handle.
   A receipt means wake acceptance only, not Relay processing/ACK.
+- The fixed IDs-only wake guidance tells the recipient to act
+  immediately and not stop after merely reporting the notification;
+  ACK remains conditional on successful idempotent processing.
+  When Relay env vars are absent in a linked worktree, the same fixed
+  guidance locates the main worktree's non-secret
+  `.local/relay-agent.local.json`, resolves its relative token-file
+  path, and forbids printing/logging the token.
 - `wakeOnce` = resolve + send; on a stale-handle failure it re-resolves
   once and, only if the first send definitively failed and the handle
   changed, sends once to the replacement. Never dual-send.
@@ -192,13 +199,15 @@ unrecognized agentWait, fails closed to unknown. Unrelated worktrees/agents
 in the envelope never classify the handle; ambiguity is blocked, so
 no wake is sent. Registration grace (real-E2E correction): a
 just-created handle may not appear in `worktree ps` immediately, so
-absence is 'absent' (unknown/not-yet-registered), not exited. The
-supervisor classifies exited only after prior presence was observed
-in ps/list (or proven by held/delivered wake), or after a bounded
-registration grace of 30s from terminal create expires with the
-handle still absent. Inside grace the gate keeps polling / later
+absence is 'absent' (unknown/not-yet-registered), not exited. After
+prior presence (or a held/delivered wake) or a bounded 30s registration
+grace, scoped `terminal list` must also confirm the handle is gone
+before the supervisor classifies exit. A live handle remains pending
+without rotation. Inside grace the gate keeps polling / later
 ticks re-check the same terminal: no lease fail, no rotation, no
-replacement acquire. An
+replacement acquire. If Orca omits the workspace/handle from
+`worktree ps`, `terminal wait --for tui-idle` is the bounded fallback:
+satisfied is ready; a running but unsatisfied TUI is blocked. An
 action-required terminal is waited on, never typed into. A held
 orchestration receipt (`recipient_delivery_held`: mail stored, no
 turn started) is not delivery and records no wake cooldown; the
@@ -235,6 +244,8 @@ Config (fail-closed): `AUTO_LAUNCH_ENABLED=false`,
 `KANSO_POOL_TOKEN_FILE` preferred over `KANSO_POOL_TOKEN`,
 `CODEX_TK_BIN=codex-tk`, `POOL_LEASE_TTL_SECONDS=120`,
 `AUTO_LAUNCH_MAX_ROTATIONS=3`, `AUTO_LAUNCH_ROTATION_WINDOW_MS=900000`,
+optional validated `AUTO_LAUNCH_EXCLUDE_PROFILES` (comma-separated
+`tkN`, scoped to this consumer's acquire request; never a global disable),
 `WAKE_SESSION_STATE_PATH`. Diagnose reports Pool token present/absent
 only. Pool token never enters Relay messages, git, logs, state or
 command lines. No auth.json/CODEX_HOME/email/account ID exposure; no
