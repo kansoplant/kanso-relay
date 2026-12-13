@@ -56,7 +56,7 @@ export function createSessionState({ statePath, now = () => Date.now() } = {}) {
   let state = load();
 
   function load() {
-    if (!existsSync(statePath)) return { session: null, rotations: [] };
+    if (!existsSync(statePath)) return { session: null, rotations: [], restarts: [] };
     let parsed;
     try {
       parsed = JSON.parse(readFileSync(statePath, 'utf8'));
@@ -69,12 +69,13 @@ export function createSessionState({ statePath, now = () => Date.now() } = {}) {
       } catch {
         // Start fresh in memory; next persist overwrites atomically.
       }
-      return { session: null, rotations: [] };
+      return { session: null, rotations: [], restarts: [] };
     }
     // Copy only known non-secret fields, whatever else the file holds.
     return {
       session: cleanSession(parsed.session),
       rotations: cleanRotations(parsed.rotations),
+      restarts: cleanRotations(parsed.restarts),
     };
   }
 
@@ -83,7 +84,7 @@ export function createSessionState({ statePath, now = () => Date.now() } = {}) {
     mkdirSync(dirname(statePath), { recursive: true });
     const tmpPath = `${statePath}.tmp-${process.pid}-${tmpCounter++}`;
     const payload = JSON.stringify(
-      { version: STATE_VERSION, session: state.session, rotations: state.rotations },
+      { version: STATE_VERSION, session: state.session, rotations: state.rotations, restarts: state.restarts ?? [] },
       null,
       2,
     );
@@ -108,6 +109,15 @@ export function createSessionState({ statePath, now = () => Date.now() } = {}) {
     rotationsInWindow(windowMs, at = now()) {
       state.rotations = state.rotations.filter((ts) => at - ts < windowMs);
       return [...state.rotations];
+    },
+    restartsInWindow(windowMs, at = now()) {
+      state.restarts = (state.restarts ?? []).filter((ts) => at - ts < windowMs);
+      return [...state.restarts];
+    },
+    recordRestart(at = now()) {
+      state.restarts = [...(state.restarts ?? []), at];
+      persist();
+      return [...state.restarts];
     },
     recordRotation(at = now()) {
       state.rotations.push(at);

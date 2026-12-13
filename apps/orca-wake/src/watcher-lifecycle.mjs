@@ -132,3 +132,29 @@ export function evaluateRestartPolicy({
     cleanupStalePid: liveness?.cleanupStalePid === true,
   };
 }
+
+/**
+ * Supervisor-owned restart ledger: restart timestamps are recorded by
+ * the supervisor itself (persisted via session state), never supplied
+ * by the caller being evaluated, so the bound cannot be bypassed by
+ * passing an empty list. Identity is validated independently here:
+ * workspace, recipient and process identity must all match exactly;
+ * any missing/mismatched field fails closed.
+ */
+export function createRestartLedger({ recordRestart, restartsInWindow, maxRestarts = DEFAULT_RESTART_MAX, windowMs = DEFAULT_RESTART_WINDOW_MS, now = () => Date.now() } = {}) {
+  return {
+    decide({ liveness, record, expectedWorkspacePath, expectedRecipientHandle, observedProcessIdentity }) {
+      const parsed = parseWatcherRecord(record);
+      const identityOk = parsed && expectedWorkspacePath != null && parsed.workspacePath === expectedWorkspacePath
+        && expectedRecipientHandle != null && parsed.recipientHandle === expectedRecipientHandle
+        && observedProcessIdentity != null && parsed.processIdentity === observedProcessIdentity;
+      if (parsed && !identityOk) {
+        return { restart: false, code: 'watcher_identity_mismatch', action: 'operator_reconciliation', cleanupStalePid: true };
+      }
+      const recent = restartsInWindow ? restartsInWindow(windowMs, now()) : [];
+      const decision = evaluateRestartPolicy({ liveness, restartTimestamps: recent, now: now(), maxRestarts, windowMs });
+      if (decision.restart && recordRestart) recordRestart(now());
+      return { ...decision, restartsInWindow: recent.length };
+    },
+  };
+}

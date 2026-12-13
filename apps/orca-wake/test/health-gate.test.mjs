@@ -139,11 +139,11 @@ test('no-progress wake is unhealthy', () => {
   assert.equal(gate.action, 'rotate');
 });
 
-function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = {}, getWatcherAlive, recipientHandle = null } = {}) {
+function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = {}, getWatcherAlive, recipientHandle = 'codex-coordinator-ks-relay', sendResult, terminalStatus = 'ready', nowFn } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'orca-wake-health-'));
   const sessionState = createSessionState({
     statePath: join(dir, 'session.json'),
-    now: () => NOW,
+    now: nowFn ?? (() => NOW),
   });
   const sent = [];
   let target = null;
@@ -163,7 +163,7 @@ function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = 
     },
     sendWake: async ({ handle, text }) => {
       sent.push({ handle, text });
-      return { ok: true };
+      return sendResult ?? { ok: true };
     },
   };
   const pool = {
@@ -193,7 +193,7 @@ function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = 
       return { handle: target };
     },
     listHandles: async () => [target].filter(Boolean),
-    terminalStatus: async () => 'ready',
+    terminalStatus: async () => (typeof terminalStatus === 'function' ? terminalStatus() : terminalStatus),
   };
   const supervisor = createSessionSupervisor({
     inbox,
@@ -203,14 +203,19 @@ function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = 
     autoLaunchEnabled,
     knownTerminals,
     recipientHandle,
+    workspacePath: '/ws/kanso-relay',
     ...(getWatcherAlive ? { getWatcherAlive } : {}),
     maxRotations,
-    now: () => NOW,
+    now: nowFn ?? (() => NOW),
     timers: { setTimeout: () => ({ unref() {} }), clearTimeout: () => {} },
   });
+  const rawEnsure = supervisor.ensureWakeTarget.bind(supervisor);
+  supervisor.ensureWakeTarget = (args = {}) =>
+    rawEnsure({ recipientHandle: recipientHandle ?? undefined, ...args });
   return {
     supervisor,
     sent,
+    sessionState,
     setProfileStatus: (status) => {
       profileStatus = status;
     },
@@ -330,4 +335,94 @@ test('stale watcher: supervisor gate fails closed, no wake absorbed', async () =
   assert.equal(result.ok, false);
   assert.equal(result.code, 'watcher_stale');
   assert.equal(h.sent.length, 0);
+});
+
+test('omitted configured recipient handle fails closed, no bypass', async () => {
+  const h = harness({ recipientHandle: null });
+  h.setTarget('term-legacy');
+  const result = await h.supervisor.ensureWakeTarget({ text: TEXT, entryId: 'entry-1', recipientHandle: 'codex-coordinator-ks-relay' });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'recipient_handle_required');
+  assert.equal(h.sent.length, 0);
+});
+
+test('omitted entry recipient fails closed', async () => {
+  const h = harness();
+  const raw = h.supervisor.ensureWakeTarget;
+  const result = await raw({ text: TEXT, entryId: 'entry-1', recipientHandle: undefined });
+  // harness injects configured recipient only when arg absent via spread order;
+  // explicit undefined overrides, so routing must fail closed.
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'recipient_handle_required');
+  assert.equal(h.sent.length, 0);
+});
+
+test('unknown Pool profile health is not healthy', async () => {
+  const gate = evaluatePreDeliveryHealth({
+    terminal: { ...healthyTerminal, quotaStatus: 'unknown' }, now: NOW,
+  });
+  assert.equal(gate.healthy, false);
+  assert.equal(gate.code, 'terminal_health_unknown');
+  const h = harness();
+  const first = await h.supervisor.ensureWakeTarget({ text: TEXT, entryId: 'entry-1' });
+  assert.equal(first.ok, true);
+  h.setProfileStatus('unknown');
+  const second = await h.supervisor.ensureWakeTarget({ text: TEXT, entryId: 'entry-2' });
+  assert.equal(second.ok, false);
+  assert.equal(second.code, 'terminal_health_unknown');
+  assert.equal(h.sent.length, 1);
+});
+
+test('held delivery on existing target: no resend, no-progress tracked', async () => {
+  let clock = NOW;
+  let status = 'ready';
+  const h = harness({
+    autoLaunchEnabled: false,
+    knownTerminals: { 'term-legacy': 'tk3' },
+    sendResult: { ok: false, held: true, code: 'recipient_delivery_held' },
+    terminalStatus: () => status,
+    nowFn: () => clock,
+  });
+  h.setTarget('term-legacy');
+  const first = await h.supervisor.ensureWakeTarget({ text: TEXT, entryId: 'entry-1' });
+  assert.equal(first.code, 'recipient_delivery_held');
+  assert.equal(h.sent.length, 1);
+  status = 'blocked';
+  const second = await h.supervisor.ensureWakeTarget({ text: TEXT, entryId: 'entry-1' });
+  assert.equal(second.code, 'recipient_delivery_held');
+  assert.equal(h.sent.length, 1); // held mail never resent
+  clock = NOW + 600_000; // beyond no-progress bound
+  const third = await h.supervisor.ensureWakeTarget({ text: TEXT, entryId: 'entry-1' });
+  assert.equal(third.code, 'terminal_no_progress');
+  assert.equal(third.action, 'operator_reconciliation');
+  assert.equal(h.sent.length, 1);
+});
+
+test('restart ledger: identity independently validated, bound enforced from ledger', async () => {
+  const h = harness();
+  const record = {
+    pid: 4242, startedAt: NOW - 1000, heartbeatAt: NOW - 600_000,
+    workspacePath: '/ws/kanso-relay', recipientHandle: 'codex-coordinator-ks-relay',
+    processIdentity: '4242:1000',
+  };
+  const mismatch = h.supervisor.watcherRestartDecision({
+    record: { ...record, recipientHandle: 'someone-else' },
+    processAlive: false, observedProcessIdentity: '4242:1000',
+  });
+  assert.equal(mismatch.restart, false);
+  assert.equal(mismatch.code, 'watcher_identity_mismatch');
+  // Valid identity: ledger records each allowed restart and enforces
+  // the bound itself (default 5 per window), caller supplies no list.
+  for (let i = 0; i < 5; i += 1) {
+    const d = h.supervisor.watcherRestartDecision({
+      record, processAlive: false, observedProcessIdentity: '4242:1000',
+    });
+    assert.equal(d.restart, true, `restart ${i}`);
+  }
+  const limited = h.supervisor.watcherRestartDecision({
+    record, processAlive: false, observedProcessIdentity: '4242:1000',
+  });
+  assert.equal(limited.restart, false);
+  assert.equal(limited.code, 'restart_limit_reached');
+  assert.equal(h.sessionState.restartsInWindow(900_000, NOW).length, 5);
 });

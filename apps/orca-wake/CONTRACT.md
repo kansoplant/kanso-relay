@@ -276,3 +276,8 @@ command lines. No auth.json/CODEX_HOME/email/account ID exposure; no
   `watch --once` PID cleanup, no model wake on empty queue/stale
   watcher, watcher identity (workspace/recipient/process) validation
   with bounded restart policy wired to diagnostics.
+- Rework round 2: mandatory recipient handle (omitted fails closed),
+  single HealthSnapshot provider (unknown health never healthy),
+  shared held-delivery state machine (no resend, no-progress bound),
+  supervisor-owned persisted restart ledger with independent
+  identity validation.

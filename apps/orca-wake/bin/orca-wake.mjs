@@ -25,7 +25,7 @@ import { createSessionSupervisor } from '../src/session-supervisor.mjs';
 import {
   parseWatcherRecord,
   evaluateWatcherLiveness,
-  evaluateRestartPolicy,
+  createRestartLedger,
 } from '../src/watcher-lifecycle.mjs';
 
 const USAGE = `Usage: orca-wake <command>
@@ -225,6 +225,15 @@ function requireToken(config) {
   }
 }
 
+function requireRecipientHandle(config) {
+  if (!config.recipientHandle) {
+    throw new ConfigError(
+      'Missing ORCA_RECIPIENT_HANDLE. Exact recipient routing is ' +
+        'mandatory; the adapter fails closed without it.',
+    );
+  }
+}
+
 function requireWorkspace(config) {
   if (!config.workspacePath) {
     throw new ConfigError(
@@ -273,6 +282,7 @@ function makeSupervisor(config, inbox, log) {
     rotationWindowMs: poolConfig.autoLaunchRotationWindowMs,
     initialExcludedProfiles: poolConfig.autoLaunchExcludeProfiles,
     recipientHandle: config.recipientHandle,
+    workspacePath: config.workspacePath,
     knownTerminals: config.knownTerminals,
     getWatcherAlive: () =>
       readWatcherRecord(config)?.pid === process.pid,
@@ -349,7 +359,21 @@ function watcherHealth(config) {
     // Restart policy is wired for the supervising service/Scheduled
     // Task and diagnostics; this CLI never restarts/deploys itself
     // (separate Owner authorization).
-    restartPolicy: evaluateRestartPolicy({ liveness }),
+    // Supervisor-owned restart ledger persisted in session state;
+    // bound enforced from recorded restarts, not caller timestamps.
+    restartPolicy: createRestartLedger({
+      recordRestart: (at) => createSessionState({ statePath: config.pool.sessionStatePath }).recordRestart(at),
+      restartsInWindow: (w, at) => createSessionState({ statePath: config.pool.sessionStatePath }).restartsInWindow(w, at),
+    }).decide({
+      liveness,
+      record,
+      expectedWorkspacePath: config.workspacePath,
+      expectedRecipientHandle: config.recipientHandle,
+      observedProcessIdentity:
+        record && record.pid === process.pid
+          ? `${record.pid}:${record.startedAt}`
+          : null,
+    }),
   };
 }
 
@@ -392,6 +416,7 @@ async function cmdPrecheck(config) {
 async function cmdWatch(config, { once }) {
   requireToken(config);
   requireWorkspace(config);
+  requireRecipientHandle(config);
   const registry = createWakeRegistry({
     statePath: config.statePath,
     ttlMs: config.stateTtlMs,

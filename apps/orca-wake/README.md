@@ -349,3 +349,12 @@ previous build; Relay entries remain queued safely throughout.
   restart policy is surfaced via diagnose/precheck for the
   supervising service. Restart/deploy still needs separate Owner
   authorization; not executed here.
+
+Rework round 2 (consolidated): `ORCA_RECIPIENT_HANDLE` is mandatory —
+omitted configured or entry recipient fails closed. One
+HealthSnapshot provider assembles all gate observations; unknown
+Pool/profile health is never healthy. One shared held-delivery state
+machine covers launched/owned/existing targets: held mail is never
+resent, no-progress is tracked and surfaces after the bound. Restart
+bound is enforced by a supervisor-owned persisted restart ledger with
+independent workspace/recipient/process-identity validation.

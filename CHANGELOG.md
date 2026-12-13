@@ -15,6 +15,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   idempotent IDs-only redelivery. Unknown legacy terminals fail
   closed for operator reconciliation. Exact recipient-handle to
   canonical-workspace routing; no active-worktree guessing.
+- PR #5 rework round 2 (consolidated): mandatory recipient handle,
+  single HealthSnapshot provider, unknown health fail-closed, shared
+  held-delivery state machine (no resend), supervisor-owned restart
+  ledger.
 - PR #5 review rework: metadata forwarding through the public
   supervisor API, owned target preserved after rotation (old
   terminal alive), health gate for every existing/legacy terminal,

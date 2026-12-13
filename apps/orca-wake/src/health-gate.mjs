@@ -43,6 +43,8 @@ export function evaluatePreDeliveryHealth({
     if (
       code === 'terminal_profile_unknown' ||
       code === 'terminal_identity_unknown' ||
+      code === 'terminal_health_unknown' ||
+      code === 'terminal_status_unknown' ||
       ROTATABLE_CODES.has(code)
     ) {
       // Legacy/pre-existing terminals whose profile/health cannot be
@@ -73,12 +75,13 @@ export function evaluatePreDeliveryHealth({
   if (terminal.status === 'absent' || terminal.status === 'exited') {
     return decide('terminal_absent');
   }
-  if (
-    terminal.status != null &&
-    terminal.status !== 'ready' &&
-    terminal.status !== 'started'
-  ) {
+  if (terminal.status !== 'ready' && terminal.status !== 'started') {
     return decide('terminal_status_unknown');
+  }
+  // Unknown Pool/profile health is never healthy: only an explicit
+  // 'available' quota status passes. Missing/other values fail closed.
+  if (terminal.quotaStatus !== 'available') {
+    return decide('terminal_health_unknown');
   }
   // No-progress: a wake was delivered, the entry is being presented
   // again, and no claim/ACK progress was observed since.
@@ -91,4 +94,51 @@ export function evaluatePreDeliveryHealth({
     return decide('terminal_no_progress');
   }
   return decide('healthy');
+}
+
+/**
+ * Single HealthSnapshot provider: the only place terminal/profile/
+ * watcher observations are assembled into a gate snapshot, so no
+ * caller can invent a healthy default for unknown health.
+ * deps: getWatcherAlive(), readStatus(handle), inspectQuota(handle)
+ *   -> 'available'|'quota_exhausted'|'auth_required'|'unknown'|null
+ */
+export function createHealthSnapshotProvider({ getWatcherAlive, readStatus, inspectQuota, now = () => Date.now(), noProgressMs = 300_000 } = {}) {
+  return {
+    async snapshot({ handle, workspaceExact, profileKnown, adapterManaged, lastWakeAt = null, lastProgressAt = null }) {
+      let status = 'unknown';
+      try { status = (await readStatus?.(handle)) ?? 'unknown'; } catch { status = 'unknown'; }
+      let quotaStatus = 'unknown';
+      try { quotaStatus = (await inspectQuota?.(handle)) ?? 'unknown'; } catch { quotaStatus = 'unknown'; }
+      return {
+        watcherAlive: getWatcherAlive?.() === true,
+        now: now(), noProgressMs,
+        terminal: { handle, workspaceExact: workspaceExact === true, profileKnown: profileKnown === true, adapterManaged: adapterManaged === true, status, quotaStatus, lastWakeAt, lastProgressAt },
+      };
+    },
+    async evaluate(args) { return evaluatePreDeliveryHealth(await this.snapshot(args)); },
+  };
+}
+
+/**
+ * Shared held-delivery state machine for launched, owned and existing
+ * targets. Held mail is stored by Orca: never resend it. Later ticks
+ * only re-check readiness; no progress past the bound surfaces
+ * terminal_no_progress instead of another send.
+ */
+export function createHeldDeliveryStateMachine({ now = () => Date.now(), noProgressMs = 300_000 } = {}) {
+  let held = null; // { handle, key, since, mailSent }
+  return {
+    record({ handle, key = null, mailSent = true }) { held = { handle, key, mailSent, since: now() }; return { ...held }; },
+    current() { return held ? { ...held } : null; },
+    clear() { held = null; },
+    /** Decide a re-presentation. Returns null when nothing held for key. */
+    check({ key = null, status }) {
+      if (!held || (key != null && held.key != null && key !== held.key)) return null;
+      if (!held.mailSent) return { action: status === 'ready' || status === 'started' ? 'send_once' : 'wait', handle: held.handle };
+      if (status === 'ready' || status === 'started') { const h = held.handle; held = null; return { action: 'delivered', handle: h }; }
+      if (now() - held.since > noProgressMs) return { action: 'no_progress', code: 'terminal_no_progress', handle: held.handle, heldSince: held.since };
+      return { action: 'wait_held', code: 'recipient_delivery_held', handle: held.handle };
+    },
+  };
 }

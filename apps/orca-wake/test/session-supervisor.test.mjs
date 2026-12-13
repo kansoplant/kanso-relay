@@ -99,6 +99,8 @@ function makeSupervisor(overrides = {}) {
   const logs = [];
   const { statePath, sessionState } = tmpState(overrides.now);
   const supervisor = createSessionSupervisor({
+    recipientHandle: 'codex-coordinator-ks-relay',
+    workspacePath: '/ws/kanso-relay',
     inbox: noTerminalInbox(),
     pool: fakePool(),
     launcher: fakeLauncher(),
@@ -108,6 +110,9 @@ function makeSupervisor(overrides = {}) {
     ...overrides,
     sessionState: overrides.sessionState ?? sessionState,
   });
+  const rawEnsure = supervisor.ensureWakeTarget.bind(supervisor);
+  supervisor.ensureWakeTarget = (args = {}) =>
+    rawEnsure({ recipientHandle: 'codex-coordinator-ks-relay', ...args });
   return { supervisor, logs, statePath, sessionState };
 }
 
@@ -424,7 +429,7 @@ test('watcher integration: failed launch is not recorded as wake', async () => {
   const { supervisor } = makeSupervisor({ pool });
   const result = await runTick({
     probe: async () => ({
-      entries: [{ entryId: 'e1', messageId: 'm1', recipientHandle: 'agent' }],
+      entries: [{ entryId: 'e1', messageId: 'm1', recipientHandle: 'codex-coordinator-ks-relay' }],
     }),
     inbox: noTerminalInbox(),
     registry,
@@ -553,7 +558,7 @@ test('held receipt: no wake success/cooldown, re-check delivers without duplicat
   const tick = () =>
     runTick({
       probe: async () => ({
-        entries: [{ entryId: 'e-held', messageId: 'm-held', recipientHandle: 'agent' }],
+        entries: [{ entryId: 'e-held', messageId: 'm-held', recipientHandle: 'codex-coordinator-ks-relay' }],
       }),
       inbox,
       registry,

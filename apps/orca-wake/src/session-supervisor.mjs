@@ -30,7 +30,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { boundedFailCode } from './pool-client.mjs';
-import { evaluatePreDeliveryHealth } from './health-gate.mjs';
+import { createHealthSnapshotProvider, createHeldDeliveryStateMachine } from './health-gate.mjs';
+import { createRestartLedger, evaluateWatcherLiveness } from './watcher-lifecycle.mjs';
 
 const RECONCILE_GRACE_MS = 30_000;
 
@@ -61,6 +62,7 @@ export function createSessionSupervisor({
   // A wake for another recipient fails closed; never guess the
   // active worktree/terminal.
   recipientHandle = null,
+  workspacePath = null,
   // Operator-reconciled legacy terminals: { [handle]: profile }.
   // Unregistered pre-existing terminals fail closed under auto-launch.
   knownTerminals = {},
@@ -109,6 +111,29 @@ export function createSessionSupervisor({
       if (now() - v.at > rotationWindowMs) deliveries.delete(k);
     }
   }
+
+  const heldDelivery = createHeldDeliveryStateMachine({ now, noProgressMs });
+  const restartLedger = createRestartLedger({
+    recordRestart: (at) => sessionState.recordRestart?.(at),
+    restartsInWindow: (w, at) => sessionState.restartsInWindow?.(w, at) ?? [],
+    now,
+  });
+  const healthProvider = createHealthSnapshotProvider({
+    getWatcherAlive,
+    now,
+    noProgressMs,
+    readStatus: async (handle) => {
+      if (!launcher) return 'unknown';
+      const st = await readTerminalStatus(handle);
+      return st === 'unavailable' || st === 'error' ? 'unknown' : st;
+    },
+    inspectQuota: async (handle) => {
+      if (active && active.handle === handle) return inspectLeasedProfile();
+      // Operator-registered legacy profile + ready status (checked in
+      // snapshot) is the health evidence; unregistered stays unknown.
+      return knownTerminals[handle] ? 'available' : 'unknown';
+    },
+  });
 
   function noteLaunched(handle) {
     observations.set(handle, { launchedAt: now(), seenPresent: false });
@@ -211,27 +236,25 @@ export function createSessionSupervisor({
   // still proceeds so a Pool hiccup cannot strand a live terminal.
   async function inspectLeasedProfile() {
     if (!active || typeof pool.refresh !== 'function' || typeof pool.profile !== 'function') {
-      return null;
+      return 'unknown';
     }
     try {
       await pool.refresh();
       const inspected = await pool.profile(active.profile);
-      if (inspected?.status === 'quota_exhausted' || inspected?.status === 'auth_required') {
-        return inspected.status;
-      }
-      return null;
+      return typeof inspected?.status === 'string' ? inspected.status : 'unknown';
     } catch (error) {
       diagnostic('pool_profile_inspect_failed', {
         poolCode: error?.code ?? 'pool_inspect_failed',
         profile: active.profile,
       });
-      return null;
+      return 'unknown';
     }
   }
 
   async function renewOnce() {
     if (!active) return { ok: false, code: 'no_active_lease' };
-    const unusable = await inspectLeasedProfile();
+    const inspected = await inspectLeasedProfile();
+    const unusable = inspected === 'quota_exhausted' || inspected === 'auth_required' ? inspected : null;
     if (unusable) {
       await handleProfileUnusable(unusable);
       return { ok: false, code: unusable };
@@ -599,12 +622,40 @@ export function createSessionSupervisor({
     const deliveryKey = entryId ?? messageId;
     // Exact routing by recipient handle: a wake addressed elsewhere
     // never lands in this workspace's terminal.
-    if (recipientHandle && entryRecipient && entryRecipient !== recipientHandle) {
+    // Exact recipient routing is mandatory: an omitted configured
+    // handle (ORCA_RECIPIENT_HANDLE) or omitted entry recipient
+    // fails closed, never bypasses routing.
+    if (!recipientHandle || !entryRecipient) {
+      diagnostic('recipient_handle_required');
+      return { ok: false, code: 'recipient_handle_required', action: 'fail_closed' };
+    }
+    if (entryRecipient !== recipientHandle) {
       diagnostic('recipient_mismatch');
       return { ok: false, code: 'recipient_mismatch', action: 'fail_closed' };
     }
     if (pendingDelivery) {
       return recheckPendingDelivery(text, lastWakeMeta);
+    }
+    if (heldDelivery.current()) {
+      const held = heldDelivery.current();
+      const status = launcher ? await readTerminalStatus(held.handle) : 'unknown';
+      const decision = heldDelivery.check({ key: deliveryKey, status });
+      if (decision?.action === 'delivered') {
+        recordDelivery(deliveryKey, decision.handle);
+        return { ok: true, via: 'existing', handle: decision.handle, heldDelivered: true };
+      }
+      if (decision?.action === 'no_progress') {
+        heldDelivery.clear();
+        if (active && active.handle === decision.handle && autoLaunchEnabled) {
+          return rotateUnhealthy('terminal_no_progress', text, lastWakeMeta);
+        }
+        diagnostic('terminal_no_progress', { action: 'operator_reconciliation' });
+        return { ok: false, code: 'terminal_no_progress', action: 'operator_reconciliation', handle: decision.handle };
+      }
+      if (decision) {
+        // Held mail already stored: never resend.
+        return { ok: false, code: 'recipient_delivery_held', pending: true, handle: decision.handle };
+      }
     }
     let target = null;
     if (active?.handle) {
@@ -635,35 +686,20 @@ export function createSessionSupervisor({
         ? active.profile
         : knownTerminals[target.handle] ?? null;
       {
-        const status = launcher
-          ? await readTerminalStatus(target.handle)
-          : 'ready';
-        const quotaStatus = adapterManaged
-          ? await inspectLeasedProfile()
-          : null;
         const prior = deliveryKey ? deliveries.get(deliveryKey) : null;
-        const gate = evaluatePreDeliveryHealth({
-          watcherAlive: getWatcherAlive() === true,
-          now: now(),
-          noProgressMs,
-          terminal: {
-            handle: target.handle,
-            workspaceExact: true,
-            profileKnown: Boolean(knownProfile),
-            adapterManaged,
-            status: status === 'unavailable' ? 'unknown' : status,
-            quotaStatus,
-            lastWakeAt:
-              prior && prior.handle === target.handle ? prior.at : null,
-            lastProgressAt: null,
-          },
+        const gate = await healthProvider.evaluate({
+          handle: target.handle,
+          workspaceExact: true,
+          profileKnown: Boolean(knownProfile),
+          adapterManaged,
+          lastWakeAt: prior && prior.handle === target.handle ? prior.at : null,
+          lastProgressAt: null,
         });
         if (!gate.healthy) {
           if (gate.action === 'rotate') {
             return rotateUnhealthy(gate.code, text, lastWakeMeta);
           }
           if (gate.code === 'terminal_absent' && adapterManaged && autoLaunchEnabled) {
-            // Owned terminal exited: relaunch fresh (bounded).
             return rotateUnhealthy('terminal_exited_early', text, lastWakeMeta);
           }
           diagnostic(gate.code, { action: gate.action });
@@ -676,6 +712,7 @@ export function createSessionSupervisor({
         ? await inbox.sendWake({ handle: target.handle, text })
         : await inbox.wakeOnce({ text });
       if (wake?.held === true || wake?.code === 'recipient_delivery_held') {
+        heldDelivery.record({ handle: target.handle, key: deliveryKey, mailSent: true });
         return { ok: false, code: 'recipient_delivery_held', pending: true, handle: target.handle };
       }
       if (wake?.ok === true) {
@@ -709,6 +746,26 @@ export function createSessionSupervisor({
         inFlight = null;
       });
       return inFlight;
+    },
+
+    /**
+     * Supervisor-owned watcher restart decision: identity validated
+     * independently (workspace/recipient/process), bound enforced
+     * from the persisted restart ledger, never caller timestamps.
+     */
+    watcherRestartDecision({ record, processAlive = false, observedProcessIdentity = null } = {}) {
+      const liveness = evaluateWatcherLiveness({
+        record, processAlive, now: now(),
+        expectedWorkspacePath: workspacePath,
+        expectedRecipientHandle: recipientHandle,
+        observedProcessIdentity,
+      });
+      return restartLedger.decide({
+        liveness, record,
+        expectedWorkspacePath: workspacePath,
+        expectedRecipientHandle: recipientHandle,
+        observedProcessIdentity,
+      });
     },
 
     /** Renew the active lease once (also driven by the renew timer). */
