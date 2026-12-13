@@ -280,3 +280,96 @@ For Codex on the Windows host (real Orca):
       Owner approves enabling
 - [x] Pending Relay entry wakes the agent with no manual input
 - [ ] Provider switch in Orca does not change Relay-facing behaviour
+
+## Watcher health gate and lifecycle (incident 2026-12-13)
+
+Routing is explicit: `ORCA_RECIPIENT_HANDLE` maps to the exact
+canonical workspace in `ORCA_WORKSPACE`. The adapter never guesses
+the active worktree or nearest live terminal, and a wake addressed
+to another recipient fails closed.
+
+Before delivering a wake into an existing terminal **or** opening a
+new one, the pre-delivery health gate (`src/health-gate.mjs`) consumes
+one validated watcher snapshot: live process, fresh heartbeat, exact
+workspace, exact recipient, and an independently held process identity.
+It also checks exact-workspace terminal identity, authoritative Pool
+profile status for an adapter-owned lease, terminal not quota-exhausted /
+usage-limited / action-required, and recent claim/ACK progress
+healthy. Unhealthy adapter-managed leased terminals rotate with a
+bound (default max 3 rotations per 15 minutes), never killing the
+old terminal, redelivering the same IDs-only wake text (same message
+ID / idempotency key). Legacy terminals, including registered known
+handles, fail closed for operator reconciliation: registration is
+routing/profile metadata only and never synthesizes availability or
+authorizes automatic delivery/rotation.
+
+The watcher writes a PID/heartbeat record (`WAKE_PID_PATH`, default
+`~/.kanso-relay/orca-wake.pid.json`), refuses a duplicate live
+watcher, cleans up a stale PID record on start, and heartbeats every
+tick. The fallback precheck detects a stale watcher (dead process or
+stale heartbeat), not only stale pending entries. Restart policy for
+the supervising service / Scheduled Task recommends a stale-watcher
+restart with bounded exponential backoff (5s doubling, cap 120s), and
+stops after 5 actual restarts in 15 minutes for operator reconciliation
+(`src/watcher-lifecycle.mjs`). Health observation is pure: `precheck`
+and `diagnose` never record attempts or consume this budget. Restart
+execution and its post-success ledger write are explicitly deferred to
+an authorized external supervisor; this adapter does neither here.
+
+Config discovery for `scripts/relay-agent.mjs`: explicit
+`KANSO_RELAY_AGENT_CONFIG` wins; otherwise the canonical workspace is
+resolved from `git rev-parse --git-common-dir`. It never searches
+worktrees for the one holding branch `main`.
+
+### Acceptance probe (requires separate Owner authorization)
+
+Restart/deploy of the watcher is **not** part of this change and
+needs separate Owner authorization. Authorized probe: (1) record
+watcher PID/heartbeat and queue state; (2) restart the watcher via
+its service/Scheduled Task; (3) confirm stale-PID cleanup log and a
+fresh heartbeat; (4) send one real Relay message to the routed
+recipient; (5) verify exactly one healthy terminal receives the
+wake, claim/ACK completes, lease returns to 0, and no duplicate
+terminal opens; (6) repeat with a quota-exhausted terminal present
+and verify bounded rotation to a fresh Pool terminal with the same
+message ID. Roll back by stopping the watcher and restoring the
+previous build; Relay entries remain queued safely throughout.
+
+### PR #5 review rework (2026-12-13)
+
+- Entry/message/recipient metadata forwards through the public
+  supervisor API (`ensureWakeTarget`) end to end; recipient mismatch
+  fails closed, no-progress tracking keys on real entry IDs.
+- After rotation the adapter-owned terminal handle is authoritative:
+  wakes go to that exact handle even while the old terminal is still
+  alive; live terminals are never re-scanned/guessed.
+- Health gate applies to every existing/legacy terminal, including
+  with auto-launch off; unknown profile/status fails closed for
+  operator reconciliation. No legacy bypass.
+- `watch --once` removes its own PID record on exit (including probe
+  error). Fallback precheck never wakes a model on an empty queue,
+  even with a stale watcher (`watcher-stale-no-pending`, restart
+  recommended instead).
+- Watcher PID record carries workspace/recipient/process identity;
+  liveness validates all three using OS-observed process-start identity
+  as the PID-reuse guard. Diagnose/precheck surface a pure bounded
+  restart recommendation without writing the restart ledger. Only an
+  authorized supervisor records a completed restart; restart/deploy is
+  not executed here.
+
+Rework round 2 (consolidated): `ORCA_RECIPIENT_HANDLE` is mandatory —
+omitted configured or entry recipient fails closed. One
+HealthSnapshot provider assembles all gate observations; unknown
+Pool/profile health is never healthy. One shared held-delivery state
+machine covers launched/owned/existing targets: held mail is never
+resent, no-progress is tracked and surfaces after the bound. Restart
+bound is read from a supervisor-owned persisted restart ledger with
+independent workspace/recipient/OS-process-identity validation. Health
+observation never writes it; recording is explicit after a real restart.
+
+Final P1 hardening: automatic rotation and delivery health are
+available only for adapter-owned leases whose status was read from
+Pool. Known/legacy terminals always require operator reconciliation.
+Every send gate consumes one watcher-health snapshot validated from
+the heartbeat record against the live process and OS-observed process
+start identity; PID equality alone is not accepted.

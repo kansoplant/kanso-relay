@@ -19,38 +19,38 @@ export class RelayAgentError extends Error {
   }
 }
 
-function parseMainWorktree(raw) {
-  const records = String(raw)
-    .split(/\r?\n\r?\n/)
-    .map((record) => record.trim())
-    .filter(Boolean);
-  for (const record of records) {
-    const lines = record.split(/\r?\n/);
-    if (!lines.includes('branch refs/heads/main')) continue;
-    const worktree = lines.find((line) => line.startsWith('worktree '));
-    if (worktree) return worktree.slice('worktree '.length);
-  }
-  return undefined;
+// Config discovery: explicit KANSO_RELAY_AGENT_CONFIG wins. Otherwise
+// resolve the canonical workspace from Git metadata
+// (`git rev-parse --git-common-dir`, whose parent is the canonical
+// checkout) — never by searching worktrees for the one holding
+// branch main, which breaks when the root checkout is on a feature
+// branch (incident 2026-12-13).
+export function canonicalWorkspaceFromCommonDir(commonDir, cwd) {
+  const resolved = path.resolve(cwd, String(commonDir).trim());
+  return path.basename(resolved) === '.git' ? path.dirname(resolved) : resolved;
 }
 
 export function resolveConfigPath({ env = process.env, cwd = process.cwd(), git = execFileSync } = {}) {
   if (env.KANSO_RELAY_AGENT_CONFIG) {
     return path.resolve(cwd, env.KANSO_RELAY_AGENT_CONFIG);
   }
-  const localCandidate = path.resolve(cwd, DEFAULT_CONFIG);
   try {
-    const output = git('git', ['worktree', 'list', '--porcelain'], {
+    const output = git('git', ['rev-parse', '--git-common-dir'], {
       cwd,
       encoding: 'utf8',
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'ignore'],
     });
-    const mainWorktree = parseMainWorktree(output);
-    if (mainWorktree) return path.resolve(mainWorktree, DEFAULT_CONFIG);
+    if (String(output).trim()) {
+      return path.join(
+        canonicalWorkspaceFromCommonDir(output, cwd),
+        DEFAULT_CONFIG,
+      );
+    }
   } catch {
     // Outside Git, the local candidate below remains deterministic.
   }
-  return localCandidate;
+  return path.resolve(cwd, DEFAULT_CONFIG);
 }
 
 async function loadAllowedSenders({ configPath, env }) {

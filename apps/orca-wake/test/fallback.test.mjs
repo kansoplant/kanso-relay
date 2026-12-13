@@ -13,6 +13,7 @@ test('no pending entries -> no wake, reason no-pending', () => {
     reason: 'no-pending',
     oldestAgeMs: 0,
     staleEntryIds: [],
+    watcherStale: false,
   });
 });
 
@@ -26,6 +27,7 @@ test('pending within grace -> no wake, reason within-grace', () => {
     reason: 'within-grace',
     oldestAgeMs: 30_000,
     staleEntryIds: [],
+    watcherStale: false,
   });
 });
 
@@ -39,6 +41,7 @@ test('one entry pending beyond grace -> wake, reason grace-exceeded', () => {
     reason: 'grace-exceeded',
     oldestAgeMs: 90_000,
     staleEntryIds: ['entry-1'],
+    watcherStale: false,
   });
 });
 
@@ -73,6 +76,7 @@ test('age exactly equal to graceMs -> not yet wake (strictly greater required)',
     reason: 'within-grace',
     oldestAgeMs: GRACE_MS,
     staleEntryIds: [],
+    watcherStale: false,
   });
 
   const justPast = evaluateFallback({
@@ -125,6 +129,7 @@ test('unparseable pendingSince on every entry -> no wake, dedicated reason', () 
     reason: 'no-parseable-pending-timestamps',
     oldestAgeMs: 0,
     staleEntryIds: [],
+    watcherStale: false,
   });
 });
 

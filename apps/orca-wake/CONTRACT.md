@@ -250,3 +250,44 @@ optional validated `AUTO_LAUNCH_EXCLUDE_PROFILES` (comma-separated
 only. Pool token never enters Relay messages, git, logs, state or
 command lines. No auth.json/CODEX_HOME/email/account ID exposure; no
 9Router/CLIAPI calls.
+
+## Watcher health gate extension (incident 2026-12-13)
+
+- Exact routing: recipient handle -> exact canonical workspace,
+  explicit configuration only; no active-worktree guessing.
+- Mandatory pre-delivery health check before waking an existing
+  terminal or opening a new one (watcher alive, identity/profile
+  known, not quota-exhausted/action-required, progress healthy).
+- Bounded rotation (default 3/15 min) for adapter-managed leased
+  terminals only; never kill the old terminal; unknown legacy
+  terminals fail closed for operator reconciliation; redelivery
+  carries the same message ID / idempotency key, IDs only.
+- Watcher PID/heartbeat lifecycle with stale-PID cleanup; fallback
+  detects stale watcher, not only stale pending entries; pure bounded
+  restart recommendation for the supervising service/Scheduled Task.
+  Precheck/diagnose never record restart attempts. An authorized
+  supervisor records only a completed restart; execution and recording
+  are deferred outside this adapter change.
+- Config discovery via explicit path or Git common-dir, never
+  branch-main worktree search.
+- Restart/deploy requires separate Owner authorization with the
+  acceptance probe in README.md; not executed by this change.
+
+- Rework: metadata forwarding through public supervisor API, owned
+  target preserved after rotation with old terminal alive, health
+  gate for every existing/legacy terminal (unknown fail-closed),
+  `watch --once` PID cleanup, no model wake on empty queue/stale
+  watcher, watcher identity (workspace/recipient/OS-observed process)
+  validation with a pure bounded restart recommendation in diagnostics.
+- Rework round 2: mandatory recipient handle (omitted fails closed),
+  single HealthSnapshot provider (unknown health never healthy),
+  shared held-delivery state machine (no resend, no-progress bound),
+  supervisor-owned persisted restart ledger with independent identity
+  validation; observation is read-only and completed-restart recording
+  is explicit.
+- Final P1 gate: only adapter-owned leases with authoritative Pool
+  profile status may deliver or rotate automatically. Known/legacy
+  registrations remain operator-reconciliation metadata. The single
+  pre-delivery watcher snapshot requires a live process, fresh
+  heartbeat, exact workspace, exact recipient and independently
+  observed process identity; PID-only equality is insufficient.

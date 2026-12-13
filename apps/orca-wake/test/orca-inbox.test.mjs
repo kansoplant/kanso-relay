@@ -71,7 +71,7 @@ test('buildWakeText carries IDs and recipient only, with claim/process/ACK guida
   assert.match(TEXT, /Act now/);
   assert.match(TEXT, /Do not stop after merely reporting/);
   assert.match(TEXT, /only after successful processing/);
-  assert.match(TEXT, /git worktree list --porcelain/);
+  assert.match(TEXT, /git rev-parse --git-common-dir/);
   assert.match(TEXT, /\.local\/relay-agent\.local\.json/);
   assert.match(TEXT, /resolve its `tokenFile` relative/);
   assert.match(TEXT, /Never print or log the token/);

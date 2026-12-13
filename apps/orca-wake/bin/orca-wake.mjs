@@ -9,7 +9,8 @@
 // Exit codes: 0 = pending work / success, 3 = no work (probe/precheck
 // skip), 1 = error. See README.md for configuration.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -21,6 +22,12 @@ import { createPoolClient } from '../src/pool-client.mjs';
 import { createTerminalLauncher, validateLauncherBin } from '../src/terminal-launcher.mjs';
 import { createSessionState } from '../src/session-state.mjs';
 import { createSessionSupervisor } from '../src/session-supervisor.mjs';
+import { observeProcessIdentity } from '../src/process-identity.mjs';
+import {
+  parseWatcherRecord,
+  createWatcherHealthSnapshot,
+  createRestartLedger,
+} from '../src/watcher-lifecycle.mjs';
 
 const USAGE = `Usage: orca-wake <command>
 
@@ -58,6 +65,11 @@ Pool auto-launch (ADR-0021, off unless explicitly enabled):
   AUTO_LAUNCH_ROTATION_WINDOW_MS   default 900000
   AUTO_LAUNCH_EXCLUDE_PROFILES     comma-separated tkN profiles, default empty
   WAKE_SESSION_STATE_PATH  default ~/.kanso-relay/orca-wake-session.json
+  ORCA_RECIPIENT_HANDLE    recipient handle routed to ORCA_WORKSPACE exactly
+  ORCA_KNOWN_TERMINAL_HANDLE / ORCA_KNOWN_TERMINAL_PROFILE
+                           operator-reconciled legacy terminal registration
+  WAKE_PID_PATH            default ~/.kanso-relay/orca-wake.pid.json
+  WAKE_HEARTBEAT_STALE_MS  default 120000
 `;
 
 class ConfigError extends Error {}
@@ -185,6 +197,15 @@ function loadConfig(env = process.env) {
     orcaBin: env.ORCA_BIN || (process.platform === 'win32' ? 'orca.exe' : 'orca'),
     workspacePath: env.ORCA_WORKSPACE || null,
     agentSelector: env.ORCA_AGENT_SELECTOR || null,
+    recipientHandle: env.ORCA_RECIPIENT_HANDLE || null,
+    knownTerminals:
+      env.ORCA_KNOWN_TERMINAL_HANDLE && env.ORCA_KNOWN_TERMINAL_PROFILE
+        ? { [env.ORCA_KNOWN_TERMINAL_HANDLE]: env.ORCA_KNOWN_TERMINAL_PROFILE }
+        : {},
+    pidPath:
+      env.WAKE_PID_PATH ||
+      join(homedir(), '.kanso-relay', 'orca-wake.pid.json'),
+    heartbeatStaleMs: parseMs(env, 'WAKE_HEARTBEAT_STALE_MS', 120_000),
     cooldownMs: parseMs(env, 'WAKE_COOLDOWN_MS', 300_000),
     graceMs: parseMs(env, 'WAKE_GRACE_MS', 60_000),
     pollMs: parseMs(env, 'WAKE_POLL_MS', 10_000),
@@ -201,6 +222,15 @@ function requireToken(config) {
     throw new ConfigError(
       'Missing Relay token. Set KANSO_RELAY_TOKEN, or ' +
         'KANSO_RELAY_TOKEN_FILE pointing at a file containing the token.',
+    );
+  }
+}
+
+function requireRecipientHandle(config) {
+  if (!config.recipientHandle) {
+    throw new ConfigError(
+      'Missing ORCA_RECIPIENT_HANDLE. Exact recipient routing is ' +
+        'mandatory; the adapter fails closed without it.',
     );
   }
 }
@@ -225,7 +255,7 @@ function scrub(config, text) {
   return out;
 }
 
-function makeSupervisor(config, inbox, log) {
+function makeSupervisor(config, inbox, log, getWatcherHealthSnapshot) {
   const poolConfig = config.pool;
   const sessionState = createSessionState({
     statePath: poolConfig.sessionStatePath,
@@ -238,19 +268,24 @@ function makeSupervisor(config, inbox, log) {
           token: poolConfig.poolToken,
         })
       : null,
-    launcher: poolConfig.autoLaunchEnabled
-      ? createTerminalLauncher({
-          orcaBin: config.orcaBin,
-          workspacePath: config.workspacePath,
-          codexTkBin: poolConfig.codexTkBin,
-        })
-      : null,
+    // Launcher doubles as terminal-status surface for the mandatory
+    // health gate, so it exists even with auto-launch off (launch
+    // itself stays gated by autoLaunchEnabled in the supervisor).
+    launcher: createTerminalLauncher({
+      orcaBin: config.orcaBin,
+      workspacePath: config.workspacePath,
+      codexTkBin: poolConfig.codexTkBin,
+    }),
     sessionState,
     autoLaunchEnabled: poolConfig.autoLaunchEnabled,
     ttlSeconds: poolConfig.poolLeaseTtlSeconds,
     maxRotations: poolConfig.autoLaunchMaxRotations,
     rotationWindowMs: poolConfig.autoLaunchRotationWindowMs,
     initialExcludedProfiles: poolConfig.autoLaunchExcludeProfiles,
+    recipientHandle: config.recipientHandle,
+    workspacePath: config.workspacePath,
+    knownTerminals: config.knownTerminals,
+    getWatcherHealthSnapshot,
     log,
   });
 }
@@ -288,6 +323,72 @@ function publicEntry(entry) {
   return out;
 }
 
+function readWatcherRecord(config) {
+  try {
+    return parseWatcherRecord(readFileSync(config.pidPath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function processAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+function watcherHealth(config, {
+  observedProcessIdentity = null,
+} = {}) {
+  const record = readWatcherRecord(config);
+  const independentProcessIdentity = observedProcessIdentity ?? (
+    record ? observeProcessIdentity(record.pid) : null
+  );
+  const input = {
+    record,
+    processAlive: record ? processAlive(record.pid) : false,
+    heartbeatStaleMs: config.heartbeatStaleMs,
+    expectedWorkspacePath: config.workspacePath,
+    expectedRecipientHandle: config.recipientHandle,
+    observedProcessIdentity: independentProcessIdentity,
+  };
+  const liveness = createWatcherHealthSnapshot(input);
+  return {
+    ...liveness,
+    // Pure recommendation for the supervising service/Scheduled Task.
+    // This CLI neither restarts nor records a restart: both require an
+    // actual authorized restart outside precheck/diagnose observation.
+    restartPolicy: createRestartLedger({
+      recordRestart: (at) => createSessionState({ statePath: config.pool.sessionStatePath }).recordRestart(at),
+      restartsInWindow: (w, at) => createSessionState({ statePath: config.pool.sessionStatePath }).restartsInWindow(w, at),
+    }).decide({
+      liveness,
+      record,
+      expectedWorkspacePath: config.workspacePath,
+      expectedRecipientHandle: config.recipientHandle,
+      observedProcessIdentity: independentProcessIdentity,
+    }),
+  };
+}
+
+function writeWatcherRecord(config, startedAt, processIdentity) {
+  mkdirSync(dirname(config.pidPath), { recursive: true });
+  writeFileSync(
+    config.pidPath,
+    JSON.stringify({
+      pid: process.pid,
+      startedAt,
+      heartbeatAt: Date.now(),
+      workspacePath: config.workspacePath,
+      recipientHandle: config.recipientHandle,
+      processIdentity,
+    }),
+  );
+}
+
 async function cmdProbe(config) {
   requireToken(config);
   const { entries } = await makeProbe(config)();
@@ -303,6 +404,7 @@ async function cmdPrecheck(config) {
   const result = await runPrecheck({
     probe: makeProbe(config),
     graceMs: config.graceMs,
+    watcherHealth: watcherHealth(config),
   });
   process.stdout.write(`${JSON.stringify(result)}\n`);
   return result.exitCode;
@@ -311,6 +413,7 @@ async function cmdPrecheck(config) {
 async function cmdWatch(config, { once }) {
   requireToken(config);
   requireWorkspace(config);
+  requireRecipientHandle(config);
   const registry = createWakeRegistry({
     statePath: config.statePath,
     ttlMs: config.stateTtlMs,
@@ -320,7 +423,43 @@ async function cmdWatch(config, { once }) {
   const inbox = makeInbox(config);
   const log = (entry) =>
     process.stdout.write(`${JSON.stringify(entry)}\n`);
-  const supervisor = makeSupervisor(config, inbox, log);
+  // Watcher lifecycle: a leftover PID file is not proof of life.
+  // Refuse a duplicate live watcher; clean up a stale PID record.
+  const priorRecord = readWatcherRecord(config);
+  const priorHealth = watcherHealth(config);
+  if (
+    priorRecord?.pid !== process.pid &&
+    priorRecord != null &&
+    processAlive(priorRecord.pid)
+  ) {
+    if (priorHealth.alive) {
+      throw new ConfigError('Another orca-wake watcher is already running');
+    }
+    throw new ConfigError(
+      'Watcher PID belongs to a live process with unverified identity; ' +
+      'operator reconciliation is required',
+    );
+  }
+  if (priorHealth.cleanupStalePid) {
+    log({ event: 'watcher-stale-pid-cleaned', code: priorHealth.code });
+    rmSync(config.pidPath, { force: true });
+  }
+  const watcherStartedAt = Date.now();
+  const watcherProcessIdentity = observeProcessIdentity(process.pid);
+  if (!watcherProcessIdentity) {
+    throw new ConfigError('Unable to observe watcher process identity');
+  }
+  writeWatcherRecord(config, watcherStartedAt, watcherProcessIdentity);
+  // Re-observe OS process-start identity on every delivery gate. The
+  // value is never reconstructed from the PID record or reduced to a
+  // PID-only equality check.
+  const getWatcherHealthSnapshot = () => watcherHealth(config);
+  const supervisor = makeSupervisor(
+    config,
+    inbox,
+    log,
+    getWatcherHealthSnapshot,
+  );
 
   const tick = async () => {
     const result = await runTick({
@@ -331,6 +470,7 @@ async function cmdWatch(config, { once }) {
       log,
       ensureTarget: (args) => supervisor.ensureWakeTarget(args),
     });
+    writeWatcherRecord(config, watcherStartedAt, watcherProcessIdentity);
     log({ event: 'tick', ...result });
     return result;
   };
@@ -340,6 +480,11 @@ async function cmdWatch(config, { once }) {
       await tick(); // probe error propagates -> exit 1 in main
     } finally {
       await supervisor.shutdown();
+      // --once must not leave a PID record behind: a leftover record
+      // reads as a (stale) watcher and blocks/confuses later runs.
+      if (readWatcherRecord(config)?.pid === process.pid) {
+        rmSync(config.pidPath, { force: true });
+      }
     }
     return 0;
   }
@@ -379,6 +524,9 @@ async function cmdWatch(config, { once }) {
     // Graceful shutdown releases the active Pool lease
     // (adapter_shutdown); a crash leaves it to TTL + reconcile.
     await supervisor.shutdown();
+    if (readWatcherRecord(config)?.pid === process.pid) {
+      rmSync(config.pidPath, { force: true });
+    }
   }
   log({ event: 'watch-stopped' });
   return 0;
@@ -400,6 +548,8 @@ async function cmdDiagnose(config) {
     },
     relay: { ok: false },
     orca: { ok: false },
+    watcher: watcherHealth(config),
+    recipientHandle: config.recipientHandle,
     pool: {
       autoLaunchEnabled: config.pool.autoLaunchEnabled,
       poolUrl: config.pool.poolUrl,

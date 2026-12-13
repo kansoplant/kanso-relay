@@ -146,3 +146,15 @@ delivered, recording no Relay wake cooldown, with the lease kept
 renewing and later ticks re-checking terminal status without
 duplicate mail until a ready/started state proves delivery
 (bounded pending window, then a bounded lease failure).
+
+## Final P1 health-gate clarification (2026-12-13)
+
+Automatic delivery and rotation are restricted to terminals created
+by this adapter under an in-memory lease whose profile status has just
+been read authoritatively from Pool. A known legacy handle/profile is
+routing metadata only: it always fails closed to operator
+reconciliation and never becomes available from a synthesized status.
+Before each send, one watcher-health snapshot must validate a live
+process, fresh heartbeat, exact workspace, exact recipient, and a
+process identity independently held by the running watcher. Comparing
+only the PID record with the current PID is not health evidence.

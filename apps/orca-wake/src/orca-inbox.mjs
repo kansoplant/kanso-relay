@@ -102,10 +102,12 @@ export function buildWakeText({ entryId, messageId, recipientHandle } = {}) {
       'idempotently, then ACK it on Relay only after successful processing. ' +
       'Do not stop after merely reporting this notification or its IDs. ' +
       'This notification carries IDs only, no message content.',
-    'If Relay environment variables are absent, use `git worktree list ' +
-      '--porcelain` to locate this repository\'s main worktree, read ' +
-      '`.local/relay-agent.local.json`, and resolve its `tokenFile` relative ' +
-      'to that config directory. Never print or log the token.',
+    'If Relay environment variables are absent, use the explicit ' +
+      'KANSO_RELAY_AGENT_CONFIG path when set; otherwise resolve the ' +
+      'canonical workspace from `git rev-parse --git-common-dir` (never ' +
+      'by searching for the worktree holding branch main), read ' +
+      '`.local/relay-agent.local.json` there, and resolve its `tokenFile` ' +
+      'relative to that config directory. Never print or log the token.',
   );
   return lines.join('\n');
 }

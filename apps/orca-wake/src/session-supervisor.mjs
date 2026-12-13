@@ -30,6 +30,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { boundedFailCode } from './pool-client.mjs';
+import { createHealthSnapshotProvider, createHeldDeliveryStateMachine } from './health-gate.mjs';
+import { createRestartLedger, evaluateWatcherLiveness } from './watcher-lifecycle.mjs';
 
 const RECONCILE_GRACE_MS = 30_000;
 
@@ -55,6 +57,21 @@ export function createSessionSupervisor({
   registrationGraceMs = 30_000,
   readinessPollMs = 1_000,
   pendingDeliveryTimeoutMs = 900_000,
+  // Explicit routing: recipient handle -> exact canonical workspace
+  // (workspacePath is enforced by inbox/launcher exact matching).
+  // A wake for another recipient fails closed; never guess the
+  // active worktree/terminal.
+  recipientHandle = null,
+  workspacePath = null,
+  // Operator-reconciled legacy terminals: { [handle]: profile }.
+  // Unregistered pre-existing terminals fail closed under auto-launch.
+  knownTerminals = {},
+  // Wake delivered with no claim/ACK progress beyond this is unhealthy.
+  noProgressMs = 300_000,
+  // Sole validated liveness snapshot for the hosting watcher process.
+  // It must cover live process, fresh heartbeat, exact workspace,
+  // exact recipient and independently observed process identity.
+  getWatcherHealthSnapshot = () => null,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = () => Date.now(),
   uuid = randomUUID,
@@ -78,12 +95,51 @@ export function createSessionSupervisor({
   let backoffUntil = 0;
   let backoffStep = 0;
   let lastWakeText = null;
+  let lastWakeMeta = {};
   // Newly launched terminal whose wake is not yet proven delivered:
   // { handle, profile, mailSent, since }. While set, ticks re-check
   // readiness only — never duplicate mail, never a second launch.
   let pendingDelivery = null;
   // Per-handle startup observation: { launchedAt, seenPresent }.
   const observations = new Map();
+  // Wake deliveries by entry/message ID for no-progress detection.
+  // IDs only, never content. Pruned to the rotation window.
+  const deliveries = new Map();
+  function recordDelivery(key, handle) {
+    if (!key) return;
+    deliveries.set(key, { handle, at: now() });
+    for (const [k, v] of deliveries) {
+      if (now() - v.at > rotationWindowMs) deliveries.delete(k);
+    }
+  }
+
+  const heldDelivery = createHeldDeliveryStateMachine({ now, noProgressMs });
+  const restartLedger = createRestartLedger({
+    recordRestart: (at) => sessionState.recordRestart?.(at),
+    restartsInWindow: (w, at) => sessionState.restartsInWindow?.(w, at) ?? [],
+    now,
+  });
+  const healthProvider = createHealthSnapshotProvider({
+    getWatcherHealthSnapshot,
+    now,
+    noProgressMs,
+    readStatus: async (handle) => {
+      if (!launcher) return 'unknown';
+      const st = await readTerminalStatus(handle);
+      return st === 'unavailable' || st === 'error' ? 'unknown' : st;
+    },
+    inspectQuota: async (handle, { adapterManaged, profile }) => {
+      if (adapterManaged === true && profile) {
+        return { status: await inspectPoolProfile(profile), source: 'pool' };
+      }
+      // Operator registration supplies routing/profile identity only.
+      // Never synthesize availability for a legacy terminal.
+      return {
+        status: 'unknown',
+        source: knownTerminals[handle] ? 'operator_registration' : 'unknown',
+      };
+    },
+  });
 
   function noteLaunched(handle) {
     observations.set(handle, { launchedAt: now(), seenPresent: false });
@@ -176,7 +232,7 @@ export function createSessionSupervisor({
     sessionState.clearSession();
     if (lastWakeText) {
       // Bounded by the rotation budget inside launchAndWake.
-      await launchAndWake(lastWakeText);
+      await launchAndWake(lastWakeText, lastWakeMeta);
     }
   }
 
@@ -184,29 +240,27 @@ export function createSessionSupervisor({
   // Returns a bounded unusable code (quota_exhausted/auth_required)
   // or null. Inspection failure is diagnostic only: the lease renew
   // still proceeds so a Pool hiccup cannot strand a live terminal.
-  async function inspectLeasedProfile() {
-    if (!active || typeof pool.refresh !== 'function' || typeof pool.profile !== 'function') {
-      return null;
+  async function inspectPoolProfile(profile = active?.profile) {
+    if (!profile || typeof pool?.refresh !== 'function' || typeof pool?.profile !== 'function') {
+      return 'unknown';
     }
     try {
       await pool.refresh();
-      const inspected = await pool.profile(active.profile);
-      if (inspected?.status === 'quota_exhausted' || inspected?.status === 'auth_required') {
-        return inspected.status;
-      }
-      return null;
+      const inspected = await pool.profile(profile);
+      return typeof inspected?.status === 'string' ? inspected.status : 'unknown';
     } catch (error) {
       diagnostic('pool_profile_inspect_failed', {
         poolCode: error?.code ?? 'pool_inspect_failed',
-        profile: active.profile,
+        profile,
       });
-      return null;
+      return 'unknown';
     }
   }
 
   async function renewOnce() {
     if (!active) return { ok: false, code: 'no_active_lease' };
-    const unusable = await inspectLeasedProfile();
+    const inspected = await inspectPoolProfile();
+    const unusable = inspected === 'quota_exhausted' || inspected === 'auth_required' ? inspected : null;
     if (unusable) {
       await handleProfileUnusable(unusable);
       return { ok: false, code: unusable };
@@ -290,7 +344,7 @@ export function createSessionSupervisor({
         if (classified !== 'exited') return classified;
         return (await terminalExited(handle)) ? 'exited' : 'absent';
       }
-      if (['ready', 'started', 'blocked', 'unknown'].includes(status)) {
+      if (['ready', 'started', 'blocked', 'unknown', 'quota_exhausted'].includes(status)) {
         // A classified row means the handle is registered in ps.
         markSeen(handle);
         return status;
@@ -337,9 +391,47 @@ export function createSessionSupervisor({
     scheduleRenew();
   }
 
+  async function evaluateTargetHealth({
+    handle,
+    profile,
+    adapterManaged,
+    deliveryKey = null,
+  }) {
+    const prior = deliveryKey ? deliveries.get(deliveryKey) : null;
+    return healthProvider.evaluate({
+      handle,
+      workspaceExact: true,
+      profileKnown: Boolean(profile),
+      adapterManaged,
+      profile,
+      lastWakeAt: prior && prior.handle === handle ? prior.at : null,
+      lastProgressAt: null,
+    });
+  }
+
   // Send the wake to a newly launched, ready terminal and classify
   // the outcome. Held mail stays pending under the live lease.
-  async function deliverToLaunched(lease, handle, text) {
+  async function deliverToLaunched(lease, handle, text, meta = {}) {
+    const gate = await evaluateTargetHealth({
+      handle,
+      profile: lease.profile,
+      adapterManaged: true,
+      deliveryKey: meta.entryId ?? meta.messageId ?? null,
+    });
+    if (!gate.healthy) {
+      diagnostic(gate.code, { profile: lease.profile, action: gate.action });
+      if (gate.action === 'rotate') {
+        excludedProfiles.add(lease.profile);
+        await failLeaseQuietly(lease, gate.code);
+        sessionState.clearSession();
+        return launchAndWake(text, meta);
+      }
+      // The gate failed before delivery. Preserve the terminal, but
+      // relinquish this lease so no unverified target absorbs a wake.
+      await failLeaseQuietly(lease, 'terminal_launch_failed');
+      sessionState.clearSession();
+      return { ok: false, code: gate.code, action: gate.action };
+    }
     const wake = await inbox.sendWake({ handle, text });
     if (wake?.held === true || wake?.code === 'recipient_delivery_held') {
       markSeen(handle);
@@ -357,6 +449,7 @@ export function createSessionSupervisor({
     markSeen(handle);
     adoptActiveLease(lease, handle);
     pendingDelivery = null;
+    recordDelivery(meta.entryId ?? meta.messageId ?? null, handle);
     log({ event: 'auto-launch-wake-sent', profile: lease.profile, handle });
     return { ok: true, via: 'launched', handle, profile: lease.profile };
   }
@@ -365,7 +458,7 @@ export function createSessionSupervisor({
   // mail: if mail was already stored held, only a ready/started
   // terminal proves delivery. If mail was never sent (terminal was
   // action-required at the gate), send exactly once once ready.
-  async function recheckPendingDelivery(text) {
+  async function recheckPendingDelivery(text, meta = {}) {
     const pending = pendingDelivery;
     if (now() - pending.since > pendingDeliveryTimeoutMs) {
       const lease = active;
@@ -423,13 +516,31 @@ export function createSessionSupervisor({
       // failure fails the lease exactly once.
       active = null;
       stopRenew();
-      return deliverToLaunched(lease, pending.handle, text);
+      return deliverToLaunched(lease, pending.handle, text, meta);
     }
     diagnostic('terminal_not_ready', { profile: pending.profile });
     return { ok: false, code: 'terminal_not_ready', pending: true, handle: pending.handle };
   }
 
-  async function launchAndWake(text) {
+  // Bounded rotation for an unhealthy adapter-managed terminal:
+  // fail its lease, exclude its profile, open a fresh Pool terminal
+  // and redeliver the same IDs-only wake text (same message ID /
+  // idempotency key in the text). Never kill/close the old terminal.
+  // Rotation count is bounded inside launchAndWake
+  // (maxRotations per rotationWindowMs, default 3 per 15 min).
+  async function rotateUnhealthy(code, text, meta = {}) {
+    const lease = active;
+    if (!lease) return { ok: false, code };
+    excludedProfiles.add(lease.profile);
+    diagnostic(code, { profile: lease.profile, action: 'rotate' });
+    await failLeaseQuietly(lease, code === 'terminal_no_progress' ? 'terminal_launch_failed' : code);
+    active = null;
+    stopRenew();
+    sessionState.clearSession();
+    return launchAndWake(text, meta);
+  }
+
+  async function launchAndWake(text, meta = {}) {
     // Restart reconcile: a persisted session without an in-memory
     // lease token means a previous process may still own a terminal /
     // lease. Never acquire a duplicate; wait for the orphan lease to
@@ -546,39 +657,117 @@ export function createSessionSupervisor({
     }
     // 'ready', or status surface unknown: send once; a held receipt
     // keeps the wake pending instead of recording success.
-    return deliverToLaunched(lease, handle, text);
+    return deliverToLaunched(lease, handle, text, meta);
   }
 
-  async function ensureWakeTargetInner({ text } = {}) {
+  async function ensureWakeTargetInner({ text, entryId = null, messageId = null, recipientHandle: entryRecipient = null } = {}) {
     lastWakeText = text;
+    lastWakeMeta = { entryId, messageId, recipientHandle: entryRecipient };
+    const deliveryKey = entryId ?? messageId;
+    // Exact routing by recipient handle: a wake addressed elsewhere
+    // never lands in this workspace's terminal.
+    // Exact recipient routing is mandatory: an omitted configured
+    // handle (ORCA_RECIPIENT_HANDLE) or omitted entry recipient
+    // fails closed, never bypasses routing.
+    if (!recipientHandle || !entryRecipient) {
+      diagnostic('recipient_handle_required');
+      return { ok: false, code: 'recipient_handle_required', action: 'fail_closed' };
+    }
+    if (entryRecipient !== recipientHandle) {
+      diagnostic('recipient_mismatch');
+      return { ok: false, code: 'recipient_mismatch', action: 'fail_closed' };
+    }
     if (pendingDelivery) {
-      // A launched terminal is still proving delivery. Re-check
-      // only: no duplicate mail, no second launch, no cooldown
-      // until deliverable/started state is proven.
-      return recheckPendingDelivery(text);
+      return recheckPendingDelivery(text, lastWakeMeta);
+    }
+    if (heldDelivery.current()) {
+      const held = heldDelivery.current();
+      const status = launcher ? await readTerminalStatus(held.handle) : 'unknown';
+      const decision = heldDelivery.check({ key: deliveryKey, status });
+      if (decision?.action === 'delivered') {
+        recordDelivery(deliveryKey, decision.handle);
+        return { ok: true, via: 'existing', handle: decision.handle, heldDelivered: true };
+      }
+      if (decision?.action === 'no_progress') {
+        heldDelivery.clear();
+        if (active && active.handle === decision.handle && autoLaunchEnabled) {
+          return rotateUnhealthy('terminal_no_progress', text, lastWakeMeta);
+        }
+        diagnostic('terminal_no_progress', { action: 'operator_reconciliation' });
+        return { ok: false, code: 'terminal_no_progress', action: 'operator_reconciliation', handle: decision.handle };
+      }
+      if (decision) {
+        // Held mail already stored: never resend.
+        return { ok: false, code: 'recipient_delivery_held', pending: true, handle: decision.handle };
+      }
     }
     let target = null;
+    if (active?.handle) {
+      // Explicit owned target: after rotation the old terminal may
+      // still be alive alongside the new one. Never re-resolve by
+      // scanning live terminals (ambiguous / could pick the old,
+      // unhealthy one); the adapter-owned handle is authoritative.
+      target = { handle: active.handle, owned: true };
+    }
     try {
-      target = await inbox.resolveTarget();
+      if (!target) target = await inbox.resolveTarget();
     } catch (error) {
       if (error?.code !== 'no_terminal') {
-        // Ambiguous or Orca unavailable: fail-closed, never launch.
         diagnostic(error?.code ?? 'orca_unavailable');
         return { ok: false, code: error?.code ?? 'orca_unavailable' };
       }
     }
     if (target) {
-      // Fast path: exactly one valid terminal. Pool is not called.
-      const wake = await inbox.wakeOnce({ text });
-      if (wake?.ok === true) {
-        return { ok: true, via: 'existing', handle: wake.handle ?? target.handle };
+      // Mandatory pre-delivery health gate: watcher alive, exact
+      // workspace terminal identity/profile known, not
+      // quota-exhausted/action-required, recent progress healthy.
+      // Health gate applies to EVERY existing terminal, including
+      // legacy/pre-existing ones with auto-launch off. Unknown
+      // profile/status fails closed for operator reconciliation;
+      // there is no legacy bypass.
+      const adapterManaged = Boolean(active && active.handle === target.handle);
+      const knownProfile = adapterManaged
+        ? active.profile
+        : knownTerminals[target.handle] ?? null;
+      {
+        const gate = await evaluateTargetHealth({
+          handle: target.handle,
+          profile: knownProfile,
+          adapterManaged,
+          deliveryKey,
+        });
+        if (!gate.healthy) {
+          if (gate.action === 'rotate') {
+            return rotateUnhealthy(gate.code, text, lastWakeMeta);
+          }
+          if (gate.code === 'terminal_absent' && adapterManaged && autoLaunchEnabled) {
+            return rotateUnhealthy('terminal_exited_early', text, lastWakeMeta);
+          }
+          diagnostic(gate.code, { action: gate.action });
+          return { ok: false, code: gate.code, action: gate.action };
+        }
       }
-      return { ok: false, code: 'wake_unavailable' };
+      // Deliver to the exact gated handle; wakeOnce would re-resolve
+      // and could pick a different (old/ambiguous) live terminal.
+      const wake = typeof inbox.sendWake === 'function'
+        ? await inbox.sendWake({ handle: target.handle, text })
+        : await inbox.wakeOnce({ text });
+      if (wake?.held === true || wake?.code === 'recipient_delivery_held') {
+        heldDelivery.record({ handle: target.handle, key: deliveryKey, mailSent: true });
+        return { ok: false, code: 'recipient_delivery_held', pending: true, handle: target.handle };
+      }
+      if (wake?.ok === true) {
+        recordDelivery(deliveryKey, target.handle);
+        return { ok: true, via: 'existing', handle: target.handle };
+      }
+      return { ok: false, code: wake?.code ?? 'wake_unavailable' };
     }
     if (!autoLaunchEnabled) {
       return { ok: false, code: 'wake_unavailable' };
     }
-    return launchAndWake(text);
+    // Health gate before opening a new terminal is enforced inside
+    // launchAndWake: Pool health, rotation bound, reconcile state.
+    return launchAndWake(text, lastWakeMeta);
   }
 
   return {
@@ -587,12 +776,38 @@ export function createSessionSupervisor({
      * for this workspace share one in-flight attempt, so two ticks
      * can never open two terminals or acquire two leases.
      */
-    ensureWakeTarget({ text } = {}) {
+    ensureWakeTarget({ text, entryId = null, messageId = null, recipientHandle: entryRecipient = null } = {}) {
       if (inFlight) return inFlight;
-      inFlight = ensureWakeTargetInner({ text }).finally(() => {
+      inFlight = ensureWakeTargetInner({
+        text,
+        entryId,
+        messageId,
+        recipientHandle: entryRecipient,
+      }).finally(() => {
         inFlight = null;
       });
       return inFlight;
+    },
+
+    /**
+     * Pure watcher restart recommendation: identity is independently
+     * validated and the bound reads the persisted ledger. Observation
+     * never records an attempt; only an authorized supervisor that
+     * actually restarts the watcher may call recordActualRestart.
+     */
+    watcherRestartDecision({ record, processAlive = false, observedProcessIdentity = null } = {}) {
+      const liveness = evaluateWatcherLiveness({
+        record, processAlive, now: now(),
+        expectedWorkspacePath: workspacePath,
+        expectedRecipientHandle: recipientHandle,
+        observedProcessIdentity,
+      });
+      return restartLedger.decide({
+        liveness, record,
+        expectedWorkspacePath: workspacePath,
+        expectedRecipientHandle: recipientHandle,
+        observedProcessIdentity,
+      });
     },
 
     /** Renew the active lease once (also driven by the renew timer). */

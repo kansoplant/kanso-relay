@@ -6,6 +6,46 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (Watcher health gate and lifecycle — 2026-12-13)
+
+- PR #5 final P1 hardening: auto-delivery/rotation now requires an
+  adapter-owned lease and authoritative Pool profile status; known
+  legacy terminals always fail closed for operator reconciliation.
+  The pre-delivery gate consumes one watcher-health snapshot covering
+  live process, fresh heartbeat, exact workspace/recipient and an
+  independently held process identity (no PID-only tautology), with
+  unit and local HTTP Pool/watcher integration coverage.
+
+- Pre-delivery pool/terminal health gate before waking an existing
+  terminal or opening a new one; quota-exhausted/action-required/
+  no-progress adapter-managed terminals rotate within a bound
+  (default 3 per 15 minutes), never killing the old terminal, with
+  idempotent IDs-only redelivery. Unknown legacy terminals fail
+  closed for operator reconciliation. Exact recipient-handle to
+  canonical-workspace routing; no active-worktree guessing.
+- PR #5 rework round 2 (consolidated): mandatory recipient handle,
+  single HealthSnapshot provider, unknown health fail-closed, shared
+  held-delivery state machine (no resend), supervisor-owned restart
+  ledger.
+- PR #5 lifecycle final: watcher-health observation is pure, so repeated
+  `precheck`/`diagnose` calls cannot record attempts or exhaust the
+  restart ledger. A ledger write is explicit only after an actual
+  authorized restart (execution/recording remains deferred here), and
+  PID-reuse validation uses OS-observed process-start identity instead
+  of reconstructing identity from the PID record under test.
+- PR #5 review rework: metadata forwarding through the public
+  supervisor API, owned target preserved after rotation (old
+  terminal alive), health gate for every existing/legacy terminal,
+  `watch --once` PID cleanup, no model wake on empty queue/stale
+  watcher, watcher workspace/recipient/process-identity validation,
+  platform-correct Windows relay-agent path tests.
+- Watcher PID/heartbeat lifecycle: stale-PID cleanup, duplicate
+  watcher refusal, fallback stale-watcher detection, bounded
+  restart policy. `relay-agent.mjs` config discovery via explicit
+  path or Git common-dir, not branch-main search. Watcher
+  restart/deploy still requires separate Owner authorization with
+  the documented acceptance probe; not executed here.
+
 ### Changed (Roadmap standardisation — 2026-12-13)
 
 - `docs/roadmap.md` is now the single canonical roadmap, updated to
