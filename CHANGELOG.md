@@ -27,6 +27,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   single HealthSnapshot provider, unknown health fail-closed, shared
   held-delivery state machine (no resend), supervisor-owned restart
   ledger.
+- PR #5 lifecycle final: watcher-health observation is pure, so repeated
+  `precheck`/`diagnose` calls cannot record attempts or exhaust the
+  restart ledger. A ledger write is explicit only after an actual
+  authorized restart (execution/recording remains deferred here), and
+  PID-reuse validation uses OS-observed process-start identity instead
+  of reconstructing identity from the PID record under test.
 - PR #5 review rework: metadata forwarding through the public
   supervisor API, owned target preserved after rotation (old
   terminal alive), health gate for every existing/legacy terminal,

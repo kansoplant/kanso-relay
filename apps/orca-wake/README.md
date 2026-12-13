@@ -308,10 +308,13 @@ The watcher writes a PID/heartbeat record (`WAKE_PID_PATH`, default
 watcher, cleans up a stale PID record on start, and heartbeats every
 tick. The fallback precheck detects a stale watcher (dead process or
 stale heartbeat), not only stale pending entries. Restart policy for
-the supervising service / Scheduled Task: restart a stale watcher
-with bounded exponential backoff (5s doubling, cap 120s), stop after
-5 restarts in 15 minutes and surface for operator reconciliation
-(`src/watcher-lifecycle.mjs`).
+the supervising service / Scheduled Task recommends a stale-watcher
+restart with bounded exponential backoff (5s doubling, cap 120s), and
+stops after 5 actual restarts in 15 minutes for operator reconciliation
+(`src/watcher-lifecycle.mjs`). Health observation is pure: `precheck`
+and `diagnose` never record attempts or consume this budget. Restart
+execution and its post-success ledger write are explicitly deferred to
+an authorized external supervisor; this adapter does neither here.
 
 Config discovery for `scripts/relay-agent.mjs`: explicit
 `KANSO_RELAY_AGENT_CONFIG` wins; otherwise the canonical workspace is
@@ -348,10 +351,11 @@ previous build; Relay entries remain queued safely throughout.
   even with a stale watcher (`watcher-stale-no-pending`, restart
   recommended instead).
 - Watcher PID record carries workspace/recipient/process identity;
-  liveness validates all three (PID-reuse guard) and the bounded
-  restart policy is surfaced via diagnose/precheck for the
-  supervising service. Restart/deploy still needs separate Owner
-  authorization; not executed here.
+  liveness validates all three using OS-observed process-start identity
+  as the PID-reuse guard. Diagnose/precheck surface a pure bounded
+  restart recommendation without writing the restart ledger. Only an
+  authorized supervisor records a completed restart; restart/deploy is
+  not executed here.
 
 Rework round 2 (consolidated): `ORCA_RECIPIENT_HANDLE` is mandatory —
 omitted configured or entry recipient fails closed. One
@@ -359,12 +363,13 @@ HealthSnapshot provider assembles all gate observations; unknown
 Pool/profile health is never healthy. One shared held-delivery state
 machine covers launched/owned/existing targets: held mail is never
 resent, no-progress is tracked and surfaces after the bound. Restart
-bound is enforced by a supervisor-owned persisted restart ledger with
-independent workspace/recipient/process-identity validation.
+bound is read from a supervisor-owned persisted restart ledger with
+independent workspace/recipient/OS-process-identity validation. Health
+observation never writes it; recording is explicit after a real restart.
 
 Final P1 hardening: automatic rotation and delivery health are
 available only for adapter-owned leases whose status was read from
 Pool. Known/legacy terminals always require operator reconciliation.
 Every send gate consumes one watcher-health snapshot validated from
-the heartbeat record against the live process and an in-memory UUID
-identity; PID equality alone is not accepted.
+the heartbeat record against the live process and OS-observed process
+start identity; PID equality alone is not accepted.

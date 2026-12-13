@@ -185,10 +185,12 @@ export function evaluateRestartPolicy({
 }
 
 /**
- * Supervisor-owned restart ledger: restart timestamps are recorded by
- * the supervisor itself (persisted via session state), never supplied
- * by the caller being evaluated, so the bound cannot be bypassed by
- * passing an empty list. Identity is validated independently here:
+ * Supervisor-owned restart ledger. `decide` is a pure observation:
+ * callers must explicitly invoke `recordActualRestart` only after a
+ * restart has really occurred. Restart timestamps are persisted by
+ * the supervisor, never supplied by the watcher being evaluated, so
+ * the bound cannot be bypassed by passing an empty list. Identity is
+ * validated independently here:
  * workspace, recipient and process identity must all match exactly;
  * any missing/mismatched field fails closed.
  */
@@ -204,8 +206,10 @@ export function createRestartLedger({ recordRestart, restartsInWindow, maxRestar
       }
       const recent = restartsInWindow ? restartsInWindow(windowMs, now()) : [];
       const decision = evaluateRestartPolicy({ liveness, restartTimestamps: recent, now: now(), maxRestarts, windowMs });
-      if (decision.restart && recordRestart) recordRestart(now());
       return { ...decision, restartsInWindow: recent.length };
+    },
+    recordActualRestart(at = now()) {
+      if (recordRestart) recordRestart(at);
     },
   };
 }

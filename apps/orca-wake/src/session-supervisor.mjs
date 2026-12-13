@@ -790,9 +790,10 @@ export function createSessionSupervisor({
     },
 
     /**
-     * Supervisor-owned watcher restart decision: identity validated
-     * independently (workspace/recipient/process), bound enforced
-     * from the persisted restart ledger, never caller timestamps.
+     * Pure watcher restart recommendation: identity is independently
+     * validated and the bound reads the persisted ledger. Observation
+     * never records an attempt; only an authorized supervisor that
+     * actually restarts the watcher may call recordActualRestart.
      */
     watcherRestartDecision({ record, processAlive = false, observedProcessIdentity = null } = {}) {
       const liveness = evaluateWatcherLiveness({

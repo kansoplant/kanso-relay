@@ -10,7 +10,6 @@
 // skip), 1 = error. See README.md for configuration.
 
 import { readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -23,9 +22,9 @@ import { createPoolClient } from '../src/pool-client.mjs';
 import { createTerminalLauncher, validateLauncherBin } from '../src/terminal-launcher.mjs';
 import { createSessionState } from '../src/session-state.mjs';
 import { createSessionSupervisor } from '../src/session-supervisor.mjs';
+import { observeProcessIdentity } from '../src/process-identity.mjs';
 import {
   parseWatcherRecord,
-  evaluateWatcherLiveness,
   createWatcherHealthSnapshot,
   createRestartLedger,
 } from '../src/watcher-lifecycle.mjs';
@@ -343,27 +342,25 @@ function processAlive(pid) {
 
 function watcherHealth(config, {
   observedProcessIdentity = null,
-  requireExactIdentity = false,
 } = {}) {
   const record = readWatcherRecord(config);
+  const independentProcessIdentity = observedProcessIdentity ?? (
+    record ? observeProcessIdentity(record.pid) : null
+  );
   const input = {
     record,
     processAlive: record ? processAlive(record.pid) : false,
     heartbeatStaleMs: config.heartbeatStaleMs,
     expectedWorkspacePath: config.workspacePath,
     expectedRecipientHandle: config.recipientHandle,
-    observedProcessIdentity,
+    observedProcessIdentity: independentProcessIdentity,
   };
-  const liveness = requireExactIdentity
-    ? createWatcherHealthSnapshot(input)
-    : evaluateWatcherLiveness(input);
+  const liveness = createWatcherHealthSnapshot(input);
   return {
     ...liveness,
-    // Restart policy is wired for the supervising service/Scheduled
-    // Task and diagnostics; this CLI never restarts/deploys itself
-    // (separate Owner authorization).
-    // Supervisor-owned restart ledger persisted in session state;
-    // bound enforced from recorded restarts, not caller timestamps.
+    // Pure recommendation for the supervising service/Scheduled Task.
+    // This CLI neither restarts nor records a restart: both require an
+    // actual authorized restart outside precheck/diagnose observation.
     restartPolicy: createRestartLedger({
       recordRestart: (at) => createSessionState({ statePath: config.pool.sessionStatePath }).recordRestart(at),
       restartsInWindow: (w, at) => createSessionState({ statePath: config.pool.sessionStatePath }).restartsInWindow(w, at),
@@ -372,7 +369,7 @@ function watcherHealth(config, {
       record,
       expectedWorkspacePath: config.workspacePath,
       expectedRecipientHandle: config.recipientHandle,
-      observedProcessIdentity,
+      observedProcessIdentity: independentProcessIdentity,
     }),
   };
 }
@@ -428,24 +425,35 @@ async function cmdWatch(config, { once }) {
     process.stdout.write(`${JSON.stringify(entry)}\n`);
   // Watcher lifecycle: a leftover PID file is not proof of life.
   // Refuse a duplicate live watcher; clean up a stale PID record.
+  const priorRecord = readWatcherRecord(config);
   const priorHealth = watcherHealth(config);
-  if (priorHealth.alive && readWatcherRecord(config)?.pid !== process.pid) {
-    throw new ConfigError('Another orca-wake watcher is already running');
+  if (
+    priorRecord?.pid !== process.pid &&
+    priorRecord != null &&
+    processAlive(priorRecord.pid)
+  ) {
+    if (priorHealth.alive) {
+      throw new ConfigError('Another orca-wake watcher is already running');
+    }
+    throw new ConfigError(
+      'Watcher PID belongs to a live process with unverified identity; ' +
+      'operator reconciliation is required',
+    );
   }
   if (priorHealth.cleanupStalePid) {
     log({ event: 'watcher-stale-pid-cleaned', code: priorHealth.code });
     rmSync(config.pidPath, { force: true });
   }
   const watcherStartedAt = Date.now();
-  // Held in this process and independently compared with the record
-  // on every pre-delivery gate. It is never reconstructed from the
-  // record or reduced to a PID-only equality check.
-  const watcherProcessIdentity = `${process.pid}:${randomUUID()}`;
+  const watcherProcessIdentity = observeProcessIdentity(process.pid);
+  if (!watcherProcessIdentity) {
+    throw new ConfigError('Unable to observe watcher process identity');
+  }
   writeWatcherRecord(config, watcherStartedAt, watcherProcessIdentity);
-  const getWatcherHealthSnapshot = () => watcherHealth(config, {
-    observedProcessIdentity: watcherProcessIdentity,
-    requireExactIdentity: true,
-  });
+  // Re-observe OS process-start identity on every delivery gate. The
+  // value is never reconstructed from the PID record or reduced to a
+  // PID-only equality check.
+  const getWatcherHealthSnapshot = () => watcherHealth(config);
   const supervisor = makeSupervisor(
     config,
     inbox,

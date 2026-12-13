@@ -8,6 +8,7 @@ import test from 'node:test';
 import { evaluatePreDeliveryHealth } from '../src/health-gate.mjs';
 import {
   createWatcherHealthSnapshot,
+  createRestartLedger,
   evaluateWatcherLiveness,
   evaluateRestartPolicy,
   restartDelayMs,
@@ -447,7 +448,7 @@ test('registered legacy target never reaches held delivery path', async () => {
   assert.equal(h.sent.length, 0);
 });
 
-test('restart ledger: identity independently validated, bound enforced from ledger', async () => {
+test('restart ledger: observation is pure and actual restarts are explicit', async () => {
   const h = harness();
   const record = {
     pid: 4242, startedAt: NOW - 1000, heartbeatAt: NOW - 600_000,
@@ -460,20 +461,34 @@ test('restart ledger: identity independently validated, bound enforced from ledg
   });
   assert.equal(mismatch.restart, false);
   assert.equal(mismatch.code, 'watcher_identity_mismatch');
-  // Valid identity: ledger records each allowed restart and enforces
-  // the bound itself (default 5 per window), caller supplies no list.
+  // Repeated health observations recommend a restart but never consume
+  // the ledger. No actual restart is authorized in this code path.
   for (let i = 0; i < 5; i += 1) {
     const d = h.supervisor.watcherRestartDecision({
       record, processAlive: false, observedProcessIdentity: '4242:1000',
     });
-    assert.equal(d.restart, true, `restart ${i}`);
+    assert.equal(d.restart, true, `observation ${i}`);
+    assert.equal(d.restartsInWindow, 0);
   }
-  const limited = h.supervisor.watcherRestartDecision({
+  const stillRecommended = h.supervisor.watcherRestartDecision({
     record, processAlive: false, observedProcessIdentity: '4242:1000',
   });
-  assert.equal(limited.restart, false);
-  assert.equal(limited.code, 'restart_limit_reached');
-  assert.equal(h.sessionState.restartsInWindow(900_000, NOW).length, 5);
+  assert.equal(stillRecommended.restart, true);
+  assert.equal(h.sessionState.restartsInWindow(900_000, NOW).length, 0);
+});
+
+test('restart ledger records only an explicitly completed restart', () => {
+  const recorded = [];
+  const ledger = createRestartLedger({
+    recordRestart: (at) => recorded.push(at),
+    restartsInWindow: () => [...recorded],
+    now: () => NOW,
+  });
+  const decision = ledger.decide({ liveness: { alive: false } });
+  assert.equal(decision.restart, true);
+  assert.deepEqual(recorded, []);
+  ledger.recordActualRestart();
+  assert.deepEqual(recorded, [NOW]);
 });
 
 test('local Pool + watcher tick gates delivery on one validated health snapshot', async (t) => {
