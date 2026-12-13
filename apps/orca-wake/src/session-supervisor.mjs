@@ -66,6 +66,9 @@ export function createSessionSupervisor({
   knownTerminals = {},
   // Wake delivered with no claim/ACK progress beyond this is unhealthy.
   noProgressMs = 300_000,
+  // Liveness of the hosting watcher process (PID/heartbeat identity
+  // validated by caller). Stale watcher => gate fails closed.
+  getWatcherAlive = () => true,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = () => Date.now(),
   uuid = randomUUID,
@@ -89,6 +92,7 @@ export function createSessionSupervisor({
   let backoffUntil = 0;
   let backoffStep = 0;
   let lastWakeText = null;
+  let lastWakeMeta = {};
   // Newly launched terminal whose wake is not yet proven delivered:
   // { handle, profile, mailSent, since }. While set, ticks re-check
   // readiness only — never duplicate mail, never a second launch.
@@ -197,7 +201,7 @@ export function createSessionSupervisor({
     sessionState.clearSession();
     if (lastWakeText) {
       // Bounded by the rotation budget inside launchAndWake.
-      await launchAndWake(lastWakeText);
+      await launchAndWake(lastWakeText, lastWakeMeta);
     }
   }
 
@@ -360,7 +364,7 @@ export function createSessionSupervisor({
 
   // Send the wake to a newly launched, ready terminal and classify
   // the outcome. Held mail stays pending under the live lease.
-  async function deliverToLaunched(lease, handle, text) {
+  async function deliverToLaunched(lease, handle, text, meta = {}) {
     const wake = await inbox.sendWake({ handle, text });
     if (wake?.held === true || wake?.code === 'recipient_delivery_held') {
       markSeen(handle);
@@ -378,6 +382,7 @@ export function createSessionSupervisor({
     markSeen(handle);
     adoptActiveLease(lease, handle);
     pendingDelivery = null;
+    recordDelivery(meta.entryId ?? meta.messageId ?? null, handle);
     log({ event: 'auto-launch-wake-sent', profile: lease.profile, handle });
     return { ok: true, via: 'launched', handle, profile: lease.profile };
   }
@@ -386,7 +391,7 @@ export function createSessionSupervisor({
   // mail: if mail was already stored held, only a ready/started
   // terminal proves delivery. If mail was never sent (terminal was
   // action-required at the gate), send exactly once once ready.
-  async function recheckPendingDelivery(text) {
+  async function recheckPendingDelivery(text, meta = {}) {
     const pending = pendingDelivery;
     if (now() - pending.since > pendingDeliveryTimeoutMs) {
       const lease = active;
@@ -444,7 +449,7 @@ export function createSessionSupervisor({
       // failure fails the lease exactly once.
       active = null;
       stopRenew();
-      return deliverToLaunched(lease, pending.handle, text);
+      return deliverToLaunched(lease, pending.handle, text, meta);
     }
     diagnostic('terminal_not_ready', { profile: pending.profile });
     return { ok: false, code: 'terminal_not_ready', pending: true, handle: pending.handle };
@@ -456,7 +461,7 @@ export function createSessionSupervisor({
   // idempotency key in the text). Never kill/close the old terminal.
   // Rotation count is bounded inside launchAndWake
   // (maxRotations per rotationWindowMs, default 3 per 15 min).
-  async function rotateUnhealthy(code, text) {
+  async function rotateUnhealthy(code, text, meta = {}) {
     const lease = active;
     if (!lease) return { ok: false, code };
     excludedProfiles.add(lease.profile);
@@ -465,10 +470,10 @@ export function createSessionSupervisor({
     active = null;
     stopRenew();
     sessionState.clearSession();
-    return launchAndWake(text);
+    return launchAndWake(text, meta);
   }
 
-  async function launchAndWake(text) {
+  async function launchAndWake(text, meta = {}) {
     // Restart reconcile: a persisted session without an in-memory
     // lease token means a previous process may still own a terminal /
     // lease. Never acquire a duplicate; wait for the orphan lease to
@@ -585,11 +590,12 @@ export function createSessionSupervisor({
     }
     // 'ready', or status surface unknown: send once; a held receipt
     // keeps the wake pending instead of recording success.
-    return deliverToLaunched(lease, handle, text);
+    return deliverToLaunched(lease, handle, text, meta);
   }
 
   async function ensureWakeTargetInner({ text, entryId = null, messageId = null, recipientHandle: entryRecipient = null } = {}) {
     lastWakeText = text;
+    lastWakeMeta = { entryId, messageId, recipientHandle: entryRecipient };
     const deliveryKey = entryId ?? messageId;
     // Exact routing by recipient handle: a wake addressed elsewhere
     // never lands in this workspace's terminal.
@@ -598,11 +604,18 @@ export function createSessionSupervisor({
       return { ok: false, code: 'recipient_mismatch', action: 'fail_closed' };
     }
     if (pendingDelivery) {
-      return recheckPendingDelivery(text);
+      return recheckPendingDelivery(text, lastWakeMeta);
     }
     let target = null;
+    if (active?.handle) {
+      // Explicit owned target: after rotation the old terminal may
+      // still be alive alongside the new one. Never re-resolve by
+      // scanning live terminals (ambiguous / could pick the old,
+      // unhealthy one); the adapter-owned handle is authoritative.
+      target = { handle: active.handle, owned: true };
+    }
     try {
-      target = await inbox.resolveTarget();
+      if (!target) target = await inbox.resolveTarget();
     } catch (error) {
       if (error?.code !== 'no_terminal') {
         diagnostic(error?.code ?? 'orca_unavailable');
@@ -613,13 +626,15 @@ export function createSessionSupervisor({
       // Mandatory pre-delivery health gate: watcher alive, exact
       // workspace terminal identity/profile known, not
       // quota-exhausted/action-required, recent progress healthy.
-      // Legacy fast path (auto-launch off, unregistered terminal)
-      // is unchanged operator-run behaviour.
+      // Health gate applies to EVERY existing terminal, including
+      // legacy/pre-existing ones with auto-launch off. Unknown
+      // profile/status fails closed for operator reconciliation;
+      // there is no legacy bypass.
       const adapterManaged = Boolean(active && active.handle === target.handle);
       const knownProfile = adapterManaged
         ? active.profile
         : knownTerminals[target.handle] ?? null;
-      if (autoLaunchEnabled || knownProfile) {
+      {
         const status = launcher
           ? await readTerminalStatus(target.handle)
           : 'ready';
@@ -628,7 +643,7 @@ export function createSessionSupervisor({
           : null;
         const prior = deliveryKey ? deliveries.get(deliveryKey) : null;
         const gate = evaluatePreDeliveryHealth({
-          watcherAlive: true,
+          watcherAlive: getWatcherAlive() === true,
           now: now(),
           noProgressMs,
           terminal: {
@@ -645,16 +660,27 @@ export function createSessionSupervisor({
         });
         if (!gate.healthy) {
           if (gate.action === 'rotate') {
-            return rotateUnhealthy(gate.code, text);
+            return rotateUnhealthy(gate.code, text, lastWakeMeta);
+          }
+          if (gate.code === 'terminal_absent' && adapterManaged && autoLaunchEnabled) {
+            // Owned terminal exited: relaunch fresh (bounded).
+            return rotateUnhealthy('terminal_exited_early', text, lastWakeMeta);
           }
           diagnostic(gate.code, { action: gate.action });
           return { ok: false, code: gate.code, action: gate.action };
         }
       }
-      const wake = await inbox.wakeOnce({ text });
+      // Deliver to the exact gated handle; wakeOnce would re-resolve
+      // and could pick a different (old/ambiguous) live terminal.
+      const wake = typeof inbox.sendWake === 'function'
+        ? await inbox.sendWake({ handle: target.handle, text })
+        : await inbox.wakeOnce({ text });
+      if (wake?.held === true || wake?.code === 'recipient_delivery_held') {
+        return { ok: false, code: 'recipient_delivery_held', pending: true, handle: target.handle };
+      }
       if (wake?.ok === true) {
-        recordDelivery(deliveryKey, wake.handle ?? target.handle);
-        return { ok: true, via: 'existing', handle: wake.handle ?? target.handle };
+        recordDelivery(deliveryKey, target.handle);
+        return { ok: true, via: 'existing', handle: target.handle };
       }
       return { ok: false, code: wake?.code ?? 'wake_unavailable' };
     }
@@ -663,7 +689,7 @@ export function createSessionSupervisor({
     }
     // Health gate before opening a new terminal is enforced inside
     // launchAndWake: Pool health, rotation bound, reconcile state.
-    return launchAndWake(text);
+    return launchAndWake(text, lastWakeMeta);
   }
 
   return {
@@ -672,9 +698,14 @@ export function createSessionSupervisor({
      * for this workspace share one in-flight attempt, so two ticks
      * can never open two terminals or acquire two leases.
      */
-    ensureWakeTarget({ text } = {}) {
+    ensureWakeTarget({ text, entryId = null, messageId = null, recipientHandle: entryRecipient = null } = {}) {
       if (inFlight) return inFlight;
-      inFlight = ensureWakeTargetInner({ text }).finally(() => {
+      inFlight = ensureWakeTargetInner({
+        text,
+        entryId,
+        messageId,
+        recipientHandle: entryRecipient,
+      }).finally(() => {
         inFlight = null;
       });
       return inFlight;

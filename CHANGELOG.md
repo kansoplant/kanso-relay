@@ -15,6 +15,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   idempotent IDs-only redelivery. Unknown legacy terminals fail
   closed for operator reconciliation. Exact recipient-handle to
   canonical-workspace routing; no active-worktree guessing.
+- PR #5 review rework: metadata forwarding through the public
+  supervisor API, owned target preserved after rotation (old
+  terminal alive), health gate for every existing/legacy terminal,
+  `watch --once` PID cleanup, no model wake on empty queue/stale
+  watcher, watcher workspace/recipient/process-identity validation,
+  platform-correct Windows relay-agent path tests.
 - Watcher PID/heartbeat lifecycle: stale-PID cleanup, duplicate
   watcher refusal, fallback stale-watcher detection, bounded
   restart policy. `relay-agent.mjs` config discovery via explicit

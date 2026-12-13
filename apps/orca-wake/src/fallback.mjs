@@ -83,7 +83,10 @@ export function evaluateFallback({ entries, now, graceMs = DEFAULT_GRACE_MS, wat
 
   if (entries.length === 0) {
     if (watcherStale) {
-      return { shouldWake: true, reason: 'watcher-stale', oldestAgeMs: 0, staleEntryIds: [], watcherStale: true };
+      // Stale watcher alone never wakes a model: no pending work
+      // means no agent turn. Surface for restart policy/operator
+      // instead (restartRecommended), exit skip.
+      return { shouldWake: false, reason: 'watcher-stale-no-pending', oldestAgeMs: 0, staleEntryIds: [], watcherStale: true, restartRecommended: true };
     }
     return { shouldWake: false, reason: 'no-pending', oldestAgeMs: 0, staleEntryIds: [], watcherStale: false };
   }

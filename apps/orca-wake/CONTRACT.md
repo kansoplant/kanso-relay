@@ -269,3 +269,10 @@ command lines. No auth.json/CODEX_HOME/email/account ID exposure; no
   branch-main worktree search.
 - Restart/deploy requires separate Owner authorization with the
   acceptance probe in README.md; not executed by this change.
+
+- Rework: metadata forwarding through public supervisor API, owned
+  target preserved after rotation with old terminal alive, health
+  gate for every existing/legacy terminal (unknown fail-closed),
+  `watch --once` PID cleanup, no model wake on empty queue/stale
+  watcher, watcher identity (workspace/recipient/process) validation
+  with bounded restart policy wired to diagnostics.

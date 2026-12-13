@@ -72,14 +72,49 @@ test('stale watcher PID and stale heartbeat are detected and cleaned', () => {
   assert.equal(gate.code, 'watcher_stale');
 });
 
-test('fallback detects stale watcher even with no pending entries', () => {
+test('fallback: stale watcher + empty queue never wakes a model', () => {
   const result = evaluateFallback({
     entries: [],
     now: NOW,
     watcherHealth: { alive: false, code: 'watcher_stale_pid' },
   });
+  assert.equal(result.shouldWake, false);
+  assert.equal(result.reason, 'watcher-stale-no-pending');
+  assert.equal(result.restartRecommended, true);
+});
+
+test('fallback: stale watcher + pending entry wakes', () => {
+  const result = evaluateFallback({
+    entries: [{ entryId: 'e1', pendingSince: NOW - 1_000 }],
+    now: NOW,
+    watcherHealth: { alive: false, code: 'watcher_stale_pid' },
+  });
   assert.equal(result.shouldWake, true);
   assert.equal(result.reason, 'watcher-stale');
+});
+
+test('watcher identity validation: workspace/recipient/PID-reuse mismatch', () => {
+  const record = {
+    pid: 4242, startedAt: NOW, heartbeatAt: NOW,
+    workspacePath: '/ws/a', recipientHandle: 'codex-coordinator-ks-relay',
+    processIdentity: '4242:111',
+  };
+  const base = { record, processAlive: true, now: NOW };
+  assert.equal(evaluateWatcherLiveness({
+    ...base, expectedWorkspacePath: '/ws/a',
+    expectedRecipientHandle: 'codex-coordinator-ks-relay',
+    observedProcessIdentity: '4242:111',
+  }).alive, true);
+  for (const extra of [
+    { expectedWorkspacePath: '/ws/other' },
+    { expectedRecipientHandle: 'someone-else' },
+    { observedProcessIdentity: '4242:999' },
+  ]) {
+    const r = evaluateWatcherLiveness({ ...base, ...extra });
+    assert.equal(r.alive, false);
+    assert.equal(r.code, 'watcher_identity_mismatch');
+    assert.equal(r.cleanupStalePid, true);
+  }
 });
 
 test('restart policy is bounded with backoff', () => {
@@ -104,7 +139,7 @@ test('no-progress wake is unhealthy', () => {
   assert.equal(gate.action, 'rotate');
 });
 
-function harness({ maxRotations = 3 } = {}) {
+function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = {}, getWatcherAlive, recipientHandle = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'orca-wake-health-'));
   const sessionState = createSessionState({
     statePath: join(dir, 'session.json'),
@@ -165,7 +200,10 @@ function harness({ maxRotations = 3 } = {}) {
     pool,
     launcher,
     sessionState,
-    autoLaunchEnabled: true,
+    autoLaunchEnabled,
+    knownTerminals,
+    recipientHandle,
+    ...(getWatcherAlive ? { getWatcherAlive } : {}),
     maxRotations,
     now: () => NOW,
     timers: { setTimeout: () => ({ unref() {} }), clearTimeout: () => {} },
@@ -227,5 +265,69 @@ test('unknown legacy terminal is not woken and does not launch', async () => {
   assert.equal(result.ok, false);
   assert.equal(result.code, 'terminal_profile_unknown');
   assert.equal(result.action, 'operator_reconciliation');
+  assert.equal(h.sent.length, 0);
+});
+
+test('metadata forwards through public API: recipient mismatch fails closed', async () => {
+  const h = harness({ recipientHandle: 'codex-coordinator-ks-relay' });
+  const result = await h.supervisor.ensureWakeTarget({
+    text: TEXT, entryId: 'entry-1', messageId: 'message-1',
+    recipientHandle: 'someone-else',
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'recipient_mismatch');
+  assert.equal(h.sent.length, 0);
+});
+
+test('two live terminals after rotation: owned target preserved, old never re-woken', async () => {
+  const h = harness();
+  const first = await h.supervisor.ensureWakeTarget({
+    text: TEXT, entryId: 'entry-1', messageId: 'message-1',
+  });
+  assert.equal(first.handle, 'term-1');
+  h.setProfileStatus('quota_exhausted');
+  const second = await h.supervisor.ensureWakeTarget({
+    text: TEXT, entryId: 'entry-1', messageId: 'message-1',
+  });
+  assert.equal(second.handle, 'term-2');
+  // Old term-1 still alive; resolver would now see it again (or be
+  // ambiguous). Owned term-2 must be woken explicitly instead.
+  h.setProfileStatus('available');
+  h.setTarget('term-1');
+  const third = await h.supervisor.ensureWakeTarget({
+    text: TEXT, entryId: 'entry-2', messageId: 'message-2',
+  });
+  assert.equal(third.ok, true);
+  assert.equal(third.handle, 'term-2');
+  assert.deepEqual(h.sent.map((s) => s.handle), ['term-1', 'term-2', 'term-2']);
+});
+
+test('health gate applies to legacy terminal with auto-launch off', async () => {
+  const unknown = harness({ autoLaunchEnabled: false });
+  unknown.setTarget('term-legacy');
+  const r1 = await unknown.supervisor.ensureWakeTarget({ text: TEXT });
+  assert.equal(r1.ok, false);
+  assert.equal(r1.code, 'terminal_profile_unknown');
+  assert.equal(unknown.sent.length, 0);
+  const known = harness({
+    autoLaunchEnabled: false,
+    knownTerminals: { 'term-legacy': 'tk3' },
+  });
+  known.setTarget('term-legacy');
+  const r2 = await known.supervisor.ensureWakeTarget({ text: TEXT });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.handle, 'term-legacy');
+});
+
+test('stale watcher: supervisor gate fails closed, no wake absorbed', async () => {
+  const h = harness({
+    autoLaunchEnabled: false,
+    knownTerminals: { 'term-legacy': 'tk3' },
+    getWatcherAlive: () => false,
+  });
+  h.setTarget('term-legacy');
+  const result = await h.supervisor.ensureWakeTarget({ text: TEXT });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, 'watcher_stale');
   assert.equal(h.sent.length, 0);
 });

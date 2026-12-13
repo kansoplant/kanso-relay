@@ -36,6 +36,10 @@ export function parseWatcherRecord(raw) {
       typeof parsed.recipientHandle === 'string'
         ? parsed.recipientHandle
         : null,
+    processIdentity:
+      typeof parsed.processIdentity === 'string'
+        ? parsed.processIdentity
+        : null,
   };
 }
 
@@ -48,10 +52,29 @@ export function evaluateWatcherLiveness({
   processAlive = false,
   now = Date.now(),
   heartbeatStaleMs = DEFAULT_HEARTBEAT_STALE_MS,
+  expectedWorkspacePath = null,
+  expectedRecipientHandle = null,
+  observedProcessIdentity = null,
 } = {}) {
   const parsed = parseWatcherRecord(record);
   if (!parsed) {
     return { alive: false, code: 'watcher_missing', cleanupStalePid: false };
+  }
+  // Identity validation: a record for another workspace/recipient,
+  // or a PID reused by a different process, is not this watcher.
+  if (
+    (expectedWorkspacePath != null &&
+      parsed.workspacePath !== expectedWorkspacePath) ||
+    (expectedRecipientHandle != null &&
+      parsed.recipientHandle !== expectedRecipientHandle) ||
+    (observedProcessIdentity != null &&
+      parsed.processIdentity !== observedProcessIdentity)
+  ) {
+    return {
+      alive: false,
+      code: 'watcher_identity_mismatch',
+      cleanupStalePid: true,
+    };
   }
   if (processAlive !== true) {
     return { alive: false, code: 'watcher_stale_pid', cleanupStalePid: true };

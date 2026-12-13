@@ -25,6 +25,7 @@ import { createSessionSupervisor } from '../src/session-supervisor.mjs';
 import {
   parseWatcherRecord,
   evaluateWatcherLiveness,
+  evaluateRestartPolicy,
 } from '../src/watcher-lifecycle.mjs';
 
 const USAGE = `Usage: orca-wake <command>
@@ -257,13 +258,14 @@ function makeSupervisor(config, inbox, log) {
           token: poolConfig.poolToken,
         })
       : null,
-    launcher: poolConfig.autoLaunchEnabled
-      ? createTerminalLauncher({
-          orcaBin: config.orcaBin,
-          workspacePath: config.workspacePath,
-          codexTkBin: poolConfig.codexTkBin,
-        })
-      : null,
+    // Launcher doubles as terminal-status surface for the mandatory
+    // health gate, so it exists even with auto-launch off (launch
+    // itself stays gated by autoLaunchEnabled in the supervisor).
+    launcher: createTerminalLauncher({
+      orcaBin: config.orcaBin,
+      workspacePath: config.workspacePath,
+      codexTkBin: poolConfig.codexTkBin,
+    }),
     sessionState,
     autoLaunchEnabled: poolConfig.autoLaunchEnabled,
     ttlSeconds: poolConfig.poolLeaseTtlSeconds,
@@ -272,6 +274,8 @@ function makeSupervisor(config, inbox, log) {
     initialExcludedProfiles: poolConfig.autoLaunchExcludeProfiles,
     recipientHandle: config.recipientHandle,
     knownTerminals: config.knownTerminals,
+    getWatcherAlive: () =>
+      readWatcherRecord(config)?.pid === process.pid,
     log,
   });
 }
@@ -328,11 +332,25 @@ function processAlive(pid) {
 
 function watcherHealth(config) {
   const record = readWatcherRecord(config);
-  return evaluateWatcherLiveness({
+  const liveness = evaluateWatcherLiveness({
     record,
     processAlive: record ? processAlive(record.pid) : false,
     heartbeatStaleMs: config.heartbeatStaleMs,
+    expectedWorkspacePath: config.workspacePath,
+    expectedRecipientHandle: config.recipientHandle,
+    // PID-reuse guard for our own record: identity embeds start time.
+    observedProcessIdentity:
+      record && record.pid === process.pid
+        ? `${record.pid}:${record.startedAt}`
+        : null,
   });
+  return {
+    ...liveness,
+    // Restart policy is wired for the supervising service/Scheduled
+    // Task and diagnostics; this CLI never restarts/deploys itself
+    // (separate Owner authorization).
+    restartPolicy: evaluateRestartPolicy({ liveness }),
+  };
 }
 
 function writeWatcherRecord(config, startedAt) {
@@ -345,6 +363,7 @@ function writeWatcherRecord(config, startedAt) {
       heartbeatAt: Date.now(),
       workspacePath: config.workspacePath,
       recipientHandle: config.recipientHandle,
+      processIdentity: `${process.pid}:${startedAt}`,
     }),
   );
 }
@@ -415,6 +434,11 @@ async function cmdWatch(config, { once }) {
       await tick(); // probe error propagates -> exit 1 in main
     } finally {
       await supervisor.shutdown();
+      // --once must not leave a PID record behind: a leftover record
+      // reads as a (stale) watcher and blocks/confuses later runs.
+      if (readWatcherRecord(config)?.pid === process.pid) {
+        rmSync(config.pidPath, { force: true });
+      }
     }
     return 0;
   }

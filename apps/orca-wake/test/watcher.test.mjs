@@ -221,3 +221,37 @@ test('precheck probe error -> exit 1, does not throw', async () => {
     oldestAgeMs: null,
   });
 });
+
+test('runTick forwards entry/message/recipient metadata to ensureTarget', async (t) => {
+  const { registry } = fixture(t);
+  const seen = [];
+  const result = await runTick({
+    probe: async () => ({
+      entries: [{
+        entryId: 'entry-9',
+        messageId: 'message-9',
+        recipientHandle: 'codex-coordinator-ks-relay',
+        pendingSince: Date.now(),
+      }],
+    }),
+    inbox: { wakeOnce: async () => { throw new Error('must not be used'); } },
+    registry,
+    ensureTarget: async (args) => { seen.push(args); return { ok: true }; },
+  });
+  assert.deepEqual(result.woken, ['entry-9']);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].entryId, 'entry-9');
+  assert.equal(seen[0].messageId, 'message-9');
+  assert.equal(seen[0].recipientHandle, 'codex-coordinator-ks-relay');
+  assert.match(seen[0].text, /entry-9/);
+});
+
+test('precheck: stale watcher + empty queue exits 3, no model wake', async () => {
+  const result = await runPrecheck({
+    probe: async () => ({ entries: [] }),
+    watcherHealth: { alive: false, code: 'watcher_stale_pid' },
+  });
+  assert.equal(result.exitCode, 3);
+  assert.equal(result.shouldWake, false);
+  assert.equal(result.reason, 'watcher-stale-no-pending');
+});

@@ -276,22 +276,44 @@ test('claim mismatch fails closed and does not ACK', async () => {
   assert.equal(ackCalls, 0);
 });
 
+// Platform-correct path fixtures: build every path with node:path so
+// the same assertions hold on Windows (drive letters, backslashes)
+// and POSIX. Never hardcode '/repo' or forward-slash joins.
 test('config discovery uses git-common-dir, never branch-main search', () => {
   const calls = [];
+  const repoRoot = path.resolve('repo-fixture');
+  const worktree = path.resolve('repo-worktree-fixture');
   const git = (cmd, args) => {
     calls.push([cmd, args]);
-    return '/repo/.git\n';
+    return `${path.join(repoRoot, '.git')}\n`;
   };
-  const resolved = resolveConfigPath({ env: {}, cwd: '/repo-worktree', git });
-  assert.equal(resolved, path.join('/repo', '.local', 'relay-agent.local.json'));
+  const resolved = resolveConfigPath({ env: {}, cwd: worktree, git });
+  assert.equal(
+    resolved,
+    path.join(repoRoot, '.local', 'relay-agent.local.json'),
+  );
   assert.deepEqual(calls, [['git', ['rev-parse', '--git-common-dir']]]);
 });
 
-test('explicit config path wins over git discovery', () => {
+test('config discovery handles relative git-common-dir', () => {
+  const worktree = path.resolve('repo-worktree-fixture');
   const resolved = resolveConfigPath({
-    env: { KANSO_RELAY_AGENT_CONFIG: 'custom/config.json' },
-    cwd: '/repo-worktree',
+    env: {},
+    cwd: worktree,
+    git: () => `.git\n`,
+  });
+  assert.equal(
+    resolved,
+    path.join(worktree, '.local', 'relay-agent.local.json'),
+  );
+});
+
+test('explicit config path wins over git discovery', () => {
+  const worktree = path.resolve('repo-worktree-fixture');
+  const resolved = resolveConfigPath({
+    env: { KANSO_RELAY_AGENT_CONFIG: path.join('custom', 'config.json') },
+    cwd: worktree,
     git: () => { throw new Error('must not be called'); },
   });
-  assert.equal(resolved, path.join('/repo-worktree', 'custom/config.json'));
+  assert.equal(resolved, path.join(worktree, 'custom', 'config.json'));
 });

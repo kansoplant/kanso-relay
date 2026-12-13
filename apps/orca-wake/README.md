@@ -328,3 +328,24 @@ terminal opens; (6) repeat with a quota-exhausted terminal present
 and verify bounded rotation to a fresh Pool terminal with the same
 message ID. Roll back by stopping the watcher and restoring the
 previous build; Relay entries remain queued safely throughout.
+
+### PR #5 review rework (2026-12-13)
+
+- Entry/message/recipient metadata forwards through the public
+  supervisor API (`ensureWakeTarget`) end to end; recipient mismatch
+  fails closed, no-progress tracking keys on real entry IDs.
+- After rotation the adapter-owned terminal handle is authoritative:
+  wakes go to that exact handle even while the old terminal is still
+  alive; live terminals are never re-scanned/guessed.
+- Health gate applies to every existing/legacy terminal, including
+  with auto-launch off; unknown profile/status fails closed for
+  operator reconciliation. No legacy bypass.
+- `watch --once` removes its own PID record on exit (including probe
+  error). Fallback precheck never wakes a model on an empty queue,
+  even with a stale watcher (`watcher-stale-no-pending`, restart
+  recommended instead).
+- Watcher PID record carries workspace/recipient/process identity;
+  liveness validates all three (PID-reuse guard) and the bounded
+  restart policy is surfaced via diagnose/precheck for the
+  supervising service. Restart/deploy still needs separate Owner
+  authorization; not executed here.
