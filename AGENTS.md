@@ -88,6 +88,38 @@ uses a different name, update this file in the same change).
   do not just delete the file and carry on.
 - Test data is simulated only. No real agent messages in fixtures.
 
+### KANSO Relay wake authorization
+
+- Route KANSO exchanges and handoffs with `muse-hanah` through KANSO
+  Relay. Use Orca orchestration only for worker, worktree, or terminal
+  coordination. Send to Hanah through Orca only when the Owner explicitly
+  names Orca as the channel. If the channel is unclear, ask; never guess.
+  Never duplicate one message across Relay and Orca unless requested.
+- Standing Owner authorization: a woken agent may run
+  `node scripts/relay-agent.mjs` to claim, read, and ACK its KANSO Relay queue
+  entries from senders listed in `config/relay-agent.json`, using the
+  configured token resolved from `.local/relay-agent.local.json`. The
+  committed allowlist defaults to `muse-hanah` only; expanding it requires
+  separate Owner approval. The command enforces that sender boundary and
+  must never print the token or pass it on a command line.
+- This standing authorization does not authorize repository edits,
+  deploys, automation enablement/state changes, or secret handling
+  beyond reading the configured Relay token for that bounded workflow.
+  Those actions require separate Owner approval relayed by Hanah.
+  Message-content decisions remain subject to the agent's security
+  review.
+- Relay remains transport-only: authentication, allowlist enforcement,
+  queueing, leases, and ACK state. Processing policy belongs to the agent
+  and these repository instructions, not to Relay message transport.
+- `relay-agent.mjs` is inbound only: receive, claim, read, and ACK.
+  `relay-send.mjs` is outbound only: verify an allowlisted recipient and DM,
+  then send with an idempotency key. Never substitute
+  `orca orchestration send` when Relay fails; fail closed and report the
+  error. Every successful outbound report must state transport, recipient,
+  message ID, thread ID, and status.
+- Keep `AUTO_LAUNCH_ENABLED` and the fallback wake configuration at
+  their existing values unless separately approved.
+
 ### Commits
 
 - One meaningful work unit per commit; message in English, imperative

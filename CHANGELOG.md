@@ -190,6 +190,24 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   still cannot be renewed or acked — the batch is requeued and
   re-delivered (dead-letter after 5 attempts); any late-ack grace
   would be a semantics change for Owner decision.
+### Added (Relay agent workflow, 2026-12-13)
+
+- Added `node scripts/relay-agent.mjs` (with the `pnpm relay:process`
+  alias), a deterministic claim/read/ACK command scoped to
+  the repo-configured sender allowlist (`config/relay-agent.json`, default
+  `muse-hanah` only). It resolves the machine-local token without
+  exposing it, validates the authorized queue snapshot before and after
+  claim, retries only safe reads and idempotent ACKs, and returns the
+  processed message content as structured JSON.
+- Recorded the bounded standing Relay authorization in `AGENTS.md` and
+  added focused tests for success, repeat-run idempotency, sender
+  default/config-driven sender policy, rejection, bounded failures, token
+  redaction, and claim mismatches.
+- Added `node scripts/relay-send.mjs` for outbound Relay handoffs. It
+  verifies the repo recipient allowlist and exact DM membership, uses a
+  UUID idempotency key, reports an explicit Relay receipt, and fails closed
+  without Orca fallback. Repository routing rules now reserve Orca for
+  worker/worktree/terminal coordination unless the Owner names it.
 
 ### Fixed (Independent technical review remediation, Codex 2026-12-08, 7.2/10)
 
