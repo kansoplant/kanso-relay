@@ -5,10 +5,11 @@ standardised 2026-12-13). This document is the **canonical roadmap** for
 KANSO Relay. The root `ROADMAP.md` is a pointer to this file and must not
 carry a second, diverging roadmap. This document proposes an order for
 post-MVP work after M5. It does not change the completed M1–M5 acceptance
-record in `docs/specification.md`, and no roadmap item is approved until
-the Owner accepts it after review. Owner approved standardising this
-document on 2026-12-13; the roadmap directions themselves are reviewed
-after standardisation.
+record in `docs/specification.md`. Owner approved standardising this
+document on 2026-12-13 and approved the M6–M10 direction and order
+on 2026-12-13. The numeric wire limits in M6 and ADR-0019/0020 remain
+**Proposed / pending Owner approval**; implementation of each
+milestone still needs its own approval after the prior gate.
 
 ## 0. Current state (2026-12-13)
 
@@ -190,9 +191,29 @@ becoming an unvalidated second payload:
 | Extension key allowlist | Config-driven registry in repo; unknown keys rejected, adding a key needs Hanah review, expanding to a new vendor namespace needs Owner approval |
 | Correlation/reply IDs, timestamps | Fixed-format fields, not free-form metadata |
 
+These bounds are **canonical, versioned, normative wire limits** of
+the envelope contract, not deployment tuning knobs. Configuration may
+only **tighten** a limit for a deployment; loosening any limit
+requires a contract change: a new envelope schema version plus an
+ADR update approved by the Owner. A deployment configured looser than
+the canonical limit is non-conformant and must fail startup
+validation.
+
+**Byte-count basis (deterministic):** every size bound is counted in
+UTF-8 bytes of the canonical JSON serialisation of the value being
+bounded — object keys sorted lexicographically, no insignificant
+whitespace, numbers in shortest round-trip form, strings as UTF-8
+with only mandatory JSON escapes. Part bounds count the canonical
+serialisation of the whole part object (including its type and part
+metadata fields); the metadata bound counts the canonical
+serialisation of the envelope object with `parts` removed; the
+extensions bound counts the canonical serialisation of the extensions
+object; the total cap counts the canonical serialisation of the
+complete envelope. The same bytes are the input to encryption, so
+validation, storage and wire size agree exactly.
+
 Exceeding a bound fails validation before encryption with a typed
-error; bounds are configuration with these defaults, not constants
-buried in code, so the Owner can retune without a schema change.
+error.
 The per-part bounds are maxima per part, not a licence to fill every
 part: 16 parts at 64 KiB would exceed the total cap, so the total
 256 KiB envelope cap is the binding constraint and is checked last

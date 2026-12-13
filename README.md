@@ -9,9 +9,10 @@ become a standalone technology product in the future.
   production deployment needs separate Owner approval.
   See `CHANGELOG.md`.
 - **Owner:** anh Trần. **Project Manager:** Hanah.
-- **Remote:** `kansoplant/kanso-relay` (Private). Created 2026-12-07.
-  See `REMOTE.md` for the current remote status (first push blocked
-  on Muse GitHub App write access). The remote is **not**
+- **Remote:** `kansoplant/kanso-relay`, active on GitHub with the
+  branch/pull-request flow (Codex pushes branches via its GitHub App,
+  Hanah reviews and merges via the GitHub Connector). See
+  `REMOTE.md` for the current remote status. The remote is **not**
   `heijiboy/kanso-relay` (that was the first assumption in the
   approval record, superseded by the Owner's rule that Hanah's
   projects live on Hanah's GitHub, `kansoplant`).
