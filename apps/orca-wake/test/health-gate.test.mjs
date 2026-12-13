@@ -494,8 +494,7 @@ test('restart ledger records only an explicitly completed restart', () => {
 test('local Pool + watcher tick gates delivery on one validated health snapshot', async (t) => {
   const requests = [];
   const server = createServer((req, res) => {
-    let raw = '';
-    req.on('data', (chunk) => { raw += chunk; });
+    req.resume();
     req.on('end', () => {
       requests.push(`${req.method} ${req.url}`);
       const send = (payload) => {
