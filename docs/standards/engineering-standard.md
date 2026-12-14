@@ -610,11 +610,8 @@ line thresholds are this repo's parameters (Owner decision
 - **Enforcement.** `pnpm check:line-counts`
   (`scripts/check-line-counts.mjs`, no dependencies, deterministic
   sorted output) plus its fixture tests (`pnpm test:line-counts`)
-  are the gate; the CI workflow steps running both are prepared
-  but could not be pushed by the agent GitHub Apps, which lack
-  Workflows permission (403 on 2026-12-14) — until that step lands
-  via an Owner-approved workflow change, reviewers run the two
-  commands and do not claim CI enforces ES-21.
+  are the gate; `.github/workflows/ci.yml` runs both commands before
+  the existing lint, typecheck, test and build checks.
   The machine-readable baseline, historical-migration list,
   exceptions, generated-output registrations and vendor provenance registrations live in
   `scripts/line-count-baseline.json`; the table below is the
@@ -648,8 +645,8 @@ line thresholds are this repo's parameters (Owner decision
   sort relative paths in locale-invariant binary/code-unit order. Registered
   vendor libraries, snapshots/minified assets
   and the listed historical migrations are exempt as defined
-  above. The PR
-  configuration runs both commands before lint, typecheck, test and build on
+  above. The workflow configuration runs both commands before lint,
+  typecheck, test and build on
   pull requests targeting `main` and pushes to `main`; that configured trigger
   is not evidence of a remote run. The PR description still reports the largest changed production file
   and any exception, because the checker proves size, not that a

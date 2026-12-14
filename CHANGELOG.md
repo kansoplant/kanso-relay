@@ -21,9 +21,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   entry (upstream, pinned version, source), caps exception expiry
   at 30 days after creation and the recorded next milestone, and
   counts the git view (tracked + untracked non-ignored) with a
-  physical-walk fallback for exported trees; the CI
-  workflow step is prepared but pending Workflows permission for
-  the agent GitHub Apps. Rule count
+  physical-walk fallback for exported trees; CI runs both the
+  checker fixtures and the repository line-count gate. Rule count
   is now 57 (ES-22, SOP-13, QG-7, GW-7,
   RS×8). ES-22 records the admin/content boundary provenance:
   metadata-only inspect is normative in specification §10 on the
