@@ -516,6 +516,121 @@ versions and the pnpm commands are Relay's.
   `docker build` still needs a docker host (unverified in the dev
   VM).
 
+### ES-21 — Anti-bloat: one file, one responsibility, sized for an agent session
+
+**Layer: [Shared]** — general discipline for agent-written code; the
+line thresholds are this repo's parameters (Owner decision
+2026-12-14).
+
+- **Rule.** A file owns one responsibility and stays small enough for
+  an agent (or a reviewer) to read whole in one session, change
+  safely, and review without losing related code. Line count is a
+  review signal, not a quality score: the limits exist so a file is
+  split by responsibility before it becomes hard to review for
+  correctness and security — not to force mechanical cuts.
+- **Limits (hard ceilings for new and changed files).**
+
+  | Kind of file | Ceiling | Split into |
+  |---|---|---|
+  | React component / page (`.tsx`) | 250 lines | sub-components |
+  | Custom hook (web) | 200 lines | smaller hooks by concern |
+  | NestJS controller (`.controller.ts`) | 150 lines | route handling only; logic → service |
+  | Backend service (`.service.ts`, orca-wake `.mjs` module) | 350 lines | child services / helpers by domain concern |
+  | Shared logic module (`packages/shared`, web `lib/`) | 400 lines | modules by contract area |
+  | Test / e2e spec | 600 lines | specs by scenario group |
+
+  Generated files, lockfiles, fixtures and snapshots are exempt.
+- **How.** When a change would push a file past its ceiling, split
+  by responsibility in the same change, or carry an explicit
+  exception in the PR (reason + follow-up task). "It was already
+  big" is not an exception. Splitting separates concerns — for
+  example claim / lease-renew / retry-backoff / dead-letter inside
+  queue handling, or send / claim-projection / content-decode
+  inside messaging — never a `utils` dump. Keep the module
+  boundaries in `ARCHITECTURE.md`; if a split changes them, update
+  `ARCHITECTURE.md` in the same PR.
+- **Verify.** The PR description reports the largest changed
+  production file and its line count after the change; the reviewer
+  checks it against the table above.
+- **Source.** Owner decision 2026-12-14, adapted from an agent-coding
+  rules file in another Owner project (component 150 / hook 150 /
+  controller 100 / service 200 there; raised here so files are not
+  split into fragments an agent must hop between). Audit the same
+  day: no production file over 1,000 lines, web components/hooks
+  healthy, but backend services already bloated — see the legacy
+  list below.
+
+**Legacy files over the ceiling (audit 2026-12-14, M6 branch).**
+These predate the rule and are scheduled for a responsibility split
+**before M7** adds file/image assets on top of them; the split is its
+own task with its own review, not bundled into the M6 merge. Until
+split, changes to them must not grow them further without the
+exception path above.
+
+- `apps/api/src/queue/queue.service.ts` — 986 lines → split claim,
+  lease/renew, retry/backoff, dead-letter.
+- `apps/api/src/messaging/messaging.service.ts` — 932 lines → split
+  send, claim/inbox projection, content decode, recipient routing.
+- `apps/orca-wake/src/session-supervisor.mjs` — 900 lines → split
+  watcher lifecycle, health/identity checks, restart policy.
+- Also over ceiling, lower priority: `apps/orca-wake/bin/orca-wake.mjs`
+  (715), `packages/shared/src/message-envelope.ts` (711, new in M6),
+  `apps/web/src/lib/api.ts` (514), `apps/orca-wake/src/orca-inbox.mjs`
+  (492), `apps/orca-wake/src/terminal-launcher.mjs` (490),
+  `apps/hook/hook.sh` (477).
+
+### ES-22 — Responsibility separation: component displays, hook thinks; controller is reception, service is kitchen
+
+**Layer: [Shared]** — general layering discipline; the examples are
+Relay's.
+
+- **Rule (frontend).** A component displays; a hook thinks.
+  Components receive data and handlers and render. Data fetching,
+  polling, derived-state calculation and API calls live in hooks
+  (or `lib/` modules), never inline in a page/component.
+  - Allowed in a component: UI-only `useState` (toggle, hover,
+    open/closed), JSX + Tailwind classes, event handlers that call
+    hook functions, conditional rendering.
+  - Not allowed in a component: direct API calls, complex
+    `map/filter/reduce` business calculation, direct
+    `localStorage` access, token handling.
+  - Relay example: a dashboard page (e.g. `TokensPage.tsx`) renders
+    the token table and buttons; polling and refresh state come
+    from `use-poll.ts`, API calls from `lib/api.ts`, auth state from
+    `auth.tsx`. A page that grows its own fetch + polling + form
+    logic is split into hook + sub-components (ES-21).
+- **Rule (backend).** The controller is reception; the service is
+  the kitchen. A controller receives the request, validates shape,
+  calls one service method, and formats the response. Business
+  logic, database access, encryption and cross-module calls live in
+  services (and below them, the owning module's internals).
+  - Allowed in a controller: route/params/body binding, DTO
+    validation, calling the service, response formatting, HTTP
+    status mapping.
+  - Not allowed in a controller: TypeORM/repository queries,
+    business rules (allowlist, lease, retry policy), calling
+    external APIs, touching the master key or message plaintext.
+  - A service never touches `req`/`res` or formats HTTP responses;
+    validation schemas check shape only, not complex business
+    rules.
+  - Relay example: the messaging controller binds the send DTO and
+    returns the service result; allowlist checks, envelope
+    normalisation, encryption and queue insertion happen in
+    `messaging.service.ts` / `queue.service.ts` (themselves split
+    per ES-21). Admin inspect is metadata-only: the controller
+    cannot regain a decrypt path (specification §10).
+- **How.** New code follows the tables above from the first commit;
+  reviewers reject logic placed in the wrong layer even when tests
+  pass, because misplaced logic is where the next security review
+  fails to look.
+- **Verify.** Review reads the diff layer by layer: any query,
+  business branch or secret handling outside its owning layer is a
+  finding. Module boundaries stay enforced per ES-18.
+- **Source.** Owner decision 2026-12-14, adapted from the same
+  agent-coding rules file as ES-21 ("Component hiển thị, Hook suy
+  nghĩ" / "Controller lễ tân, Service bếp"), with examples rewritten
+  to Relay's queue/messaging/orca/web modules.
+
 ## 8. Removed rules
 
 No whole rule ID was removed: all 20 ES rules survived review with

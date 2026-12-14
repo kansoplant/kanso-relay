@@ -77,6 +77,12 @@ uses a different name, update this file in the same change).
   Never enable `synchronize: true` against shared or real data.
 - No plaintext message-content column; only the `crypto` module
   touches the master key; never log message content or secrets.
+- Anti-bloat and responsibility separation (ES-21/ES-22 in
+  `docs/standards/engineering-standard.md`): component ≤250 lines,
+  hook ≤200, controller ≤150, service ≤350, shared logic ≤400,
+  test ≤600. Component displays, hook thinks; controller is
+  reception, service is kitchen. Legacy files over the ceiling are
+  split before M7 and must not grow without an explicit exception.
 
 ### Secrets
 
