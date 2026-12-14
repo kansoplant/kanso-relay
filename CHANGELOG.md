@@ -6,6 +6,15 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M6 canonical typed messages branch — 2026-12-14)
+
+- Added additive `messages` content-format/schema/correlation/reply
+  columns with a rollback guard, REST + MCP canonical send through the
+  shared envelope validator, and dual-read claim/inbox projection with
+  per-message `contentError` isolation. Legacy text remains
+  `legacy_text` to preserve the 256 KiB cap and exact round-trip.
+  Branch-only; not merged or deployed.
+
 ### Added (Reusable Orca watcher installation — 2026-12-14)
 
 - Added a Windows installer and reusable templates for per-repository Orca

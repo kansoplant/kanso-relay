@@ -16,6 +16,9 @@ import {
   DEAD_LETTER_TTL_DAYS,
   REQUEUE_BACKOFF_BASE_SECONDS,
   REQUEUE_BACKOFF_MAX_SECONDS,
+  JsonValue,
+  MessageEnvelopeError,
+  MessagePart,
 } from '@kanso-relay/shared';
 import { CryptoService } from '../crypto/crypto.service';
 import { Message, MessageStatus } from '../database/entities/message.entity';
@@ -30,6 +33,8 @@ import {
   IAgentResolver,
 } from '../ports/policy-audit.port';
 import { MessageDto } from '../messaging/messaging.service';
+import { projectStoredMessageContent } from '../messaging/message-content';
+import { MessageContentFormat } from '../database/entities/message.entity';
 
 /** Mirrors `QueueEntryDto` in `@kanso-relay/shared`. */
 export interface QueueEntryDto {
@@ -52,6 +57,11 @@ export interface QueueEntryDto {
 /** Mirrors `InboxMessageDto` in `@kanso-relay/shared` — decrypted, recipient only. */
 export interface InboxMessageDto extends MessageDto {
   text: string;
+  schemaVersion: 1;
+  messageId: string;
+  parts: MessagePart[];
+  extensions: Record<string, JsonValue>;
+  contentError?: { code: string };
   queueEntryId: string;
   queueStatus: QueueEntryStatus;
 }
@@ -892,24 +902,60 @@ export class QueueService {
     for (const entry of entries) {
       const message = byId.get(entry.messageId);
       if (!message) continue;
-      out.push({
+      const base = {
         id: message.id,
         threadId: message.threadId,
         senderAgentId: message.senderAgentId,
         senderHandle: senderHandles.get(message.senderAgentId) ?? 'unknown',
         status: message.status,
         contentSizeBytes: message.contentSizeBytes,
+        contentFormat:
+          message.contentFormat ?? MessageContentFormat.LegacyText,
+        contentSchemaVersion: message.contentSchemaVersion ?? null,
+        correlationId: message.correlationId ?? null,
+        replyToMessageId: message.replyToMessageId ?? null,
         createdAt: toIso(message.createdAt) ?? '',
         ackedAt: toIso(message.ackedAt),
         expiresAt: toIso(message.expiresAt) ?? '',
-        text: this.crypto.decrypt(
+        queueEntryId: entry.id,
+        queueStatus: entry.status,
+      };
+      try {
+        const plaintext = this.crypto.decrypt(
           message.contentCiphertext,
           message.contentNonce,
           message.encryptionKeyId,
-        ),
-        queueEntryId: entry.id,
-        queueStatus: entry.status,
-      });
+        );
+        const projection = projectStoredMessageContent(message, plaintext);
+        out.push({
+          ...base,
+          text: projection.text,
+          schemaVersion: projection.schemaVersion,
+          messageId: projection.messageId,
+          parts: projection.parts,
+          extensions: projection.extensions,
+        });
+      } catch (err) {
+        // One unknown/corrupt stored message must not poison the
+        // batch: return it content-free with a typed code and leave
+        // lease/ack/retry semantics intact for the recipient.
+        const code =
+          err instanceof MessageEnvelopeError
+            ? err.code
+            : 'content_decode_failed';
+        this.logger.warn(
+          `Stored message ${message.id} failed content decode: ${code}`,
+        );
+        out.push({
+          ...base,
+          text: '',
+          schemaVersion: 1,
+          messageId: message.id,
+          parts: [],
+          extensions: {},
+          contentError: { code },
+        });
+      }
     }
     return out;
   }

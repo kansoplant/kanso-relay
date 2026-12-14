@@ -28,7 +28,12 @@ import type { AuthenticatedAgent } from '../auth/authenticated-agent';
 import { AuditService } from '../audit/audit.service';
 import { NotFoundError } from '../common/errors';
 import { CryptoService } from '../crypto/crypto.service';
-import { Message } from '../database/entities/message.entity';
+import {
+  Message,
+  MessageContentFormat,
+} from '../database/entities/message.entity';
+import { projectStoredMessageContent } from '../messaging/message-content';
+import { MessageEnvelopeError } from '@kanso-relay/shared';
 import { QueueEntry } from '../database/entities/queue-entry.entity';
 import { RetentionService } from '../retention/retention.service';
 import type { RetentionResult } from '../retention/retention.service';
@@ -142,25 +147,55 @@ export class AdminService {
         },
         manager,
       );
-      const text = this.crypto.decrypt(
+      const plaintext = this.crypto.decrypt(
         message.contentCiphertext,
         message.contentNonce,
         message.encryptionKeyId,
       );
-      return {
+      const base = {
         id: message.id,
         threadId: message.threadId,
         senderAgentId: message.senderAgentId,
         senderHandle: sender?.handle ?? 'unknown',
         status: message.status,
         contentSizeBytes: message.contentSizeBytes,
+        contentFormat:
+          message.contentFormat ?? MessageContentFormat.LegacyText,
+        contentSchemaVersion: message.contentSchemaVersion ?? null,
+        correlationId: message.correlationId ?? null,
+        replyToMessageId: message.replyToMessageId ?? null,
         createdAt: message.createdAt.toISOString(),
         ackedAt: message.ackedAt?.toISOString() ?? null,
         expiresAt: message.expiresAt.toISOString(),
-        text,
         queueEntryId: first?.id ?? '',
         queueStatus: first?.status ?? 'pending',
       };
+      try {
+        const projection = projectStoredMessageContent(message, plaintext);
+        return {
+          ...base,
+          text: projection.text,
+          schemaVersion: projection.schemaVersion,
+          messageId: projection.messageId,
+          parts: projection.parts,
+          extensions: projection.extensions,
+        };
+      } catch (err) {
+        return {
+          ...base,
+          text: '',
+          schemaVersion: 1 as const,
+          messageId: message.id,
+          parts: [],
+          extensions: {},
+          contentError: {
+            code:
+              err instanceof MessageEnvelopeError
+                ? err.code
+                : 'content_decode_failed',
+          },
+        };
+      }
     });
   }
 }

@@ -122,14 +122,19 @@ Input schema:
     },
     "text": {
       "type": "string",
-      "description": "Nội dung plaintext, tối đa 256 KiB (MAX_MESSAGE_BYTES). Server mã hóa AES-256-GCM rồi mới lưu."
+      "description": "Legacy plaintext, tối đa 256 KiB. Loại trừ lẫn nhau với schemaVersion/parts."
     },
+    "schemaVersion": { "type": "integer", "description": "Canonical M6 schema version (1)." },
+    "parts": { "type": "array", "items": { "type": "object" }, "description": "Ordered text/data parts." },
+    "extensions": { "type": "object", "description": "Namespaced extensions; key chưa đăng ký bị reject." },
+    "correlationId": { "type": "string", "description": "Optional UUID." },
+    "replyToMessageId": { "type": "string", "description": "Optional replied-to message UUID." },
     "idempotencyKey": {
       "type": "string",
       "description": "UUID do client tự sinh, bắt buộc. Gửi trùng cùng key + cùng sender thì trả message đã có, duplicate=true."
     }
   },
-  "required": ["to", "text", "idempotencyKey"]
+  "required": ["to", "idempotencyKey"]
 }
 ```
 
@@ -141,6 +146,8 @@ Output (`SendMessageResponse`):
   "threadId": "3f8a2c1e-0000-4000-8000-000000000020",
   "status": "queued",
   "duplicate": false,
+  "contentFormat": "legacy_text",
+  "contentSchemaVersion": null,
   "createdAt": "2026-12-07T14:00:00.000Z",
   "expiresAt": "2026-12-14T14:00:00.000Z"
 }

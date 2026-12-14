@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   ConflictException,
   ForbiddenException,
@@ -11,10 +12,19 @@ import { DataSource, QueryFailedError } from 'typeorm';
 import {
   MAX_CLAIM_LIMIT,
   MAX_MESSAGE_BYTES,
+  MESSAGE_ENVELOPE_EXTENSION_REGISTRY,
   MESSAGE_TTL_UNACKED_DAYS,
+  MessageEnvelopeError,
+  normalizeSendMessageInput,
+  SendMessageInput,
 } from '@kanso-relay/shared';
+import { ValidationError } from '../common/errors';
 import { CryptoService } from '../crypto/crypto.service';
-import { Message, MessageStatus } from '../database/entities/message.entity';
+import {
+  Message,
+  MessageContentFormat,
+  MessageStatus,
+} from '../database/entities/message.entity';
 import { QueueEntry } from '../database/entities/queue-entry.entity';
 import { Thread, ThreadKind } from '../database/entities/thread.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
@@ -54,6 +64,10 @@ export interface MessageDto {
   senderHandle: string;
   status: MessageStatus;
   contentSizeBytes: number;
+  contentFormat: MessageContentFormat;
+  contentSchemaVersion: number | null;
+  correlationId: string | null;
+  replyToMessageId: string | null;
   createdAt: string;
   ackedAt: string | null;
   expiresAt: string;
@@ -65,6 +79,8 @@ export interface SendMessageResponse {
   threadId: string;
   status: MessageStatus;
   duplicate: boolean;
+  contentFormat: MessageContentFormat;
+  contentSchemaVersion: number | null;
   createdAt: string;
   expiresAt: string;
 }
@@ -404,8 +420,11 @@ export class MessagingService {
   // ---- Messages ----------------------------------------------------------
 
   /**
-   * Send a message into an existing thread. See class docs for the
-   * validation, dedup and transaction rules.
+   * Send a legacy text message into an existing thread. Kept as the
+   * stable internal signature; REST/MCP canonical input goes through
+   * `sendMessageInput`. Legacy shape is stored as `legacy_text` so the
+   * historical 256 KiB cap and exact text round-trip are preserved
+   * (a canonical text part is capped at 64 KiB).
    */
   async sendMessage(
     senderAgentId: string,
@@ -413,12 +432,32 @@ export class MessagingService {
     text: string,
     idempotencyKey: string,
   ): Promise<SendMessageResponse> {
-    this.validateSendInput(text, idempotencyKey);
+    return this.sendMessageInput(senderAgentId, threadId, {
+      text,
+      idempotencyKey,
+    });
+  }
+
+  /**
+   * Send legacy or canonical typed content (M6). Exactly one shape is
+   * accepted; canonical content is validated/canonicalised by the
+   * shared envelope code with server-assigned metadata before
+   * encryption. Membership, allowlist, idempotency, queue rows, TTL
+   * and ack semantics are unchanged.
+   */
+  async sendMessageInput(
+    senderAgentId: string,
+    threadId: string,
+    input: SendMessageInput,
+  ): Promise<SendMessageResponse> {
+    const isLegacy = this.validateSendInput(senderAgentId, threadId, input);
     await this.requireMember(senderAgentId, threadId);
 
     const existing = await this.dataSource
       .getRepository(Message)
-      .findOne({ where: { senderAgentId, idempotencyKey } });
+      .findOne({
+        where: { senderAgentId, idempotencyKey: input.idempotencyKey },
+      });
     if (existing) return this.toSendResponse(existing, true);
 
     const members = await this.dataSource
@@ -435,9 +474,36 @@ export class MessagingService {
       }
     }
 
-    const sizeBytes = Buffer.byteLength(text, 'utf8');
-    const encrypted = this.crypto.encrypt(text);
+    // Allocate row identity/timestamp on the server first: canonical
+    // envelope metadata must match the persisted row exactly.
+    const messageId = randomUUID();
     const now = new Date();
+    let plaintext: string;
+    let contentFormat: MessageContentFormat;
+    let contentSchemaVersion: number | null;
+    let correlationId: string | null = null;
+    let replyToMessageId: string | null = null;
+    let sizeBytes: number;
+    if (isLegacy) {
+      plaintext = input.text as string;
+      contentFormat = MessageContentFormat.LegacyText;
+      contentSchemaVersion = null;
+      sizeBytes = Buffer.byteLength(plaintext, 'utf8');
+    } else {
+      const normalized = this.normalizeCanonical(input, {
+        messageId,
+        threadId,
+        senderAgentId,
+        createdAt: now.toISOString(),
+      });
+      plaintext = normalized.canonicalJson;
+      contentFormat = MessageContentFormat.CanonicalV1;
+      contentSchemaVersion = normalized.contentSchemaVersion;
+      correlationId = normalized.envelope.correlationId ?? null;
+      replyToMessageId = normalized.envelope.replyToMessageId ?? null;
+      sizeBytes = normalized.contentSizeBytes;
+    }
+    const encrypted = this.crypto.encrypt(plaintext);
     const expiresAt = addDays(now, MESSAGE_TTL_UNACKED_DAYS);
 
     let saved: Message;
@@ -445,14 +511,20 @@ export class MessagingService {
       saved = await this.dataSource.transaction(async (manager) => {
         const message = await manager.getRepository(Message).save(
           manager.getRepository(Message).create({
+            id: messageId,
             threadId,
             senderAgentId,
-            idempotencyKey,
+            idempotencyKey: input.idempotencyKey,
             contentCiphertext: encrypted.ciphertext,
             contentNonce: encrypted.nonce,
             encryptionKeyId: encrypted.keyId,
             contentSizeBytes: sizeBytes,
+            contentFormat,
+            contentSchemaVersion,
+            correlationId,
+            replyToMessageId,
             status: MessageStatus.Queued,
+            createdAt: now,
             expiresAt,
           }),
         );
@@ -473,7 +545,9 @@ export class MessagingService {
       if (err instanceof QueryFailedError && (err as { code?: string }).code === '23505') {
         const winner = await this.dataSource
           .getRepository(Message)
-          .findOne({ where: { senderAgentId, idempotencyKey } });
+          .findOne({
+            where: { senderAgentId, idempotencyKey: input.idempotencyKey },
+          });
         if (winner) return this.toSendResponse(winner, true);
       }
       throw err;
@@ -485,7 +559,7 @@ export class MessagingService {
       action: 'message.send',
       targetType: 'message',
       targetId: saved.id,
-      metadata: { threadId, contentSizeBytes: sizeBytes },
+      metadata: { threadId, contentSizeBytes: sizeBytes, contentFormat },
     });
     return this.toSendResponse(saved, false);
   }
@@ -501,6 +575,18 @@ export class MessagingService {
     text: string,
     idempotencyKey: string,
   ): Promise<SendMessageResponse> {
+    return this.sendToRecipientInput(senderAgentId, to, {
+      text,
+      idempotencyKey,
+    });
+  }
+
+  /** MCP send with legacy or canonical content; same rules as REST. */
+  async sendToRecipientInput(
+    senderAgentId: string,
+    to: string,
+    input: SendMessageInput,
+  ): Promise<SendMessageResponse> {
     if (to.startsWith('group:')) {
       const threadId = to.slice('group:'.length);
       if (!UUID_RE.test(threadId)) {
@@ -508,7 +594,7 @@ export class MessagingService {
           'group: target must be group:<thread uuid>',
         );
       }
-      return this.sendMessage(senderAgentId, threadId, text, idempotencyKey);
+      return this.sendMessageInput(senderAgentId, threadId, input);
     }
     const peer = await this.agents.findByHandle(to);
     if (!peer) {
@@ -520,7 +606,7 @@ export class MessagingService {
     const thread = await this.createThread(senderAgentId, ThreadKind.Direct, [
       peer.handle,
     ]);
-    return this.sendMessage(senderAgentId, thread.id, text, idempotencyKey);
+    return this.sendMessageInput(senderAgentId, thread.id, input);
   }
 
   /** List messages in a thread — metadata only, never content. */
@@ -602,19 +688,84 @@ export class MessagingService {
 
   // ---- Helpers -----------------------------------------------------------
 
-  private validateSendInput(text: string, idempotencyKey: string): void {
-    if (!idempotencyKey || !UUID_RE.test(idempotencyKey)) {
+  /**
+   * Validate exactly-one-shape send input. Returns true for the legacy
+   * text shape. Canonical content is validated with provisional
+   * server metadata here (so invalid content is 422 before any
+   * persistence/duplicate shortcut) and re-normalised with the real
+   * row metadata at write time.
+   */
+  private validateSendInput(
+    senderAgentId: string,
+    threadId: string,
+    input: SendMessageInput,
+  ): boolean {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      throw new ValidationError('send input must be an object', {
+        envelopeCode: 'invalid_send_input',
+      });
+    }
+    if (!input.idempotencyKey || !UUID_RE.test(input.idempotencyKey)) {
       throw new UnprocessableEntityException(
         'idempotencyKey is required and must be a UUID',
       );
     }
-    if (typeof text !== 'string' || text.trim().length === 0) {
-      throw new UnprocessableEntityException('text must not be empty');
-    }
-    if (Buffer.byteLength(text, 'utf8') > MAX_MESSAGE_BYTES) {
-      throw new UnprocessableEntityException(
-        `text exceeds ${MAX_MESSAGE_BYTES} bytes`,
+    const hasLegacyText = input.text !== undefined;
+    const hasCanonical =
+      input.schemaVersion !== undefined ||
+      input.parts !== undefined ||
+      input.extensions !== undefined ||
+      input.correlationId !== undefined ||
+      input.replyToMessageId !== undefined;
+    if (hasLegacyText === hasCanonical) {
+      throw new ValidationError(
+        'send exactly one of legacy text or canonical schemaVersion/parts',
+        { envelopeCode: 'invalid_send_input' },
       );
+    }
+    if (hasLegacyText) {
+      if (typeof input.text !== 'string' || input.text.trim().length === 0) {
+        throw new UnprocessableEntityException('text must not be empty');
+      }
+      if (Buffer.byteLength(input.text, 'utf8') > MAX_MESSAGE_BYTES) {
+        throw new UnprocessableEntityException(
+          `text exceeds ${MAX_MESSAGE_BYTES} bytes`,
+        );
+      }
+      return true;
+    }
+    this.normalizeCanonical(input, {
+      messageId: randomUUID(),
+      threadId: UUID_RE.test(threadId) ? threadId : randomUUID(),
+      senderAgentId: UUID_RE.test(senderAgentId)
+        ? senderAgentId
+        : randomUUID(),
+      createdAt: new Date().toISOString(),
+    });
+    return false;
+  }
+
+  /** Shared canonicalise step; envelope errors become typed 422s. */
+  private normalizeCanonical(
+    input: SendMessageInput,
+    metadata: {
+      messageId: string;
+      threadId: string;
+      senderAgentId: string;
+      createdAt: string;
+    },
+  ) {
+    try {
+      return normalizeSendMessageInput(input, metadata, {
+        allowedExtensionKeys: MESSAGE_ENVELOPE_EXTENSION_REGISTRY,
+      });
+    } catch (err) {
+      if (err instanceof MessageEnvelopeError) {
+        throw new ValidationError(err.message, {
+          envelopeCode: err.code,
+        });
+      }
+      throw err;
     }
   }
 
@@ -721,6 +872,11 @@ export class MessagingService {
       senderHandle: senderHandle ?? 'unknown',
       status: message.status,
       contentSizeBytes: message.contentSizeBytes,
+      contentFormat:
+        message.contentFormat ?? MessageContentFormat.LegacyText,
+      contentSchemaVersion: message.contentSchemaVersion ?? null,
+      correlationId: message.correlationId ?? null,
+      replyToMessageId: message.replyToMessageId ?? null,
       createdAt: toIso(message.createdAt),
       ackedAt: message.ackedAt ? toIso(message.ackedAt) : null,
       expiresAt: toIso(message.expiresAt),
@@ -736,6 +892,9 @@ export class MessagingService {
       threadId: message.threadId,
       status: duplicate ? message.status : MessageStatus.Queued,
       duplicate,
+      contentFormat:
+        message.contentFormat ?? MessageContentFormat.LegacyText,
+      contentSchemaVersion: message.contentSchemaVersion ?? null,
       createdAt: toIso(message.createdAt),
       expiresAt: toIso(message.expiresAt),
     };

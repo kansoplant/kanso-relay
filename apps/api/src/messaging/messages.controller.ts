@@ -39,11 +39,10 @@ export class MessagesController {
     @Body() dto: SendMessageDto,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.messaging.sendMessage(
+    const result = await this.messaging.sendMessageInput(
       agent.agentId,
       assertUuid(threadId, 'threadId'),
-      dto.text,
-      dto.idempotencyKey,
+      dto,
     );
     // New send -> 201; idempotent replay -> 200 (rest.md §5.6).
     res.status(result.duplicate ? 200 : 201);

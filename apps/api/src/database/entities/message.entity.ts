@@ -39,6 +39,17 @@ export enum MessageStatus {
 }
 
 /**
+ * Stored plaintext format inside `contentCiphertext` (M6).
+ * Existing rows default to `legacy_text`; canonical typed-message rows
+ * store the deterministic v1 envelope JSON. The discriminator is
+ * metadata only — parts/extensions remain inside the ciphertext.
+ */
+export enum MessageContentFormat {
+  LegacyText = 'legacy_text',
+  CanonicalV1 = 'canonical_v1',
+}
+
+/**
  * Một tin nhắn trong một thread.
  *
  * BẢO MẬT — không lưu plaintext:
@@ -64,7 +75,17 @@ export enum MessageStatus {
 @Index(['threadId', 'createdAt'])
 @Index(['status'])
 @Index(['expiresAt'])
+@Index(['correlationId'], { where: '"correlation_id" IS NOT NULL' })
+@Index(['replyToMessageId'], {
+  where: '"reply_to_message_id" IS NOT NULL',
+})
 @Check(`"content_size_bytes" >= 0`)
+@Check(
+  `"content_format" IN ('legacy_text', 'canonical_v1')`,
+)
+@Check(
+  `("content_format" = 'legacy_text' AND "content_schema_version" IS NULL) OR ("content_format" = 'canonical_v1' AND "content_schema_version" = 1)`,
+)
 export class Message {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -109,6 +130,31 @@ export class Message {
   /** Kích thước plaintext (byte) — metadata, không phải nội dung. */
   @Column({ name: 'content_size_bytes', type: 'integer', default: 0 })
   contentSizeBytes!: number;
+
+  /** Format của plaintext sau giải mã; hàng cũ mặc định legacy. */
+  @Column({
+    name: 'content_format',
+    type: 'varchar',
+    length: 32,
+    default: MessageContentFormat.LegacyText,
+  })
+  contentFormat!: MessageContentFormat;
+
+  /** Canonical envelope schema version; NULL cho legacy text. */
+  @Column({
+    name: 'content_schema_version',
+    type: 'integer',
+    nullable: true,
+  })
+  contentSchemaVersion!: number | null;
+
+  /** Optional client correlation UUID (metadata, không phải nội dung). */
+  @Column({ name: 'correlation_id', type: 'uuid', nullable: true })
+  correlationId!: string | null;
+
+  /** Optional replied-to message UUID (metadata, không phải nội dung). */
+  @Column({ name: 'reply_to_message_id', type: 'uuid', nullable: true })
+  replyToMessageId!: string | null;
 
   @Column({ name: 'status',
     type: 'enum',

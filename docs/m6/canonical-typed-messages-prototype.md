@@ -1,6 +1,6 @@
 # M6 canonical typed messages — integration prototype
 
-Status: **prototype for branch review; not deployed and not a merge approval**.
+Status: **branch implementation for review; not deployed and not a merge approval**.
 Gate 0 monitoring continues in parallel. ADR-0019 and the numeric bounds remain
 subject to final Owner approval.
 
@@ -100,11 +100,19 @@ Rules:
    echoing content.
 3. Membership, allowlist, idempotency unique constraint, recipient queue rows,
    TTL, lease, retry, ack and dead-letter behaviour do not change.
-4. Allocate the message row identity/timestamp first, pass that row metadata
-   to `normalizeSendMessageInput`, then encrypt `normalized.canonicalJson`; set
+4. Allocate the message row identity/timestamp on the server first, pass
+   that metadata to `normalizeSendMessageInput`, then encrypt
+   `normalized.canonicalJson` and insert the row with that exact
+   identity/timestamp in the send transaction; set
    `content_size_bytes = normalized.contentSizeBytes`,
    `content_format = 'canonical_v1'`, `content_schema_version = 1`, and the
    optional correlation/reply columns.
+   Legacy shape remains stored as `legacy_text`: the historical legacy cap
+   is 256 KiB while one canonical text part is capped at 64 KiB, so
+   rewriting legacy input as one canonical part would reject valid
+   existing clients (and long whitespace runs cannot be split into
+   non-whitespace canonical parts losslessly). Dual-read projects legacy
+   rows directly with exact `text`.
 5. Response remains backward compatible and may add
    `schemaVersion: 1` / `contentFormat: 'canonical_v1'`.
 6. MCP `send_message` gets the same optional canonical fields; its legacy
@@ -192,8 +200,9 @@ Rollout:
    existing rows read as `legacy_text` by default.
 2. **Dual-read:** deploy code that decodes both formats but still writes
    legacy text if a feature flag is off.
-3. **Canonical-write:** enable canonical writes. Legacy API input is stored
-   as canonical v1; legacy claim projection keeps old clients working.
+3. **Canonical-write:** canonical API input is stored as canonical v1;
+   legacy API input remains `legacy_text` (see size-bound note above) and
+   legacy claim projection keeps old clients working.
 4. **Contract later:** only after retention has purged legacy rows and Gate 0
    evidence is accepted, consider removing the default/legacy decoder in a
    separate migration. M6 does not need this step.
@@ -226,13 +235,23 @@ Rollback:
   canonical-row rollback guard/operational procedure.
 - Full lint/build/unit/e2e and CI on the branch.
 
-## Unproven in this prototype
+## Implemented on this branch
 
-- NestJS DTO/controller/service and MCP wiring are designed here but not yet
-  implemented in the API modules.
-- TypeORM migration/entity changes are specified but not applied or tested
-  against PostgreSQL.
-- Shared-envelope tests are registered in `@kanso-relay/shared`'s test script.
-  Full repository/CI results for the current branch head must be read from the
-  handoff evidence for that head; do not infer them from this design note.
+- Additive TypeORM migration/entity fields with a down-migration guard
+  that refuses to drop the discriminator while canonical rows exist.
+- REST and MCP send share `MessagingService.sendMessageInput` /
+  `sendToRecipientInput` and the shared normalize/validate/canonicalise
+  code; claim/inbox (and admin inspect) dual-read legacy/canonical rows
+  with per-message `contentError` isolation.
+- PostgreSQL integration coverage in
+  `apps/api/test/m6-canonical-messages.e2e-spec.ts`: canonical
+  send/claim/duplicate, legacy + pre-M6-shaped row exact text, migration
+  down guard and revert/reapply on legacy-only data.
+
+## Unproven
+
+- Full repository/CI results for the current branch head must be read from
+  the handoff evidence for that head; do not infer them from this note.
 - No deployment, merge, production data access or live Relay traffic was used.
+- Extension registry is still empty in v1; registering a key needs Owner
+  approval. ADR-0019 numeric bounds remain subject to final approval.

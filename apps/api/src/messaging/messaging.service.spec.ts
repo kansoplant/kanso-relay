@@ -1,7 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { QueryFailedError } from 'typeorm';
 import { CryptoService } from '../crypto/crypto.service';
-import { Message, MessageStatus } from '../database/entities/message.entity';
+import {
+  Message,
+  MessageContentFormat,
+  MessageStatus,
+} from '../database/entities/message.entity';
 import { QueueEntry } from '../database/entities/queue-entry.entity';
 import { Thread, ThreadKind } from '../database/entities/thread.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
@@ -128,6 +132,56 @@ describe('MessagingService (mocked repositories)', () => {
       expect(savedMessage.encryptionKeyId).toBe('v1');
     });
   });
+
+    it('stores canonical text+data as canonical_v1 with row metadata', async () => {
+      const { db, service } = buildService();
+      const threadRepo = db.repoFor(Thread);
+      const memberRepo = db.repoFor(ThreadMember);
+      const messageRepo = db.repoFor(Message);
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct });
+      memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: HANAH.id });
+      memberRepo.find.mockResolvedValue([
+        { threadId: THREAD_ID, agentId: HANAH.id },
+        { threadId: THREAD_ID, agentId: PETER.id },
+      ]);
+      messageRepo.findOne.mockResolvedValue(null);
+      const correlationId = randomUUID();
+      const res = await service.sendMessageInput(HANAH.id, THREAD_ID, {
+        schemaVersion: 1,
+        parts: [
+          { type: 'text', text: 'Kết quả' },
+          { type: 'data', data: { ok: true, count: 2 } },
+        ],
+        correlationId,
+        idempotencyKey: KEY(),
+      });
+      expect(res.contentFormat).toBe(MessageContentFormat.CanonicalV1);
+      expect(res.contentSchemaVersion).toBe(1);
+      const saved = messageRepo.save.mock.calls[0][0] as Record<string, unknown>;
+      expect(saved.contentFormat).toBe(MessageContentFormat.CanonicalV1);
+      expect(saved.correlationId).toBe(correlationId);
+      expect(saved).not.toHaveProperty('parts');
+    });
+
+    it('rejects mixed legacy/canonical and unknown extensions with 422', async () => {
+      const { service } = buildService();
+      await expect(
+        service.sendMessageInput(HANAH.id, THREAD_ID, {
+          text: 'hi',
+          schemaVersion: 1,
+          parts: [{ type: 'text', text: 'hi' }],
+          idempotencyKey: KEY(),
+        }),
+      ).rejects.toMatchObject({ status: 422 });
+      await expect(
+        service.sendMessageInput(HANAH.id, THREAD_ID, {
+          schemaVersion: 1,
+          parts: [{ type: 'text', text: 'hi' }],
+          extensions: { 'vendor.key': 'x' },
+          idempotencyKey: KEY(),
+        }),
+      ).rejects.toMatchObject({ status: 422 });
+    });
 
   describe('createThread', () => {
     it('returns the existing DM thread for the same pair (no duplicate)', async () => {

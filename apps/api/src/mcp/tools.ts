@@ -43,7 +43,27 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         text: {
           type: 'string',
           description:
-            'Plaintext content, max 256 KiB (MAX_MESSAGE_BYTES). The server encrypts it (AES-256-GCM) before storing.',
+            'Legacy plaintext shape, max 256 KiB. Mutually exclusive with schemaVersion/parts.',
+        },
+        schemaVersion: {
+          type: 'integer',
+          description: 'Canonical typed-message schema version (1).',
+        },
+        parts: {
+          type: 'array',
+          description:
+            'Ordered canonical parts: {type:"text",text} or {type:"data",data}.',
+          items: { type: 'object' },
+        },
+        extensions: {
+          type: 'object',
+          description:
+            'Namespaced extensions; unregistered keys are rejected.',
+        },
+        correlationId: { type: 'string', description: 'Optional UUID.' },
+        replyToMessageId: {
+          type: 'string',
+          description: 'Optional replied-to message UUID.',
         },
         idempotencyKey: {
           type: 'string',
@@ -51,7 +71,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
             'Client-generated UUID, required. Re-sending the same key + sender returns the stored message with duplicate=true.',
         },
       },
-      required: ['to', 'text', 'idempotencyKey'],
+      required: ['to', 'idempotencyKey'],
     },
   },
   {
