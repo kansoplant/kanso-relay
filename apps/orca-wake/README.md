@@ -188,6 +188,11 @@ For the reusable named-instance installer, ignored `.local` layout,
 Scheduled Task supervision, health checks, two-message live acceptance and
 troubleshooting, see
 [`docs/deployment/orca-watcher.md`](../../docs/deployment/orca-watcher.md).
+The installer also copies `operator-guide.md` into each named instance. Treat
+the visible controller tab as an operational process: leave it open during
+normal operation; stop the exact Scheduled Task before intentionally closing
+it. An accidental close is recovered with a bounded restart and must not be
+repeated five times inside 15 minutes.
 
 The watcher runs **locally on the Windows host where Orca runs** —
 it must be able to execute the `orca` CLI against the local Orca

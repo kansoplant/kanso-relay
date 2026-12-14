@@ -26,6 +26,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   config, PID, state, logs, controller ownership and Scheduled Task under
   `.local/orca-wake/<instance>/`, while one KANSO Relay checkout can target
   a different exact Orca workspace for each Relay recipient.
+- Added an operator guide to every generated Windows watcher instance covering
+  the visible controller tab, accidental-close recovery, bounded restart
+  budget, intentional stop order and safe live-acceptance sequence.
 
 ### Fixed (Watcher health gate and lifecycle — 2026-12-13)
 

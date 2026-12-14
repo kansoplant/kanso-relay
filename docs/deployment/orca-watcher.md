@@ -20,6 +20,7 @@ Committed, reusable files:
 - `apps/orca-wake/templates/windows/start-orca-watcher.ps1`
 - `apps/orca-wake/templates/windows/supervise-orca-watcher.ps1`
 - `apps/orca-wake/templates/windows/register-orca-watcher-task.ps1`
+- `apps/orca-wake/templates/windows/operator-guide.md`
 
 Generated locally and ignored:
 
@@ -30,6 +31,8 @@ Generated locally and ignored:
   lease/session and bounded restart metadata;
 - `.local/orca-wake/<instance>/relay-watcher{,.error}.log` — metadata-only watcher logs;
 - named-instance copies of the runner, supervisor and Scheduled Task helper;
+- `.local/orca-wake/<instance>/operator-guide.md` — the local human/agent
+  operating notice copied from the reviewed template;
 - runtime Orca terminal handles, which can change after Orca restarts.
 
 Store Relay/Pool tokens outside the repository in the OS secret store or a
@@ -94,6 +97,27 @@ The controller command is quoted for Orca's configured Windows workspace
 shell (including MSYS/Bash) before it starts PowerShell; no shell-specific
 operator or machine path is copied into the reusable template.
 
+## Controller terminal operator rules
+
+The visible `KANSO Relay watcher controller [<instance>]` tab is expected. It
+is not an agent work terminal: leave it open in the background and do not type
+into it. It supplies the ephemeral sender identity that a headless Windows
+process does not have.
+
+Closing the controller once does not lose Relay work. The Scheduled Task
+supervisor detects the missing watcher and creates a replacement controller;
+wake delivery is delayed during recovery. The close consumes one bounded
+restart attempt. Five attempts inside 15 minutes stop supervision for operator
+reconciliation, so never close the tab repeatedly as routine cleanup.
+
+For an intentional shutdown, stop the exact named Scheduled Task first and
+then close only its recorded controller. Otherwise the supervisor will recreate
+the tab. Keep the Orca app, controller and intended agent session open when
+testing delivery to an existing terminal. For an auto-launch test, close the
+intended agent only after that first path passes; keep the controller and Orca
+app running. Each installed instance also contains `operator-guide.md` beside
+its config and scripts with this recovery and acceptance checklist.
+
 ## Health check
 
 Use only the current agent's local files and Relay token. Do not inspect
@@ -139,6 +163,7 @@ This probe sends real Relay work and requires separate Owner authorization.
 | `wake_unavailable` / zero target | Verify exact `ORCA_WORKSPACE`, recipient routing and Orca CLI availability. Never select a nearby workspace. |
 | `Missing ORCA_TERMINAL_HANDLE` / `no_active_sender_terminal` | The watcher was started headless or outside its controller. Stop that process and let the installed supervisor recreate the Orca-owned controller; never hard-code another terminal's handle or pass `--from` as another pane. |
 | Controller shell appears beside the agent | Expected. It supplies sender identity but is excluded from wake-target resolution. There must still be only one Pool-owned account terminal. |
+| Controller returns after being closed | Expected recovery. Do not close it repeatedly; verify `watcher-ready` and a fresh heartbeat. Stop the exact Scheduled Task first for an intentional shutdown. |
 | Ambiguous terminals | Fail closed. Reconcile the exact managed terminal; never guess or dual-send. |
 | `recipient_delivery_held` | Delivery is not complete. Do not record cooldown or resend blindly; allow the watcher to re-check readiness. |
 | Stale heartbeat or dead PID | Stop duplicate supervision, validate process identity, then perform an approved bounded restart. Five failed restarts in 15 minutes require operator reconciliation. |
