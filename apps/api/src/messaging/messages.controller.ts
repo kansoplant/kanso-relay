@@ -4,8 +4,9 @@
  * - `POST /threads/:threadId/messages` returns 201 for a new message
  *   and 200 with `duplicate: true` for a repeated `idempotencyKey`.
  * - List/get return metadata only (`MessageDto`) — never content.
- *   Decrypted content is available only through claim/inbox (§5.7) or
- *   the break-glass inspect endpoint (§5.8).
+ *   Decrypted content is available only through claim/inbox (§5.7).
+ *   Break-glass inspect (§5.8) returns redacted metadata only and
+ *   never decrypts or returns content.
  */
 import {
   Body,

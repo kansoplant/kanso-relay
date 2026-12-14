@@ -217,30 +217,32 @@ Relay's choices.
 ### ES-9 — Access and visibility defaults: metadata only, 404 not 403 for existence
 
 **Layer: [Relay]** — the rule as written records an Owner decision for
-this project (non-member read returns 404, break-glass `inspect` with
-per-instance approval + audit, admin 120 req/min vs agent 60 req/min,
-ADR-0015). The underlying principle — show metadata by default and
-never leak a resource's existence through an error code — is
+this project (non-member read returns 404, metadata-only break-glass
+`inspect` with per-instance approval + audit, admin 120 req/min vs
+agent 60 req/min, ADR-0015). The underlying principle — show metadata
+by default and never leak a resource's existence through an error code — is
 [Shared]; the numbers and the break-glass shape must be re-decided
 per project with its Owner.
 
 - **Rule.** Dashboards and list endpoints show metadata by default,
   never content. A non-member requesting a resource they are not
   part of gets **404** (not 403), so the response does not leak the
-  resource's existence. Content inspection, if it exists at all, is
-  a separate break-glass endpoint: per-instance Owner approval +
-  mandatory reason + full audit row, no bulk view, no dashboard
-  button.
-- **How.** Decide the break-glass question explicitly with the
-  Owner before implementing it; record the decision in the
-  specification. Rate limits are separate per scope (admin vs
-  agent) and recorded in the API contract.
+  resource's existence. In KANSO Relay, break-glass `inspect` is
+  metadata-only: it returns redacted metadata, never decrypts or
+  returns content, and requires per-instance Owner approval + a
+  mandatory reason + full audit row. It has no bulk view or dashboard
+  button; any future content-access mechanism needs a separate Owner
+  decision and design, not a widened `inspect` path.
+- **How.** Decide whether to retain the metadata-only break-glass
+  endpoint explicitly with the Owner before implementing it; record
+  the decision in the specification. Rate limits are separate per
+  scope (admin vs agent) and recorded in the API contract.
 - **Verify.** Named tests assert metadata-only responses and the
   403/404 matrix (see `quality-gates.md` QG-4).
 - **Source.** KANSO Relay specification §3.4 (FR-D5), §9.4–9.7:
   non-member read returns 404 by design (Owner-approved
-  2026-12-08); break-glass `inspect` kept with per-instance
-  approval + audit (verified by e2e); admin 120 req/min vs agent
+  2026-12-08); metadata-only break-glass `inspect` kept with
+  per-instance approval + audit (verified by e2e); admin 120 req/min vs agent
   60 req/min (ADR-0015, Owner decision Option B).
 
 ## 5. Decisions (ADRs)

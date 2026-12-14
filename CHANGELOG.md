@@ -40,6 +40,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Added (M6 canonical typed messages branch — 2026-12-14)
 
+- Clarified controller and engineering-standard wording: break-glass
+  `inspect` returns redacted metadata only and never decrypts or returns
+  message content; admin authority is not content authority.
 - Added additive `messages` content-format/schema/correlation/reply
   columns with a rollback guard, REST + MCP canonical send through the
   shared envelope validator, and dual-read claim/inbox projection with
