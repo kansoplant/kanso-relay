@@ -155,4 +155,3 @@ export function validateConfig(config, today) {
   }
   return errors;
 }
-
