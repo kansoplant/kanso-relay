@@ -59,6 +59,10 @@ jobs:
       - name: Pinned image tags
         run: bash scripts/check-pinned-images.sh
 
+      - name: ES-21 line-count policy
+        run: |
+          pnpm test:line-counts
+          pnpm check:line-counts
       - name: Lint
         run: pnpm lint
 
