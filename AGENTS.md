@@ -77,6 +77,34 @@ uses a different name, update this file in the same change).
   Never enable `synchronize: true` against shared or real data.
 - No plaintext message-content column; only the `crypto` module
   touches the master key; never log message content or secrets.
+- Anti-bloat and responsibility separation (ES-21/ES-22 in
+  `docs/standards/engineering-standard.md`, v1.2): component ≤250
+  lines, hook ≤200, controller ≤150, service/orca/hook-script ≤350,
+  shared/other production module/script ≤400, test ≤600, counted
+  over hand-written source in `apps/`/`packages/`/`scripts/` with
+  only generated output registered at an exact path with generator,
+  regeneration command and locally verified SHA-256 content digest,
+  provenance-registered vendor with a pinned, locally verified SHA-256 tree digest
+  (`generatedExemptions` / `vendorExemptions` in
+  `scripts/line-count-baseline.json`),
+  lockfile/snapshot exemptions — an unregistered `vendor/` path
+  counts as hand-written.
+  Component displays, hook thinks; controller is reception, service
+  is kitchen. The 23 baseline files over ceiling on main `b8c0a75`
+  are grandfathered under a no-net-growth ratchet, split before M7;
+  exceptions need reason, owner, follow-up, `created`, `expires`
+  and next `milestone`/`milestoneDate`, expiring no later than
+  30 days after creation or that milestone, whichever is sooner
+  (Owner approval on auth/crypto/queue/admin surfaces). Checked by
+  `pnpm check:line-counts` against
+  `scripts/line-count-baseline.json` (baseline ratchet + exemptions).
+  `.github/workflows/ci.yml` configures `test:line-counts` and
+  `check:line-counts` for pull requests targeting `main` and pushes to
+  `main`; this repository does not assert that a remote run has occurred.
+  Admin authority is
+  not content authority: never add or widen an admin decrypt path;
+  the metadata-only inspect boundary is normative in specification
+  §10 on the M6 branch and is not yet main behaviour.
 
 ### Secrets
 
