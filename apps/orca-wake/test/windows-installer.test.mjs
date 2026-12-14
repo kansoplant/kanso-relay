@@ -61,6 +61,17 @@ test('Windows supervisor creates an Orca-owned controller and bounds restarts', 
   assert.doesNotMatch(source, /ORCA_TERMINAL_HANDLE\s*=/);
 });
 
+test('Windows operator guide documents visible-controller lifecycle safely', async () => {
+  const source = await read('templates/windows/operator-guide.md');
+
+  assert.match(source, /leave the controller terminal open/i);
+  assert.match(source, /Five attempts inside 15 minutes/);
+  assert.match(source, /stop the exact .* task[\s\S]*first/i);
+  assert.match(source, /Pending Relay entries are not\s+lost/);
+  assert.match(source, /Never[\s\S]*another instance's controller/);
+  assert.doesNotMatch(source, /kr_[A-Za-z0-9_-]+/);
+});
+
 test('installer refuses an unignored local directory and task supervises the controller', async () => {
   const installer = await read('scripts/install-windows.ps1');
   const task = await read('templates/windows/register-orca-watcher-task.ps1');
@@ -76,6 +87,8 @@ test('installer refuses an unignored local directory and task supervises the con
   assert.match(installer, /\[switch\]\$RegisterScheduledTask/);
   assert.match(installer, /\[switch\]\$EnableAutoLaunch/);
   assert.match(installer, /supervise-orca-watcher\.ps1/);
+  assert.match(installer, /operator-guide\.md/);
+  assert.match(installer, /operatorGuidePath = \$operatorGuidePath/);
   assert.match(task, /supervise-orca-watcher\.ps1/);
   assert.match(task, /KANSO Relay Orca Watcher - \$instanceName/);
   assert.doesNotMatch(task, /start-orca-watcher\.ps1.*-Mode Watch/);

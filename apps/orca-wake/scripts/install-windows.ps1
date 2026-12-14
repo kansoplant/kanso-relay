@@ -51,6 +51,7 @@ $configPath = Join-Path $localRoot 'orca-watcher.local.json'
 $runnerPath = Join-Path $localRoot 'start-orca-watcher.ps1'
 $supervisorPath = Join-Path $localRoot 'supervise-orca-watcher.ps1'
 $taskInstallerPath = Join-Path $localRoot 'register-orca-watcher-task.ps1'
+$operatorGuidePath = Join-Path $localRoot 'operator-guide.md'
 
 if ((Test-Path -LiteralPath $configPath) -and -not $Force) {
     throw "Local watcher config already exists: $configPath (use -Force to replace it)"
@@ -81,6 +82,7 @@ if ($PSCmdlet.ShouldProcess($localRoot, 'Create local watcher configuration and 
     Copy-Item -LiteralPath (Join-Path $templateRoot 'start-orca-watcher.ps1') -Destination $runnerPath -Force
     Copy-Item -LiteralPath (Join-Path $templateRoot 'supervise-orca-watcher.ps1') -Destination $supervisorPath -Force
     Copy-Item -LiteralPath (Join-Path $templateRoot 'register-orca-watcher-task.ps1') -Destination $taskInstallerPath -Force
+    Copy-Item -LiteralPath (Join-Path $templateRoot 'operator-guide.md') -Destination $operatorGuidePath -Force
 }
 
 if ($RegisterScheduledTask) {
@@ -98,6 +100,7 @@ if ($RegisterScheduledTask) {
     runnerPath = $runnerPath
     supervisorPath = $supervisorPath
     taskInstallerPath = $taskInstallerPath
+    operatorGuidePath = $operatorGuidePath
     autoLaunchEnabled = $EnableAutoLaunch.IsPresent
     scheduledTaskRequested = $RegisterScheduledTask.IsPresent
     relayTokenSource = $(if ($RelayTokenFile) { 'file-reference' } else { 'inherited-environment' })
