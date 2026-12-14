@@ -6,6 +6,27 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (Reusable Orca watcher installation — 2026-12-14)
+
+- Added a Windows installer and reusable templates for per-repository Orca
+  watcher deployment. Machine-specific workspace/recipient configuration,
+  secret-file references, PID/heartbeat, lease/session state, logs and
+  Scheduled Task helpers live only under ignored `.local/`; token values are
+  never rendered or logged. Auto-launch and task registration remain explicit
+  opt-ins.
+- Added deployment guidance for installation, bounded supervision, health
+  checks, two-message/same-terminal live acceptance, troubleshooting and
+  rollback, plus contract tests for safe defaults and ignore coverage.
+- Corrected Windows supervision so the Scheduled Task maintains an
+  Orca-owned controller terminal instead of running the watcher headless.
+  `watch` now fails before Relay/Pool activity when Orca sender identity is
+  absent, controller shells are excluded from wake-target resolution, and
+  bounded Orca send error codes are retained for incident diagnosis.
+- Added named Windows watcher instances. Each instance now isolates its
+  config, PID, state, logs, controller ownership and Scheduled Task under
+  `.local/orca-wake/<instance>/`, while one KANSO Relay checkout can target
+  a different exact Orca workspace for each Relay recipient.
+
 ### Fixed (Watcher health gate and lifecycle — 2026-12-13)
 
 - Accepted Pool's public `in_use` profile status only for the exact

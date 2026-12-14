@@ -471,7 +471,10 @@ export function createSessionSupervisor({
     if (wake?.ok !== true) {
       await failLeaseQuietly(lease, 'terminal_launch_failed');
       sessionState.clearSession();
-      diagnostic('wake_delivery_failed', { profile: lease.profile });
+      diagnostic('wake_delivery_failed', {
+        profile: lease.profile,
+        orcaCode: wake?.code ?? 'orca_send_failed',
+      });
       return { ok: false, code: 'terminal_launch_failed' };
     }
     markSeen(handle);

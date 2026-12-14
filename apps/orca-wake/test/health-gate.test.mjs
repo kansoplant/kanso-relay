@@ -106,17 +106,20 @@ test('watcher identity validation: workspace/recipient/PID-reuse mismatch', () =
   const record = {
     pid: 4242, startedAt: NOW, heartbeatAt: NOW,
     workspacePath: '/ws/a', recipientHandle: 'codex-coordinator-ks-relay',
+    instanceName: 'workspace-a',
     processIdentity: '4242:111',
   };
   const base = { record, processAlive: true, now: NOW };
   assert.equal(evaluateWatcherLiveness({
     ...base, expectedWorkspacePath: '/ws/a',
     expectedRecipientHandle: 'codex-coordinator-ks-relay',
+    expectedInstanceName: 'workspace-a',
     observedProcessIdentity: '4242:111',
   }).alive, true);
   for (const extra of [
     { expectedWorkspacePath: '/ws/other' },
     { expectedRecipientHandle: 'someone-else' },
+    { expectedInstanceName: 'workspace-b' },
     { observedProcessIdentity: '4242:999' },
   ]) {
     const r = evaluateWatcherLiveness({ ...base, ...extra });
@@ -130,12 +133,14 @@ test('delivery snapshot requires independent process identity and exact routing'
   const record = {
     pid: 4242, startedAt: NOW, heartbeatAt: NOW,
     workspacePath: '/ws/a', recipientHandle: 'agent-a',
+    instanceName: 'workspace-a',
     processIdentity: 'independent-token',
   };
   const healthy = createWatcherHealthSnapshot({
     record, processAlive: true, now: NOW,
     expectedWorkspacePath: '/ws/a',
     expectedRecipientHandle: 'agent-a',
+    expectedInstanceName: 'workspace-a',
     observedProcessIdentity: 'independent-token',
   });
   assert.equal(healthy.alive, true);
@@ -145,6 +150,7 @@ test('delivery snapshot requires independent process identity and exact routing'
       freshHeartbeat: healthy.freshHeartbeat,
       workspaceExact: healthy.workspaceExact,
       recipientExact: healthy.recipientExact,
+      instanceExact: healthy.instanceExact,
       processIdentityExact: healthy.processIdentityExact,
     },
     {
@@ -152,6 +158,7 @@ test('delivery snapshot requires independent process identity and exact routing'
       freshHeartbeat: true,
       workspaceExact: true,
       recipientExact: true,
+      instanceExact: true,
       processIdentityExact: true,
     },
   );
@@ -159,10 +166,12 @@ test('delivery snapshot requires independent process identity and exact routing'
     { observedProcessIdentity: null },
     { expectedWorkspacePath: '/ws/other', observedProcessIdentity: 'independent-token' },
     { expectedRecipientHandle: 'agent-b', observedProcessIdentity: 'independent-token' },
+    { expectedInstanceName: 'workspace-b', observedProcessIdentity: 'independent-token' },
   ]) {
     const snapshot = createWatcherHealthSnapshot({
       record, processAlive: true, now: NOW,
       expectedWorkspacePath: '/ws/a', expectedRecipientHandle: 'agent-a',
+      expectedInstanceName: 'workspace-a',
       ...override,
     });
     assert.equal(snapshot.alive, false);
