@@ -4,47 +4,77 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const {
+  MESSAGE_ENVELOPE_JSON_SCHEMA,
+  MESSAGE_ENVELOPE_LIMITS,
   canonicalJson,
   decodeStoredMessageContent,
   normalizeSendMessageInput,
   projectClaimMessage,
+  utf8ByteLength,
   validateMessageEnvelope,
 } = require('../dist/index.js');
 
 const KEY = '123e4567-e89b-12d3-a456-426614174000';
+const METADATA = {
+  messageId: '223e4567-e89b-12d3-a456-426614174000',
+  threadId: '323e4567-e89b-12d3-a456-426614174000',
+  senderAgentId: '423e4567-e89b-12d3-a456-426614174000',
+  createdAt: '2026-12-14T12:00:00.000Z',
+};
 
-test('legacy text normalises to one canonical text part', () => {
-  const normalized = normalizeSendMessageInput({
-    text: 'Xin chào',
-    idempotencyKey: KEY,
-  });
+function envelope(overrides = {}) {
+  return {
+    schemaVersion: 1,
+    ...METADATA,
+    parts: [{ type: 'text', text: 'x' }],
+    ...overrides,
+  };
+}
+
+function assertCode(fn, code) {
+  assert.throws(fn, (error) => error.code === code);
+}
+
+test('legacy text normalises with server metadata to one canonical text part', () => {
+  const normalized = normalizeSendMessageInput(
+    { text: 'Xin chào', idempotencyKey: KEY },
+    METADATA,
+  );
   assert.deepEqual(normalized.envelope, {
     schemaVersion: 1,
+    ...METADATA,
     parts: [{ type: 'text', text: 'Xin chào' }],
   });
   assert.equal(normalized.contentFormat, 'canonical_v1');
   assert.equal(normalized.legacyText, 'Xin chào');
-  assert.equal(
-    normalized.canonicalJson,
-    '{"parts":[{"text":"Xin chào","type":"text"}],"schemaVersion":1}',
-  );
+  assert.equal(normalized.contentSizeBytes, utf8ByteLength(normalized.canonicalJson));
 });
 
-test('canonical text + data preserves order and projects legacy text', () => {
-  const normalized = normalizeSendMessageInput({
-    schemaVersion: 1,
-    parts: [
-      { type: 'text', text: 'Kết quả' },
-      { type: 'data', data: { ok: true, count: 2 } },
-      { type: 'text', text: 'Xong' },
-    ],
-    idempotencyKey: KEY,
-  });
+test('canonical text + data preserves order, metadata and legacy projection', () => {
+  const normalized = normalizeSendMessageInput(
+    {
+      schemaVersion: 1,
+      parts: [
+        { type: 'text', text: 'Kết quả' },
+        { type: 'data', data: { ok: true, count: 2 } },
+        { type: 'text', text: 'Xong' },
+      ],
+      correlationId: KEY,
+      idempotencyKey: KEY,
+    },
+    METADATA,
+  );
   const decoded = decodeStoredMessageContent(
     normalized.contentFormat,
     normalized.canonicalJson,
+    METADATA,
   );
   const projection = projectClaimMessage(decoded);
+  assert.equal(projection.messageId, METADATA.messageId);
+  assert.equal(projection.threadId, METADATA.threadId);
+  assert.equal(projection.senderAgentId, METADATA.senderAgentId);
+  assert.equal(projection.createdAt, METADATA.createdAt);
+  assert.equal(projection.correlationId, KEY);
   assert.equal(projection.text, 'Kết quả\nXong');
   assert.deepEqual(projection.parts[1], {
     type: 'data',
@@ -52,85 +82,280 @@ test('canonical text + data preserves order and projects legacy text', () => {
   });
 });
 
-test('existing legacy rows decode without rewriting stored plaintext', () => {
-  const envelope = decodeStoredMessageContent('legacy_text', 'tin cũ');
-  assert.deepEqual(projectClaimMessage(envelope).parts, [
+test('existing legacy rows decode with row metadata without rewriting plaintext', () => {
+  const decoded = decodeStoredMessageContent('legacy_text', 'tin cũ', METADATA);
+  assert.deepEqual(projectClaimMessage(decoded).parts, [
     { type: 'text', text: 'tin cũ' },
   ]);
-  assert.equal(projectClaimMessage(envelope).text, 'tin cũ');
+  assert.equal(projectClaimMessage(decoded).text, 'tin cũ');
 });
 
-test('mixed legacy/canonical send shapes fail predictably', () => {
-  assert.throws(
+test('mixed shapes and client-supplied metadata fail predictably', () => {
+  assertCode(
     () =>
-      normalizeSendMessageInput({
-        text: 'x',
-        schemaVersion: 1,
-        parts: [{ type: 'text', text: 'y' }],
-        idempotencyKey: KEY,
+      normalizeSendMessageInput(
+        {
+          text: 'x',
+          schemaVersion: 1,
+          parts: [{ type: 'text', text: 'y' }],
+          idempotencyKey: KEY,
+        },
+        METADATA,
+      ),
+    'invalid_send_input',
+  );
+  assertCode(
+    () =>
+      normalizeSendMessageInput(
+        { text: 'x', messageId: METADATA.messageId, idempotencyKey: KEY },
+        METADATA,
+      ),
+    'invalid_send_input',
+  );
+});
+
+test('metadata is required, fixed-format and must match the stored row', () => {
+  const { messageId, ...missingMessageId } = envelope();
+  assert.equal(messageId, METADATA.messageId);
+  assertCode(() => validateMessageEnvelope(missingMessageId), 'invalid_envelope');
+  assertCode(
+    () => validateMessageEnvelope(envelope({ createdAt: '2026-12-14T12:00:00Z' })),
+    'invalid_envelope',
+  );
+  assertCode(
+    () => validateMessageEnvelope(envelope({ createdAt: '2026-02-30T12:00:00.000Z' })),
+    'invalid_envelope',
+  );
+  assertCode(
+    () => validateMessageEnvelope(envelope({ replyToMessageId: METADATA.messageId })),
+    'invalid_envelope',
+  );
+  const normalized = normalizeSendMessageInput(
+    { text: 'x', idempotencyKey: KEY },
+    METADATA,
+  );
+  assertCode(
+    () =>
+      decodeStoredMessageContent('canonical_v1', normalized.canonicalJson, {
+        ...METADATA,
+        threadId: KEY,
       }),
-    (error) => error.code === 'invalid_send_input',
+    'envelope_metadata_mismatch',
   );
 });
 
 test('unknown schema and part versions fail with typed codes', () => {
-  assert.throws(
-    () => validateMessageEnvelope({ schemaVersion: 2, parts: [] }),
-    (error) => error.code === 'unknown_schema_version',
+  assertCode(
+    () => validateMessageEnvelope(envelope({ schemaVersion: 2 })),
+    'unknown_schema_version',
   );
-  assert.throws(
-    () =>
-      validateMessageEnvelope({
-        schemaVersion: 1,
-        parts: [{ type: 'image', assetId: 'x' }],
-      }),
-    (error) => error.code === 'unknown_part_type',
+  assertCode(
+    () => validateMessageEnvelope(envelope({ parts: [{ type: 'image', assetId: 'x' }] })),
+    'unknown_part_type',
   );
 });
 
-test('extensions fail closed unless registered and namespaced', () => {
-  const envelope = {
-    schemaVersion: 1,
-    parts: [{ type: 'text', text: 'x' }],
-    extensions: { 'vendor.trace': 'abc' },
-  };
-  assert.throws(
-    () => validateMessageEnvelope(envelope),
-    (error) => error.code === 'unknown_extension_key',
-  );
+test('published JSON Schema matches the v1 envelope shape', () => {
+  assert.equal(MESSAGE_ENVELOPE_JSON_SCHEMA.$id, 'urn:kanso-relay:message-envelope:1');
+  assert.equal(MESSAGE_ENVELOPE_JSON_SCHEMA.additionalProperties, false);
+  assert.deepEqual(MESSAGE_ENVELOPE_JSON_SCHEMA.required, [
+    'schemaVersion',
+    'messageId',
+    'threadId',
+    'senderAgentId',
+    'createdAt',
+    'parts',
+  ]);
+  assert.equal(MESSAGE_ENVELOPE_JSON_SCHEMA.properties.parts.maxItems, 16);
+  assert.equal(MESSAGE_ENVELOPE_JSON_SCHEMA.properties.extensions.maxProperties, 16);
+});
+
+test('extensions fail closed, are namespaced, shallow and bounded', () => {
+  const withExtension = envelope({ extensions: { 'vendor.trace': 'abc' } });
+  assertCode(() => validateMessageEnvelope(withExtension), 'unknown_extension_key');
   assert.deepEqual(
-    validateMessageEnvelope(envelope, {
+    validateMessageEnvelope(withExtension, {
       allowedExtensionKeys: ['vendor.trace'],
     }).extensions,
     { 'vendor.trace': 'abc' },
   );
+  assert.equal(
+    validateMessageEnvelope(envelope({ extensions: {} })).extensions,
+    undefined,
+  );
+  for (const key of ['Vendor.trace', 'vendor.', 'trace', 'vendor.trace.']) {
+    assertCode(
+      () =>
+        validateMessageEnvelope(envelope({ extensions: { [key]: 'x' } }), {
+          allowedExtensionKeys: [key],
+        }),
+      'invalid_extension_key',
+    );
+  }
+  assert.deepEqual(
+    validateMessageEnvelope(
+      envelope({ extensions: { 'vendor.flags': { ok: true, count: 2 } } }),
+      { allowedExtensionKeys: ['vendor.flags'] },
+    ).extensions,
+    { 'vendor.flags': { count: 2, ok: true } },
+  );
+  assertCode(
+    () =>
+      validateMessageEnvelope(
+        envelope({ extensions: { 'vendor.flags': { nested: { ok: true } } } }),
+        { allowedExtensionKeys: ['vendor.flags'] },
+      ),
+    'extension_too_deep',
+  );
 });
 
-test('canonical JSON sorts keys and rejects non-JSON values', () => {
+test('extension count, per-value and total bounds have exact boundaries', () => {
+  const keys16 = Array.from({ length: 16 }, (_, i) => `vendor.k${i}`);
+  const extensions16 = Object.fromEntries(keys16.map((key) => [key, true]));
+  assert.equal(
+    Object.keys(
+      validateMessageEnvelope(envelope({ extensions: extensions16 }), {
+        allowedExtensionKeys: keys16,
+      }).extensions,
+    ).length,
+    16,
+  );
+  const keys17 = [...keys16, 'vendor.k16'];
+  assertCode(
+    () =>
+      validateMessageEnvelope(
+        envelope({ extensions: { ...extensions16, 'vendor.k16': true } }),
+        { allowedExtensionKeys: keys17 },
+      ),
+    'too_many_extensions',
+  );
+
+  const exactValue = 'x'.repeat(MESSAGE_ENVELOPE_LIMITS.maxExtensionValueBytes - 2);
+  assert.equal(
+    validateMessageEnvelope(envelope({ extensions: { 'vendor.blob': exactValue } }), {
+      allowedExtensionKeys: ['vendor.blob'],
+    }).extensions['vendor.blob'],
+    exactValue,
+  );
+  assertCode(
+    () =>
+      validateMessageEnvelope(
+        envelope({ extensions: { 'vendor.blob': `${exactValue}x` } }),
+        { allowedExtensionKeys: ['vendor.blob'] },
+      ),
+    'extension_too_large',
+  );
+
+  const totalKeys = Array.from({ length: 5 }, (_, i) => `vendor.t${i}`);
+  const totalExtensions = Object.fromEntries(
+    totalKeys.map((key) => [key, 'x'.repeat(1700)]),
+  );
+  assertCode(
+    () =>
+      validateMessageEnvelope(envelope({ extensions: totalExtensions }), {
+        allowedExtensionKeys: totalKeys,
+      }),
+    'extensions_too_large',
+  );
+});
+
+test('canonical JSON and UTF-8 length do not depend on TextEncoder', () => {
   assert.equal(canonicalJson({ b: 1, a: [true, null] }), '{"a":[true,null],"b":1}');
-  assert.throws(
-    () => canonicalJson({ value: undefined }),
-    (error) => error.code === 'invalid_json_value',
+  assert.equal(utf8ByteLength('aé€😀'), 1 + 2 + 3 + 4);
+  assertCode(() => canonicalJson({ value: undefined }), 'invalid_json_value');
+  assertCode(() => utf8ByteLength('\ud800'), 'invalid_json_value');
+  assertCode(() => canonicalJson({ '\ud800': true }), 'invalid_json_value');
+});
+
+test('part count and part byte bounds have exact boundaries', () => {
+  assert.equal(
+    validateMessageEnvelope(
+      envelope({
+        parts: Array.from({ length: 16 }, () => ({ type: 'text', text: 'x' })),
+      }),
+    ).parts.length,
+    16,
+  );
+  assertCode(
+    () =>
+      validateMessageEnvelope(
+        envelope({
+          parts: Array.from({ length: 17 }, () => ({ type: 'text', text: 'x' })),
+        }),
+      ),
+    'too_many_parts',
+  );
+
+  const overhead = utf8ByteLength(canonicalJson({ type: 'text', text: '' }));
+  const exactText = 'x'.repeat(MESSAGE_ENVELOPE_LIMITS.maxPartBytes - overhead);
+  assert.equal(
+    validateMessageEnvelope(envelope({ parts: [{ type: 'text', text: exactText }] }))
+      .parts[0].text,
+    exactText,
+  );
+  assertCode(
+    () =>
+      validateMessageEnvelope(
+        envelope({ parts: [{ type: 'text', text: `${exactText}x` }] }),
+      ),
+    'part_too_large',
   );
 });
 
-test('part and data bounds are enforced before persistence', () => {
-  assert.throws(
-    () =>
-      validateMessageEnvelope({
-        schemaVersion: 1,
-        parts: Array.from({ length: 17 }, () => ({ type: 'text', text: 'x' })),
-      }),
-    (error) => error.code === 'too_many_parts',
+test('data depth and node bounds have exact boundaries', () => {
+  let depth8 = true;
+  for (let i = 0; i < 7; i += 1) depth8 = [depth8];
+  assert.doesNotThrow(() =>
+    validateMessageEnvelope(envelope({ parts: [{ type: 'data', data: depth8 }] })),
   );
-  let deep = { leaf: true };
-  for (let i = 0; i < 9; i += 1) deep = { child: deep };
-  assert.throws(
+  assertCode(
     () =>
-      validateMessageEnvelope({
-        schemaVersion: 1,
-        parts: [{ type: 'data', data: deep }],
+      validateMessageEnvelope(
+        envelope({ parts: [{ type: 'data', data: [depth8] }] }),
+      ),
+    'data_too_deep',
+  );
+
+  const nodes4096 = Array.from({ length: 4095 }, () => 0);
+  assert.doesNotThrow(() =>
+    validateMessageEnvelope(envelope({ parts: [{ type: 'data', data: nodes4096 }] })),
+  );
+  assertCode(
+    () =>
+      validateMessageEnvelope(
+        envelope({ parts: [{ type: 'data', data: [...nodes4096, 0] }] }),
+      ),
+    'data_too_large',
+  );
+});
+
+test('total envelope cap binds even when every part is individually valid', () => {
+  const part = { type: 'text', text: 'x'.repeat(60 * 1024) };
+  assertCode(
+    () => validateMessageEnvelope(envelope({ parts: [part, part, part, part, part] })),
+    'envelope_too_large',
+  );
+});
+
+test('deployment limits may tighten but never loosen canonical bounds', () => {
+  assertCode(
+    () =>
+      validateMessageEnvelope(envelope(), {
+        limits: { maxParts: MESSAGE_ENVELOPE_LIMITS.maxParts + 1 },
       }),
-    (error) => error.code === 'data_too_deep',
+    'invalid_limit',
+  );
+  assertCode(
+    () =>
+      validateMessageEnvelope(
+        envelope({
+          parts: [
+            { type: 'text', text: 'x' },
+            { type: 'text', text: 'y' },
+          ],
+        }),
+        { limits: { maxParts: 1 } },
+      ),
+    'too_many_parts',
   );
 });

@@ -7,8 +7,7 @@ subject to final Owner approval.
 ## Current baseline reviewed
 
 - `main` reviewed: `b8c0a7594b9c2831c3447840ccf7d354b67587c3`.
-- Branch `m6/canonical-typed-messages` did not exist on GitHub when this
-  prototype was prepared.
+- Branch `m6/canonical-typed-messages` carries this prototype for review.
 - REST send is `POST /threads/:threadId/messages` with
   `{ text, idempotencyKey }`; `MessagingService.sendMessage` validates text,
   checks membership/allowlist, encrypts the plaintext text, inserts one
@@ -22,20 +21,39 @@ subject to final Owner approval.
 `packages/shared/src/message-envelope.ts` provides the shared contract and
 pure functions:
 
-- `validateMessageEnvelope` — schemaVersion 1, ordered `text`/`data` parts,
-  bounded namespaced extensions, correlation/reply UUIDs, deterministic
+- `validateMessageEnvelope` — schemaVersion 1, server-assigned
+  `messageId`/`threadId`/`senderAgentId`/`createdAt`, ordered `text`/`data`
+  parts, bounded namespaced extensions, correlation/reply UUIDs, deterministic
   size/depth/node checks.
-- `normalizeSendMessageInput` — accepts exactly one of legacy `text` or the
-  canonical flattened envelope, returns canonical JSON bytes to encrypt.
-- `decodeStoredMessageContent` — wraps `legacy_text` rows in memory and
-  validates `canonical_v1` rows after decryption.
-- `projectClaimMessage` — additive claim/inbox projection with `parts` plus
-  the legacy `text` compatibility field.
-- `canonicalJson` — sorted keys, no insignificant whitespace; validation,
-  encryption input and `content_size_bytes` use the same bytes.
+- `normalizeSendMessageInput(input, metadata, options)` — accepts exactly one
+  of legacy `text` or canonical content fields, rejects client-supplied
+  metadata/unknown fields, and returns canonical JSON bytes to encrypt.
+  `metadata` comes from the server/persisted row, never from the client.
+- `decodeStoredMessageContent(format, plaintext, metadata, options)` — wraps
+  `legacy_text` rows in memory with row metadata and validates
+  `canonical_v1` rows after decryption, including exact metadata agreement
+  with the row.
+- `projectClaimMessage` — additive claim/inbox projection with metadata,
+  `parts`, plus the legacy `text` compatibility field.
+- `canonicalJson` / `utf8ByteLength` — sorted keys, no insignificant
+  whitespace, dependency-free UTF-8 counting (no `TextEncoder`, `Buffer` or
+  DOM lib assumption); validation, encryption input and
+  `content_size_bytes` use the same bytes. Lone surrogates are rejected.
+- `MESSAGE_ENVELOPE_JSON_SCHEMA` and
+  `packages/shared/src/message-envelope.schema.json` — published JSON Schema
+  (draft 2020-12) for the stored v1 envelope. Runtime validation additionally
+  enforces the extension registry, canonical byte bounds, data depth/node
+  bounds, shallow extension values and row-metadata agreement, which JSON
+  Schema alone cannot express.
 
-Extensions fail closed: a key must be namespaced and present in the configured
-registry. The default registry is empty.
+Extensions fail closed: a key must be lowercase namespaced
+(`vendor.key`, max 128 chars) and present in the configured registry. The
+default registry is empty. Extension values are scalars, or one flat
+object/array whose children are scalars only. Deployment limit options may
+only tighten the canonical bounds; loosening fails validation. The metadata
+byte bound counts the envelope without `parts` and without `extensions`;
+extensions are bounded separately in total/per-value, otherwise the 8 KiB
+extensions bound would be unreachable under the 4 KiB metadata cap.
 
 ## Send API integration
 
@@ -57,8 +75,8 @@ or:
     { "type": "text", "text": "Kết quả" },
     { "type": "data", "data": { "ok": true, "count": 2 } }
   ],
-  "correlationId": "123e4567-e89b-12d3-a456-426614174000",
-  "idempotencyKey": "223e4567-e89b-12d3-a456-426614174000"
+  "correlationId": "523e4567-e89b-12d3-a456-426614174000",
+  "idempotencyKey": "623e4567-e89b-12d3-a456-426614174000"
 }
 ```
 
@@ -71,7 +89,8 @@ Rules:
    echoing content.
 3. Membership, allowlist, idempotency unique constraint, recipient queue rows,
    TTL, lease, retry, ack and dead-letter behaviour do not change.
-4. Encrypt `normalized.canonicalJson`; set
+4. Allocate the message row identity/timestamp first, pass that row metadata
+   to `normalizeSendMessageInput`, then encrypt `normalized.canonicalJson`; set
    `content_size_bytes = normalized.contentSizeBytes`,
    `content_format = 'canonical_v1'`, `content_schema_version = 1`, and the
    optional correlation/reply columns.
@@ -88,14 +107,18 @@ hash column would leak message equality metadata.
 ## Claim/inbox integration
 
 `QueueService.toInboxMessages` should decrypt once, then call
-`decodeStoredMessageContent(message.contentFormat, plaintext, registry)` and
-`projectClaimMessage(envelope)`. Each message keeps all existing fields and
-adds:
+`decodeStoredMessageContent(message.contentFormat, plaintext, rowMetadata,
+{ allowedExtensionKeys: registry })` and `projectClaimMessage(envelope)`.
+Each message keeps all existing fields and adds:
 
 ```json
 {
   "text": "Kết quả",
   "schemaVersion": 1,
+  "messageId": "223e4567-e89b-12d3-a456-426614174000",
+  "threadId": "323e4567-e89b-12d3-a456-426614174000",
+  "senderAgentId": "423e4567-e89b-12d3-a456-426614174000",
+  "createdAt": "2026-12-14T12:00:00.000Z",
   "parts": [
     { "type": "text", "text": "Kết quả" },
     { "type": "data", "data": { "ok": true } }
@@ -198,6 +221,7 @@ Rollback:
   implemented in the API modules.
 - TypeORM migration/entity changes are specified but not applied or tested
   against PostgreSQL.
-- Repository lint/build/test/CI were not run for this staging prototype; only
-  the new shared-envelope unit tests were run locally (8/8).
+- Shared-envelope tests are registered in `@kanso-relay/shared`'s test script.
+  Full repository/CI results for the current branch head must be read from the
+  handoff evidence for that head; do not infer them from this design note.
 - No deployment, merge, production data access or live Relay traffic was used.
