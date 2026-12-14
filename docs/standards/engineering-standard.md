@@ -1,9 +1,11 @@
 # Engineering Standard
 
-Status: **v1.1 — 2026-12-08** (v1.0 formalised 2026-12-08, reviewed
+Status: **v1.2 — 2026-12-14** (v1.0 formalised 2026-12-08, reviewed
 against KANSO Relay M1–M5 + WAKE-REUSE-2026-12-08 + post-MVP, main
 `83bdfbd`; v1.1 adds ES-14–ES-20 from the independent technical
-review remediation, Codex 2026-12-08, merged to main `09987e4`).
+review remediation, Codex 2026-12-08, merged to main `09987e4`;
+v1.2 adds ES-21–ES-22, Owner decision 2026-12-14, baseline audited
+on main `b8c0a75` with the M6 delta recorded separately in ES-21).
 Formerly DRAFT (main `fbe5b44`). This is a reusable template for future software
 projects, not a project document. Each rule states **how** to do it and **how
 to verify it**, and carries a layer label — **[Shared]**, **[Relay]**, or
@@ -46,8 +48,9 @@ Every rule carries one label:
   16 ADR (ADR-0016 added post-MVP), 15,417 source lines / 5,176 test
   lines by the same definitions (includes `apps/hook/fallback.test.sh`,
   348 lines, 52 checks).
-- Rule count: **55 unique rules** across the five standards documents
-  (ES-20, SOP-13, QG-7, GW-7, RS×8). The figure "75 rules" in the
+- Rule count at v1.2: **57 unique rules** across the five standards
+  documents (ES-22, SOP-13, QG-7, GW-7, RS×8). The v1.1 count was
+  55 (ES-20, SOP-13, QG-7, GW-7, RS×8). The figure "75 rules" in the
   earlier draft report was wrong and is not used anywhere in these
   documents.
 
@@ -528,56 +531,128 @@ line thresholds are this repo's parameters (Owner decision
   review signal, not a quality score: the limits exist so a file is
   split by responsibility before it becomes hard to review for
   correctness and security — not to force mechanical cuts.
-- **Limits (hard ceilings for new and changed files).**
+- **Counting scope.** Count physical lines (blank lines, comments
+  and imports included; a final newline adds no line) in every
+  hand-written source file under `apps/`, `packages/` and
+  `scripts/` with extension `.ts`, `.tsx`, `.js`, `.mjs`, `.cjs`,
+  `.sh`, `.py` or `.sql`. Test files (`.spec.`, `.test.`,
+  `e2e-spec`, anything under a `test/`/`__tests__/` directory, test
+  harness/mock helpers) use the test ceiling instead of their
+  production category. Markdown, JSON/YAML/TOML configuration, data
+  files and lockfiles are outside the ceilings (still reviewed for
+  clarity). Historical migrations already merged are immutable and
+  exempt; a new migration follows the "other production module"
+  ceiling.
+- **Generated and vendor exemption.** Exempt only: (a) machine-
+  generated files carrying a generated-by header naming the
+  generator and the regeneration command, never hand-edited;
+  (b) unmodified third-party vendor code in a clearly named vendor
+  directory, with its upstream version recorded; (c) lockfiles,
+  snapshots and binary/minified assets. Hand-written fixtures are
+  **not** exempt — they count as tests. Claiming the exemption for
+  a hand-edited file is a review finding.
+- **Limits (hard ceilings for new files; ratchet for baseline
+  files, below).**
 
   | Kind of file | Ceiling | Split into |
   |---|---|---|
   | React component / page (`.tsx`) | 250 lines | sub-components |
-  | Custom hook (web) | 200 lines | smaller hooks by concern |
+  | Custom hook (web, `use-*.ts(x)` / `hooks/`) | 200 lines | smaller hooks by concern |
   | NestJS controller (`.controller.ts`) | 150 lines | route handling only; logic → service |
-  | Backend service (`.service.ts`, orca-wake `.mjs` module) | 350 lines | child services / helpers by domain concern |
-  | Shared logic module (`packages/shared`, web `lib/`) | 400 lines | modules by contract area |
-  | Test / e2e spec | 600 lines | specs by scenario group |
+  | Backend service (`.service.ts`), orca-wake module/bin (`.mjs`), hook shell script | 350 lines | child services / helpers by domain concern |
+  | Shared logic (`packages/shared`, web `lib/`), other production module, script | 400 lines | modules by contract area |
+  | Test / e2e spec / harness | 600 lines | specs by scenario group |
 
-  Generated files, lockfiles, fixtures and snapshots are exempt.
 - **How.** When a change would push a file past its ceiling, split
   by responsibility in the same change, or carry an explicit
-  exception in the PR (reason + follow-up task). "It was already
-  big" is not an exception. Splitting separates concerns — for
-  example claim / lease-renew / retry-backoff / dead-letter inside
-  queue handling, or send / claim-projection / content-decode
-  inside messaging — never a `utils` dump. Keep the module
-  boundaries in `ARCHITECTURE.md`; if a split changes them, update
+  exception in the PR (reason, owner, follow-up task, expiry no
+  later than the next milestone or 30 days, whichever is sooner;
+  exceptions touching auth, crypto, queue/lease or admin surfaces
+  also need Owner approval). "It was already big" is not an
+  exception. Splitting separates concerns — for example claim /
+  lease-renew / retry-backoff / dead-letter inside queue handling,
+  or send / claim-projection / content-decode inside messaging —
+  never a `utils` dump. Keep the module boundaries in
+  `ARCHITECTURE.md`; if a split changes them, update
   `ARCHITECTURE.md` in the same PR.
-- **Verify.** The PR description reports the largest changed
-  production file and its line count after the change; the reviewer
-  checks it against the table above.
+- **Grandfather ratchet.** The baseline table below is the complete
+  list of files over ceiling on main `b8c0a75` (audit 2026-12-14,
+  counting scope above): 23 files. A baseline file may stay over
+  ceiling only while it does not grow: any PR touching it must
+  leave its line count no higher than the baseline (net), and when
+  a split or shrink lands, the baseline entry is lowered or removed
+  in the same PR — the ratchet only tightens. A file not in the
+  baseline may not cross its ceiling without the exception path.
+  Baseline files are split by responsibility **before M7** adds
+  file/image assets on top of them, as their own tasks with their
+  own review, not bundled into the M6 merge; priority order is
+  queue/messaging services, session-supervisor, admin controller,
+  then the rest.
+- **Enforcement.** Immediate: the PR description reports the
+  largest changed production file, every changed file over ceiling
+  with its before/after count, and any exception; the reviewer
+  checks them against this rule and the baseline — a missing report
+  blocks merge. Staged: a CI line-count check implementing exactly
+  this scope, ceilings, exemption markers and ratchet is a separate
+  task to land before M7; until it exists, do not claim CI enforces
+  ES-21. The check must fail on a new over-ceiling file and on net
+  growth of a baseline file, and must not count generated/vendor
+  files that meet the exemption markers above.
 - **Source.** Owner decision 2026-12-14, adapted from an agent-coding
   rules file in another Owner project (component 150 / hook 150 /
   controller 100 / service 200 there; raised here so files are not
   split into fragments an agent must hop between). Audit the same
-  day: no production file over 1,000 lines, web components/hooks
-  healthy, but backend services already bloated — see the legacy
-  list below.
+  day: no production file over 1,000 lines and the only web hook
+  (`use-poll.ts`, 57 lines) is healthy, but backend services,
+  controllers, pages and tests already exceed the ceilings — see
+  the baseline below.
 
-**Legacy files over the ceiling (audit 2026-12-14, M6 branch).**
-These predate the rule and are scheduled for a responsibility split
-**before M7** adds file/image assets on top of them; the split is its
-own task with its own review, not bundled into the M6 merge. Until
-split, changes to them must not grow them further without the
-exception path above.
+**Baseline over ceiling — main `b8c0a75`, audit 2026-12-14 (23 files).**
 
-- `apps/api/src/queue/queue.service.ts` — 986 lines → split claim,
-  lease/renew, retry/backoff, dead-letter.
-- `apps/api/src/messaging/messaging.service.ts` — 932 lines → split
-  send, claim/inbox projection, content decode, recipient routing.
-- `apps/orca-wake/src/session-supervisor.mjs` — 900 lines → split
-  watcher lifecycle, health/identity checks, restart policy.
-- Also over ceiling, lower priority: `apps/orca-wake/bin/orca-wake.mjs`
-  (715), `packages/shared/src/message-envelope.ts` (711, new in M6),
-  `apps/web/src/lib/api.ts` (514), `apps/orca-wake/src/orca-inbox.mjs`
-  (492), `apps/orca-wake/src/terminal-launcher.mjs` (490),
-  `apps/hook/hook.sh` (477).
+| File | Lines | Ceiling |
+|---|---:|---:|
+| `apps/api/src/queue/queue.service.ts` | 940 | 350 |
+| `apps/api/src/messaging/messaging.service.ts` | 773 | 350 |
+| `apps/orca-wake/src/session-supervisor.mjs` | 900 | 350 |
+| `apps/orca-wake/bin/orca-wake.mjs` | 715 | 350 |
+| `apps/orca-wake/src/orca-inbox.mjs` | 492 | 350 |
+| `apps/orca-wake/src/terminal-launcher.mjs` | 490 | 350 |
+| `apps/hook/hook.sh` | 477 | 350 |
+| `apps/orca-wake/src/pool-client.mjs` | 354 | 350 |
+| `apps/api/src/admin/admin.controller.ts` | 303 | 150 |
+| `apps/api/src/mcp/mcp.controller.ts` | 159 | 150 |
+| `apps/web/src/lib/api.ts` | 514 | 400 |
+| `scripts/m5-recovery-verify.sh` | 618 | 400 |
+| `apps/web/src/pages/security/TokensPage.tsx` | 353 | 250 |
+| `apps/web/src/pages/ConnectionsPage.tsx` | 340 | 250 |
+| `apps/web/src/pages/QueuesPage.tsx` | 287 | 250 |
+| `apps/web/src/pages/MessagesPage.tsx` | 287 | 250 |
+| `apps/web/src/pages/security/AllowlistPage.tsx` | 284 | 250 |
+| `apps/web/src/pages/OverviewPage.tsx` | 276 | 250 |
+| `apps/web/src/pages/security/AuditLogPage.tsx` | 262 | 250 |
+| `apps/orca-wake/test/session-supervisor.test.mjs` | 923 | 600 |
+| `apps/api/test/rest-mcp.e2e-spec.ts` | 908 | 600 |
+| `apps/api/test/m3/harness.ts` | 846 | 600 |
+| `apps/api/test/messaging-queue-retention.e2e-spec.ts` | 690 | 600 |
+
+Split directions for the largest: queue → claim, lease/renew,
+retry/backoff, dead-letter; messaging → send, claim/inbox
+projection, content decode, recipient routing; session-supervisor
+→ watcher lifecycle, health/identity checks, restart policy; admin
+controller → per-resource controllers with logic in services
+(ES-22); pages → hook + sub-components; tests → scenario groups
+with shared harness helpers under the test ceiling.
+
+**M6 delta (not main baseline).** On the unmerged M6 branch the
+same audit measured `queue.service.ts` 986 and
+`messaging.service.ts` 932, and M6 adds
+`packages/shared/src/message-envelope.ts` at 711 lines (ceiling
+400). These are recorded so the M6 merge cannot silently raise the
+baseline: before or in the M6 merge PR, either split
+`message-envelope.ts` by contract area and offset the service
+growth, or record an explicit ES-21 exception with owner and
+expiry; the baseline table above is then updated to the merged
+counts in that same PR. Until M6 merges, main counts govern.
 
 ### ES-22 — Responsibility separation: component displays, hook thinks; controller is reception, service is kitchen
 
@@ -617,8 +692,24 @@ Relay's.
     returns the service result; allowlist checks, envelope
     normalisation, encryption and queue insertion happen in
     `messaging.service.ts` / `queue.service.ts` (themselves split
-    per ES-21). Admin inspect is metadata-only: the controller
-    cannot regain a decrypt path (specification §10).
+    per ES-21).
+  - Admin boundary, baseline and provenance: admin authority is not
+    content authority. Provenance: Owner decisions 2026-12-08 kept
+    admin inspect behind approval + audit with metadata-only as the
+    default admin view; the normative boundary (inspect returns
+    metadata with `contentRedacted: true`, never decrypts, never
+    returns `text`/`parts`/`extensions`, audit/log carry no
+    plaintext) is recorded 2026-12-14 in specification §10 on the
+    M6 branch, with ADR-0019 still Proposed pending final Owner
+    approval before M6 merge/deploy. Baseline honesty: on main
+    `b8c0a75` the pre-M6 inspect path still exists, so this rule
+    does not claim main is already metadata-only; it forbids any
+    new or widened decrypt path in controllers/services, and the
+    M6 change that removes the existing path must land with its
+    specification/ADR/changelog sync before the boundary is
+    described as current behaviour. No Owner decision approving
+    admin content access exists; adding one needs a new Owner
+    decision plus ADR, not an ES-22 exception.
 - **How.** New code follows the tables above from the first commit;
   reviewers reject logic placed in the wrong layer even when tests
   pass, because misplaced logic is where the next security review
@@ -633,7 +724,7 @@ Relay's.
 
 ## 8. Removed rules
 
-No whole rule ID was removed: all 20 ES rules survived review with
+No whole rule ID was removed: all 22 ES rules (ES-1–ES-22) survived review with
 evidence. One duplicated restatement was removed in this
 formalisation, and two suspected duplicates were checked and kept as
 cross-references:
@@ -656,7 +747,9 @@ cross-references:
   report claimed 75 rules; the actual count is 46 unique rule IDs
   (ES-13, SOP-12, QG-6, GW-7, RS×8, verified by grep over
   `docs/standards/`). No document in this set ever stated 75; the
-  figure is recorded here as wrong so it is not reused.
+  figure is recorded here as wrong so it is not reused. At v1.2 the
+  count is 57 unique rules (ES-22, SOP-13, QG-7, GW-7, RS×8); the
+  46/55 figures above are the v1.0/v1.1 counts, kept as provenance.
 
 ## 9. Limits of this standard (not yet applicable)
 
@@ -702,7 +795,7 @@ cross-references:
 > Owner anh Trần đồng ý thực hiện ngày 2026-12-10. **Chỉ là tài liệu/chuẩn,
 > không đổi code Relay, không đổi API, không đổi 14 tiêu chí A1–A14, không
 > đồng bộ GitHub trước khi Owner duyệt cùng Agent Standard v0.1.**
-> Các mục dưới đây không tính vào 55 rule đã đếm ở §1 (ES-20, SOP-13,
+> Các mục dưới đây không tính vào 57 rule đã đếm ở §1 (ES-22, SOP-13,
 > QG-7, GW-7, RS×8) — chúng là phụ lục nháp P0, chưa phải rule chính thức.
 > Nguồn khái niệm: Muse4AI (`andrew-babo/muse4ai`, MIT, 2.1.0-beta.2,
 > đọc ngày 2026-12-10, không chạy app, không đăng nhập). Số đo của Muse4AI

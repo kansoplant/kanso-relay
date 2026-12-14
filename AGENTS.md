@@ -78,11 +78,19 @@ uses a different name, update this file in the same change).
 - No plaintext message-content column; only the `crypto` module
   touches the master key; never log message content or secrets.
 - Anti-bloat and responsibility separation (ES-21/ES-22 in
-  `docs/standards/engineering-standard.md`): component ≤250 lines,
-  hook ≤200, controller ≤150, service ≤350, shared logic ≤400,
-  test ≤600. Component displays, hook thinks; controller is
-  reception, service is kitchen. Legacy files over the ceiling are
-  split before M7 and must not grow without an explicit exception.
+  `docs/standards/engineering-standard.md`, v1.2): component ≤250
+  lines, hook ≤200, controller ≤150, service/orca/hook-script ≤350,
+  shared/other production module/script ≤400, test ≤600, counted
+  over hand-written source in `apps/`/`packages/`/`scripts/` with
+  only marked generated/vendor/lockfile/snapshot exemptions.
+  Component displays, hook thinks; controller is reception, service
+  is kitchen. The 23 baseline files over ceiling on main `b8c0a75`
+  are grandfathered under a no-net-growth ratchet, split before M7;
+  exceptions need reason, owner, follow-up and expiry (Owner
+  approval on auth/crypto/queue/admin surfaces). Admin authority is
+  not content authority: never add or widen an admin decrypt path;
+  the metadata-only inspect boundary is normative in specification
+  §10 on the M6 branch and is not yet main behaviour.
 
 ### Secrets
 
