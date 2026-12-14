@@ -588,16 +588,27 @@ line thresholds are this repo's parameters (Owner decision
   own review, not bundled into the M6 merge; priority order is
   queue/messaging services, session-supervisor, admin controller,
   then the rest.
-- **Enforcement.** Immediate: the PR description reports the
-  largest changed production file, every changed file over ceiling
-  with its before/after count, and any exception; the reviewer
-  checks them against this rule and the baseline — a missing report
-  blocks merge. Staged: a CI line-count check implementing exactly
-  this scope, ceilings, exemption markers and ratchet is a separate
-  task to land before M7; until it exists, do not claim CI enforces
-  ES-21. The check must fail on a new over-ceiling file and on net
-  growth of a baseline file, and must not count generated/vendor
-  files that meet the exemption markers above.
+- **Enforcement.** CI runs `pnpm check:line-counts`
+  (`scripts/check-line-counts.mjs`, no dependencies, deterministic
+  sorted output) plus its fixture tests (`pnpm test:line-counts`).
+  The machine-readable baseline, historical-migration list and
+  exceptions live in `scripts/line-count-baseline.json`; the table
+  below is the human-readable record of the same baseline and the
+  two are updated in the same PR. The checker fails on: a new
+  over-ceiling file; net growth of a baseline file; a baseline
+  entry not lowered/removed after a shrink (the ratchet only
+  tightens); a stale or missing baseline/exception entry; and an
+  expired, incomplete or duplicate exception (reason, owner,
+  follow-up and `expires` are required fields, and
+  auth/crypto/queue/admin exceptions need `ownerApproval: true`).
+  Generated files are exempt only with both a generated-by marker
+  (`@generated` / `generated-by:`) and a regeneration command
+  (`regenerate:` / `regeneration-command:`) in the first 20 lines;
+  vendor directories, snapshots/minified assets and the listed
+  historical migrations are exempt as defined above. The PR
+  description still reports the largest changed production file
+  and any exception, because the checker proves size, not that a
+  split follows responsibility boundaries.
 - **Source.** Owner decision 2026-12-14, adapted from an agent-coding
   rules file in another Owner project (component 150 / hook 150 /
   controller 100 / service 200 there; raised here so files are not

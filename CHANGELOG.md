@@ -13,8 +13,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   2026-12-14): line ceilings by file kind with a defined counting
   scope, generated/vendor exemptions, a complete 23-file baseline
   over ceiling on main `b8c0a75` under a no-net-growth grandfather
-  ratchet (split before M7), exception path with expiry, and staged
-  CI enforcement. Rule count is now 57 (ES-22, SOP-13, QG-7, GW-7,
+  ratchet (split before M7), exception path with expiry, and CI
+  enforcement via `pnpm check:line-counts`
+  (`scripts/check-line-counts.mjs` + `scripts/line-count-baseline.json`,
+  fixture tests in `scripts/check-line-counts.test.mjs`). Rule count
+  is now 57 (ES-22, SOP-13, QG-7, GW-7,
   RS×8). ES-22 records the admin/content boundary provenance:
   metadata-only inspect is normative in specification §10 on the
   unmerged M6 branch and is not yet main behaviour; no new admin
