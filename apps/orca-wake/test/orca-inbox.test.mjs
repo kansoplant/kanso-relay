@@ -165,6 +165,32 @@ test('resolveTarget parses the scoped real Orca terminal list envelope', async (
   assert.deepEqual(await inbox.resolveTarget(), { handle: 'term-target' });
 });
 
+test('resolveTarget ignores the plain-shell controller terminal', async () => {
+  const payload = {
+    ok: true,
+    result: {
+      terminals: [
+        {
+          handle: 'term-controller',
+          worktreePath: WORKSPACE,
+          agentIdentity: null,
+        },
+        {
+          handle: 'term-agent',
+          worktreePath: WORKSPACE,
+          agentIdentity: 'codex',
+        },
+      ],
+    },
+  };
+  const stub = stubExec({
+    onList: () => ({ code: 0, stdout: JSON.stringify(payload), stderr: '' }),
+    onSend: sendOk,
+  });
+  const inbox = createOrcaInbox({ workspacePath: WORKSPACE, execImpl: stub.execImpl });
+  assert.deepEqual(await inbox.resolveTarget(), { handle: 'term-agent' });
+});
+
 test('resolveTarget throws when no agent matches the workspace (never picks another)', async () => {
   const stub = stubExec({
     onList: listOk([{ handle: 'other-1', workspace: 'C:\\work\\other-project' }]),
@@ -245,6 +271,33 @@ test('sendWake success returns trimmed receipt; failure classifies stale handles
     assert.ok(result.error.length <= 240);
     assert.ok(!result.error.includes(TEXT));
   }
+});
+
+test('sendWake exposes only a bounded structured Orca error code', async () => {
+  const stub = stubExec({
+    onList: listOk([]),
+    onSend: () => ({
+      code: 1,
+      stdout: JSON.stringify({
+        ok: false,
+        error: { code: 'no_active_sender_terminal', message: 'local detail' },
+      }),
+      stderr: 'error: no_active_sender_terminal: local detail',
+    }),
+  });
+  const inbox = createOrcaInbox({ workspacePath: WORKSPACE, execImpl: stub.execImpl });
+  const result = await inbox.sendWake({ handle: 'h-1', text: TEXT });
+  assert.equal(result.code, 'no_active_sender_terminal');
+
+  const unknown = stubExec({
+    onList: listOk([]),
+    onSend: () => ({ code: 1, stdout: '', stderr: 'provider-account-secret-value' }),
+  });
+  const unknownResult = await createOrcaInbox({
+    workspacePath: WORKSPACE,
+    execImpl: unknown.execImpl,
+  }).sendWake({ handle: 'h-1', text: TEXT });
+  assert.equal(unknownResult.code, 'orca_send_failed');
 });
 
 test('wakeOnce resolves then sends exactly once on success', async () => {

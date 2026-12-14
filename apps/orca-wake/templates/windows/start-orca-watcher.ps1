@@ -12,12 +12,16 @@ if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) {
 }
 
 $config = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
-if ($config.version -ne 1) {
+if ($config.version -notin @(1, 2)) {
     throw "Unsupported watcher config version: $($config.version)"
 }
 
 $workspace = [IO.Path]::GetFullPath([string]$config.orca.workspace)
-$entryPoint = Join-Path $workspace 'apps\orca-wake\bin\orca-wake.mjs'
+$adapterWorkspace = $(
+    if ($config.version -ge 2) { [IO.Path]::GetFullPath([string]$config.adapter.workspace) }
+    else { $workspace }
+)
+$entryPoint = Join-Path $adapterWorkspace 'apps\orca-wake\bin\orca-wake.mjs'
 if (-not (Test-Path -LiteralPath $entryPoint -PathType Leaf)) {
     throw "Orca watcher entry point not found: $entryPoint"
 }
@@ -42,6 +46,7 @@ $env:KANSO_RELAY_URL = [string]$config.relay.url
 $env:ORCA_RECIPIENT_HANDLE = [string]$config.relay.recipientHandle
 $env:ORCA_BIN = [string]$config.orca.bin
 $env:ORCA_WORKSPACE = $workspace
+Set-OptionalEnvironmentValue 'WAKE_INSTANCE_NAME' ([string]$config.instance)
 $env:AUTO_LAUNCH_ENABLED = ([bool]$config.pool.autoLaunchEnabled).ToString().ToLowerInvariant()
 $env:KANSO_POOL_URL = [string]$config.pool.url
 $env:CODEX_TK_BIN = [string]$config.pool.codexTkBin
@@ -61,6 +66,9 @@ Set-OptionalEnvironmentValue 'AUTO_LAUNCH_EXCLUDE_PROFILES' ([string]$config.poo
 
 $command = $Mode.ToLowerInvariant()
 if ($Mode -eq 'Watch') {
+    if ([string]::IsNullOrWhiteSpace($env:ORCA_TERMINAL_HANDLE)) {
+        throw 'ORCA_TERMINAL_HANDLE is required: run Watch inside the Orca controller terminal, not directly from a headless Scheduled Task'
+    }
     $logPath = Join-Path $localRoot ([string]$watcher.logFile)
     $errorLogPath = Join-Path $localRoot ([string]$watcher.errorLogFile)
     & node $entryPoint watch 1>> $logPath 2>> $errorLogPath

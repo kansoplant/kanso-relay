@@ -387,12 +387,18 @@ test('E: terminal create failure fails lease, no wake success', async () => {
 
 test('E: wake delivery failure fails lease and clears session', async () => {
   const pool = fakePool();
-  const inbox = noTerminalInbox({ sendWake: async () => ({ ok: false }) });
-  const { supervisor, sessionState } = makeSupervisor({ inbox, pool });
+  const inbox = noTerminalInbox({
+    sendWake: async () => ({ ok: false, code: 'no_active_sender_terminal' }),
+  });
+  const { supervisor, sessionState, logs } = makeSupervisor({ inbox, pool });
   const result = await supervisor.ensureWakeTarget({ text: TEXT });
   assert.equal(result.ok, false);
   assert.equal(pool.calls.at(-1)[0], 'fail');
   assert.equal(sessionState.getSession(), null);
+  assert.ok(logs.some(
+    (entry) => entry.code === 'wake_delivery_failed' &&
+      entry.orcaCode === 'no_active_sender_terminal',
+  ));
 });
 
 test('E: renew generic failure is diagnostic, lease kept for retry', async () => {

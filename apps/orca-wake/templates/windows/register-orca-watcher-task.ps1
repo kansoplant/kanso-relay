@@ -1,7 +1,7 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$ConfigPath = (Join-Path $PSScriptRoot 'orca-watcher.local.json'),
-    [string]$TaskName = 'KANSO Relay Orca Watcher',
+    [string]$TaskName = '',
     [switch]$Force
 )
 
@@ -11,9 +11,21 @@ if (-not (Test-Path -LiteralPath $ConfigPath -PathType Leaf)) {
     throw "Watcher config not found: $ConfigPath"
 }
 
-$runner = Join-Path (Split-Path -Parent $ConfigPath) 'start-orca-watcher.ps1'
-if (-not (Test-Path -LiteralPath $runner -PathType Leaf)) {
-    throw "Watcher runner not found: $runner"
+$config = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
+$instanceName = [string]$config.instance
+if ($config.version -ge 2 -and $instanceName -notmatch '^[a-z0-9][a-z0-9-]{0,62}$') {
+    throw 'Watcher config has an invalid instance name'
+}
+if ([string]::IsNullOrWhiteSpace($TaskName)) {
+    $TaskName = $(
+        if ($instanceName) { "KANSO Relay Orca Watcher - $instanceName" }
+        else { 'KANSO Relay Orca Watcher' }
+    )
+}
+
+$supervisor = Join-Path (Split-Path -Parent $ConfigPath) 'supervise-orca-watcher.ps1'
+if (-not (Test-Path -LiteralPath $supervisor -PathType Leaf)) {
+    throw "Watcher supervisor not found: $supervisor"
 }
 
 $existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -22,7 +34,7 @@ if ($existing -and -not $Force) {
 }
 
 $powerShell = (Get-Process -Id $PID).Path
-$arguments = "-NoProfile -NonInteractive -File `"$runner`" -Mode Watch -ConfigPath `"$ConfigPath`""
+$arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$supervisor`" -ConfigPath `"$ConfigPath`""
 $action = New-ScheduledTaskAction -Execute $powerShell -Argument $arguments
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User ([Security.Principal.WindowsIdentity]::GetCurrent().Name)
 $settings = New-ScheduledTaskSettingsSet `

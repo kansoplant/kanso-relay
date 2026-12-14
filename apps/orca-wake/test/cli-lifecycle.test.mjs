@@ -76,3 +76,22 @@ test('precheck and diagnose observe watcher health without consuming restart led
   const persisted = JSON.parse(readFileSync(sessionStatePath, 'utf8'));
   assert.deepEqual(persisted.restarts, []);
 });
+
+test('watch without an Orca sender context fails before creating runtime state', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'orca-wake-cli-sender-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const pidPath = join(dir, 'watcher.json');
+  const env = {
+    ...process.env,
+    ORCA_TERMINAL_HANDLE: '',
+    KANSO_RELAY_TOKEN: 'simulated-test-token',
+    ORCA_RECIPIENT_HANDLE: 'codex-coordinator-ks-relay',
+    ORCA_WORKSPACE: dir,
+    WAKE_PID_PATH: pidPath,
+  };
+
+  const result = await runCli('watch', env);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /Missing or invalid ORCA_TERMINAL_HANDLE/);
+  assert.throws(() => readFileSync(pidPath, 'utf8'));
+});

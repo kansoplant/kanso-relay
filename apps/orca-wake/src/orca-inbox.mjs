@@ -56,6 +56,35 @@ const MAX_ERROR_CHARS = 200;
 const HELD_RECEIPT_PATTERN =
   /recipient_delivery_held|delivery[_\s-]?held|action[_\s-]?required/i;
 
+const BOUNDED_ORCA_ERROR_CODES = new Set([
+  'no_active_sender_terminal',
+  'recipient_delivery_held',
+  'runtime_access_denied',
+  'runtime_unavailable',
+  'terminal_handle_stale',
+  'terminal_not_found',
+]);
+
+function boundedOrcaErrorCode(stdout, stderr) {
+  for (const raw of [stdout, stderr]) {
+    const text = String(raw ?? '').trim();
+    if (text === '') continue;
+    try {
+      const parsed = JSON.parse(text);
+      const candidate = parsed?.error?.code ?? parsed?.code;
+      if (BOUNDED_ORCA_ERROR_CODES.has(candidate)) return candidate;
+    } catch {
+      // Orca also prints a human-readable error line on stderr. Match only
+      // the fixed allowlist so provider text or secrets can never become a
+      // diagnostic code.
+    }
+    for (const candidate of BOUNDED_ORCA_ERROR_CODES) {
+      if (text.includes(candidate)) return candidate;
+    }
+  }
+  return 'orca_send_failed';
+}
+
 /**
  * True when an orchestration send receipt says delivery is held
  * (mail stored, recipient not deliverable / no turn started).
@@ -220,6 +249,17 @@ function matchesSelector(agent, selector) {
   );
 }
 
+function isWakeTarget(agent) {
+  // Scoped terminal-list output includes plain shell/controller terminals.
+  // They are valid Orca terminals and sender contexts, but are not agents
+  // that may receive a Relay wake. Legacy/custom list shapes without an
+  // explicit identity field remain supported.
+  if (agent?.__orcaTerminalList === true) {
+    return typeof agent.agentIdentity === 'string' && agent.agentIdentity !== '';
+  }
+  return true;
+}
+
 function parseAgentList(stdout) {
   const text = String(stdout ?? '').trim();
   let parsed;
@@ -244,7 +284,12 @@ function parseAgentList(stdout) {
     }
   }
   // Orca 1.4.267 terminal-list envelope.
-  if (Array.isArray(parsed?.result?.terminals)) return parsed.result.terminals;
+  if (Array.isArray(parsed?.result?.terminals)) {
+    return parsed.result.terminals.map((terminal) => ({
+      ...terminal,
+      __orcaTerminalList: true,
+    }));
+  }
 
   // Also accept worktree-ps output for custom/legacy listArgs.
   // Copy the parent path onto each agent so exact-workspace matching stays
@@ -316,6 +361,7 @@ export function createOrcaInbox({
     const agents = parseAgentList(stdout);
     const wantedWorkspace = normalizeWorkspacePath(workspacePath);
     const matches = agents.filter((agent) => {
+      if (!isWakeTarget(agent)) return false;
       if (normalizeWorkspacePath(agentWorkspace(agent)) !== wantedWorkspace) return false;
       if (agentSelector != null && agentSelector !== '' && !matchesSelector(agent, agentSelector)) {
         return false;
@@ -382,6 +428,7 @@ export function createOrcaInbox({
     const detail = shortError(stderr || stdout, text);
     return {
       ok: false,
+      code: boundedOrcaErrorCode(stdout, stderr),
       staleHandle: STALE_HANDLE_PATTERN.test(`${stderr}\n${stdout}`),
       error: detail ? `Orca send failed (exit ${code}): ${detail}` : `Orca send failed (exit ${code})`,
     };

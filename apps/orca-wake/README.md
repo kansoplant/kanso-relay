@@ -27,6 +27,11 @@ wakes the agent so it can claim, process, and ACK the work itself.
 - **Fast path sends via `orca orchestration send`**, never by typing
   into a terminal. Exactly one notification per entry within the
   cooldown.
+- **The continuous watcher runs inside an Orca-owned controller terminal.**
+  Orca supplies its ephemeral `ORCA_TERMINAL_HANDLE`; `watch` fails before
+  probing Relay, acquiring Pool or opening an account terminal when that
+  sender context is absent. Never persist or copy a terminal handle into
+  configuration.
 - **Fallback automation is initially disabled.** Its precheck wakes a
   session only when an entry stays pending beyond the grace period
   (default 60 s). Running the automation manually bypasses the
@@ -130,6 +135,7 @@ stored in state.
 | `ORCA_BIN` | `orca.exe` on Windows; `orca` elsewhere | Orca CLI executable. Use the native `.exe` on Windows because the `.cmd` shim refuses message bodies. |
 | `ORCA_WORKSPACE` | — (required for `watch`/`diagnose`) | Exact workspace path the Orca agent must match |
 | `ORCA_AGENT_SELECTOR` | — | Optional agent selector within the workspace |
+| `ORCA_TERMINAL_HANDLE` | supplied by Orca | Required for `watch`; the Windows supervisor obtains it by running the watcher inside an Orca-owned controller terminal. Never configure it manually. |
 | `WAKE_COOLDOWN_MS` | `300000` | Minimum interval between wakes for the same entry |
 | `WAKE_GRACE_MS` | `60000` | Fallback precheck grace period |
 | `WAKE_POLL_MS` | `10000` | Watcher poll interval |
@@ -178,7 +184,7 @@ Exit codes are shared across `probe`/`precheck`: `0` = pending work,
 
 ## Install — Windows + Orca
 
-For the reusable per-repository installer, ignored `.local` layout,
+For the reusable named-instance installer, ignored `.local` layout,
 Scheduled Task supervision, health checks, two-message live acceptance and
 troubleshooting, see
 [`docs/deployment/orca-watcher.md`](../../docs/deployment/orca-watcher.md).

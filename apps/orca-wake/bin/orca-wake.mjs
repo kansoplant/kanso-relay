@@ -48,6 +48,8 @@ Configuration (environment):
   ORCA_BIN                 default "orca.exe" on Windows, "orca" elsewhere
   ORCA_WORKSPACE           workspace path the Orca agent must match exactly
   ORCA_AGENT_SELECTOR      optional agent selector within the workspace
+  ORCA_TERMINAL_HANDLE     required for watch; supplied by the Orca-owned
+                           controller terminal (never persist or hard-code it)
   WAKE_COOLDOWN_MS         default 300000
   WAKE_GRACE_MS            default 60000
   WAKE_POLL_MS             default 10000
@@ -195,8 +197,10 @@ function loadConfig(env = process.env) {
     // Orca's Windows .cmd shim refuses orchestration send because cmd.exe
     // cannot pass a message body safely. Prefer the native executable.
     orcaBin: env.ORCA_BIN || (process.platform === 'win32' ? 'orca.exe' : 'orca'),
+    instanceName: env.WAKE_INSTANCE_NAME?.trim() || null,
     workspacePath: env.ORCA_WORKSPACE || null,
     agentSelector: env.ORCA_AGENT_SELECTOR || null,
+    senderTerminalHandle: env.ORCA_TERMINAL_HANDLE?.trim() || null,
     recipientHandle: env.ORCA_RECIPIENT_HANDLE || null,
     knownTerminals:
       env.ORCA_KNOWN_TERMINAL_HANDLE && env.ORCA_KNOWN_TERMINAL_PROFILE
@@ -240,6 +244,16 @@ function requireWorkspace(config) {
     throw new ConfigError(
       'Missing ORCA_WORKSPACE. Set it to the exact workspace path of ' +
         'the Orca-managed agent; the adapter never guesses a workspace.',
+    );
+  }
+}
+
+function requireSenderContext(config) {
+  if (!/^term_[A-Za-z0-9_-]+$/.test(config.senderTerminalHandle ?? '')) {
+    throw new ConfigError(
+      'Missing or invalid ORCA_TERMINAL_HANDLE. Run watch inside an Orca-owned ' +
+        'controller terminal; a headless service or Scheduled Task cannot ' +
+        'send Orca orchestration mail.',
     );
   }
 }
@@ -353,6 +367,7 @@ function watcherHealth(config, {
     heartbeatStaleMs: config.heartbeatStaleMs,
     expectedWorkspacePath: config.workspacePath,
     expectedRecipientHandle: config.recipientHandle,
+    expectedInstanceName: config.instanceName,
     observedProcessIdentity: independentProcessIdentity,
   };
   const liveness = createWatcherHealthSnapshot(input);
@@ -369,6 +384,7 @@ function watcherHealth(config, {
       record,
       expectedWorkspacePath: config.workspacePath,
       expectedRecipientHandle: config.recipientHandle,
+      expectedInstanceName: config.instanceName,
       observedProcessIdentity: independentProcessIdentity,
     }),
   };
@@ -384,6 +400,7 @@ function writeWatcherRecord(config, startedAt, processIdentity) {
       heartbeatAt: Date.now(),
       workspacePath: config.workspacePath,
       recipientHandle: config.recipientHandle,
+      instanceName: config.instanceName,
       processIdentity,
     }),
   );
@@ -411,6 +428,10 @@ async function cmdPrecheck(config) {
 }
 
 async function cmdWatch(config, { once }) {
+  // Check sender identity before reading Relay/Pool secrets, acquiring a
+  // Pool lease, or opening a terminal. Orca intentionally rejects mail from
+  // a headless process with no terminal-owned mailbox.
+  requireSenderContext(config);
   requireToken(config);
   requireWorkspace(config);
   requireRecipientHandle(config);
@@ -536,10 +557,12 @@ async function cmdDiagnose(config) {
   const report = {
     config: {
       relayUrl: config.relayUrl,
+      instanceName: config.instanceName,
       tokenPresent: Boolean(config.token),
       orcaBin: config.orcaBin,
       workspaceConfigured: Boolean(config.workspacePath),
       agentSelectorConfigured: Boolean(config.agentSelector),
+      senderContextPresent: Boolean(config.senderTerminalHandle),
       cooldownMs: config.cooldownMs,
       graceMs: config.graceMs,
       pollMs: config.pollMs,

@@ -1,5 +1,9 @@
 {
-  "version": 1,
+  "version": 2,
+  "instance": "__INSTANCE_NAME__",
+  "adapter": {
+    "workspace": "__ADAPTER_WORKSPACE__"
+  },
   "relay": {
     "url": "__RELAY_URL__",
     "recipientHandle": "__RECIPIENT_HANDLE__",
@@ -28,5 +32,13 @@
     "sessionFile": "relay-watcher-session.json",
     "logFile": "relay-watcher.log",
     "errorLogFile": "relay-watcher.error.log"
+  },
+  "supervisor": {
+    "pollMs": 10000,
+    "startupTimeoutMs": 30000,
+    "restartMax": 5,
+    "restartWindowMs": 900000,
+    "stateFile": "relay-watcher-controller.json",
+    "logFile": "relay-watcher-supervisor.log"
   }
 }

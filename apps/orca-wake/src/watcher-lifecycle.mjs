@@ -36,6 +36,8 @@ export function parseWatcherRecord(raw) {
       typeof parsed.recipientHandle === 'string'
         ? parsed.recipientHandle
         : null,
+    instanceName:
+      typeof parsed.instanceName === 'string' ? parsed.instanceName : null,
     processIdentity:
       typeof parsed.processIdentity === 'string'
         ? parsed.processIdentity
@@ -54,6 +56,7 @@ export function evaluateWatcherLiveness({
   heartbeatStaleMs = DEFAULT_HEARTBEAT_STALE_MS,
   expectedWorkspacePath = null,
   expectedRecipientHandle = null,
+  expectedInstanceName = null,
   observedProcessIdentity = null,
   requireExactIdentity = false,
 } = {}) {
@@ -61,19 +64,25 @@ export function evaluateWatcherLiveness({
   if (!parsed) {
     return { alive: false, code: 'watcher_missing', cleanupStalePid: false };
   }
-  // Identity validation: a record for another workspace/recipient,
+  // Identity validation: a record for another instance/workspace/recipient,
   // or a PID reused by a different process, is not this watcher.
   const workspaceExact = expectedWorkspacePath != null &&
     parsed.workspacePath === expectedWorkspacePath;
   const recipientExact = expectedRecipientHandle != null &&
     parsed.recipientHandle === expectedRecipientHandle;
+  const instanceExact = expectedInstanceName != null &&
+    parsed.instanceName === expectedInstanceName;
   const processIdentityExact = observedProcessIdentity != null &&
     parsed.processIdentity === observedProcessIdentity;
   if (
-    (requireExactIdentity && (!workspaceExact || !recipientExact || !processIdentityExact)) ||
+    (requireExactIdentity && (
+      !workspaceExact || !recipientExact || !processIdentityExact ||
+      (expectedInstanceName != null && !instanceExact)
+    )) ||
     (!requireExactIdentity && (
       (expectedWorkspacePath != null && !workspaceExact) ||
       (expectedRecipientHandle != null && !recipientExact) ||
+      (expectedInstanceName != null && !instanceExact) ||
       (observedProcessIdentity != null && !processIdentityExact)
     ))
   ) {
@@ -110,6 +119,7 @@ export function createWatcherHealthSnapshot({
   observedProcessIdentity = null,
   expectedWorkspacePath,
   expectedRecipientHandle,
+  expectedInstanceName = null,
   now = Date.now(),
   heartbeatStaleMs = DEFAULT_HEARTBEAT_STALE_MS,
 } = {}) {
@@ -120,6 +130,7 @@ export function createWatcherHealthSnapshot({
     observedProcessIdentity,
     expectedWorkspacePath,
     expectedRecipientHandle,
+    expectedInstanceName,
     now,
     heartbeatStaleMs,
     requireExactIdentity: true,
@@ -135,6 +146,9 @@ export function createWatcherHealthSnapshot({
     ),
     recipientExact: Boolean(
       expectedRecipientHandle != null && parsed?.recipientHandle === expectedRecipientHandle,
+    ),
+    instanceExact: Boolean(
+      expectedInstanceName != null && parsed?.instanceName === expectedInstanceName,
     ),
     processIdentityExact: Boolean(
       observedProcessIdentity != null &&
@@ -191,15 +205,17 @@ export function evaluateRestartPolicy({
  * the supervisor, never supplied by the watcher being evaluated, so
  * the bound cannot be bypassed by passing an empty list. Identity is
  * validated independently here:
- * workspace, recipient and process identity must all match exactly;
+ * instance (when configured), workspace, recipient and process identity must
+ * all match exactly;
  * any missing/mismatched field fails closed.
  */
 export function createRestartLedger({ recordRestart, restartsInWindow, maxRestarts = DEFAULT_RESTART_MAX, windowMs = DEFAULT_RESTART_WINDOW_MS, now = () => Date.now() } = {}) {
   return {
-    decide({ liveness, record, expectedWorkspacePath, expectedRecipientHandle, observedProcessIdentity }) {
+    decide({ liveness, record, expectedWorkspacePath, expectedRecipientHandle, expectedInstanceName = null, observedProcessIdentity }) {
       const parsed = parseWatcherRecord(record);
       const identityOk = parsed && expectedWorkspacePath != null && parsed.workspacePath === expectedWorkspacePath
         && expectedRecipientHandle != null && parsed.recipientHandle === expectedRecipientHandle
+        && (expectedInstanceName == null || parsed.instanceName === expectedInstanceName)
         && observedProcessIdentity != null && parsed.processIdentity === observedProcessIdentity;
       if (parsed && !identityOk) {
         return { restart: false, code: 'watcher_identity_mismatch', action: 'operator_reconciliation', cleanupStalePid: true };
