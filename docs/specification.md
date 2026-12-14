@@ -396,6 +396,13 @@ test evidence (see `docs/testing/strategy.md`).
 
 ## 10. Normative decision record — admin/content boundary
 
+**Decision provenance:** Owner decisions on 2026-12-08 kept the
+`inspect` endpoint subject to per-instance approval and audit (§9.4)
+and granted admin metadata visibility without a default right to read
+message content (§9.7). During M6 review on 2026-12-14, those
+decisions were recorded normatively as the boundary below; no Owner
+decision has approved admin content access.
+
 **Decision (recorded 2026-12-14, M6 documentation hold):** admin authority
 is not content authority. Admin tokens, dashboard access, queue/thread
 metadata visibility, purge authority, and per-instance Owner approval for

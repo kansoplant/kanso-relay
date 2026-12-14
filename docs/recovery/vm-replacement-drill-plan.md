@@ -126,10 +126,9 @@ log; the evidence list is §6.
    version matches the running host (`migration:show`).
 4. **Restore the master key.** Set it as an environment variable on
    the drill host only. Verify decryption works on one seeded
-   message via break-glass inspect (per-instance Owner approval +
-   audit, as usual) — or, if no inspect approval is given for the
-   drill, verify by the API returning a decrypted message to a
-   drill-only agent token through the normal inbox path.
+   message by having the API return it decrypted to a drill-only
+   agent token through the normal inbox path. Break-glass inspect is
+   metadata-only and cannot verify decryption.
 5. **Start the API on the drill host** (port localhost-only).
    Verify `/health` returns 200 and the extended health shows the
    restored queue depth.

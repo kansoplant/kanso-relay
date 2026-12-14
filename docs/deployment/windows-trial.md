@@ -1179,10 +1179,11 @@ curl -s -H "Authorization: Bearer $ADMIN_TOKEN" "$RELAY/admin/threads?limit=10"
 
 Đây là quyền admin đã phê duyệt (Owner 2026-12-08 09:55, ADR-0013):
 admin giám sát **metadata** toàn bộ thread, không có quyền mặc định
-đọc nội dung tin. Đọc nội dung chỉ qua break-glass
+đọc nội dung tin. Break-glass
 (`POST /admin/messages/:id/inspect`, cần phê duyệt từng lần của
-Owner + ghi audit — operations.md §4.1; **không dùng trong đợt
-thử nghiệm này**).
+Owner + ghi audit — operations.md §4.1) cũng chỉ trả metadata với
+`contentRedacted: true`, không trả nội dung; **không dùng trong đợt
+thử nghiệm này**.
 
 ### Bước 10.5 — Queue về 0
 
