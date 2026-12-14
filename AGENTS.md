@@ -87,9 +87,10 @@ uses a different name, update this file in the same change).
   is kitchen. The 23 baseline files over ceiling on main `b8c0a75`
   are grandfathered under a no-net-growth ratchet, split before M7;
   exceptions need reason, owner, follow-up and expiry (Owner
-  approval on auth/crypto/queue/admin surfaces). Enforced by
-  `pnpm check:line-counts` in CI against
-  `scripts/line-count-baseline.json` (baseline ratchet + exceptions). Admin authority is
+  approval on auth/crypto/queue/admin surfaces). Checked by
+  `pnpm check:line-counts` against
+  `scripts/line-count-baseline.json` (baseline ratchet + exceptions);
+  CI workflow step pending Workflows permission. Admin authority is
   not content authority: never add or widen an admin decrypt path;
   the metadata-only inspect boundary is normative in specification
   §10 on the M6 branch and is not yet main behaviour.

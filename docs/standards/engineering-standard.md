@@ -588,9 +588,14 @@ line thresholds are this repo's parameters (Owner decision
   own review, not bundled into the M6 merge; priority order is
   queue/messaging services, session-supervisor, admin controller,
   then the rest.
-- **Enforcement.** CI runs `pnpm check:line-counts`
+- **Enforcement.** `pnpm check:line-counts`
   (`scripts/check-line-counts.mjs`, no dependencies, deterministic
-  sorted output) plus its fixture tests (`pnpm test:line-counts`).
+  sorted output) plus its fixture tests (`pnpm test:line-counts`)
+  are the gate; the CI workflow steps running both are prepared
+  but could not be pushed by the agent GitHub Apps, which lack
+  Workflows permission (403 on 2026-12-14) — until that step lands
+  via an Owner-approved workflow change, reviewers run the two
+  commands and do not claim CI enforces ES-21.
   The machine-readable baseline, historical-migration list and
   exceptions live in `scripts/line-count-baseline.json`; the table
   below is the human-readable record of the same baseline and the
