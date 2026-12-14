@@ -167,15 +167,22 @@ validation, argv-only spawn), `src/session-supervisor.mjs`
 `watcher.runTick` accepts an optional `ensureTarget`; without it the
 legacy fast path is unchanged.
 
-Behaviour: exactly one valid terminal -> fast-path wake, Pool never
-called. No terminal + `AUTO_LAUNCH_ENABLED=false` -> wake-unavailable,
-unchanged. No terminal + enabled -> Pool health -> acquire
+Behaviour: exactly one adapter-owned, health-validated terminal ->
+fast-path wake, Pool never called. A uniquely resolved pre-existing
+(unmanaged) terminal is never woken, trusted, closed, or used as
+health evidence: with `AUTO_LAUNCH_ENABLED=true` it is bypassed and
+the normal Pool-owned launch path is used; with auto-launch off it
+fails closed for operator reconciliation. An ambiguous target fails
+closed and never launches. No terminal + `AUTO_LAUNCH_ENABLED=false`
+-> wake-unavailable, unchanged. No terminal + enabled -> Pool health -> acquire
 (consumerId stable, UUID requestId, purpose `relay-wake`,
-excludeProfiles, TTL bounded 30..600, default 120) -> validate profile
-`^tk[1-9][0-9]*$` and matching positive-integer launcherProfile ->
+excludeProfiles, TTL bounded 30..600, default 120) -> validate a
+`tkN` profile and matching positive-safe-integer launcher `N` (Pool is
+authoritative for runtime eligibility) ->
 `orca.exe terminal create --worktree path:<exact> --title <bounded>
---command "codex-tk N -c check_for_update_on_startup=false" --json`
--> activate with bounded terminalRef -> readiness gate ->
+--json` (a normal shell) -> `orca.exe terminal
+send` the fixed `codex-tk N -c check_for_update_on_startup=false` ->
+activate with bounded terminalRef -> require Codex TUI readiness ->
 orchestration wake to the new handle -> renew per renewAfterSeconds.
 The update-check override is a fixed trusted suffix: automated
 terminals disable the startup update prompt because updates are
@@ -205,10 +212,11 @@ grace, scoped `terminal list` must also confirm the handle is gone
 before the supervisor classifies exit. A live handle remains pending
 without rotation. Inside grace the gate keeps polling / later
 ticks re-check the same terminal: no lease fail, no rotation, no
-replacement acquire. If Orca omits the workspace/handle from
-`worktree ps`, `terminal wait --for tui-idle` is the bounded fallback:
-satisfied is ready; a running but unsatisfied TUI is blocked. An
-action-required terminal is waited on, never typed into. A held
+replacement acquire. A plain shell never satisfies Orca's TUI-idle
+condition, so the fixed Codex command is sent after the validated
+terminal-create receipt; an adapter-created handle still requires its
+exact `worktree ps` Codex agent row before a wake. An action-required terminal is waited on,
+never typed into. A held
 orchestration receipt (`recipient_delivery_held`: mail stored, no
 turn started) is not delivery and records no wake cooldown; the
 lease keeps renewing and later ticks re-check terminal status
@@ -233,6 +241,13 @@ no wake success, entry stays pending. Pool unreachable / no eligible
 profile: no claim/ACK, no guessed profile, no terminal, bounded log
 code, backoff retry. `quota_exhausted`/`auth_required` excludes the
 profile; replacement only after the old terminal exited/quiesced.
+Pool reports a reserved or active profile as `in_use`; that status is
+healthy only when the bounded UUID lease ID and `reserved`/`active`
+phase returned by `profile()` exactly match this supervisor's live
+lease. Missing, malformed, or mismatched lease identity remains
+unknown/fail-closed. A pre-delivery health failure retains the
+non-secret session record until its expiry/grace so the next tick
+reconciles rather than launching beside the unverified terminal.
 Rotation default max 3 per 15 minutes per workspace, then stop with
 diagnostic. Graceful shutdown releases with `adapter_shutdown`.
 Lease token is memory-only; restart with an orphan session record
@@ -259,9 +274,11 @@ command lines. No auth.json/CODEX_HOME/email/account ID exposure; no
   terminal or opening a new one (watcher alive, identity/profile
   known, not quota-exhausted/action-required, progress healthy).
 - Bounded rotation (default 3/15 min) for adapter-managed leased
-  terminals only; never kill the old terminal; unknown legacy
-  terminals fail closed for operator reconciliation; redelivery
-  carries the same message ID / idempotency key, IDs only.
+  terminals only; never kill the old terminal. An unmanaged uniquely
+  resolved terminal is bypassed for a new owned launch only when
+  auto-launch is enabled; otherwise it fails closed for operator
+  reconciliation. Ambiguity never launches. Redelivery carries the
+  same message ID / idempotency key, IDs only.
 - Watcher PID/heartbeat lifecycle with stale-PID cleanup; fallback
   detects stale watcher, not only stale pending entries; pure bounded
   restart recommendation for the supervising service/Scheduled Task.

@@ -25,22 +25,25 @@ function jsonResponse(status, body) {
   return { ok: status >= 200 && status < 300, status, json: async () => body };
 }
 
-test('validateProfilePair accepts tk3/3 and rejects mismatch/non-integer/malicious', () => {
-  assert.equal(validateProfilePair('tk3', 3), 3);
-  assert.equal(validateProfilePair('tk14', 14), 14);
+test('validateProfilePair accepts matching tkN profile/launcher pairs', () => {
+  for (const n of [1, 3, 5, 8, 9, 10, 11, 14]) {
+    assert.equal(validateProfilePair(`tk${n}`, n), n);
+  }
   for (const [profile, launcher] of [
-    ['tk3', 4],
-    ['tk3', 3.5],
-    ['tk3', '3'],
-    ['tk3', 0],
-    ['tk3', -1],
+    ['tk5', 4],
+    ['tk5', 5.5],
+    ['tk5', '5'],
+    ['tk5', 0],
+    ['tk5', -1],
+    ['tk9007199254740992', 9007199254740992],
+    ['tk9007199254740993', 9007199254740992],
     ['tk0', 0],
     ['tk03', 3],
-    ['tk3; rm -rf /', 3],
-    ['TK3', 3],
+    ['tk5; rm -rf /', 5],
+    ['TK5', 5],
     ['tk', 1],
     [null, 3],
-    ['tk3', null],
+    ['tk5', null],
   ]) {
     assert.throws(
       () => validateProfilePair(profile, launcher),
@@ -81,8 +84,8 @@ test('acquire sends bounded request and validates the lease', async () => {
     jsonResponse(200, {
       leaseId: 'lease-1',
       leaseToken: 'lease-secret',
-      profile: 'tk3',
-      launcherProfile: 3,
+      profile: 'tk5',
+      launcherProfile: 5,
       renewAfterSeconds: 60,
       expiresAt: '2026-12-12T15:00:00.000Z',
     }),
@@ -99,8 +102,8 @@ test('acquire sends bounded request and validates the lease', async () => {
     excludeProfiles: ['tk1'],
     ttlSeconds: 120,
   });
-  assert.equal(lease.profile, 'tk3');
-  assert.equal(lease.launcherProfile, 3);
+  assert.equal(lease.profile, 'tk5');
+  assert.equal(lease.launcherProfile, 5);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'http://127.0.0.1:4273/api/v1/leases/acquire');
   assert.equal(calls[0].options.headers.authorization, `Bearer ${TOKEN}`);
@@ -253,7 +256,9 @@ test('health uses /api/v1/health; refresh and profile hit contract paths', async
   assert.deepEqual(await pool.health(), { ok: true, schemaVersion: 2 });
   await pool.refresh();
   const inspected = await pool.profile('tk3');
-  assert.deepEqual(inspected, { profile: 'tk3', status: 'quota_exhausted' });
+  assert.deepEqual(inspected, {
+    profile: 'tk3', status: 'quota_exhausted', leaseId: null, leasePhase: null,
+  });
   assert.deepEqual(
     calls.map((c) => `${c.options.method} ${c.url}`),
     [
@@ -263,6 +268,31 @@ test('health uses /api/v1/health; refresh and profile hit contract paths', async
     ],
   );
   await assert.rejects(pool.profile('tk3;evil'), (err) => err.code === 'invalid_profile');
+});
+
+test('profile exposes only bounded UUID lease identity and live phase', async () => {
+  const leaseId = '11111111-1111-4111-8111-111111111111';
+  const { fetchImpl } = fakeFetch(async () => jsonResponse(200, {
+    profile: {
+      status: 'in_use',
+      lease: { id: leaseId, phase: 'active' },
+      email: 'never surfaced@example.test',
+    },
+  }));
+  const pool = createPoolClient({ baseUrl: 'http://127.0.0.1:4273', token: TOKEN, fetchImpl });
+  assert.deepEqual(await pool.profile('tk3'), {
+    profile: 'tk3', status: 'in_use', leaseId, leasePhase: 'active',
+  });
+
+  const { fetchImpl: malformedFetch } = fakeFetch(async () => jsonResponse(200, {
+    status: 'in_use', leaseId: 'not-a-uuid', phase: 'unbounded-phase',
+  }));
+  const malformedPool = createPoolClient({
+    baseUrl: 'http://127.0.0.1:4273', token: TOKEN, fetchImpl: malformedFetch,
+  });
+  assert.deepEqual(await malformedPool.profile('tk3'), {
+    profile: 'tk3', status: 'in_use', leaseId: null, leasePhase: null,
+  });
 });
 
 test('409 without allowlisted error.code stays bounded pool_conflict, no body leak', async () => {

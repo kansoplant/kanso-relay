@@ -79,7 +79,9 @@ export function isUuid(value) {
 /**
  * Validate a Pool profile/launcher pair fail-closed.
  * profile must match ^tk[1-9][0-9]*$, launcherProfile must be a
- * positive integer equal to the numeric part of profile.
+ * positive safe integer whose canonical decimal form exactly matches
+ * the numeric part of profile. Pool remains authoritative for runtime
+ * profile eligibility.
  * Returns the validated integer N. Throws PoolError otherwise.
  */
 export function validateProfilePair(profile, launcherProfile) {
@@ -88,16 +90,15 @@ export function validateProfilePair(profile, launcherProfile) {
   }
   if (
     typeof launcherProfile !== 'number' ||
-    !Number.isInteger(launcherProfile) ||
+    !Number.isSafeInteger(launcherProfile) ||
     launcherProfile <= 0
   ) {
     throw new PoolError(
       'invalid_launcher_profile',
-      'Pool launcherProfile is not a positive integer',
+      'Pool launcherProfile is not a positive safe integer',
     );
   }
-  const numeric = Number(profile.slice(2));
-  if (numeric !== launcherProfile) {
+  if (profile.slice(2) !== String(launcherProfile)) {
     throw new PoolError(
       'profile_launcher_mismatch',
       'Pool profile and launcherProfile do not match',
@@ -118,6 +119,12 @@ function boundedString(value, max = 200) {
   const trimmed = value.trim();
   if (trimmed === '' || trimmed.length > max) return null;
   return trimmed;
+}
+
+function boundedLeasePhase(value) {
+  return typeof value === 'string' && (value === 'reserved' || value === 'active')
+    ? value
+    : null;
 }
 
 /**
@@ -310,9 +317,11 @@ export function createPoolClient({
     },
 
     /**
-     * GET /api/v1/profiles/:profile -> { profile, status } with only
-     * a bounded status string surfaced (e.g. quota_exhausted,
-     * auth_required). No provider body, email or account ID.
+     * GET /api/v1/profiles/:profile -> { profile, status, leaseId,
+     * leasePhase }. A profile leased by this adapter is publicly
+     * `in_use`, so only a bounded UUID lease identity and its bounded
+     * reserved/active phase are surfaced alongside the status. No
+     * provider body, email or account ID is returned.
      */
     async profile(profile) {
       if (typeof profile !== 'string' || !PROFILE_PATTERN.test(profile)) {
@@ -324,12 +333,21 @@ export function createPoolClient({
       );
       const record = body.profile && typeof body.profile === 'object' ? body.profile : body;
       const status = pick(record, 'status', 'state');
+      const lease = record.lease && typeof record.lease === 'object'
+        ? record.lease
+        : null;
+      const leaseId = pick(lease, 'leaseId', 'lease_id', 'id') ??
+        pick(record, 'leaseId', 'lease_id');
+      const leasePhase = pick(lease, 'phase', 'leasePhase', 'lease_phase') ??
+        pick(record, 'leasePhase', 'lease_phase', 'phase');
       return {
         profile,
         status:
           typeof status === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(status)
             ? status
             : null,
+        leaseId: isUuid(leaseId) ? leaseId : null,
+        leasePhase: boundedLeasePhase(leasePhase),
       };
     },
   };

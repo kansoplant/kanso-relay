@@ -1,8 +1,10 @@
 // Session supervisor (ADR-0021): account-aware wake targeting.
 //
 // ensureWakeTarget(text):
-//   1. Exactly one valid terminal -> existing fast path wake. Pool is
-//      never called; Pool/Cockpit being down cannot break this path.
+//   1. Exactly one adapter-owned healthy terminal -> existing fast path
+//      wake. An unowned terminal is never trusted or woken. With
+//      auto-launch enabled it is bypassed in favour of a freshly leased,
+//      adapter-owned terminal; with auto-launch off it fails closed.
 //   2. No terminal + AUTO_LAUNCH off -> wake-unavailable, unchanged
 //      legacy behaviour (no cooldown recorded by the watcher).
 //   3. No terminal + AUTO_LAUNCH on -> Pool health -> acquire lease ->
@@ -128,9 +130,12 @@ export function createSessionSupervisor({
       const st = await readTerminalStatus(handle);
       return st === 'unavailable' || st === 'error' ? 'unknown' : st;
     },
-    inspectQuota: async (handle, { adapterManaged, profile }) => {
+    inspectQuota: async (handle, { adapterManaged, profile, leaseId }) => {
       if (adapterManaged === true && profile) {
-        return { status: await inspectPoolProfile(profile), source: 'pool' };
+        return {
+          status: await inspectPoolProfile(profile, leaseId),
+          source: 'pool',
+        };
       }
       // Operator registration supplies routing/profile identity only.
       // Never synthesize availability for a legacy terminal.
@@ -240,14 +245,32 @@ export function createSessionSupervisor({
   // Returns a bounded unusable code (quota_exhausted/auth_required)
   // or null. Inspection failure is diagnostic only: the lease renew
   // still proceeds so a Pool hiccup cannot strand a live terminal.
-  async function inspectPoolProfile(profile = active?.profile) {
+  async function inspectPoolProfile(
+    profile = active?.profile,
+    expectedLeaseId = active?.leaseId,
+  ) {
     if (!profile || typeof pool?.refresh !== 'function' || typeof pool?.profile !== 'function') {
       return 'unknown';
     }
     try {
       await pool.refresh();
       const inspected = await pool.profile(profile);
-      return typeof inspected?.status === 'string' ? inspected.status : 'unknown';
+      const status = typeof inspected?.status === 'string'
+        ? inspected.status
+        : 'unknown';
+      if (status !== 'in_use') return status;
+      // Pool exposes a leased profile as `in_use`. That can be healthy
+      // only for this exact live lease; another consumer's lease (or a
+      // missing/malformed identity) must never authorize delivery.
+      if (
+        expectedLeaseId &&
+        inspected?.leaseId === expectedLeaseId &&
+        (inspected?.leasePhase === 'reserved' || inspected?.leasePhase === 'active')
+      ) {
+        return 'available';
+      }
+      diagnostic('pool_profile_lease_unverified', { profile });
+      return 'unknown';
     } catch (error) {
       diagnostic('pool_profile_inspect_failed', {
         poolCode: error?.code ?? 'pool_inspect_failed',
@@ -395,6 +418,7 @@ export function createSessionSupervisor({
     handle,
     profile,
     adapterManaged,
+    leaseId = null,
     deliveryKey = null,
   }) {
     const prior = deliveryKey ? deliveries.get(deliveryKey) : null;
@@ -404,6 +428,7 @@ export function createSessionSupervisor({
       profileKnown: Boolean(profile),
       adapterManaged,
       profile,
+      leaseId,
       lastWakeAt: prior && prior.handle === handle ? prior.at : null,
       lastProgressAt: null,
     });
@@ -416,6 +441,7 @@ export function createSessionSupervisor({
       handle,
       profile: lease.profile,
       adapterManaged: true,
+      leaseId: lease.leaseId,
       deliveryKey: meta.entryId ?? meta.messageId ?? null,
     });
     if (!gate.healthy) {
@@ -426,10 +452,12 @@ export function createSessionSupervisor({
         sessionState.clearSession();
         return launchAndWake(text, meta);
       }
-      // The gate failed before delivery. Preserve the terminal, but
-      // relinquish this lease so no unverified target absorbs a wake.
+      // The gate failed before delivery. Preserve the terminal and
+      // relinquish this lease so no unverified target absorbs a wake,
+      // but retain its non-secret session record through its bounded
+      // expiry/grace. A later tick must reconcile rather than launch a
+      // second terminal beside this unverified one.
       await failLeaseQuietly(lease, 'terminal_launch_failed');
-      sessionState.clearSession();
       return { ok: false, code: gate.code, action: gate.action };
     }
     const wake = await inbox.sendWake({ handle, text });
@@ -718,6 +746,20 @@ export function createSessionSupervisor({
       }
     }
     if (target) {
+      // A terminal discovered before this adapter acquired a lease is
+      // unowned, even if an operator registered a profile mapping for it.
+      // Do not inspect it into health, wake it, close it, or otherwise
+      // treat it as a delivery target. When launching is enabled, its
+      // presence must not permanently block the pending Relay entry:
+      // acquire and bind a fresh Pool-owned terminal instead. Ambiguity
+      // never reaches this branch (resolveTarget fails closed above).
+      const adapterManaged = Boolean(active && active.handle === target.handle);
+      if (!adapterManaged && autoLaunchEnabled) {
+        diagnostic('unmanaged_terminal_bypassed', {
+          action: 'launch_owned_target',
+        });
+        return launchAndWake(text, lastWakeMeta);
+      }
       // Mandatory pre-delivery health gate: watcher alive, exact
       // workspace terminal identity/profile known, not
       // quota-exhausted/action-required, recent progress healthy.
@@ -725,7 +767,6 @@ export function createSessionSupervisor({
       // legacy/pre-existing ones with auto-launch off. Unknown
       // profile/status fails closed for operator reconciliation;
       // there is no legacy bypass.
-      const adapterManaged = Boolean(active && active.handle === target.handle);
       const knownProfile = adapterManaged
         ? active.profile
         : knownTerminals[target.handle] ?? null;
@@ -734,6 +775,7 @@ export function createSessionSupervisor({
           handle: target.handle,
           profile: knownProfile,
           adapterManaged,
+          leaseId: adapterManaged ? active.leaseId : null,
           deliveryKey,
         });
         if (!gate.healthy) {

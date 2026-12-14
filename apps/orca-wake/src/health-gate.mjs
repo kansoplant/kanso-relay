@@ -121,7 +121,7 @@ export function evaluatePreDeliveryHealth({
  */
 export function createHealthSnapshotProvider({ getWatcherHealthSnapshot, readStatus, inspectQuota, now = () => Date.now(), noProgressMs = 300_000 } = {}) {
   return {
-    async snapshot({ handle, workspaceExact, profileKnown, adapterManaged, profile = null, lastWakeAt = null, lastProgressAt = null }) {
+    async snapshot({ handle, workspaceExact, profileKnown, adapterManaged, profile = null, leaseId = null, lastWakeAt = null, lastProgressAt = null }) {
       let watcherHealth = null;
       try { watcherHealth = await getWatcherHealthSnapshot?.(); } catch { watcherHealth = null; }
       let status = 'unknown';
@@ -129,7 +129,7 @@ export function createHealthSnapshotProvider({ getWatcherHealthSnapshot, readSta
       let quotaStatus = 'unknown';
       let profileStatusSource = 'unknown';
       try {
-        const inspected = await inspectQuota?.(handle, { adapterManaged, profile });
+        const inspected = await inspectQuota?.(handle, { adapterManaged, profile, leaseId });
         if (typeof inspected === 'string') quotaStatus = inspected;
         else if (inspected && typeof inspected === 'object') {
           quotaStatus = inspected.status ?? 'unknown';

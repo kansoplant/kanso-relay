@@ -8,6 +8,24 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Fixed (Watcher health gate and lifecycle — 2026-12-13)
 
+- Accepted Pool's public `in_use` profile status only for the exact
+  adapter-held lease (bounded UUID and live phase match); missing or
+  mismatched identity remains fail-closed and retains reconciliation
+  state to prevent a second launch beside an unverified terminal.
+  Auto-launch now opens a normal exact-worktree shell, starts Codex
+  through the shell without applying a TUI-idle wait to the plain
+  shell, then requires exact-handle Codex TUI readiness before
+  delivery; profile/launcher validation stays generic (`tkN` with the
+  matching positive safe integer), while Pool remains authoritative for
+  eligible runtime profiles.
+
+- Prevented an unmanaged existing Orca terminal from blocking pending
+  Relay delivery when Pool auto-launch is enabled: it is never woken,
+  trusted, closed, or treated as healthy; the adapter instead acquires
+  and binds a fresh Pool-owned terminal. Auto-launch off and ambiguous
+  target resolution remain fail-closed, and launch/reconcile bounds
+  continue to prevent duplicate delivery.
+
 - PR #5 final P1 hardening: auto-delivery/rotation now requires an
   adapter-owned lease and authoritative Pool profile status; known
   legacy terminals always fail closed for operator reconciliation.

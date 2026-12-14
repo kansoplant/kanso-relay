@@ -33,8 +33,23 @@ const MAX_TITLE_CHARS = 80;
 // no caller/API/config input may add, remove, or alter config text.
 export const UPDATE_CHECK_OVERRIDE = '-c check_for_update_on_startup=false';
 
+export function validateLauncherProfile(launcherProfile) {
+  if (
+    typeof launcherProfile !== 'number' ||
+    !Number.isSafeInteger(launcherProfile) ||
+    launcherProfile <= 0
+  ) {
+    throw new LaunchError(
+      'invalid_launcher_profile',
+      'launcherProfile is not a positive safe integer',
+    );
+  }
+  return launcherProfile;
+}
+
 export function buildLaunchCommand(bin, launcherProfile) {
-  return `${validateLauncherBin(bin)} ${launcherProfile} ${UPDATE_CHECK_OVERRIDE}`;
+  const profile = validateLauncherProfile(launcherProfile);
+  return `${validateLauncherBin(bin)} ${profile} ${UPDATE_CHECK_OVERRIDE}`;
 }
 
 // Bounded readiness vocabulary for the `worktree ps --agent-wait`
@@ -276,6 +291,10 @@ export function createTerminalLauncher({
   }
   const bin = validateLauncherBin(codexTkBin);
   const worktreeSelector = `path:${workspacePath}`;
+  // A shell's tui-idle surface cannot prove that the command sent to
+  // it has become a Codex TUI. Adapter-created handles therefore need
+  // an exact worktree-ps agent observation before delivery.
+  const launchedHandles = new Set();
 
   async function runOrca(args) {
     let result;
@@ -320,9 +339,12 @@ export function createTerminalLauncher({
 
   return {
     /**
-     * Create one terminal in the exact worktree running
-     * `codex-tk N -c check_for_update_on_startup=false`.
-     * N must already be a validated positive integer. Extra caller
+     * Create one normal shell terminal in the exact worktree, then send
+     * the trusted `codex-tk N` command into that PTY. A plain shell never
+     * satisfies Orca's TUI-idle condition, so launch must not wait on it.
+     * The supervisor subsequently requires an exact-handle Codex TUI
+     * readiness observation before it can deliver a Relay wake.
+     * N must be a positive safe integer. Extra caller
      * fields (command/config/args) are ignored by construction: the
      * command is built only from the trusted bin, N, and the fixed
      * override. Returns { handle } from the validated receipt.
@@ -330,21 +352,11 @@ export function createTerminalLauncher({
      * wake success.
      */
     async launch({ launcherProfile, title } = {}) {
-      if (
-        typeof launcherProfile !== 'number' ||
-        !Number.isInteger(launcherProfile) ||
-        launcherProfile <= 0
-      ) {
-        throw new LaunchError(
-          'invalid_launcher_profile',
-          'launcherProfile is not a positive integer',
-        );
-      }
+      validateLauncherProfile(launcherProfile);
       const boundedTitle = String(title ?? 'KANSO Relay agent').slice(
         0,
         MAX_TITLE_CHARS,
       );
-      const command = buildLaunchCommand(bin, launcherProfile);
       const args = [
         'terminal',
         'create',
@@ -352,8 +364,6 @@ export function createTerminalLauncher({
         worktreeSelector,
         '--title',
         boundedTitle,
-        '--command',
-        command,
         '--json',
       ];
       const { code, stdout } = await runOrca(args);
@@ -364,6 +374,15 @@ export function createTerminalLauncher({
         );
       }
       const handle = validateTerminalHandle(receiptHandle(parseJsonLoose(stdout)));
+      const command = buildLaunchCommand(bin, launcherProfile);
+      const sent = await runOrca([
+        'terminal', 'send', '--terminal', handle, '--text', command,
+        '--enter', '--json',
+      ]);
+      if (sent.code !== 0) {
+        throw new LaunchError('terminal_launch_failed', 'Orca terminal send failed');
+      }
+      launchedHandles.add(handle);
       return { handle };
     },
 
@@ -453,13 +472,17 @@ export function createTerminalLauncher({
       const exact = worktrees.filter(
         (worktree) => normalizeWorkspacePath(worktree?.path) === wanted,
       );
-      if (exact.length === 0) return terminalWaitStatus(handle);
+      if (exact.length === 0) {
+        return launchedHandles.has(handle) ? 'unknown' : terminalWaitStatus(handle);
+      }
       const matches = exact.flatMap((worktree) =>
         Array.isArray(worktree?.agents)
           ? worktree.agents.filter((agent) => agent?.address === handle)
           : [],
       );
-      if (matches.length === 0) return terminalWaitStatus(handle);
+      if (matches.length === 0) {
+        return launchedHandles.has(handle) ? 'unknown' : terminalWaitStatus(handle);
+      }
       if (exact.length > 1 || matches.length > 1) return 'blocked';
       return classifyAgentReadiness(matches[0]);
     },
