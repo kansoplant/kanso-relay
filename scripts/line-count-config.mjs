@@ -16,6 +16,14 @@ export function vendorExemptionFor(relPath, config) {
   );
 }
 
+// Generated output is deliberately exact-path only. A comment in a source
+// file is descriptive; this registration plus a content digest is the
+// checker-verifiable part of the exemption.
+export function generatedExemptionFor(relPath, config) {
+  const entries = Array.isArray(config.generatedExemptions) ? config.generatedExemptions : [];
+  return entries.find((entry) => entry?.path === relPath);
+}
+
 export function isIsoDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
@@ -32,7 +40,9 @@ export function validateConfig(config, today) {
   const errors = [];
   if (!config || typeof config !== 'object') return ['config must be an object'];
   if (config.version !== 1) errors.push('config.version must be 1');
-  for (const field of ['baseline', 'exceptions', 'vendorExemptions', 'historicalMigrations']) {
+  for (const field of [
+    'baseline', 'exceptions', 'vendorExemptions', 'generatedExemptions', 'historicalMigrations',
+  ]) {
     if (config[field] != null && !Array.isArray(config[field])) {
       errors.push(`config.${field} must be an array`);
       config = { ...config, [field]: [] };
@@ -148,6 +158,30 @@ export function validateConfig(config, today) {
       errors.push(`${label}: duplicate vendor exemption`);
     }
     vendorPaths.push(entry.path);
+  }
+  const generatedPaths = new Set();
+  for (const entry of config.generatedExemptions ?? []) {
+    const label = `generated exemption ${entry?.path ?? '(missing path)'}`;
+    if (!entry || typeof entry.path !== 'string' || !entry.path) {
+      errors.push('generated exemption entry is missing a path');
+      continue;
+    }
+    if (
+      entry.path.startsWith('/') || entry.path.endsWith('/') || entry.path.includes('..') ||
+      entry.path.includes('\\')
+    ) {
+      errors.push(`${label}: path must be an exact repo-relative file path`);
+    }
+    if (generatedPaths.has(entry.path)) errors.push(`${label}: duplicate generated exemption`);
+    generatedPaths.add(entry.path);
+    for (const field of ['generator', 'regenerationCommand', 'sha256']) {
+      if (typeof entry[field] !== 'string' || !entry[field].trim()) {
+        errors.push(`${label}: ${field} is required`);
+      }
+    }
+    if (typeof entry.sha256 === 'string' && !/^[a-f0-9]{64}$/.test(entry.sha256)) {
+      errors.push(`${label}: sha256 must be a lowercase 64-character SHA-256 digest`);
+    }
   }
   const historical = config.historicalMigrations ?? [];
   if (new Set(historical).size !== historical.length) {

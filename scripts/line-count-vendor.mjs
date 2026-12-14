@@ -9,10 +9,16 @@ function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex');
 }
 
+// JavaScript relational comparison is code-unit ordering and therefore does
+// not depend on the host locale (unlike localeCompare()).
+export function compareCodeUnits(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
 async function filesIn(root, relDir = '') {
   const entries = await readdir(path.join(root, relDir), { withFileTypes: true });
   const files = [];
-  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const entry of entries.sort((a, b) => compareCodeUnits(a.name, b.name))) {
     const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
     if (entry.isDirectory()) files.push(...await filesIn(root, rel));
     else if (entry.isFile()) files.push(rel);
@@ -32,4 +38,8 @@ export async function vendorTreeDigest(root, relPath) {
   const manifest = [];
   for (const rel of files) manifest.push(`${rel}\0${sha256(await readFile(path.join(absolute, rel)))}`);
   return sha256(`${manifest.join('\n')}\n`);
+}
+
+export async function generatedFileDigest(root, relPath) {
+  return sha256(await readFile(path.join(root, relPath)));
 }

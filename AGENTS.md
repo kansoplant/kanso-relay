@@ -82,9 +82,11 @@ uses a different name, update this file in the same change).
   lines, hook ≤200, controller ≤150, service/orca/hook-script ≤350,
   shared/other production module/script ≤400, test ≤600, counted
   over hand-written source in `apps/`/`packages/`/`scripts/` with
-  only marked generated, provenance-registered vendor with a pinned,
-  locally verified SHA-256 tree digest
-  (`vendorExemptions` in `scripts/line-count-baseline.json`),
+  only generated output registered at an exact path with generator,
+  regeneration command and locally verified SHA-256 content digest,
+  provenance-registered vendor with a pinned, locally verified SHA-256 tree digest
+  (`generatedExemptions` / `vendorExemptions` in
+  `scripts/line-count-baseline.json`),
   lockfile/snapshot exemptions — an unregistered `vendor/` path
   counts as hand-written.
   Component displays, hook thinks; controller is reception, service
@@ -95,8 +97,11 @@ uses a different name, update this file in the same change).
   30 days after creation or that milestone, whichever is sooner
   (Owner approval on auth/crypto/queue/admin surfaces). Checked by
   `pnpm check:line-counts` against
-  `scripts/line-count-baseline.json` (baseline ratchet + exceptions);
-  CI workflow step pending Workflows permission. Admin authority is
+  `scripts/line-count-baseline.json` (baseline ratchet + exemptions).
+  `.github/workflows/ci.yml` configures `test:line-counts` and
+  `check:line-counts` for pull requests targeting `main` and pushes to
+  `main`; this repository does not assert that a remote run has occurred.
+  Admin authority is
   not content authority: never add or widen an admin decrypt path;
   the metadata-only inspect boundary is normative in specification
   §10 on the M6 branch and is not yet main behaviour.

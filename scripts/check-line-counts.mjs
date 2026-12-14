@@ -9,11 +9,13 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { isIsoDate, validateConfig, vendorExemptionFor } from './line-count-config.mjs';
-import { vendorTreeDigest } from './line-count-vendor.mjs';
+import {
+  generatedExemptionFor, isIsoDate, validateConfig, vendorExemptionFor,
+} from './line-count-config.mjs';
+import { generatedFileDigest, vendorTreeDigest } from './line-count-vendor.mjs';
 
 export { validateConfig, vendorExemptionFor };
-export { vendorTreeDigest };
+export { generatedFileDigest, vendorTreeDigest };
 
 export const ROOTS = ['apps', 'packages', 'scripts'];
 export const EXTENSIONS = new Set([
@@ -71,7 +73,14 @@ export function classifyPath(relPath) {
   return 'shared';
 }
 
-export function exemptionFor(relPath, text, config) {
+function generatedHeaderMatches(text, entry) {
+  const head = text.split('\n').slice(0, 20).join('\n');
+  const generator = /(?:@generated\s+by\s*:?\s*|generated-by\s*:\s*)([^\r\n]+)/i.exec(head)?.[1]?.trim();
+  const command = /(?:regenerate|regeneration-command)\s*:\s*([^\r\n]+)/i.exec(head)?.[1]?.trim();
+  return generator === entry.generator && command === entry.regenerationCommand;
+}
+
+export function exemptionFor(relPath, text, config, invalidGenerated = new Set()) {
   const parts = segments(relPath);
   const base = parts[parts.length - 1];
   if ((config.historicalMigrations ?? []).includes(relPath)) {
@@ -81,10 +90,10 @@ export function exemptionFor(relPath, text, config) {
   if (parts.includes('__snapshots__') || /\.min\.(js|cjs|mjs)$/.test(base)) {
     return 'snapshot-or-minified';
   }
-  const head = text.split('\n').slice(0, 20).join('\n');
-  const generatedBy = /(?:@generated|generated-by)\s*:?\s*\S+/i.test(head);
-  const regenerate = /(?:regenerate|regeneration-command)\s*:\s*\S+/i.test(head);
-  if (generatedBy && regenerate) return 'generated';
+  const generated = generatedExemptionFor(relPath, config);
+  if (generated && !invalidGenerated.has(generated.path) && generatedHeaderMatches(text, generated)) {
+    return 'generated';
+  }
   return null;
 }
 
@@ -143,8 +152,11 @@ export async function checkLineCounts({ root, config, today }) {
   }));
   const baseline = new Map((config.baseline ?? []).map((e) => [e.path, e]));
   const exceptions = new Map((config.exceptions ?? []).map((e) => [e.path, e]));
+  const generatedExemptions = Array.isArray(config.generatedExemptions)
+    ? config.generatedExemptions : [];
   const files = await collectFiles(root);
   const invalidVendors = new Set();
+  const invalidGenerated = new Set();
   for (const entry of config.vendorExemptions ?? []) {
     if (
       typeof entry?.path !== 'string' ||
@@ -170,8 +182,35 @@ export async function checkLineCounts({ root, config, today }) {
       });
     }
   }
+  for (const entry of generatedExemptions) {
+    if (
+      typeof entry?.path !== 'string' || entry.path.includes('..') || entry.path.includes('\\') ||
+      path.isAbsolute(entry.path) || typeof entry.sha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(entry.sha256)
+    ) {
+      if (typeof entry?.path === 'string') invalidGenerated.add(entry.path);
+      continue;
+    }
+    try {
+      const actual = await generatedFileDigest(root, entry.path);
+      if (actual !== entry.sha256) {
+        invalidGenerated.add(entry.path);
+        violations.push({
+          kind: 'generated-integrity', path: entry.path,
+          message: `${entry.path}: SHA-256 digest does not match registered generated output`,
+        });
+      }
+    } catch (error) {
+      invalidGenerated.add(entry.path);
+      violations.push({
+        kind: 'generated-integrity', path: entry.path,
+        message: `${entry.path}: cannot verify generated output (${error.message})`,
+      });
+    }
+  }
   const seen = new Set();
   const vendorSeen = new Set();
+  const generatedSeen = new Set();
   let checked = 0;
   let exempt = 0;
   let largest = null;
@@ -194,7 +233,9 @@ export async function checkLineCounts({ root, config, today }) {
     }
     const vendor = vendorExemptionFor(relPath, config);
     if (vendor) vendorSeen.add(vendor.path);
-    const exemption = exemptionFor(relPath, text, config);
+    const generated = generatedExemptionFor(relPath, config);
+    if (generated) generatedSeen.add(generated.path);
+    const exemption = exemptionFor(relPath, text, config, invalidGenerated);
     if (exemption && !(vendor && invalidVendors.has(vendor.path))) {
       exempt += 1;
       continue;
@@ -283,6 +324,14 @@ export async function checkLineCounts({ root, config, today }) {
         message:
           `${entry.path}: registered vendor exemption matches no source file; ` +
           'remove it or correct the provenance entry',
+      });
+    }
+  }
+  for (const entry of generatedExemptions) {
+    if (entry?.path && !generatedSeen.has(entry.path)) {
+      violations.push({
+        kind: 'generated-stale', path: entry.path,
+        message: `${entry.path}: registered generated exemption matches no counted source file; remove it or correct the registration`,
       });
     }
   }

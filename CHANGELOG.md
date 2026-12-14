@@ -29,11 +29,15 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   metadata-only inspect is normative in specification §10 on the
   unmerged M6 branch and is not yet main behaviour; no new admin
   decrypt path may be added.
-- Hardened ES-21 vendor exemptions: each registration now requires a
-  locally verifiable SHA-256 digest of the complete vendor tree, and the
-  checker refuses an exemption if content changes or the tree cannot be
-  verified. Generated files retain their intentionally narrower written
-  contract of a generator header plus regeneration command.
+- Hardened ES-21 generated and vendor exemptions: generated output now needs
+  an exact-path registration with generator, regeneration command and
+  lowercase SHA-256 content digest in addition to matching header metadata;
+  changed, missing, duplicate, traversal or malformed registrations fail
+  closed, and reviewers separately verify true generator provenance. Vendor
+  tree manifests now sort paths in locale-invariant code-unit order. CI is
+  configured to run the fixture and repository line-count gates on pull
+  requests targeting `main` and pushes to `main`; this records configuration,
+  not a claim that a remote workflow run has completed.
 
 ### Added (Reusable Orca watcher installation — 2026-12-14)
 
