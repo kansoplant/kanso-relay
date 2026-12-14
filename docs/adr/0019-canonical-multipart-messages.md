@@ -31,6 +31,11 @@ Task/Artifact lifecycle that is outside Relay's communication-only boundary.
   to one text part during migration.
 - Schema validation, size/depth limits and version checks happen before
   encryption and persistence. Content remains encrypted at rest.
+- The 4 KiB envelope-metadata bound counts core metadata only: it excludes
+  both `parts` and `extensions` (Owner decision 2026-12-14). Extensions
+  carry their own total/per-key/per-value bounds and still count toward
+  the 256 KiB total envelope cap, so separating the bounds does not make
+  extensions an unbounded second payload.
 - Queue, claim, lease, ack, retry, deduplication and at-least-once semantics do
   not change with content type.
 

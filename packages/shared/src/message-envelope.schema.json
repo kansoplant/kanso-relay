@@ -45,7 +45,7 @@
   "$id": "urn:kanso-relay:message-envelope:1",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "Stored canonical envelope. Runtime validation additionally enforces the extension registry, canonical UTF-8 byte bounds, data depth/node bounds, shallow extension values, and exact metadata agreement with the message row.",
+  "description": "Stored canonical envelope (lowercase UUIDs, canonical JSON bytes). Runtime validation additionally enforces the extension registry, canonical UTF-8 byte bounds (the 4 KiB metadata bound excludes parts and extensions; extensions are bounded separately), data depth/node bounds, shallow extension values, and exact metadata agreement with the message row.",
   "properties": {
     "correlationId": {
       "$ref": "#/$defs/uuid"

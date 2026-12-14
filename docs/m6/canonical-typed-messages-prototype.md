@@ -48,12 +48,23 @@ pure functions:
 
 Extensions fail closed: a key must be lowercase namespaced
 (`vendor.key`, max 128 chars) and present in the configured registry. The
-default registry is empty. Extension values are scalars, or one flat
-object/array whose children are scalars only. Deployment limit options may
-only tighten the canonical bounds; loosening fails validation. The metadata
-byte bound counts the envelope without `parts` and without `extensions`;
-extensions are bounded separately in total/per-value, otherwise the 8 KiB
-extensions bound would be unreachable under the 4 KiB metadata cap.
+canonical registry (`MESSAGE_ENVELOPE_EXTENSION_REGISTRY`) is empty in v1;
+duplicate or malformed registry entries are rejected. Extension values are
+scalars, or one flat object/array whose children are scalars only.
+Deployment limit options may only tighten the canonical bounds; loosening
+fails validation. The metadata byte bound counts the envelope without
+`parts` and without `extensions` (Owner decision 2026-12-14, synced in
+roadmap and ADR-0019); extensions are bounded separately in
+total/per-value and still count toward the total envelope cap.
+
+UUID casing is unified: input UUIDs may be upper- or lowercase and are
+normalised to lowercase; the stored canonical envelope and its JSON Schema
+are lowercase-only, and `decodeStoredMessageContent` rejects stored bytes
+that are not exactly the canonical serialisation. Schema conformance is
+executable, not literal inspection: `test/fixtures/
+message-envelope-schema-fixtures.json` runs under Ajv draft 2020-12 (with
+formats) in the shared test suite, and schema-valid fixtures must also pass
+runtime validation unchanged.
 
 ## Send API integration
 

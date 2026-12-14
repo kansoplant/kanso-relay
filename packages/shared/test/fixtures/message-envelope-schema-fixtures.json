@@ -1,0 +1,142 @@
+[
+  {
+    "name": "valid minimal text envelope",
+    "valid": true,
+    "envelope": {
+      "schemaVersion": 1,
+      "messageId": "223e4567-e89b-12d3-a456-426614174000",
+      "threadId": "323e4567-e89b-12d3-a456-426614174000",
+      "senderAgentId": "423e4567-e89b-12d3-a456-426614174000",
+      "createdAt": "2026-12-14T12:00:00.000Z",
+      "parts": [{ "type": "text", "text": "x" }]
+    }
+  },
+  {
+    "name": "valid data part, correlation and registered extension",
+    "valid": true,
+    "allowedExtensionKeys": ["vendor.trace"],
+    "envelope": {
+      "schemaVersion": 1,
+      "messageId": "223e4567-e89b-12d3-a456-426614174000",
+      "threadId": "323e4567-e89b-12d3-a456-426614174000",
+      "senderAgentId": "423e4567-e89b-12d3-a456-426614174000",
+      "createdAt": "2026-12-14T12:00:00.000Z",
+      "parts": [
+        { "type": "text", "text": "Kết quả" },
+        { "type": "data", "data": { "ok": true, "count": 2 } }
+      ],
+      "extensions": { "vendor.trace": "abc" },
+      "correlationId": "123e4567-e89b-12d3-a456-426614174000",
+      "replyToMessageId": "523e4567-e89b-12d3-a456-426614174000"
+    }
+  },
+  {
+    "name": "invalid: uppercase UUID is not canonical stored form",
+    "valid": false,
+    "envelope": {
+      "schemaVersion": 1,
+      "messageId": "223E4567-E89B-12D3-A456-426614174000",
+      "threadId": "323e4567-e89b-12d3-a456-426614174000",
+      "senderAgentId": "423e4567-e89b-12d3-a456-426614174000",
+      "createdAt": "2026-12-14T12:00:00.000Z",
+      "parts": [{ "type": "text", "text": "x" }]
+    }
+  },
+  {
+    "name": "invalid: missing messageId",
+    "valid": false,
+    "envelope": {
+      "schemaVersion": 1,
+      "threadId": "323e4567-e89b-12d3-a456-426614174000",
+      "senderAgentId": "423e4567-e89b-12d3-a456-426614174000",
+      "createdAt": "2026-12-14T12:00:00.000Z",
+      "parts": [{ "type": "text", "text": "x" }]
+    }
+  },
+  {
+    "name": "invalid: unknown envelope field",
+    "valid": false,
+    "envelope": {
+      "schemaVersion": 1,
+      "messageId": "223e4567-e89b-12d3-a456-426614174000",
+      "threadId": "323e4567-e89b-12d3-a456-426614174000",
+      "senderAgentId": "423e4567-e89b-12d3-a456-426614174000",
+      "createdAt": "2026-12-14T12:00:00.000Z",
+      "parts": [{ "type": "text", "text": "x" }],
+      "priority": "high"
+    }
+  },
+  {
+    "name": "invalid: empty parts",
+    "valid": false,
+    "envelope": {
+      "schemaVersion": 1,
+      "messageId": "223e4567-e89b-12d3-a456-426614174000",
+      "threadId": "323e4567-e89b-12d3-a456-426614174000",
+      "senderAgentId": "423e4567-e89b-12d3-a456-426614174000",
+      "createdAt": "2026-12-14T12:00:00.000Z",
+      "parts": []
+    }
+  },
+  {
+    "name": "invalid: whitespace-only text part",
+    "valid": false,
+    "envelope": {
+      "schemaVersion": 1,
+      "messageId": "223e4567-e89b-12d3-a456-426614174000",
+      "threadId": "323e4567-e89b-12d3-a456-426614174000",
+      "senderAgentId": "423e4567-e89b-12d3-a456-426614174000",
+      "createdAt": "2026-12-14T12:00:00.000Z",
+      "parts": [{ "type": "text", "text": "   " }]
+    }
+  },
+  {
+    "name": "invalid: unknown part type",
+    "valid": false,
+    "envelope": {
+      "schemaVersion": 1,
+      "messageId": "223e4567-e89b-12d3-a456-426614174000",
+      "threadId": "323e4567-e89b-12d3-a456-426614174000",
+      "senderAgentId": "423e4567-e89b-12d3-a456-426614174000",
+      "createdAt": "2026-12-14T12:00:00.000Z",
+      "parts": [{ "type": "image", "assetId": "x" }]
+    }
+  },
+  {
+    "name": "invalid: schemaVersion 2",
+    "valid": false,
+    "envelope": {
+      "schemaVersion": 2,
+      "messageId": "223e4567-e89b-12d3-a456-426614174000",
+      "threadId": "323e4567-e89b-12d3-a456-426614174000",
+      "senderAgentId": "423e4567-e89b-12d3-a456-426614174000",
+      "createdAt": "2026-12-14T12:00:00.000Z",
+      "parts": [{ "type": "text", "text": "x" }]
+    }
+  },
+  {
+    "name": "invalid: createdAt without milliseconds",
+    "valid": false,
+    "envelope": {
+      "schemaVersion": 1,
+      "messageId": "223e4567-e89b-12d3-a456-426614174000",
+      "threadId": "323e4567-e89b-12d3-a456-426614174000",
+      "senderAgentId": "423e4567-e89b-12d3-a456-426614174000",
+      "createdAt": "2026-12-14T12:00:00Z",
+      "parts": [{ "type": "text", "text": "x" }]
+    }
+  },
+  {
+    "name": "invalid: non-namespaced extension key",
+    "valid": false,
+    "envelope": {
+      "schemaVersion": 1,
+      "messageId": "223e4567-e89b-12d3-a456-426614174000",
+      "threadId": "323e4567-e89b-12d3-a456-426614174000",
+      "senderAgentId": "423e4567-e89b-12d3-a456-426614174000",
+      "createdAt": "2026-12-14T12:00:00.000Z",
+      "parts": [{ "type": "text", "text": "x" }],
+      "extensions": { "Vendor.trace": "abc" }
+    }
+  }
+]

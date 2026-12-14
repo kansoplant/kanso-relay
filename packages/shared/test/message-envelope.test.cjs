@@ -359,3 +359,88 @@ test('deployment limits may tighten but never loosen canonical bounds', () => {
     'too_many_parts',
   );
 });
+
+test('JSON Schema fixtures execute under a draft 2020-12 validator', () => {
+  const Ajv2020 = require('ajv/dist/2020');
+  const addFormats = require('ajv-formats');
+  const fixtures = require('./fixtures/message-envelope-schema-fixtures.json');
+  const ajv = new Ajv2020({ strict: true });
+  addFormats(ajv);
+  const validate = ajv.compile(MESSAGE_ENVELOPE_JSON_SCHEMA);
+  assert.ok(fixtures.length >= 10);
+  for (const fixture of fixtures) {
+    assert.equal(
+      validate(fixture.envelope),
+      fixture.valid,
+      `${fixture.name}: ${JSON.stringify(validate.errors)}`,
+    );
+    if (fixture.valid) {
+      // Schema-valid stored envelopes must also pass runtime validation
+      // (with the fixture's registered extension keys) unchanged.
+      assert.deepEqual(
+        validateMessageEnvelope(fixture.envelope, {
+          allowedExtensionKeys: fixture.allowedExtensionKeys ?? [],
+        }),
+        fixture.envelope,
+        fixture.name,
+      );
+    }
+  }
+});
+
+test('UUID casing: input normalises to lowercase, stored form is lowercase-only', () => {
+  const upper = envelope({
+    messageId: METADATA.messageId.toUpperCase(),
+    correlationId: KEY.toUpperCase(),
+  });
+  const validated = validateMessageEnvelope(upper);
+  assert.equal(validated.messageId, METADATA.messageId);
+  assert.equal(validated.correlationId, KEY);
+  // Non-canonical stored bytes (uppercase UUID / unsorted keys) are rejected
+  // on decode even though the same values are accepted as input.
+  assertCode(
+    () =>
+      decodeStoredMessageContent(
+        'canonical_v1',
+        JSON.stringify(upper),
+        METADATA,
+      ),
+    'invalid_stored_envelope',
+  );
+  const normalized = normalizeSendMessageInput(
+    { text: 'x', idempotencyKey: KEY.toUpperCase() },
+    { ...METADATA, messageId: METADATA.messageId.toUpperCase() },
+  );
+  assert.equal(normalized.envelope.messageId, METADATA.messageId);
+  assert.equal(
+    decodeStoredMessageContent('canonical_v1', normalized.canonicalJson, METADATA)
+      .messageId,
+    METADATA.messageId,
+  );
+});
+
+test('metadata bound excludes extensions; extensions bounded separately', () => {
+  // ~6.8 KiB of extensions: over the 4 KiB metadata cap, under the 8 KiB
+  // extensions cap. Passes only because metadata excludes extensions
+  // (Owner decision 2026-12-14); total envelope cap still applies.
+  const keys = Array.from({ length: 4 }, (_, i) => `vendor.m${i}`);
+  const extensions = Object.fromEntries(keys.map((key) => [key, 'x'.repeat(1700)]));
+  assert.ok(utf8ByteLength(canonicalJson(extensions)) > MESSAGE_ENVELOPE_LIMITS.maxMetadataBytes);
+  assert.doesNotThrow(() =>
+    validateMessageEnvelope(envelope({ extensions }), {
+      allowedExtensionKeys: keys,
+    }),
+  );
+});
+
+test('extension registry is empty by default and duplicates are rejected', () => {
+  const { MESSAGE_ENVELOPE_EXTENSION_REGISTRY } = require('../dist/index.js');
+  assert.deepEqual([...MESSAGE_ENVELOPE_EXTENSION_REGISTRY], []);
+  assertCode(
+    () =>
+      validateMessageEnvelope(envelope({ extensions: { 'vendor.trace': 'x' } }), {
+        allowedExtensionKeys: ['vendor.trace', 'vendor.trace'],
+      }),
+    'invalid_extension_key',
+  );
+});

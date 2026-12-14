@@ -12,7 +12,14 @@
  *
  * Numeric bounds mirror the proposed M6 roadmap bounds. They remain a
  * prototype contract until the Owner approves ADR-0019's final values.
- * Deployment options may only tighten these canonical limits.
+ * Deployment options may only tighten these canonical limits. The 4 KiB
+ * metadata bound counts core metadata only, excluding `parts` and
+ * `extensions` (Owner decision 2026-12-14); extensions are bounded
+ * separately and still count toward the total envelope cap.
+ *
+ * UUID casing: input UUIDs may be upper- or lowercase and are normalised
+ * to lowercase. The stored canonical envelope (and its JSON Schema) is
+ * lowercase-only; non-canonical stored bytes are rejected on decode.
  */
 import messageEnvelopeSchema from './message-envelope.schema.json';
 
@@ -111,6 +118,15 @@ export const MESSAGE_ENVELOPE_LIMITS = {
 export type MessageEnvelopeLimits = {
   -readonly [Key in keyof typeof MESSAGE_ENVELOPE_LIMITS]: number;
 };
+
+/**
+ * Canonical extension-key registry. Empty in v1: extensions fail closed
+ * until a key is registered here (Hanah review; a new vendor namespace
+ * needs Owner approval, per the roadmap). Deployments pass this registry
+ * (or a subset) via `allowedExtensionKeys`; they must not invent keys
+ * locally, or stored envelopes would fail validation on other nodes.
+ */
+export const MESSAGE_ENVELOPE_EXTENSION_REGISTRY: readonly string[] = [];
 
 export interface MessageEnvelopeOptions {
   /**
@@ -371,6 +387,9 @@ function validateExtensions(
   for (const key of options.allowedExtensionKeys ?? []) {
     if (key.length > 128 || !EXTENSION_KEY_RE.test(key)) {
       fail('invalid_extension_key', `registered extension key ${key} is invalid`);
+    }
+    if (allowed.has(key)) {
+      fail('invalid_extension_key', `registered extension key ${key} is duplicated`);
     }
     allowed.add(key);
   }
@@ -647,6 +666,12 @@ export function decodeStoredMessageContent(
     fail('invalid_stored_envelope', 'stored canonical envelope is not JSON');
   }
   const envelope = validateMessageEnvelope(parsed, options);
+  if (canonicalJson(envelope) !== plaintext) {
+    fail(
+      'invalid_stored_envelope',
+      'stored canonical envelope is not in canonical form',
+    );
+  }
   if (
     envelope.messageId !== validMetadata.messageId ||
     envelope.threadId !== validMetadata.threadId ||
