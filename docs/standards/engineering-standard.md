@@ -546,11 +546,17 @@ line thresholds are this repo's parameters (Owner decision
 - **Generated and vendor exemption.** Exempt only: (a) machine-
   generated files carrying a generated-by header naming the
   generator and the regeneration command, never hand-edited;
-  (b) unmodified third-party vendor code in a clearly named vendor
-  directory, with its upstream version recorded; (c) lockfiles,
-  snapshots and binary/minified assets. Hand-written fixtures are
-  **not** exempt — they count as tests. Claiming the exemption for
-  a hand-edited file is a review finding.
+  (b) unmodified third-party vendor code registered in
+  `vendorExemptions` in `scripts/line-count-baseline.json` — one
+  entry per vendored library (`vendor/<library>` or
+  `third_party/<library>`, never the whole vendor directory) with
+  `upstream`, a pinned `version` (no range or moving ref) and
+  `source` recorded; (c) lockfiles, snapshots and binary/minified
+  assets. A `vendor/` path with no registered provenance entry is
+  counted like any hand-written file, and a registration matching
+  no source file is stale and fails the checker. Hand-written
+  fixtures are **not** exempt — they count as tests. Claiming the
+  exemption for a hand-edited file is a review finding.
 - **Limits (hard ceilings for new files; ratchet for baseline
   files, below).**
 
@@ -565,8 +571,11 @@ line thresholds are this repo's parameters (Owner decision
 
 - **How.** When a change would push a file past its ceiling, split
   by responsibility in the same change, or carry an explicit
-  exception in the PR (reason, owner, follow-up task, expiry no
-  later than the next milestone or 30 days, whichever is sooner;
+  exception in the PR (reason, owner, follow-up task, `created`,
+  `expires`, and the next `milestone` with its `milestoneDate`;
+  expiry no later than that milestone or 30 days after creation,
+  whichever is sooner — the checker enforces both bounds from the
+  recorded fields, and a future-dated `created` is rejected;
   exceptions touching auth, crypto, queue/lease or admin surfaces
   also need Owner approval). "It was already big" is not an
   exception. Splitting separates concerns — for example claim /
@@ -596,21 +605,32 @@ line thresholds are this repo's parameters (Owner decision
   Workflows permission (403 on 2026-12-14) — until that step lands
   via an Owner-approved workflow change, reviewers run the two
   commands and do not claim CI enforces ES-21.
-  The machine-readable baseline, historical-migration list and
-  exceptions live in `scripts/line-count-baseline.json`; the table
-  below is the human-readable record of the same baseline and the
-  two are updated in the same PR. The checker fails on: a new
-  over-ceiling file; net growth of a baseline file; a baseline
-  entry not lowered/removed after a shrink (the ratchet only
-  tightens); a stale or missing baseline/exception entry; and an
-  expired, incomplete or duplicate exception (reason, owner,
-  follow-up and `expires` are required fields, and
-  auth/crypto/queue/admin exceptions need `ownerApproval: true`).
-  Generated files are exempt only with both a generated-by marker
-  (`@generated` / `generated-by:`) and a regeneration command
-  (`regenerate:` / `regeneration-command:`) in the first 20 lines;
-  vendor directories, snapshots/minified assets and the listed
-  historical migrations are exempt as defined above. The PR
+  The machine-readable baseline, historical-migration list,
+  exceptions and vendor provenance registrations live in
+  `scripts/line-count-baseline.json`; the table below is the
+  human-readable record of the same baseline and the two are
+  updated in the same PR. The checker counts the git view of the
+  tree (tracked plus untracked non-ignored files, so ignored build
+  output is not counted locally and a force-added ignored file
+  still counts; an exported tree without `.git` falls back to a
+  physical walk), counts a symlinked source file through its link,
+  and fails on a tracked file deleted in the worktree instead of
+  dropping it silently. The checker fails on: a new over-ceiling
+  file; net growth of a baseline file; a baseline entry not
+  lowered/removed after a shrink (the ratchet only tightens); a
+  stale or missing baseline/exception entry; an expired,
+  incomplete or duplicate exception, or one expiring more than
+  30 days after `created` or after its recorded next milestone
+  (reason, owner, follow-up, `created`, `expires`, `milestone` and
+  `milestoneDate` are required fields, and auth/crypto/queue/admin
+  exceptions need `ownerApproval: true`); and a vendor exemption
+  that is broad, overlapping, missing provenance, unpinned or
+  stale. Generated files are exempt only with both a generated-by
+  marker (`@generated` / `generated-by:`) and a regeneration
+  command (`regenerate:` / `regeneration-command:`) in the first
+  20 lines; registered vendor libraries, snapshots/minified assets
+  and the listed historical migrations are exempt as defined
+  above. The PR
   description still reports the largest changed production file
   and any exception, because the checker proves size, not that a
   split follows responsibility boundaries.

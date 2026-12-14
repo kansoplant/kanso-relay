@@ -102,5 +102,6 @@
         "apps/api/src/database/migrations/20261208180000-DmPairIndex.ts",
         "apps/api/src/database/migrations/20261212090000-MessageExpiredAt.ts"
     ],
+    "vendorExemptions": [],
     "version": 1
 }

@@ -4,9 +4,14 @@
 // implements: counting scope, ceilings, exemptions and the baseline
 // ratchet. No dependencies; run with plain Node >= 20.
 
+import { execFile } from 'node:child_process';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { isIsoDate, validateConfig, vendorExemptionFor } from './line-count-config.mjs';
+
+export { validateConfig, vendorExemptionFor };
 
 export const ROOTS = ['apps', 'packages', 'scripts'];
 export const EXTENSIONS = new Set([
@@ -23,7 +28,6 @@ export const CEILINGS = {
 const SKIP_DIRS = new Set([
   'node_modules', 'dist', 'build', 'coverage', '.next', '.turbo',
 ]);
-const SENSITIVE = /(^|\/)(auth|crypto|queue|admin)(\/|[-_.])/i;
 
 export function countLines(text) {
   if (text === '') return 0;
@@ -71,7 +75,7 @@ export function exemptionFor(relPath, text, config) {
   if ((config.historicalMigrations ?? []).includes(relPath)) {
     return 'historical-migration';
   }
-  if (parts.some((p) => p === 'vendor' || p === 'third_party')) return 'vendor';
+  if (vendorExemptionFor(relPath, config)) return 'vendor';
   if (parts.includes('__snapshots__') || /\.min\.(js|cjs|mjs)$/.test(base)) {
     return 'snapshot-or-minified';
   }
@@ -80,66 +84,6 @@ export function exemptionFor(relPath, text, config) {
   const regenerate = /(?:regenerate|regeneration-command)\s*:\s*\S+/i.test(head);
   if (generatedBy && regenerate) return 'generated';
   return null;
-}
-
-function isIsoDate(value) {
-  return (
-    typeof value === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
-  );
-}
-
-export function validateConfig(config, today) {
-  const errors = [];
-  if (!config || typeof config !== 'object') return ['config must be an object'];
-  if (config.version !== 1) errors.push('config.version must be 1');
-  const seen = new Map();
-  const checkEntry = (entry, kind) => {
-    if (!entry || typeof entry.path !== 'string' || !entry.path) {
-      errors.push(`${kind} entry is missing a path`);
-      return;
-    }
-    if (entry.path.startsWith('/') || entry.path.includes('..')) {
-      errors.push(`${kind} path must be repo-relative: ${entry.path}`);
-    }
-    if (!Number.isInteger(entry.maxLines) || entry.maxLines <= 0) {
-      errors.push(`${kind} ${entry.path}: maxLines must be a positive integer`);
-    }
-    if (seen.has(entry.path)) {
-      errors.push(
-        `duplicate ${kind} entry for ${entry.path} (already in ${seen.get(entry.path)})`,
-      );
-    } else {
-      seen.set(entry.path, kind);
-    }
-  };
-  for (const entry of config.baseline ?? []) checkEntry(entry, 'baseline');
-  for (const entry of config.exceptions ?? []) {
-    checkEntry(entry, 'exception');
-    for (const field of ['reason', 'owner', 'followUp']) {
-      if (typeof entry[field] !== 'string' || !entry[field].trim()) {
-        errors.push(`exception ${entry.path}: ${field} is required`);
-      }
-    }
-    if (!isIsoDate(entry.expires)) {
-      errors.push(`exception ${entry.path}: expires must be YYYY-MM-DD`);
-    } else if (entry.expires < today) {
-      errors.push(
-        `exception ${entry.path}: expired ${entry.expires} (today ${today})`,
-      );
-    }
-    if (SENSITIVE.test(entry.path ?? '') && entry.ownerApproval !== true) {
-      errors.push(
-        `exception ${entry.path}: auth/crypto/queue/admin surface needs ownerApproval: true`,
-      );
-    }
-  }
-  const historical = config.historicalMigrations ?? [];
-  if (new Set(historical).size !== historical.length) {
-    errors.push('historicalMigrations contains duplicates');
-  }
-  return errors;
 }
 
 async function walk(root, relDir, out) {
@@ -155,13 +99,36 @@ async function walk(root, relDir, out) {
     const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
       if (!SKIP_DIRS.has(entry.name)) await walk(root, rel, out);
-    } else if (entry.isFile() && EXTENSIONS.has(path.extname(entry.name))) {
+    } else if (
+      (entry.isFile() || entry.isSymbolicLink()) &&
+      EXTENSIONS.has(path.extname(entry.name))
+    ) {
       out.push(rel);
     }
   }
 }
 
+// Prefer the git view of the tree (tracked + untracked non-ignored):
+// a physical walk counts ignored build output locally that CI never
+// sees, and misses that a force-added ignored file is tracked. In a
+// clean CI checkout both views agree. Exported trees without .git
+// fall back to the physical walk.
+function gitFiles(root) {
+  return new Promise((resolve) => {
+    execFile(
+      'git',
+      ['-C', root, 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', ...ROOTS],
+      { maxBuffer: 16 * 1024 * 1024 },
+      (error, stdout) => resolve(error ? null : stdout.split('\0').filter(Boolean)),
+    );
+  });
+}
+
 export async function collectFiles(root) {
+  const tracked = await gitFiles(root);
+  if (tracked) {
+    return tracked.filter((f) => EXTENSIONS.has(path.extname(f))).sort();
+  }
   const files = [];
   for (const dir of ROOTS) await walk(root, dir, files);
   return files.sort();
@@ -176,12 +143,29 @@ export async function checkLineCounts({ root, config, today }) {
   const exceptions = new Map((config.exceptions ?? []).map((e) => [e.path, e]));
   const files = await collectFiles(root);
   const seen = new Set();
+  const vendorSeen = new Set();
   let checked = 0;
   let exempt = 0;
   let largest = null;
 
   for (const relPath of files) {
-    const text = await readFile(path.join(root, relPath), 'utf8');
+    let text;
+    try {
+      text = await readFile(path.join(root, relPath), 'utf8');
+    } catch (error) {
+      if (error.code !== 'ENOENT' && error.code !== 'EISDIR') throw error;
+      // Tracked in the index but deleted/unreadable in the worktree:
+      // fail rather than silently dropping it from the count.
+      seen.add(relPath);
+      violations.push({
+        kind: 'missing-file',
+        path: relPath,
+        message: `${relPath}: tracked/listed but missing in the worktree; stage the deletion or restore it`,
+      });
+      continue;
+    }
+    const vendor = vendorExemptionFor(relPath, config);
+    if (vendor) vendorSeen.add(vendor.path);
     if (exemptionFor(relPath, text, config)) {
       exempt += 1;
       continue;
@@ -259,6 +243,17 @@ export async function checkLineCounts({ root, config, today }) {
         message:
           `${entry.path}: listed in baseline/exceptions but not found ` +
           '(or exempt); remove or correct the entry',
+      });
+    }
+  }
+  for (const entry of config.vendorExemptions ?? []) {
+    if (entry?.path && !vendorSeen.has(entry.path)) {
+      violations.push({
+        kind: 'vendor-stale',
+        path: entry.path,
+        message:
+          `${entry.path}: registered vendor exemption matches no source file; ` +
+          'remove it or correct the provenance entry',
       });
     }
   }

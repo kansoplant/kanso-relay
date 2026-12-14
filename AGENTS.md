@@ -82,12 +82,17 @@ uses a different name, update this file in the same change).
   lines, hook ≤200, controller ≤150, service/orca/hook-script ≤350,
   shared/other production module/script ≤400, test ≤600, counted
   over hand-written source in `apps/`/`packages/`/`scripts/` with
-  only marked generated/vendor/lockfile/snapshot exemptions.
+  only marked generated, provenance-registered vendor
+  (`vendorExemptions` in `scripts/line-count-baseline.json`),
+  lockfile/snapshot exemptions — an unregistered `vendor/` path
+  counts as hand-written.
   Component displays, hook thinks; controller is reception, service
   is kitchen. The 23 baseline files over ceiling on main `b8c0a75`
   are grandfathered under a no-net-growth ratchet, split before M7;
-  exceptions need reason, owner, follow-up and expiry (Owner
-  approval on auth/crypto/queue/admin surfaces). Checked by
+  exceptions need reason, owner, follow-up, `created`, `expires`
+  and next `milestone`/`milestoneDate`, expiring no later than
+  30 days after creation or that milestone, whichever is sooner
+  (Owner approval on auth/crypto/queue/admin surfaces). Checked by
   `pnpm check:line-counts` against
   `scripts/line-count-baseline.json` (baseline ratchet + exceptions);
   CI workflow step pending Workflows permission. Admin authority is

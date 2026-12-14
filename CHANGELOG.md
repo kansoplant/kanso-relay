@@ -16,7 +16,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   ratchet (split before M7), exception path with expiry, and a
   deterministic checker (`pnpm check:line-counts`,
   `scripts/check-line-counts.mjs` + `scripts/line-count-baseline.json`,
-  fixture tests in `scripts/check-line-counts.test.mjs`); the CI
+  fixture tests in `scripts/check-line-counts.test.mjs`); the
+  checker exempts vendor code only under a registered provenance
+  entry (upstream, pinned version, source), caps exception expiry
+  at 30 days after creation and the recorded next milestone, and
+  counts the git view (tracked + untracked non-ignored) with a
+  physical-walk fallback for exported trees; the CI
   workflow step is prepared but pending Workflows permission for
   the agent GitHub Apps. Rule count
   is now 57 (ES-22, SOP-13, QG-7, GW-7,
