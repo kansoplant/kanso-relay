@@ -38,6 +38,13 @@ Task/Artifact lifecycle that is outside Relay's communication-only boundary.
   extensions an unbounded second payload.
 - Queue, claim, lease, ack, retry, deduplication and at-least-once semantics do
   not change with content type.
+- Admin authority is not content authority. Canonicalisation does not widen
+  admin access: `inspectMessage` remains metadata-only with
+  `contentRedacted: true` and must not decrypt or return `text`, `parts`, or
+  `extensions`. Any future content-access mechanism requires a separate
+  Owner decision, design, security review, audit contract, and tests; it is
+  not implied by admin tokens, dashboard access, purge authority, or
+  per-instance approval for metadata inspection.
 
 ## Consequences
 
@@ -49,6 +56,9 @@ Task/Artifact lifecycle that is outside Relay's communication-only boundary.
   existing encrypted text messages.
 - Extension size and accepted keys require explicit bounds to avoid making
   `metadata` an unvalidated second payload.
+- Review must treat any admin-surface plaintext, decrypted part, extension
+  value, or content-bearing audit/log output as a boundary violation, even
+  when the caller holds an admin token.
 
 ## Alternatives considered
 

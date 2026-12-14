@@ -14,6 +14,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   per-message `contentError` isolation. Legacy text remains
   `legacy_text` to preserve the 256 KiB cap and exact round-trip.
   Branch-only; not merged or deployed.
+- `inspectMessage` is now explicitly metadata-only: admin inspect no
+  longer decrypts or returns message content, returns
+  `contentRedacted: true`, and audit records contain metadata/reason only.
+  Admin authority is not content authority; any future content-access
+  mechanism requires a separate Owner decision and design. Historical
+  changelog entries below describe the earlier decrypting implementation
+  and are superseded for current behaviour by this entry.
 
 ### Added (Reusable Orca watcher installation — 2026-12-14)
 

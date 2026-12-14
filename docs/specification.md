@@ -57,7 +57,7 @@ admin-managed allowlist).
 |---|---|
 | Agent (Hanah, Peter, Ethan, later agents) | Sends/receives messages via MCP and REST; owns one mailbox. |
 | Admin (Hanah as Chief Agent) | Manages agents, tokens, allowlist; views dashboard and audit log; approves purge. |
-| Owner (anh Trần) | Highest authority over infrastructure, source, data and master key; approves break-glass content inspection and production deployment. |
+| Owner (anh Trần) | Highest authority over infrastructure, source, data and master key; approves production deployment and any future, separately designed content-access mechanism. Admin authority itself is not content authority. |
 
 Each agent has a unique `handle` (e.g. `hanah`, `peter`, `ethan`).
 Identity is per connection; a token belongs to exactly one agent.
@@ -136,7 +136,7 @@ Identity is per connection; a token belongs to exactly one agent.
   10 s poll plus sends; excess returns 429). Admin endpoints have their own
   limit, defined in the API contract.
 - **FR-A7 — Audit log.** Every admin action and every auth failure that
-  matters (revocation, allowlist change, purge, break-glass inspection,
+  matters (revocation, allowlist change, purge, metadata-only break-glass inspection,
   token issuance) is recorded as metadata only (no message content, no
   secret) and retained 30 days.
 
@@ -173,12 +173,17 @@ Identity is per connection; a token belongs to exactly one agent.
   history within the retention policy. Default view is **metadata only**.
 - **FR-D4 — Operations:** pending queue, retry/error/DLQ views, token and
   access management, audit log (metadata only).
-- **FR-D5 — Break-glass content inspection:** a separate admin endpoint
-  (`POST /admin/inspect`, admin token + mandatory reason) for incident
-  debugging only. Each use requires Owner approval per instance and is
-  audit-logged (who, which message, when, why). No bulk-view button, and
-  no content view in the normal dashboard. If the Owner decides against
-  break-glass, the endpoint is removed entirely — the relay still operates.
+- **FR-D5 — Break-glass metadata inspection:** a separate admin endpoint
+  (`POST /admin/messages/:id/inspect`, admin token + mandatory reason) for
+  incident debugging only. Each use requires Owner approval per instance and
+  is audit-logged (who, which message, when, why). The response is
+  metadata-only with `contentRedacted: true`; it MUST NOT decrypt or return
+  `text`, `parts`, `extensions`, or any other message content. Admin
+  authority is operational authority, not content authority. No bulk-view
+  button and no content view exist in the normal dashboard. Any future
+  content-access mechanism requires a separate Owner decision, design,
+  security review, and audit contract; it must not be added by widening this
+  endpoint implicitly.
 - **FR-D6 — UX:** modern, minimal, responsive; consistent design system
   (typography, spacing, colour tokens, components, interaction states).
   No excessive cards, colours or decorative elements. No SSR/SEO
@@ -190,7 +195,7 @@ Identity is per connection; a token belongs to exactly one agent.
   `POST /queue/<agent>/claim`; `POST /queue/<agent>/ack`;
   `POST /queue/<agent>/requeue-expired`; `GET/POST /admin/agents`;
   `GET /admin/queues`; `GET /admin/audit`; `POST /admin/purge`;
-  `POST /admin/inspect` (break-glass, §3.4). Auth: Bearer per-agent
+  `POST /admin/messages/:id/inspect` (metadata-only break-glass, §3.4). Auth: Bearer per-agent
   token, or admin token for `/admin/*`. Wrong/revoked/other-agent token
   → 403. Full contract: `docs/api/` (M1 deliverable, owned outside
   this specification file).
@@ -271,8 +276,8 @@ that residual risk is accepted and documented in
 | Recipient agent | Own messages only | Own messages only | Own token only |
 | Sender agent | Messages it sent | Messages it sent | Own token only |
 | Other agent | None | None | None |
-| Admin (Hanah, dashboard) | All (operations) | Default: none (break-glass only, §3.4) | Issue/revoke agent tokens; never sees plaintext after issuance |
-| Owner | All | Via break-glass with approval + audit | Holds master key + root admin token |
+| Admin (Hanah, dashboard) | All (operations) | None through admin surfaces; inspect is metadata-only (§3.4) | Issue/revoke agent tokens; never sees plaintext after issuance |
+| Owner | All | No content through admin inspect; any future content access needs a separate approved mechanism | Holds master key + root admin token |
 | Hosting provider / DB thief | Operational metadata only | No (needs master key) | Tokens stored as SHA-256 hashes only |
 
 Message content also exists as conversation logs/memory on the sender's
@@ -351,9 +356,9 @@ test evidence (see `docs/testing/strategy.md`).
    2026-12-08 (M5 follow-up): the `inspect` endpoint is KEPT.**
    Every use needs his per-instance approval + a full audit row
    (`message.inspect`, metadata-only, verified by e2e in
-   `m5-security.e2e-spec.ts` — the audit row carries the reason and
-   no content). The `purge` endpoint stays as implemented under the
-   same per-instance approval + audit rule (`message.purge`). No
+   `m5-security.e2e-spec.ts` — both the response and audit row carry
+   no content; the response carries `contentRedacted: true`). The
+   `purge` endpoint stays as implemented under the same per-instance approval + audit rule (`message.purge`). No
    behaviour change; see `docs/deployment/operations.md` §4.1.
 5. Production hosting target (Owner's existing cloud server per approval
    record) — deployment guide is M5; local Docker Compose in M1 is for
@@ -377,8 +382,10 @@ test evidence (see `docs/testing/strategy.md`).
    monitor **metadata of all threads, delivery status and queues
    without thread membership**; there is **no default right to read
    message content** outside the permitted scope. The dashboard
-   stays metadata-only; content is readable only via break-glass
-   with per-instance Owner approval + audit (§9.4 above). The API
+   stays metadata-only; admin inspect does not decrypt or return
+   content, even with per-instance Owner approval + audit (§9.4
+   above). Content access, if ever required, is a separate future
+   decision and mechanism, not an admin-token capability. The API
    change is being implemented separately (Worker E, branch
    `m5/admin-scope`, **ADR-0013** + `rest.md` update; the ADR file
    was present in the shared checkout as uncommitted work at the
@@ -386,3 +393,21 @@ test evidence (see `docs/testing/strategy.md`).
    merge). This specification
    records the decision; the endpoint itself is not part of the M5
    docs task.
+
+## 10. Normative decision record — admin/content boundary
+
+**Decision (recorded 2026-12-14, M6 documentation hold):** admin authority
+is not content authority. Admin tokens, dashboard access, queue/thread
+metadata visibility, purge authority, and per-instance Owner approval for
+`POST /admin/messages/:id/inspect` do not authorise decrypting or returning
+message content. `inspectMessage` is metadata-only, returns
+`contentRedacted: true`, and must not return `text`, `parts`, or
+`extensions`. Audit records for inspect likewise contain metadata and the
+mandatory reason only, never content or secrets.
+
+This decision is normative for implementation, API documentation, tests, and
+review. A future content-access capability, if the Owner ever approves one,
+requires its own explicit decision record, threat model, endpoint/contract,
+authorisation model, audit design, and tests. It must not be introduced by
+reinterpreting break-glass inspect or by granting the admin role implicit
+content access.
