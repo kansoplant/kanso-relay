@@ -660,7 +660,7 @@ line thresholds are this repo's parameters (Owner decision
   controllers, pages and tests already exceed the ceilings — see
   the baseline below.
 
-**Baseline over ceiling — main `623e555` + M6 rebase audit 2026-12-15 (23 files).**
+**Baseline over ceiling — main `623e555` + M6 reconciliation audit 2026-12-15 (23 files).**
 
 | File | Lines | Ceiling |
 |---|---:|---:|
@@ -696,7 +696,7 @@ controller → per-resource controllers with logic in services
 (ES-22); pages → hook + sub-components; tests → scenario groups
 with shared harness helpers under the test ceiling.
 
-**M6 delta reconciled 2026-12-15.** Rebasing M6 onto main
+**M6 delta reconciled 2026-12-15.** Reconciling M6 with main
 `623e555` measured `queue.service.ts` 986,
 `messaging.service.ts` 933 and `rest-mcp.e2e-spec.ts` 912; those
 explicit M6 counts replace the pre-M6 baseline values above under

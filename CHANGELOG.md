@@ -46,7 +46,7 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   per-message `contentError` isolation. Legacy text remains
   `legacy_text` to preserve the 256 KiB cap and exact round-trip.
   Branch-only; not merged or deployed.
-- Rebased M6 onto main `623e555` (ES-21/ES-22) on 2026-12-15 and
+- Reconciled M6 with main `623e555` (ES-21/ES-22) on 2026-12-15 and
   reconciled the line-count gate explicitly: baseline counts now
   record queue 986, messaging 933, REST/MCP e2e 912 and admin
   controller ratcheted down to 302; `message-envelope.ts` (711)

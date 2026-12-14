@@ -90,7 +90,7 @@ uses a different name, update this file in the same change).
   lockfile/snapshot exemptions — an unregistered `vendor/` path
   counts as hand-written.
   Component displays, hook thinks; controller is reception, service
-  is kitchen. The 23 baseline files over ceiling after the M6 rebase audit
+  is kitchen. The 23 baseline files over ceiling after the M6 reconciliation audit
   2026-12-15 are grandfathered under a no-net-growth ratchet, split before M7;
   exceptions need reason, owner, follow-up, `created`, `expires`
   and next `milestone`/`milestoneDate`, expiring no later than

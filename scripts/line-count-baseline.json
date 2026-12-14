@@ -93,7 +93,7 @@
             "path": "scripts/m5-recovery-verify.sh"
         }
     ],
-    "baselineRef": "main 623e555 + M6 rebase audit 2026-12-15 (explicit M6 delta; split before M7)",
+    "baselineRef": "main 623e555 + M6 reconciliation audit 2026-12-15 (explicit M6 delta; split before M7)",
     "exceptions": [
         {
             "created": "2026-12-14",
