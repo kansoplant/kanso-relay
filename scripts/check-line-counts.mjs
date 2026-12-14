@@ -10,8 +10,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { isIsoDate, validateConfig, vendorExemptionFor } from './line-count-config.mjs';
+import { vendorTreeDigest } from './line-count-vendor.mjs';
 
 export { validateConfig, vendorExemptionFor };
+export { vendorTreeDigest };
 
 export const ROOTS = ['apps', 'packages', 'scripts'];
 export const EXTENSIONS = new Set([
@@ -142,6 +144,32 @@ export async function checkLineCounts({ root, config, today }) {
   const baseline = new Map((config.baseline ?? []).map((e) => [e.path, e]));
   const exceptions = new Map((config.exceptions ?? []).map((e) => [e.path, e]));
   const files = await collectFiles(root);
+  const invalidVendors = new Set();
+  for (const entry of config.vendorExemptions ?? []) {
+    if (
+      typeof entry?.path !== 'string' ||
+      entry.path.includes('..') || entry.path.includes('\\') || path.isAbsolute(entry.path) ||
+      typeof entry.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(entry.sha256)
+    ) continue;
+    try {
+      const actual = await vendorTreeDigest(root, entry.path);
+      if (actual !== entry.sha256) {
+        invalidVendors.add(entry.path);
+        violations.push({
+          kind: 'vendor-integrity',
+          path: entry.path,
+          message: `${entry.path}: SHA-256 digest does not match registered vendor provenance`,
+        });
+      }
+    } catch (error) {
+      invalidVendors.add(entry.path);
+      violations.push({
+        kind: 'vendor-integrity',
+        path: entry.path,
+        message: `${entry.path}: cannot verify vendor provenance (${error.message})`,
+      });
+    }
+  }
   const seen = new Set();
   const vendorSeen = new Set();
   let checked = 0;
@@ -166,7 +194,8 @@ export async function checkLineCounts({ root, config, today }) {
     }
     const vendor = vendorExemptionFor(relPath, config);
     if (vendor) vendorSeen.add(vendor.path);
-    if (exemptionFor(relPath, text, config)) {
+    const exemption = exemptionFor(relPath, text, config);
+    if (exemption && !(vendor && invalidVendors.has(vendor.path))) {
       exempt += 1;
       continue;
     }

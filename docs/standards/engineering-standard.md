@@ -550,8 +550,12 @@ line thresholds are this repo's parameters (Owner decision
   `vendorExemptions` in `scripts/line-count-baseline.json` — one
   entry per vendored library (`vendor/<library>` or
   `third_party/<library>`, never the whole vendor directory) with
-  `upstream`, a pinned `version` (no range or moving ref) and
-  `source` recorded; (c) lockfiles, snapshots and binary/minified
+  `upstream`, a pinned `version` (no range or moving ref), `source`,
+  and a lowercase SHA-256 digest of the complete vendored tree
+  recorded. The digest is calculated offline over sorted relative
+  paths and each file's SHA-256; symlinks are rejected. This pins the
+  exact local library content, so descriptive provenance alone cannot
+  exempt changed hand-written files; (c) lockfiles, snapshots and binary/minified
   assets. A `vendor/` path with no registered provenance entry is
   counted like any hand-written file, and a registration matching
   no source file is stale and fails the checker. Hand-written
@@ -625,10 +629,13 @@ line thresholds are this repo's parameters (Owner decision
   `milestoneDate` are required fields, and auth/crypto/queue/admin
   exceptions need `ownerApproval: true`); and a vendor exemption
   that is broad, overlapping, missing provenance, unpinned or
-  stale. Generated files are exempt only with both a generated-by
+  stale, or whose locally calculated tree digest differs from the
+  registered SHA-256. Generated files are exempt only with both a generated-by
   marker (`@generated` / `generated-by:`) and a regeneration
   command (`regenerate:` / `regeneration-command:`) in the first
-  20 lines; registered vendor libraries, snapshots/minified assets
+  20 lines. This header-and-command contract is intentionally the
+  complete generated-file rule; it is distinct from immutable vendor
+  provenance and creates no broader exemption. Registered vendor libraries, snapshots/minified assets
   and the listed historical migrations are exempt as defined
   above. The PR
   description still reports the largest changed production file

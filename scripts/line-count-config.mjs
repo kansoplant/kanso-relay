@@ -124,10 +124,13 @@ export function validateConfig(config, today) {
     if (vendorAt === -1 || vendorAt === parts.length - 1) {
       errors.push(`${label}: path must be vendor/<library> (or third_party/<library>)`);
     }
-    for (const field of ['upstream', 'version', 'source']) {
+    for (const field of ['upstream', 'version', 'source', 'sha256']) {
       if (typeof entry[field] !== 'string' || !entry[field].trim()) {
         errors.push(`${label}: ${field} is required (vendor provenance)`);
       }
+    }
+    if (typeof entry.sha256 === 'string' && !/^[a-f0-9]{64}$/.test(entry.sha256)) {
+      errors.push(`${label}: sha256 must be a lowercase 64-character SHA-256 digest`);
     }
     if (
       typeof entry.version === 'string' &&

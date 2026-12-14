@@ -82,7 +82,8 @@ uses a different name, update this file in the same change).
   lines, hook ≤200, controller ≤150, service/orca/hook-script ≤350,
   shared/other production module/script ≤400, test ≤600, counted
   over hand-written source in `apps/`/`packages/`/`scripts/` with
-  only marked generated, provenance-registered vendor
+  only marked generated, provenance-registered vendor with a pinned,
+  locally verified SHA-256 tree digest
   (`vendorExemptions` in `scripts/line-count-baseline.json`),
   lockfile/snapshot exemptions — an unregistered `vendor/` path
   counts as hand-written.

@@ -29,6 +29,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   metadata-only inspect is normative in specification §10 on the
   unmerged M6 branch and is not yet main behaviour; no new admin
   decrypt path may be added.
+- Hardened ES-21 vendor exemptions: each registration now requires a
+  locally verifiable SHA-256 digest of the complete vendor tree, and the
+  checker refuses an exemption if content changes or the tree cannot be
+  verified. Generated files retain their intentionally narrower written
+  contract of a generator header plus regeneration command.
 
 ### Added (Reusable Orca watcher installation — 2026-12-14)
 
