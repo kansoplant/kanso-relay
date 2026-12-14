@@ -623,8 +623,9 @@ export class MessagingService {
    * Admin message metadata in a thread (M5, ADR-0013) — metadata only,
    * never content, no membership check. 404 only when the thread does
    * not exist. This is what lets the admin dashboard show the history
-   * of a thread the admin agent is not a member of; reading content
-   * still requires the break-glass inspect endpoint (§5.8).
+   * of a thread the admin agent is not a member of. Admin inspect
+   * (§5.8) is likewise metadata-only; content is available only to
+   * the recipient through claim/inbox.
    */
   async listMessagesAsAdmin(
     threadId: string,

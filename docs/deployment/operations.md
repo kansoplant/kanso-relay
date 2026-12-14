@@ -210,7 +210,7 @@ curl -s -X POST -H "Authorization: Bearer <admin-token>" \
 # content authority, and there is no content view by design.
 curl -s -X POST -H "Authorization: Bearer <admin-token>" \
   -H "Content-Type: application/json" \
-  -d '{"reason":"Tin kẹt, cần xem nội dung để debug"}' \
+  -d '{"reason":"Tin kẹt, cần xem metadata để debug"}' \
   https://<relay-host>/admin/messages/<message-id>/inspect
 ```
 

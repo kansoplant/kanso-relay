@@ -316,8 +316,8 @@ khi đã biết id nhưng không phải thành viên — MVP dùng `404` để k
 > các endpoint `GET /admin/threads*` ở cuối mục này. Endpoint agent
 > (`GET /threads*`) KHÔNG đổi: vẫn chỉ thấy thread mình là thành viên,
 > kể cả khi caller là admin token. Không có endpoint mới nào đọc nội
-> dung tin nhắn — dashboard vẫn chỉ hiển thị metadata; đọc nội dung
-> chỉ qua break-glass (§5.8).
+> dung tin nhắn — dashboard vẫn chỉ hiển thị metadata; admin inspect
+> (§5.8) cũng chỉ trả metadata đã redacted, không trả nội dung.
 
 #### `POST /threads` — tạo thread
 
@@ -469,7 +469,8 @@ Lỗi: `404 NOT_FOUND` (thread không tồn tại/không phải thành viên),
 #### `GET /messages/:id` — xem metadata một tin
 
 Response `200`: `MessageDto`. Nội dung chỉ lấy qua inbox/claim
-(§5.7) khi là người nhận, hoặc break-glass (§5.8).
+(§5.7) khi là người nhận; admin inspect (§5.8) chỉ trả metadata
+đã redacted, không trả nội dung.
 Lỗi: `404 NOT_FOUND` (không phải thành viên thread / không phải người nhận).
 
 ### 5.7 Queue (mailbox của chính mình)

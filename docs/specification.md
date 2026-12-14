@@ -107,9 +107,9 @@ Identity is per connection; a token belongs to exactly one agent.
   queue entry tracks `attempts`, `claimed_at`, `lease_expires_at`.
 - **FR-M10 — Sender-side outbox.** When the relay is unreachable, the
   sender spools the message to a local outbox file, retries with backoff,
-  and drains it when the relay recovers. Delivery remains exactly-once at
-  the storage level via the idempotency key; the outbox itself must not
-  create duplicates.
+  and drains it when the relay recovers. Delivery is at-least-once
+  with idempotent processing: the idempotency key deduplicates stored
+  sends, and recipients must handle redelivery idempotently.
 - **FR-M11 — Message limits.** MVP body limit: 64 KB per message
   (from the design report). Larger bodies are rejected, not truncated.
 - **FR-M12 — Expiry.** An un-acked message that passes its TTL is not
