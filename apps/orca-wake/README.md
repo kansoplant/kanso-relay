@@ -178,6 +178,11 @@ Exit codes are shared across `probe`/`precheck`: `0` = pending work,
 
 ## Install — Windows + Orca
 
+For the reusable per-repository installer, ignored `.local` layout,
+Scheduled Task supervision, health checks, two-message live acceptance and
+troubleshooting, see
+[`docs/deployment/orca-watcher.md`](../../docs/deployment/orca-watcher.md).
+
 The watcher runs **locally on the Windows host where Orca runs** —
 it must be able to execute the `orca` CLI against the local Orca
 installation. Nothing here is deployed server-side.

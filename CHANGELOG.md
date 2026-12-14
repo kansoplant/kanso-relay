@@ -6,6 +6,18 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (Reusable Orca watcher installation — 2026-12-14)
+
+- Added a Windows installer and reusable templates for per-repository Orca
+  watcher deployment. Machine-specific workspace/recipient configuration,
+  secret-file references, PID/heartbeat, lease/session state, logs and
+  Scheduled Task helpers live only under ignored `.local/`; token values are
+  never rendered or logged. Auto-launch and task registration remain explicit
+  opt-ins.
+- Added deployment guidance for installation, bounded supervision, health
+  checks, two-message/same-terminal live acceptance, troubleshooting and
+  rollback, plus contract tests for safe defaults and ignore coverage.
+
 ### Fixed (Watcher health gate and lifecycle — 2026-12-13)
 
 - Accepted Pool's public `in_use` profile status only for the exact
