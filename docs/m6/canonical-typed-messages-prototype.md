@@ -1,0 +1,203 @@
+# M6 canonical typed messages — integration prototype
+
+Status: **prototype for branch review; not deployed and not a merge approval**.
+Gate 0 monitoring continues in parallel. ADR-0019 and the numeric bounds remain
+subject to final Owner approval.
+
+## Current baseline reviewed
+
+- `main` reviewed: `b8c0a7594b9c2831c3447840ccf7d354b67587c3`.
+- Branch `m6/canonical-typed-messages` did not exist on GitHub when this
+  prototype was prepared.
+- REST send is `POST /threads/:threadId/messages` with
+  `{ text, idempotencyKey }`; `MessagingService.sendMessage` validates text,
+  checks membership/allowlist, encrypts the plaintext text, inserts one
+  `messages` row and one queue entry per recipient in one transaction.
+- Claim/inbox decrypts `messages.content_ciphertext` and returns `text`.
+- Storage has no content-format discriminator. Existing ciphertext therefore
+  must be interpreted as legacy plaintext text during migration.
+
+## Prototype delivered
+
+`packages/shared/src/message-envelope.ts` provides the shared contract and
+pure functions:
+
+- `validateMessageEnvelope` — schemaVersion 1, ordered `text`/`data` parts,
+  bounded namespaced extensions, correlation/reply UUIDs, deterministic
+  size/depth/node checks.
+- `normalizeSendMessageInput` — accepts exactly one of legacy `text` or the
+  canonical flattened envelope, returns canonical JSON bytes to encrypt.
+- `decodeStoredMessageContent` — wraps `legacy_text` rows in memory and
+  validates `canonical_v1` rows after decryption.
+- `projectClaimMessage` — additive claim/inbox projection with `parts` plus
+  the legacy `text` compatibility field.
+- `canonicalJson` — sorted keys, no insignificant whitespace; validation,
+  encryption input and `content_size_bytes` use the same bytes.
+
+Extensions fail closed: a key must be namespaced and present in the configured
+registry. The default registry is empty.
+
+## Send API integration
+
+Keep the existing endpoint and queue transaction. Extend the DTO additively:
+
+```json
+{
+  "text": "legacy client",
+  "idempotencyKey": "123e4567-e89b-12d3-a456-426614174000"
+}
+```
+
+or:
+
+```json
+{
+  "schemaVersion": 1,
+  "parts": [
+    { "type": "text", "text": "Kết quả" },
+    { "type": "data", "data": { "ok": true, "count": 2 } }
+  ],
+  "correlationId": "123e4567-e89b-12d3-a456-426614174000",
+  "idempotencyKey": "223e4567-e89b-12d3-a456-426614174000"
+}
+```
+
+Rules:
+
+1. Exactly one shape is accepted. Mixed `text` + canonical fields is `422`
+   with `invalid_send_input`; no precedence rule.
+2. Validate/canonicalise before encryption and persistence. Map
+   `MessageEnvelopeError.code` to the existing API error envelope without
+   echoing content.
+3. Membership, allowlist, idempotency unique constraint, recipient queue rows,
+   TTL, lease, retry, ack and dead-letter behaviour do not change.
+4. Encrypt `normalized.canonicalJson`; set
+   `content_size_bytes = normalized.contentSizeBytes`,
+   `content_format = 'canonical_v1'`, `content_schema_version = 1`, and the
+   optional correlation/reply columns.
+5. Response remains backward compatible and may add
+   `schemaVersion: 1` / `contentFormat: 'canonical_v1'`.
+6. MCP `send_message` gets the same optional canonical fields; its legacy
+   `text` argument remains valid.
+
+Duplicate idempotency behaviour is unchanged in this prototype: the existing
+unique `(sender_agent_id, idempotency_key)` row wins. Detecting “same key,
+different payload” needs a separate decision because a plaintext/canonical
+hash column would leak message equality metadata.
+
+## Claim/inbox integration
+
+`QueueService.toInboxMessages` should decrypt once, then call
+`decodeStoredMessageContent(message.contentFormat, plaintext, registry)` and
+`projectClaimMessage(envelope)`. Each message keeps all existing fields and
+adds:
+
+```json
+{
+  "text": "Kết quả",
+  "schemaVersion": 1,
+  "parts": [
+    { "type": "text", "text": "Kết quả" },
+    { "type": "data", "data": { "ok": true } }
+  ],
+  "extensions": {},
+  "correlationId": null,
+  "replyToMessageId": null
+}
+```
+
+Compatibility projection:
+
+- Legacy row: `text` is byte-for-byte the original plaintext and `parts` has
+  one text part.
+- Canonical row: `text` joins text parts with LF; data-only messages project
+  to `""`. Canonical clients must consume `parts`.
+- Unknown stored format/schema/part must not poison a claim batch. Catch the
+  typed decode error per message, return that entry with `text: ""`,
+  `parts: []`, and `contentError: { code }` (no content), leaving lease/ack
+  semantics intact so the recipient can ack or let retry/dead-letter policy
+  run. This per-message branch still needs API/service tests in the real
+  NestJS integration.
+- Admin/list endpoints remain metadata-only. They may expose
+  `contentFormat`, `contentSchemaVersion` and part count only if part count is
+  stored as metadata; never expose parts/extensions there.
+
+## Compatible migration design
+
+Use expand → dual-read → canonical-write → contract. The first migration is
+additive and does not rewrite encrypted rows:
+
+```sql
+ALTER TABLE messages
+  ADD COLUMN content_format varchar(32) NOT NULL DEFAULT 'legacy_text',
+  ADD COLUMN content_schema_version integer NULL,
+  ADD COLUMN correlation_id uuid NULL,
+  ADD COLUMN reply_to_message_id uuid NULL;
+
+ALTER TABLE messages
+  ADD CONSTRAINT chk_messages_content_format
+    CHECK (content_format IN ('legacy_text', 'canonical_v1')),
+  ADD CONSTRAINT chk_messages_content_schema_version
+    CHECK (
+      (content_format = 'legacy_text' AND content_schema_version IS NULL)
+      OR (content_format = 'canonical_v1' AND content_schema_version = 1)
+    );
+
+CREATE INDEX idx_messages_correlation_id
+  ON messages (correlation_id) WHERE correlation_id IS NOT NULL;
+CREATE INDEX idx_messages_reply_to_message_id
+  ON messages (reply_to_message_id) WHERE reply_to_message_id IS NOT NULL;
+```
+
+TypeORM entity fields mirror these columns. No plaintext, parts JSON,
+extension JSON or provider payload column is added.
+
+Rollout:
+
+1. **Expand:** apply additive migration. Old code ignores new columns; all
+   existing rows read as `legacy_text` by default.
+2. **Dual-read:** deploy code that decodes both formats but still writes
+   legacy text if a feature flag is off.
+3. **Canonical-write:** enable canonical writes. Legacy API input is stored
+   as canonical v1; legacy claim projection keeps old clients working.
+4. **Contract later:** only after retention has purged legacy rows and Gate 0
+   evidence is accepted, consider removing the default/legacy decoder in a
+   separate migration. M6 does not need this step.
+
+Rollback:
+
+- Before canonical-write: application rollback is safe; additive columns may
+  stay.
+- After canonical-write: old application code cannot interpret canonical
+  ciphertext as legacy text. Stop canonical writes first, then either
+  forward-fix, keep dual-read code, or wait for canonical rows to ack/expire
+  and purge before rolling back. Do not run a down migration that drops the
+  discriminator while canonical rows exist.
+- Scratch-database migration test must prove up/down on legacy-only data and
+  up with pre-existing rows defaulting to `legacy_text`.
+
+## Required integration tests before merge/deploy
+
+- Existing REST/MCP legacy send → claim → renew → ack unchanged.
+- Canonical text+data send → claim preserves part order; duplicate
+  idempotency key creates one message and one queue-entry set.
+- Pre-migration legacy row claims with exact `text` and one text part.
+- Unknown schema/part/extension and mixed send shapes return typed `422`
+  before persistence.
+- Unknown stored format in one claimed message does not fail other messages
+  in the batch.
+- Oversize part/envelope, deep data and extension bounds fail before
+  encryption; no plaintext in DB columns, logs, audit or admin responses.
+- Migration up/down on scratch PostgreSQL, including existing-row default and
+  canonical-row rollback guard/operational procedure.
+- Full lint/build/unit/e2e and CI on the branch.
+
+## Unproven in this prototype
+
+- NestJS DTO/controller/service and MCP wiring are designed here but not yet
+  implemented in the API modules.
+- TypeORM migration/entity changes are specified but not applied or tested
+  against PostgreSQL.
+- Repository lint/build/test/CI were not run for this staging prototype; only
+  the new shared-envelope unit tests were run locally (8/8).
+- No deployment, merge, production data access or live Relay traffic was used.
