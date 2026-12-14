@@ -8,7 +8,6 @@ import { Module } from '@nestjs/common';
 import { AgentsModule } from '../agents/agents.module';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
-import { CryptoModule } from '../crypto/crypto.module';
 import { DatabaseModule } from '../database/database.module';
 import { MessagingModule } from '../messaging/messaging.module';
 import { PolicyModule } from '../policy/policy.module';
@@ -24,7 +23,6 @@ import { AdminService } from './admin.service';
     AuditModule,
     PolicyModule,
     QueueModule,
-    CryptoModule,
     DatabaseModule,
     MessagingModule,
     RetentionModule,

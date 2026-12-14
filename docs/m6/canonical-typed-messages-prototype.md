@@ -241,7 +241,7 @@ Rollback:
   that refuses to drop the discriminator while canonical rows exist.
 - REST and MCP send share `MessagingService.sendMessageInput` /
   `sendToRecipientInput` and the shared normalize/validate/canonicalise
-  code; claim/inbox (and admin inspect) dual-read legacy/canonical rows
+  code; claim/inbox dual-read legacy/canonical rows; admin inspect is metadata-only and redacted
   with per-message `contentError` isolation.
 - PostgreSQL integration coverage in
   `apps/api/test/m6-canonical-messages.e2e-spec.ts`: canonical

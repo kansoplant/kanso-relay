@@ -638,20 +638,22 @@ có chức năng xem nội dung tin.
 > công giả. Nếu cần dedup tombstone 24 giờ đúng nghĩa, cần migration
 > thêm bảng + job dọn — quyết định riêng.
 
-#### `POST /admin/messages/:id/inspect` — xem nội dung để debug sự cố
+#### `POST /admin/messages/:id/inspect` — xem metadata đã redacted để debug sự cố
 
-- Request: `{ "reason": "Tin kẹt, cần xem nội dung để debug" }`
+- Request: `{ "reason": "Tin kẹt, cần xem metadata để debug" }`
   (`reason` bắt buộc).
-- Response `200`: `InboxMessageDto` (có `text`) — chỉ lần gọi này,
-  không có endpoint xem hàng loạt.
-- Audit `message.inspect` (ai xem, tin nào, lúc nào, lý do).
+- Response `200`: `AdminInspectMessageDto` metadata-only với
+  `contentRedacted: true`; không có `text`, `parts` hay `extensions`,
+  và service không giải mã nội dung. Quyền admin không phải quyền xem
+  nội dung.
+- Audit `message.inspect` (ai xem, tin nào, lúc nào, lý do,
+  `contentRedacted: true`; không nội dung tin).
 - Lỗi: `404 NOT_FOUND`, `422 VALIDATION_ERROR` (thiếu `reason`).
 - Nếu Owner quyết định bỏ break-glass, xóa endpoint này — relay vẫn
   vận hành được bằng metadata + log.
 
-> M2: `queueEntryId`/`queueStatus` trong response là của queue entry
-> sớm nhất của tin (trống/`pending` khi tin không còn entry nào),
-> để shape vẫn là `InboxMessageDto` đầy đủ.
+> `queueEntryId`/`queueStatus` trong response là của queue entry sớm
+> nhất của tin (trống/`pending` khi tin không còn entry nào).
 
 ### 5.9 Audit log (admin)
 

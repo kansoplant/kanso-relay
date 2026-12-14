@@ -1,10 +1,15 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import './test-env';
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { CryptoModule } from '../src/crypto/crypto.module';
+import { AdminService } from '../src/admin/admin.service';
+import { AgentsService } from '../src/agents/agents.service';
+import { AuditService } from '../src/audit/audit.service';
 import { CryptoService } from '../src/crypto/crypto.service';
+import { AuditLog } from '../src/database/entities/audit-log.entity';
 import { Agent } from '../src/database/entities/agent.entity';
 import {
   Message,
@@ -32,6 +37,7 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
   let messaging: MessagingService;
   let queue: QueueService;
   let crypto: CryptoService;
+  let admin: AdminService;
   let ds: DataSource;
   let hanah: Agent;
   let peter: Agent;
@@ -68,6 +74,13 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
       [peter.handle],
     );
     threadId = thread.id;
+    const audit = new AuditService(ds.getRepository(AuditLog));
+    admin = new AdminService(
+      ds,
+      audit,
+      new AgentsService(ds.getRepository(Agent), audit),
+      { runOnce: jest.fn() } as never,
+    );
   }, 60_000);
 
   afterAll(async () => {
@@ -155,6 +168,227 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
     expect(old?.contentFormat).toBe(MessageContentFormat.LegacyText);
     expect(old?.text).toBe('tin cũ trước M6');
     expect(old?.parts).toEqual([{ type: 'text', text: 'tin cũ trước M6' }]);
+  });
+
+  it('canonical claim renews and ACKs without plaintext in DB, logs, audit or admin', async () => {
+    const secret = `M6-PLAINTEXT-${randomUUID()}`;
+    const logSpies = (['log', 'warn', 'error', 'debug', 'verbose'] as const).map(
+      (method) => jest.spyOn(Logger.prototype, method).mockImplementation(),
+    );
+    try {
+      const sent = await messaging.sendMessageInput(hanah.id, threadId, {
+        schemaVersion: 1,
+        parts: [
+          { type: 'text', text: secret },
+          { type: 'data', data: { secret } },
+        ],
+        idempotencyKey: randomUUID(),
+      });
+      const claimed = await queue.claim(peter.id, 100);
+      const entry = claimed.entries.find((e) => e.messageId === sent.messageId);
+      expect(entry).toBeDefined();
+      expect(
+        claimed.messages.find((m) => m.id === sent.messageId)?.text,
+      ).toBe(secret);
+
+      const renewed = await queue.renew(peter.id, claimed.batchId);
+      expect(renewed.renewed).toContain(entry!.id);
+      const acked = await queue.ack(peter.id, claimed.batchId, [entry!.id]);
+      expect(acked.acked).toEqual([entry!.id]);
+      expect(acked.missing).toEqual([]);
+      const storedEntry = await ds
+        .getRepository(QueueEntry)
+        .findOneByOrFail({ id: entry!.id });
+      expect(storedEntry.status).toBe('acked');
+      expect(storedEntry.renewalCount).toBe(1);
+
+      const inspected = await admin.inspectMessage(
+        sent.messageId,
+        'M6 gate metadata check',
+        { handle: hanah.handle, agentId: hanah.id } as never,
+      );
+      expect(inspected).toMatchObject({
+        messageId: sent.messageId,
+        contentFormat: MessageContentFormat.CanonicalV1,
+        contentRedacted: true,
+      });
+      expect(inspected).not.toHaveProperty('text');
+      expect(inspected).not.toHaveProperty('parts');
+      expect(inspected).not.toHaveProperty('extensions');
+
+      const rawRows = await ds.query(
+        `SELECT encode(content_ciphertext, 'hex') AS ciphertext,
+                encode(content_nonce, 'hex') AS nonce,
+                content_format, content_schema_version
+           FROM messages WHERE id = $1`,
+        [sent.messageId],
+      );
+      const auditRows = await ds.getRepository(AuditLog).find({
+        where: { targetId: sent.messageId },
+      });
+      expect(auditRows.map((r) => r.action)).toEqual(
+        expect.arrayContaining(['message.send', 'message.inspect']),
+      );
+      expect(
+        auditRows.find((r) => r.action === 'message.inspect')?.metadata,
+      ).toMatchObject({ redacted: true, format: 'canonical_v1' });
+      const observable = JSON.stringify({
+        rawRows,
+        auditRows,
+        inspected,
+        logs: logSpies.flatMap((spy) => spy.mock.calls),
+      });
+      expect(observable).not.toContain(secret);
+    } finally {
+      for (const spy of logSpies) spy.mockRestore();
+    }
+  });
+
+  it('canonical lease expiry retries with backoff and eventually dead-letters', async () => {
+    const sent = await messaging.sendMessageInput(hanah.id, threadId, {
+      schemaVersion: 1,
+      parts: [{ type: 'text', text: 'retry canonical' }],
+      idempotencyKey: randomUUID(),
+    });
+    const entryRepo = ds.getRepository(QueueEntry);
+    let entry = await entryRepo.findOneByOrFail({ messageId: sent.messageId });
+
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      const claimed = await queue.claim(peter.id, 100);
+      expect(claimed.entries.some((e) => e.id === entry.id)).toBe(true);
+      entry = await entryRepo.findOneByOrFail({ id: entry.id });
+      expect(entry.status).toBe('claimed');
+      expect(entry.attemptCount).toBe(attempt);
+      await entryRepo.update(
+        { id: entry.id },
+        { leasedUntil: new Date(Date.now() - 1000) },
+      );
+      const result = await queue.requeueExpired(peter.id);
+      entry = await entryRepo.findOneByOrFail({ id: entry.id });
+      if (attempt < 5) {
+        expect(result.requeued).toBeGreaterThanOrEqual(1);
+        expect(entry.status).toBe('pending');
+        expect(entry.nextRetryAt).not.toBeNull();
+        await entryRepo.update({ id: entry.id }, { nextRetryAt: null });
+      } else {
+        expect(result.deadLettered).toBeGreaterThanOrEqual(1);
+        expect(entry.status).toBe('dead_letter');
+      }
+    }
+    const message = await ds
+      .getRepository(Message)
+      .findOneByOrFail({ id: sent.messageId });
+    expect(message.status).toBe('dead_letter');
+  });
+
+  it('unknown and corrupt canonical rows are isolated from valid claim content', async () => {
+    const valid = await messaging.sendMessageInput(hanah.id, threadId, {
+      schemaVersion: 1,
+      parts: [{ type: 'text', text: 'valid neighbour' }],
+      idempotencyKey: randomUUID(),
+    });
+    const messageRepo = ds.getRepository(Message);
+    const entryRepo = ds.getRepository(QueueEntry);
+    const createdAt = new Date();
+    const unknownId = randomUUID();
+    const unknownPlaintext = JSON.stringify({
+      schemaVersion: 1,
+      messageId: unknownId,
+      threadId,
+      senderAgentId: hanah.id,
+      createdAt: createdAt.toISOString(),
+      parts: [{ type: 'future', value: 'must-not-leak' }],
+    });
+    const unknownEncrypted = crypto.encrypt(unknownPlaintext);
+    const corruptId = randomUUID();
+    const corruptEncrypted = crypto.encrypt('corrupt canonical neighbour');
+    const badRows = [
+      {
+        id: unknownId,
+        encrypted: unknownEncrypted,
+        size: Buffer.byteLength(unknownPlaintext),
+      },
+      {
+        id: corruptId,
+        encrypted: {
+          ...corruptEncrypted,
+          ciphertext: Buffer.from(corruptEncrypted.ciphertext).fill(0),
+        },
+        size: Buffer.byteLength('corrupt canonical neighbour'),
+      },
+    ];
+    for (const bad of badRows) {
+      await messageRepo.save(
+        messageRepo.create({
+          id: bad.id,
+          threadId,
+          senderAgentId: hanah.id,
+          idempotencyKey: randomUUID(),
+          contentCiphertext: bad.encrypted.ciphertext,
+          contentNonce: bad.encrypted.nonce,
+          encryptionKeyId: bad.encrypted.keyId,
+          contentSizeBytes: bad.size,
+          contentFormat: MessageContentFormat.CanonicalV1,
+          contentSchemaVersion: 1,
+          correlationId: null,
+          replyToMessageId: null,
+          status: 'queued' as never,
+          createdAt,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        }),
+      );
+      await entryRepo.save(
+        entryRepo.create({ messageId: bad.id, recipientAgentId: peter.id }),
+      );
+    }
+
+    const claimed = await queue.claim(peter.id, 100);
+    const byId = new Map(claimed.messages.map((m) => [m.id, m]));
+    expect(byId.get(valid.messageId)?.text).toBe('valid neighbour');
+    expect(byId.get(valid.messageId)?.contentError).toBeUndefined();
+    for (const bad of badRows) {
+      const projected = byId.get(bad.id);
+      expect(projected?.contentError?.code).toEqual(expect.any(String));
+      expect(projected?.text).toBe('');
+      expect(projected?.parts).toEqual([]);
+      expect(projected?.extensions).toEqual({});
+      expect(JSON.stringify(projected)).not.toContain('must-not-leak');
+    }
+  });
+
+  it('invalid canonical input is rejected before encryption and writes no row', async () => {
+    const secret = `M6-REJECTED-${randomUUID()}`;
+    const idempotencyKey = randomUUID();
+    const encryptSpy = jest.spyOn(crypto, 'encrypt');
+    const logSpies = (['log', 'warn', 'error'] as const).map((method) =>
+      jest.spyOn(Logger.prototype, method).mockImplementation(),
+    );
+    try {
+      await expect(
+        messaging.sendMessageInput(hanah.id, threadId, {
+          schemaVersion: 1,
+          parts: [{ type: 'text', text: secret }],
+          extensions: { 'unknown.example/flag': true },
+          idempotencyKey,
+        }),
+      ).rejects.toThrow();
+      expect(encryptSpy).not.toHaveBeenCalled();
+      expect(
+        await ds.getRepository(Message).findOne({
+          where: { senderAgentId: hanah.id, idempotencyKey },
+        }),
+      ).toBeNull();
+      const auditRows = await ds.getRepository(AuditLog).find();
+      expect(
+        JSON.stringify({
+          auditRows,
+          logs: logSpies.flatMap((spy) => spy.mock.calls),
+        }),
+      ).not.toContain(secret);
+    } finally {
+      encryptSpy.mockRestore();
+      for (const spy of logSpies) spy.mockRestore();
+    }
   });
 
   it('migration down refuses canonical rows, then reverts/reapplies on legacy-only data', async () => {

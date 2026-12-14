@@ -196,6 +196,18 @@ export interface SendMessageResponse {
   expiresAt: string;
 }
 
+/**
+ * Admin inspect response: metadata only. It deliberately has no
+ * `text`, `parts`, or `extensions`; admin authority is not content
+ * authority, so the service must not decrypt for this response.
+ */
+export interface AdminInspectMessageDto extends MessageDto {
+  messageId: string;
+  queueEntryId: string;
+  queueStatus: QueueEntryStatus;
+  contentRedacted: true;
+}
+
 /** Một tin trong inbox của người nhận — có nội dung đã giải mã. */
 export interface InboxMessageDto extends MessageDto {
   /**
