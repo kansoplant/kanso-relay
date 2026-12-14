@@ -337,7 +337,7 @@ describe('Admin thread scope (e2e, real PostgreSQL)', () => {
       expect(raw).not.toContain(SECRET_TEXT);
       expect(raw).not.toContain('contentCiphertext');
       expect(raw).not.toContain('contentNonce');
-      expect(raw).not.toContain('text');
+      expect(raw).not.toContain('"text":');
     }
   });
 });

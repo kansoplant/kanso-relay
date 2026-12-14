@@ -6,6 +6,38 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (Engineering standard v1.2 — anti-bloat/responsibility rules — 2026-12-14)
+
+- Added ES-21 (anti-bloat) and ES-22 (responsibility separation) to
+  `docs/standards/engineering-standard.md` (Owner decision
+  2026-12-14): line ceilings by file kind with a defined counting
+  scope, generated/vendor exemptions, a complete 23-file baseline
+  over ceiling on main `b8c0a75` under a no-net-growth grandfather
+  ratchet (split before M7), exception path with expiry, and a
+  deterministic checker (`pnpm check:line-counts`,
+  `scripts/check-line-counts.mjs` + `scripts/line-count-baseline.json`,
+  fixture tests in `scripts/check-line-counts.test.mjs`); the
+  checker exempts vendor code only under a registered provenance
+  entry (upstream, pinned version, source), caps exception expiry
+  at 30 days after creation and the recorded next milestone, and
+  counts the git view (tracked + untracked non-ignored) with a
+  physical-walk fallback for exported trees; CI runs both the
+  checker fixtures and the repository line-count gate. Rule count
+  is now 57 (ES-22, SOP-13, QG-7, GW-7,
+  RS×8). ES-22 records the admin/content boundary provenance:
+  metadata-only inspect is normative in specification §10 on the
+  unmerged M6 branch and is not yet main behaviour; no new admin
+  decrypt path may be added.
+- Hardened ES-21 generated and vendor exemptions: generated output now needs
+  an exact-path registration with generator, regeneration command and
+  lowercase SHA-256 content digest in addition to matching header metadata;
+  changed, missing, duplicate, traversal or malformed registrations fail
+  closed, and reviewers separately verify true generator provenance. Vendor
+  tree manifests now sort paths in locale-invariant code-unit order. CI is
+  configured to run the fixture and repository line-count gates on pull
+  requests targeting `main` and pushes to `main`; this records configuration,
+  not a claim that a remote workflow run has completed.
+
 ### Added (M6 canonical typed messages branch — 2026-12-14)
 
 - Added additive `messages` content-format/schema/correlation/reply
@@ -14,6 +46,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   per-message `contentError` isolation. Legacy text remains
   `legacy_text` to preserve the 256 KiB cap and exact round-trip.
   Branch-only; not merged or deployed.
+- Rebased M6 onto main `623e555` (ES-21/ES-22) on 2026-12-15 and
+  reconciled the line-count gate explicitly: baseline counts now
+  record queue 986, messaging 933, REST/MCP e2e 912 and admin
+  controller ratcheted down to 302; `message-envelope.ts` (711)
+  and shared `types.ts` (437) carry Hanah-owned ES-21 exceptions
+  expiring 2027-01-13 or M7, whichever is sooner, to split before
+  M7. No further growth is allowed.
 - `inspectMessage` is now explicitly metadata-only: admin inspect no
   longer decrypts or returns message content, returns
   `contentRedacted: true`, and audit records contain metadata/reason only.

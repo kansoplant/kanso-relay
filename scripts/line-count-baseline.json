@@ -1,0 +1,131 @@
+{
+    "baseline": [
+        {
+            "maxLines": 302,
+            "path": "apps/api/src/admin/admin.controller.ts"
+        },
+        {
+            "maxLines": 159,
+            "path": "apps/api/src/mcp/mcp.controller.ts"
+        },
+        {
+            "maxLines": 933,
+            "path": "apps/api/src/messaging/messaging.service.ts"
+        },
+        {
+            "maxLines": 986,
+            "path": "apps/api/src/queue/queue.service.ts"
+        },
+        {
+            "maxLines": 846,
+            "path": "apps/api/test/m3/harness.ts"
+        },
+        {
+            "maxLines": 690,
+            "path": "apps/api/test/messaging-queue-retention.e2e-spec.ts"
+        },
+        {
+            "maxLines": 912,
+            "path": "apps/api/test/rest-mcp.e2e-spec.ts"
+        },
+        {
+            "maxLines": 477,
+            "path": "apps/hook/hook.sh"
+        },
+        {
+            "maxLines": 715,
+            "path": "apps/orca-wake/bin/orca-wake.mjs"
+        },
+        {
+            "maxLines": 492,
+            "path": "apps/orca-wake/src/orca-inbox.mjs"
+        },
+        {
+            "maxLines": 354,
+            "path": "apps/orca-wake/src/pool-client.mjs"
+        },
+        {
+            "maxLines": 900,
+            "path": "apps/orca-wake/src/session-supervisor.mjs"
+        },
+        {
+            "maxLines": 490,
+            "path": "apps/orca-wake/src/terminal-launcher.mjs"
+        },
+        {
+            "maxLines": 923,
+            "path": "apps/orca-wake/test/session-supervisor.test.mjs"
+        },
+        {
+            "maxLines": 514,
+            "path": "apps/web/src/lib/api.ts"
+        },
+        {
+            "maxLines": 340,
+            "path": "apps/web/src/pages/ConnectionsPage.tsx"
+        },
+        {
+            "maxLines": 287,
+            "path": "apps/web/src/pages/MessagesPage.tsx"
+        },
+        {
+            "maxLines": 276,
+            "path": "apps/web/src/pages/OverviewPage.tsx"
+        },
+        {
+            "maxLines": 287,
+            "path": "apps/web/src/pages/QueuesPage.tsx"
+        },
+        {
+            "maxLines": 284,
+            "path": "apps/web/src/pages/security/AllowlistPage.tsx"
+        },
+        {
+            "maxLines": 262,
+            "path": "apps/web/src/pages/security/AuditLogPage.tsx"
+        },
+        {
+            "maxLines": 353,
+            "path": "apps/web/src/pages/security/TokensPage.tsx"
+        },
+        {
+            "maxLines": 618,
+            "path": "scripts/m5-recovery-verify.sh"
+        }
+    ],
+    "baselineRef": "main 623e555 + M6 rebase audit 2026-12-15 (explicit M6 delta; split before M7)",
+    "exceptions": [
+        {
+            "created": "2026-12-14",
+            "expires": "2027-01-13",
+            "followUp": "Split message-envelope by contract area before M7",
+            "maxLines": 711,
+            "milestone": "M7",
+            "milestoneDate": "2027-01-13",
+            "owner": "Hanah",
+            "path": "packages/shared/src/message-envelope.ts",
+            "reason": "M6 canonical envelope landed before ES-21; split by contract area before M7 file/image work"
+        },
+        {
+            "created": "2026-12-14",
+            "expires": "2027-01-13",
+            "followUp": "Split canonical message types from shared types before M7",
+            "maxLines": 437,
+            "milestone": "M7",
+            "milestoneDate": "2027-01-13",
+            "owner": "Hanah",
+            "path": "packages/shared/src/types.ts",
+            "reason": "M6 canonical message types pushed shared types over ceiling; split message types before M7 file/image work"
+        }
+    ],
+    "generatedExemptions": [],
+    "historicalMigrations": [
+        "apps/api/src/database/migrations/20261207210000-Init.ts",
+        "apps/api/src/database/migrations/20261207220000-Allowlist.ts",
+        "apps/api/src/database/migrations/20261207233000-RenewalCount.ts",
+        "apps/api/src/database/migrations/20261208180000-DmPairIndex.ts",
+        "apps/api/src/database/migrations/20261212090000-MessageExpiredAt.ts"
+    ],
+    "vendorExemptions": [],
+    "version": 1
+}
