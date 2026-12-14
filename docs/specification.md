@@ -358,8 +358,11 @@ test evidence (see `docs/testing/strategy.md`).
    (`message.inspect`, metadata-only, verified by e2e in
    `m5-security.e2e-spec.ts` — both the response and audit row carry
    no content; the response carries `contentRedacted: true`). The
-   `purge` endpoint stays as implemented under the same per-instance approval + audit rule (`message.purge`). No
-   behaviour change; see `docs/deployment/operations.md` §4.1.
+   `purge` endpoint stays as implemented under the same per-instance approval + audit rule (`message.purge`); this
+   item makes no behaviour change to `purge`. It does not preserve any
+   earlier content-returning `inspect` behaviour: §10 supersedes that
+   reading and makes `inspect` metadata-only. See
+   `docs/deployment/operations.md` §4.1.
 5. Production hosting target (Owner's existing cloud server per approval
    record) — deployment guide is M5; local Docker Compose in M1 is for
    development only. **Guide delivered in M5**
