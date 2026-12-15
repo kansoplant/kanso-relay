@@ -12,10 +12,7 @@ import { DataSource, QueryFailedError } from 'typeorm';
 import {
   MAX_CLAIM_LIMIT,
   MAX_MESSAGE_BYTES,
-  MESSAGE_ENVELOPE_EXTENSION_REGISTRY,
   MESSAGE_TTL_UNACKED_DAYS,
-  MessageEnvelopeError,
-  normalizeSendMessageInput,
   SendMessageInput,
 } from '@kanso-relay/shared';
 import { ValidationError } from '../common/errors';
@@ -28,6 +25,8 @@ import {
 import { QueueEntry } from '../database/entities/queue-entry.entity';
 import { Thread, ThreadKind } from '../database/entities/thread.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
+import { assertCanonicalWriteAllowed, readCanonicalWritesEnabled } from './canonical-write-gate';
+import { normalizeCanonicalInput } from './canonical-message-input';
 import {
   AGENT_RESOLVER,
   AUDIT_LOGGER,
@@ -156,14 +155,7 @@ export class MessagingService {
     @Inject(AGENT_RESOLVER) private readonly agents: IAgentResolver,
     @Inject(AUDIT_LOGGER) private readonly audit: IAuditLogger,
   ) {
-    const setting = process.env.CANONICAL_WRITES_ENABLED;
-    if (setting !== undefined && setting !== 'true' && setting !== 'false') {
-      throw new Error('CANONICAL_WRITES_ENABLED must be exactly true or false');
-    }
-    this.canonicalWritesEnabled = setting === 'true';
-    this.logger.log(
-      `canonical_write_gate=${this.canonicalWritesEnabled ? 'enabled' : 'disabled'}`,
-    );
+    this.canonicalWritesEnabled = readCanonicalWritesEnabled(this.logger);
   }
 
   // ---- Threads -----------------------------------------------------------
@@ -461,17 +453,14 @@ export class MessagingService {
     input: SendMessageInput,
   ): Promise<SendMessageResponse> {
     const isLegacy = this.validateSendInput(senderAgentId, threadId, input);
-    if (!isLegacy && !this.canonicalWritesEnabled) {
-      await this.auditBestEffort({
-        actor: senderAgentId,
-        actorAgentId: senderAgentId,
-        action: 'message.canonical_write_blocked',
-        targetType: 'thread',
-        targetId: threadId,
-        metadata: { reason: 'feature_disabled', contentFormat: 'canonical_v1' },
-      });
-      throw new ConflictException('Canonical message writes are disabled');
-    }
+    await assertCanonicalWriteAllowed(
+      this.canonicalWritesEnabled,
+      isLegacy,
+      senderAgentId,
+      threadId,
+      this.audit,
+      this.logger,
+    );
     await this.requireMember(senderAgentId, threadId);
 
     const existing = await this.dataSource
@@ -777,18 +766,8 @@ export class MessagingService {
       createdAt: string;
     },
   ) {
-    try {
-      return normalizeSendMessageInput(input, metadata, {
-        allowedExtensionKeys: MESSAGE_ENVELOPE_EXTENSION_REGISTRY,
-      });
-    } catch (err) {
-      if (err instanceof MessageEnvelopeError) {
-        throw new ValidationError(err.message, {
-          envelopeCode: err.code,
-        });
-      }
-      throw err;
-    }
+    // Keep the service boundary while the focused helper owns envelope details.
+    return normalizeCanonicalInput(input, metadata);
   }
 
   /** Membership check: non-members get 404 so existence is not leaked. */
