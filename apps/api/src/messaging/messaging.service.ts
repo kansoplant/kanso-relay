@@ -453,14 +453,7 @@ export class MessagingService {
     input: SendMessageInput,
   ): Promise<SendMessageResponse> {
     const isLegacy = this.validateSendInput(senderAgentId, threadId, input);
-    await assertCanonicalWriteAllowed(
-      this.canonicalWritesEnabled,
-      isLegacy,
-      senderAgentId,
-      threadId,
-      this.audit,
-      this.logger,
-    );
+    assertCanonicalWriteAllowed(this.canonicalWritesEnabled, isLegacy);
     await this.requireMember(senderAgentId, threadId);
 
     const existing = await this.dataSource
@@ -606,6 +599,8 @@ export class MessagingService {
       }
       return this.sendMessageInput(senderAgentId, threadId, input);
     }
+    const isLegacy = this.validateSendInput(senderAgentId, randomUUID(), input);
+    assertCanonicalWriteAllowed(this.canonicalWritesEnabled, isLegacy);
     const peer = await this.agents.findByHandle(to);
     if (!peer) {
       throw new NotFoundException(`Unknown agent handle: ${to}`);

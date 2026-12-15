@@ -142,6 +142,7 @@ describe('MessagingService (mocked repositories)', () => {
     });
   });
 
+  describe('canonical writes', () => {
     it('stores canonical text+data as canonical_v1 with row metadata', async () => {
       process.env.CANONICAL_WRITES_ENABLED = 'true';
       const { db, service } = buildService();
@@ -194,9 +195,9 @@ describe('MessagingService (mocked repositories)', () => {
       ).rejects.toMatchObject({ status: 422 });
     });
 
-    it('blocks canonical writes by default without touching message/queue storage and audits metadata', async () => {
+    it('blocks canonical writes by default without any persistence or audit side effect', async () => {
       delete process.env.CANONICAL_WRITES_ENABLED;
-      const { db, service, audit } = buildService();
+      const { db, service, audit, agents, policy } = buildService();
       const key = KEY();
       await expect(
         service.sendMessageInput(HANAH.id, THREAD_ID, {
@@ -206,12 +207,24 @@ describe('MessagingService (mocked repositories)', () => {
         }),
       ).rejects.toMatchObject({ status: 409 });
       expect(db.dataSource.transaction).not.toHaveBeenCalled();
-      expect(audit.log).toHaveBeenCalledWith(
-        expect.objectContaining({
-          action: 'message.canonical_write_blocked',
-          metadata: { reason: 'feature_disabled', contentFormat: 'canonical_v1' },
+      expect(audit.log).not.toHaveBeenCalled();
+      expect(agents.findById).not.toHaveBeenCalled();
+      expect(policy.canMessage).not.toHaveBeenCalled();
+    });
+
+    it('blocks handle canonical sends before recipient lookup or DM creation', async () => {
+      delete process.env.CANONICAL_WRITES_ENABLED;
+      const { db, service, audit, agents } = buildService();
+      await expect(
+        service.sendToRecipientInput(HANAH.id, PETER.handle, {
+          schemaVersion: 1,
+          parts: [{ type: 'text', text: 'hello' }],
+          idempotencyKey: KEY(),
         }),
-      );
+      ).rejects.toMatchObject({ status: 409 });
+      expect(agents.findByHandle).not.toHaveBeenCalled();
+      expect(db.dataSource.transaction).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
     });
   });
 
