@@ -13,13 +13,11 @@
 FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
-# Install dependencies first (cached unless manifests change).
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY packages/shared/package.json packages/shared/
-COPY apps/api/package.json apps/api/
-COPY apps/web/package.json apps/web/
-RUN pnpm install --frozen-lockfile
+# Copy the complete workspace before installing. This preserves pnpm's
+# workspace-local links on BuildKit/Windows contexts; .dockerignore also
+# excludes stale incremental compiler metadata from the clean image build.
 COPY . .
+RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @kanso-relay/shared build \
  && pnpm --filter @kanso-relay/api build \
  && pnpm --filter @kanso-relay/api deploy --prod /deploy
