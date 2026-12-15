@@ -17,6 +17,11 @@ RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
 # workspace-local links on BuildKit/Windows contexts; .dockerignore also
 # excludes stale incremental compiler metadata from the clean image build.
 COPY . .
+# Defence in depth: a stale incremental cache can make TypeScript trust
+# outputs that Nest has just deleted, producing an image with declarations
+# but no runtime JavaScript. The Docker context excludes these recursively;
+# remove any that survive a future ignore-rule regression before installing.
+RUN find . -name '*.tsbuildinfo' -type f -delete
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @kanso-relay/shared build \
  && pnpm --filter @kanso-relay/api build \
