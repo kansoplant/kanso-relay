@@ -153,6 +153,48 @@ uses a different name, update this file in the same change).
 - Keep `AUTO_LAUNCH_ENABLED` and the fallback wake configuration at
   their existing values unless separately approved.
 
+### Orca-managed coordinators and children
+
+- This guidance applies only to coordinators and child agents started and
+  managed through Orca. It does not apply to Hanah's subagent team or other
+  agents that do not use Orca.
+- For KANSO Relay coordination, the coordinator identity is
+  `codex-coordinator-ks-relay`. Keep that identity stable when resolving the
+  exact Orca workspace/recipient; do not route by whichever Codex terminal is
+  active.
+- Hanah coordinates with the Codex Coordinator as the single point of contact.
+  The Coordinator owns communication, handoff, and accountability to Hanah,
+  and independently decides whether/how to delegate to Orca children. Hanah
+  does not dispatch or manage the Coordinator's children; child status and
+  results flow back through the Coordinator.
+- Before opening a Codex child, check Pool health and acquire a Pool-issued
+  lease for a profile that Pool reports eligible. Never select a `tkN` profile
+  from a listing and launch it without the matching lease; this prevents
+  concurrent use of the same account.
+- Launch the leased profile with the fixed command
+  `codex-tk N -c check_for_update_on_startup=false`, using the `N` from the
+  lease. Keep the lease while the child is active and follow Pool's release/
+  expiry procedure when the child is settled; never bypass Pool eligibility or
+  lease ownership.
+- Before dispatch, wait for Orca to confirm the Codex TUI is ready in the
+  intended child worktree and that the observed terminal handle belongs to
+  that exact worktree. A newly created shell, missing/unregistered handle,
+  startup/update prompt, or readiness from another workspace is not ready for
+  dispatch. On timeout or ambiguous identity, do not send the task; reconcile
+  the lease/terminal state first.
+- Each coordinator owns the lifecycle of its own Orca children: choose the
+  workspace, acquire the Pool lease, wait for readiness, dispatch work, then
+  settle the child and release/expire the lease per Pool procedure. Do not let
+  a child select or manage sibling slots.
+- The Relay Orca wake adapter in `apps/orca-wake/README.md` documents its
+  Pool lease and TUI readiness checks for waking the exact configured Relay
+  recipient. It does not currently own general child creation. Do not assume
+  the watcher reserves a slot for arbitrary coordinator children; use the
+  supported Pool/Orca launch flow and never bypass Pool health/eligibility.
+- Preserve existing `AUTO_LAUNCH_ENABLED` and fallback settings. Enabling,
+  changing, or deploying watcher automation still requires separate Owner
+  approval.
+
 ### Commits
 
 - One meaningful work unit per commit; message in English, imperative

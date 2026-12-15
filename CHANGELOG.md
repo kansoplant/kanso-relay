@@ -6,6 +6,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+- Documented the Orca-only coordinator/child launch flow, stable Relay
+  coordinator identity, and TUI readiness gate in `AGENTS.md`.
+- Clarified that child launch requires Pool-issued eligibility and lease,
+  the fixed `codex-tk` startup command, and readiness in the exact worktree.
+- Clarified the Hanah–Coordinator boundary: the Coordinator owns Orca child
+  delegation and reports child results back to Hanah.
+
 ### Added (Engineering standard v1.2 — anti-bloat/responsibility rules — 2026-12-14)
 
 - Added ES-21 (anti-bloat) and ES-22 (responsibility separation) to
