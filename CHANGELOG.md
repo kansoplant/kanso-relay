@@ -6,6 +6,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+- Documented the Relay chat feature map in `docs/roadmap.md` as
+  direction only: foundation features stay in M6–M9, the interaction
+  layer (quote, forward, mention, reaction, read receipts) is a
+  post-M9 candidate, and search, a global file/image library,
+  presence and realtime push stay deferred. No scope, milestone or
+  implementation change.
+
 - Added a fail-closed, default-off canonical message write gate. Legacy text
   writes remain available; blocked canonical attempts have no persistence,
   audit, recipient-resolution or DM-creation side effects. MCP handle sends
