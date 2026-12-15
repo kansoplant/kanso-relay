@@ -15,6 +15,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 - Clarified child Pool setup: use the canonical workspace's Pool URL/token-file
   configuration, acquire through Pool, and activate, renew, and release each
   lease through the watcher-compatible lifecycle.
+- Clarified that Pool-backed Orca children require a parented child worktree
+  before the leased `codex-tk` terminal is started and bound to orchestration;
+  terminals opened in the Coordinator worktree are sibling tabs, not children.
 
 ### Added (Engineering standard v1.2 — anti-bloat/responsibility rules — 2026-12-14)
 
