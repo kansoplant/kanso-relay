@@ -197,7 +197,7 @@ export function registerMcpCases(ctx: RestMcpContext): void {
 
     // Malformed JSON body is a JSON-RPC parse error (HTTP 400, -32700).
     const malformed = await ctx.req()
-      .post('/ctx.mcp')
+      .post('/mcp')
       .set('Authorization', `Bearer ${ctx.peterToken}`)
       .set('Accept', MCP_ACCEPT)
       .set('Content-Type', 'application/json')
@@ -208,7 +208,7 @@ export function registerMcpCases(ctx: RestMcpContext): void {
 
   // ---- Rate limit (fresh agent, last: it burns its own bucket) -----------
 
-  it('rate limit: 60 ctx.req/min/agent, 61st is 429 RATE_LIMITED', async () => {
+  it('rate limit: 60 req/min/agent, 61st is 429 RATE_LIMITED', async () => {
     const agent = await ctx.http
       .post('/admin/agents')
       .set('Authorization', `Bearer ${ctx.hanahToken}`)

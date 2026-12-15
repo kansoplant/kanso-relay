@@ -1,4 +1,13 @@
-import { Body, Controller, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { AdminGuard } from '../auth/admin.guard';
 import { BearerAuthGuard } from '../auth/bearer-auth.guard';
 import { CurrentAgent } from '../auth/current-agent.decorator';
@@ -18,6 +27,7 @@ export class AdminOperationsController {
     private readonly admin: AdminService,
   ) {}
 
+  @Get('audit-logs')
   listAuditLogs(@Query() query: Record<string, unknown>) {
     return this.audit.list({
       actor: typeof query.actor === 'string' ? query.actor : undefined,

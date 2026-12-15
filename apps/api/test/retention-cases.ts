@@ -9,7 +9,7 @@ import { RetentionContext } from './retention-context';
 const DAY = 24 * 3600 * 1000;
 
 export function registerRetentionCases(ctx: RetentionContext): void {
-  it('A11: ctx.retention marks un-acked messages expired, then purges them on the next run', async () => {
+  it('A11: retention marks un-acked messages expired, then purges them on the next run', async () => {
     const thread = await ctx.messaging.createThread(ctx.hanah.id, ThreadKind.Direct, [
       ctx.peter.handle,
     ]);
@@ -58,7 +58,7 @@ export function registerRetentionCases(ctx: RetentionContext): void {
     expect(entries).toHaveLength(0);
   });
 
-  it('A11: ctx.retention purges acked, dead-letter and old audit rows past their TTL', async () => {
+  it('A11: retention purges acked, dead-letter and old audit rows past their TTL', async () => {
     // Acked message past 24 h.
     const thread = await ctx.messaging.createThread(ctx.hanah.id, ThreadKind.Direct, [
       ctx.ethan.handle,
@@ -308,9 +308,9 @@ export function registerRetentionCases(ctx: RetentionContext): void {
   it('queueDepth reports system totals and per-agent counts', async () => {
     const depth = await ctx.queue.queueDepth();
     expect(depth.byAgent.map((a) => a.handle).sort()).toEqual([
-      'muse-ctx.ethan',
-      'muse-ctx.hanah',
-      'muse-ctx.peter',
+      'muse-ethan',
+      'muse-hanah',
+      'muse-peter',
     ]);
     expect(depth.totalPending).toBeGreaterThanOrEqual(0);
   });
