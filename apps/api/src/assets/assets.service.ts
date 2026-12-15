@@ -35,8 +35,7 @@ export class AssetsService {
   private repo() { return this.dataSource.getRepository(Asset); }
   private chunkKey(id: string, index: number) { return `uploads/${id}/${index}`; }
   private provisionalChunkKey(id: string, index: number) {
-    return `uploads/${id}/provisional-${index}-${randomUUID()}`;
-  }
+    return `uploads/${id}/provisional-${index}-${randomUUID()}`; }
 
   private acquireStream(): () => void {
     if (this.activeStreams >= this.maxStreams) {
@@ -153,11 +152,8 @@ export class AssetsService {
         yield authTag();
       };
       await this.storage.putStream(provisionalKey, encrypted());
-      // Promote only under the same row lock/status gate used by complete().
-      // A stream that started while uploading therefore cannot overwrite a
-      // chunk after complete() has verified it and marked the asset ready:
-      // it writes a provisional key, then either promotes atomically while
-      // still uploading or is rejected and cleaned up below.
+      // Promote only under complete()'s row lock/status gate, so a slow
+      // stream cannot overwrite a verified ready chunk.
       return await this.dataSource.transaction(async (manager) => {
         const repo = manager.getRepository(Asset);
         const locked = await repo.findOne({
