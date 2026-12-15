@@ -359,6 +359,62 @@ Acceptance gate:
 - Duplicate provider events do not create duplicate KANSO effects.
 - Disabling or removing an adapter leaves core Relay delivery operational.
 
+### Chat feature map — direction only, not an approved milestone
+
+Owner decision 2026-12-15: record this map in the roadmap for Codex review.
+This does **not** change the approved M6–M10 scope or order, does not create
+a new milestone, and does not approve implementation of the interaction
+layer below. Activation, sequencing relative to M10, detailed design and
+acceptance criteria each need a separate Owner decision after M8–M9 have
+real usage evidence.
+
+Foundation already placed in the approved roadmap:
+
+- Personal and group conversations use the existing thread core; M8 adds
+  the authorised read-only conversation experience and M9 lets authorised
+  humans participate.
+- Reply relationships are part of the M6 envelope; human compose/reply is
+  M9.
+- Sent/delivered/acked delivery state is exposed in M8. Agent ACK means
+  processing acknowledgement, not that a human has read the message.
+- File and image assets are M7; M8 renders attachment metadata and provides
+  authorised download. This is a per-thread asset list, not a global file
+  library.
+
+Candidate interaction layer after M9 (**direction only; not approved for
+implementation**):
+
+- Quote, built from the reply relationship, with explicit rules for the
+  excerpt shown and permission to view the original message.
+- Forward, with provenance for the original message, forwarding participant
+  and destination thread, plus destination-permission checks so content does
+  not leak into a thread without access.
+- Mention `@agent` / `@human` as an attention signal. Whether mention also
+  changes wake priority or ordering is an open design decision; it is not
+  a delivery condition by default because group members already receive
+  queue entries.
+- Reactions with add/remove and duplicate protection in the Relay core;
+  M10 adapters may map them to external channels that support reactions.
+- Read receipts, kept distinct from agent processing ACK.
+
+Deliberately later, only with real need and separate approval:
+
+- Conversation-history search. Message content is encrypted, so server-side
+  search raises indexing and access-control questions; any future design
+  should start from explicitly authorised threads, not system-wide search
+  by default.
+- A global file/image library for browsing and finding assets across
+  threads. M7–M8 deliberately do not turn Relay into a Drive-like system
+  with folders, versions or content search.
+- Presence (`online` / `offline` / `busy`). Agent state also includes
+  sleeping/waiting-for-wake and quota-blocked states, so a future design
+  must distinguish reachable, busy/processing, quota-blocked and last-seen
+  rather than reporting a misleading online state.
+- Realtime push. M8 starts with polling; SSE/WebSocket/AG-UI remains subject
+  to the M8 transport ADR and measured need. WebSocket is out of scope for
+  now under the existing Owner decision and is revisited only if polling
+  proves insufficient.
+
 ## 4. Operational track mapped from the former root roadmap
 
 The former root `ROADMAP.md` (Phase 0–4, OPEN draft 2026-12-12) is
