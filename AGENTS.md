@@ -167,6 +167,12 @@ uses a different name, update this file in the same change).
   and independently decides whether/how to delegate to Orca children. Hanah
   does not dispatch or manage the Coordinator's children; child status and
   results flow back through the Coordinator.
+- Orca hierarchy belongs to the workspace, not to a `codex-tk` terminal. For
+  a real child, first create an Orca worktree with an explicit Coordinator
+  parent, for example `orca worktree create --name <task> --parent-worktree
+  current --setup inherit --json`. Do not pass `--agent`: the Pool lease must
+  choose the account before Codex starts. Capture the returned exact worktree
+  selector and verify its `parentWorktreeId` points to the Coordinator.
 - Before opening a Codex child, use the existing Pool configuration from the
   canonical workspace: `KANSO_POOL_URL` and `KANSO_POOL_TOKEN_FILE` (resolve
   `.local` relative to the workspace root, not a child worktree). Read the
@@ -178,11 +184,16 @@ uses a different name, update this file in the same change).
   launch it; release the lease and report the mismatch to the coordinator.
 - Use the acquired lease's profile/launcher pair and fixed command
   `codex-tk N -c check_for_update_on_startup=false`. Keep the lease token in
-  memory only. Once Orca provides the terminal reference, activate the lease
-  with that reference; renew it on Pool's `renewAfterSeconds` cadence for the
-  full time the child is active. On settlement, release the lease using Pool's
-  supported outcome. Follow the same acquire/activate/renew/release lifecycle
-  as the Orca watcher; never bypass Pool eligibility or lease ownership.
+  memory only. Open the terminal in the exact child worktree, with a bounded
+  title that maps task and profile (for example `child:<task>:tkN`), then bind
+  that terminal to supervised orchestration with `orca orchestration
+  worker-start --spec <task> --terminal <handle> --json`; omit `--worktree`
+  when reusing the terminal. Once Orca provides the terminal reference,
+  activate the lease with that reference; renew it on Pool's
+  `renewAfterSeconds` cadence for the full time the child is active. On
+  settlement, release the lease using Pool's supported outcome. Follow the
+  same acquire/activate/renew/release lifecycle as the Orca watcher; never
+  bypass Pool eligibility or lease ownership.
 - Before dispatch, wait for Orca to confirm the Codex TUI is ready in the
   intended child worktree and that the observed terminal handle belongs to
   that exact worktree. A newly created shell, missing/unregistered handle,
@@ -194,6 +205,12 @@ uses a different name, update this file in the same change).
   the exact terminal, wait for readiness, dispatch work, renew while active,
   then settle the child and release the lease. Do not let a child select or
   manage sibling slots.
+- `orca terminal create` does not accept a parent relationship. Starting a
+  Pool-leased terminal in the Coordinator worktree therefore creates a sibling
+  tab, not a nested child, and must not be used for delegated child work. If a
+  task must intentionally share the Coordinator worktree, record that Orca
+  cannot represent it as a child and use the bounded title plus an explicit
+  task/profile/terminal mapping instead of claiming nested hierarchy.
 - The Relay Orca wake adapter in `apps/orca-wake/README.md` documents its
   Pool lease and TUI readiness checks for waking the exact configured Relay
   recipient. It does not currently own general child creation. Do not assume
