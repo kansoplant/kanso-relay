@@ -162,6 +162,11 @@ uses a different name, update this file in the same change).
   `codex-coordinator-ks-relay`. Keep that identity stable when resolving the
   exact Orca workspace/recipient; do not route by whichever Codex terminal is
   active.
+- Hanah coordinates with the Codex Coordinator as the single point of contact.
+  The Coordinator owns communication, handoff, and accountability to Hanah,
+  and independently decides whether/how to delegate to Orca children. Hanah
+  does not dispatch or manage the Coordinator's children; child status and
+  results flow back through the Coordinator.
 - Before opening a Codex child, check Pool health and acquire a Pool-issued
   lease for a profile that Pool reports eligible. Never select a `tkN` profile
   from a listing and launch it without the matching lease; this prevents
