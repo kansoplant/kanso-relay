@@ -15,13 +15,11 @@ WORKDIR /app
 ARG VITE_API_URL
 ENV VITE_API_URL=${VITE_API_URL}
 RUN corepack enable && corepack prepare pnpm@9.15.4 --activate
-# Install dependencies first (cached unless manifests change).
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY packages/shared/package.json packages/shared/
-COPY apps/api/package.json apps/api/
-COPY apps/web/package.json apps/web/
-RUN pnpm install --frozen-lockfile
+# Copy the complete workspace before installing. This preserves pnpm's
+# workspace-local links on BuildKit/Windows contexts; .dockerignore also
+# excludes stale incremental compiler metadata from the clean image build.
 COPY . .
+RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @kanso-relay/shared build \
  && pnpm --filter @kanso-relay/web build
 

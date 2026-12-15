@@ -73,6 +73,12 @@ jobs:
         run: |
           pnpm --filter @kanso-relay/api test
           pnpm --filter @kanso-relay/web test
+
+      - name: Native hook and outbox tests (Linux + jq)
+        run: |
+          command -v jq
+          bash apps/hook/hook.test.sh
+          bash apps/hook/outbox.test.sh
           
       # Build before E2E: the M3 A10 recovery test spawns the built
       # API (apps/api/dist/main.js) as a real process.
@@ -81,6 +87,11 @@ jobs:
           pnpm --filter @kanso-relay/shared build
           pnpm --filter @kanso-relay/api build
           pnpm --filter @kanso-relay/web build
+
+      - name: Docker packaging smoke build
+        run: |
+          docker build --file apps/api/Dockerfile --tag kanso-relay-api:ci .
+          docker build --build-arg VITE_API_URL=/api --file apps/web/Dockerfile --tag kanso-relay-web:ci .
 
       - name: E2E tests (API, against the PostgreSQL service above)
         run: pnpm --filter @kanso-relay/api test:e2e

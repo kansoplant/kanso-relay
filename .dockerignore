@@ -5,6 +5,10 @@ dist/
 build/
 .git/
 .github/
+.local/
+.agents/
+.codex/
+.aws/
 .env
 .env.*
 !.env.example
@@ -13,6 +17,7 @@ pgdata/
 coverage/
 *.log
 *.tmp
+*.tsbuildinfo
 *.swp
 .DS_Store
 apps/*/dist/

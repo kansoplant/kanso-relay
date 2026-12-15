@@ -12,6 +12,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   post-M9 candidate, and search, a global file/image library,
   presence and realtime push stay deferred. No scope, milestone or
   implementation change.
+- Fixed API and web container builds by installing pnpm dependencies only
+  after the complete workspace is copied, preserving the shared package's
+  TypeScript executable in Windows/BuildKit contexts. CI now smoke-builds
+  both production images and runs the native hook/outbox suites explicitly
+  on Linux with `jq`.
+- Excluded local agent, cloud and watcher state directories (`.local/`,
+  `.agents/`, `.codex/`, `.aws/`) from Docker build contexts so local
+  configuration and credentials cannot enter image build layers or cache.
+- Excluded ignored TypeScript incremental-build metadata from Docker contexts;
+  stale host metadata could otherwise suppress runtime JavaScript emission
+  after Nest cleaned `dist`, leaving migrations unable to load entities.
 
 - Added a fail-closed, default-off canonical message write gate. Legacy text
   writes remain available; blocked canonical attempts have no persistence,
