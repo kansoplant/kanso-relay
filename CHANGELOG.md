@@ -12,6 +12,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   the fixed `codex-tk` startup command, and readiness in the exact worktree.
 - Clarified the Hanah–Coordinator boundary: the Coordinator owns Orca child
   delegation and reports child results back to Hanah.
+- Clarified child Pool setup: use the canonical workspace's Pool URL/token-file
+  configuration, acquire through Pool, and activate, renew, and release each
+  lease through the watcher-compatible lifecycle.
 
 ### Added (Engineering standard v1.2 — anti-bloat/responsibility rules — 2026-12-14)
 
