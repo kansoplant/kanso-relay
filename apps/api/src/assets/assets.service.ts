@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
   ForbiddenException, HttpException, HttpStatus, Inject, Injectable,
@@ -34,6 +34,9 @@ export class AssetsService {
 
   private repo() { return this.dataSource.getRepository(Asset); }
   private chunkKey(id: string, index: number) { return `uploads/${id}/${index}`; }
+  private provisionalChunkKey(id: string, index: number) {
+    return `uploads/${id}/provisional-${index}-${randomUUID()}`;
+  }
 
   private acquireStream(): () => void {
     if (this.activeStreams >= this.maxStreams) {
@@ -125,6 +128,8 @@ export class AssetsService {
         (!Number.isSafeInteger(contentLength) || contentLength !== expected)) {
       throw new PayloadTooLargeException(`chunk must be ${expected} bytes`);
     }
+    const provisionalKey = this.provisionalChunkKey(id, index);
+    let promoted = false;
     const release = this.acquireStream();
     try {
       const { header, cipher, authTag } = this.crypto.createChunkCipher(id, index);
@@ -147,26 +152,31 @@ export class AssetsService {
         if (final.length) yield final;
         yield authTag();
       };
-      await this.storage.putStream(this.chunkKey(id, index), encrypted());
+      await this.storage.putStream(provisionalKey, encrypted());
+      // Promote only under the same row lock/status gate used by complete().
+      // A stream that started while uploading therefore cannot overwrite a
+      // chunk after complete() has verified it and marked the asset ready:
+      // it writes a provisional key, then either promotes atomically while
+      // still uploading or is rejected and cleaned up below.
+      return await this.dataSource.transaction(async (manager) => {
+        const repo = manager.getRepository(Asset);
+        const locked = await repo.findOne({
+          where: { id }, lock: { mode: 'pessimistic_write' },
+        });
+        if (!locked || locked.ownerAgentId !== ownerAgentId ||
+            locked.status !== AssetStatus.Uploading) {
+          throw new UnprocessableEntityException('asset is not uploading');
+        }
+        await this.storage.promote(provisionalKey, this.chunkKey(id, index));
+        promoted = true;
+        locked.receivedChunks = [...new Set([...locked.receivedChunks, index])]
+          .sort((a, b) => a - b);
+        return this.toDto(await repo.save(locked));
+      });
     } finally {
       release();
+      if (!promoted) await this.storage.delete(provisionalKey).catch(() => undefined);
     }
-
-    // Merge receivedChunks under a row lock so concurrent chunk uploads do
-    // not overwrite one another; complete() uses the same lock/status gate.
-    return this.dataSource.transaction(async (manager) => {
-      const repo = manager.getRepository(Asset);
-      const locked = await repo.findOne({
-        where: { id }, lock: { mode: 'pessimistic_write' },
-      });
-      if (!locked || locked.ownerAgentId !== ownerAgentId ||
-          locked.status !== AssetStatus.Uploading) {
-        throw new UnprocessableEntityException('asset is not uploading');
-      }
-      locked.receivedChunks = [...new Set([...locked.receivedChunks, index])]
-        .sort((a, b) => a - b);
-      return this.toDto(await repo.save(locked));
-    });
   }
 
   async complete(ownerAgentId: string, id: string): Promise<AssetDto> {

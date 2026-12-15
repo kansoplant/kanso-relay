@@ -12,6 +12,12 @@ class MemoryStorage {
     for await (const part of bytes) parts.push(Buffer.from(part));
     this.files.set(key, Buffer.concat(parts));
   }
+  async promote(provisionalKey: string, finalKey: string) {
+    const value = this.files.get(provisionalKey);
+    if (!value) throw new Error('missing provisional');
+    this.files.set(finalKey, value);
+    this.files.delete(provisionalKey);
+  }
   async get(key: string) {
     const value = this.files.get(key);
     if (!value) throw new Error('missing');
@@ -93,6 +99,39 @@ describe('AssetsService', () => {
     await expect(service.downloadStream('other', upload.id)).rejects.toThrow('cannot access');
     const download = await service.downloadStream('owner', upload.id);
     expect((await collect(download.stream)).equals(bytes)).toBe(true);
+  });
+
+  it('does not let a slow chunk stream overwrite a ready asset', async () => {
+    const { service, storage } = harness();
+    const original = Buffer.from('original text');
+    const replacement = Buffer.from('replaced text');
+    expect(replacement.length).toBe(original.length);
+    const upload = await service.createUpload('owner', {
+      filename: 'a.txt', mimeType: 'text/plain', sizeBytes: original.length,
+      sha256: createHash('sha256').update(original).digest('hex'),
+      chunkSizeBytes: 65536,
+    });
+    await service.putChunk('owner', upload.id, 0, original);
+
+    let releaseStream!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseStream = resolve; });
+    async function* slowReplacement(): AsyncGenerator<Buffer> {
+      yield replacement.subarray(0, 4);
+      await gate;
+      yield replacement.subarray(4);
+    }
+    const slowPut = service.putChunkStream(
+      'owner', upload.id, 0, slowReplacement(), replacement.length,
+    );
+    // Let putChunkStream pass its initial uploading check and block mid-stream.
+    await new Promise((resolve) => setImmediate(resolve));
+    const ready = await service.complete('owner', upload.id);
+    expect(ready.status).toBe(AssetStatus.Ready);
+    releaseStream();
+    await expect(slowPut).rejects.toThrow('asset is not uploading');
+    expect([...storage.files.keys()]).toEqual([`uploads/${upload.id}/0`]);
+    const download = await service.downloadStream('owner', upload.id);
+    expect((await collect(download.stream)).equals(original)).toBe(true);
   });
 
   it('rejects oversized uploads, oversized chunk streams and MIME mismatch', async () => {

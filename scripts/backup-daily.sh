@@ -17,7 +17,7 @@
 #     --dir DIR   backup directory (default: /var/backups/kanso-relay)
 #     --asset-dir DIR
 #                 encrypted asset storage directory (or ASSET_STORAGE_DIR).
-#                 Required for an M7-complete backup; stop API writes first
+#                 Required after M7; stop API writes first
 #                 so DB and asset archive describe the same point in time.
 #     --force     overwrite today's dump file if it already exists
 #     --dry-run   print what would happen; write/delete nothing
@@ -61,6 +61,11 @@ if [ ! -d "$DIR" ]; then
   exit 2
 fi
 
+if [ -z "$ASSET_DIR" ]; then
+  echo "backup-daily: --asset-dir DIR (or ASSET_STORAGE_DIR) is required after M7; refusing DB-only backup" >&2
+  exit 2
+fi
+
 PGHOST="${PGHOST:-localhost}"
 PGPORT="${PGPORT:-5432}"
 PGUSER="${PGUSER:-kanso_relay}"
@@ -94,8 +99,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
   if [ -n "$ASSET_DIR" ]; then
     echo "backup-daily: dry-run — would write $ASSET_FILE from $ASSET_DIR"
     echo "backup-daily: dry-run — would write $MANIFEST_FILE"
-  else
-    echo "backup-daily: dry-run — WARNING no asset directory; DB-only backup is incomplete after M7"
   fi
   bash "$ROTATE_SCRIPT" --dir "$DIR" --dry-run
   exit 0
@@ -141,8 +144,6 @@ if [ -n "$ASSET_DIR" ]; then
   chmod 600 "$MANIFEST_FILE"
   trap - EXIT
   echo "backup-daily: wrote $MANIFEST_FILE"
-else
-  echo "backup-daily: WARNING no asset directory; DB-only backup is incomplete after M7" >&2
 fi
 
 # Rotation: dry-run first (lists what would go), then the real run.

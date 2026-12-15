@@ -71,7 +71,7 @@ check "asset archive is written" test -s "$BACKUP_DIR/backup-$TODAY-assets.tar.g
 check "manifest verifies DB and asset archive" \
   bash -c "cd '$BACKUP_DIR' && sha256sum -c 'backup-$TODAY-manifest.sha256'"
 check "second run without --force refuses to overwrite" \
-  bash -c "! bash \"$SCRIPT\" --dir \"$BACKUP_DIR\" >/dev/null 2>&1"
+  bash -c "! bash \"$SCRIPT\" --dir \"$BACKUP_DIR\" --asset-dir \"$TMP/assets\" >/dev/null 2>&1"
 
 # --- Rotation: an 8-day-old backup is pruned by the same run ------------
 touch -d "8 days ago" "$BACKUP_DIR/backup-old.sql"
@@ -82,6 +82,10 @@ check "real run keeps today's dump" test -f "$FILE"
 # --- Refusals ------------------------------------------------------------
 check "missing directory exits non-zero" \
   bash -c "! bash \"$SCRIPT\" --dir \"$TMP/no-such-dir\" >/dev/null 2>&1"
+check "missing asset directory exits non-zero" \
+  bash -c "! env -u ASSET_STORAGE_DIR bash \"$SCRIPT\" --dir \"$BACKUP_DIR\" --force >/dev/null 2>&1"
+check "missing asset directory dry-run exits non-zero" \
+  bash -c "! env -u ASSET_STORAGE_DIR bash \"$SCRIPT\" --dir \"$BACKUP_DIR\" --dry-run >/dev/null 2>&1"
 check "root directory is refused" \
   bash -c "! bash \"$SCRIPT\" --dir / >/dev/null 2>&1"
 

@@ -8,6 +8,8 @@ import { pipeline } from 'node:stream/promises';
 
 export interface AssetStorageAdapter {
   putStream(key: string, bytes: AsyncIterable<Buffer>): Promise<void>;
+  /** Atomically promote a provisional object to its final key. */
+  promote(provisionalKey: string, finalKey: string): Promise<void>;
   get(key: string): Promise<Buffer>;
   stream(key: string): Readable;
   stat(key: string): Promise<{ sizeBytes: number } | null>;
@@ -46,6 +48,12 @@ export class LocalAssetStorage implements AssetStorageAdapter {
       await rm(temporary, { force: true });
       throw error;
     }
+  }
+
+  async promote(provisionalKey: string, finalKey: string): Promise<void> {
+    const finalPath = this.pathFor(finalKey);
+    await mkdir(dirname(finalPath), { recursive: true });
+    await rename(this.pathFor(provisionalKey), finalPath);
   }
 
   get(key: string): Promise<Buffer> {
