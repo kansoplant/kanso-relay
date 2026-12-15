@@ -167,25 +167,26 @@ uses a different name, update this file in the same change).
   and independently decides whether/how to delegate to Orca children. Hanah
   does not dispatch or manage the Coordinator's children; child status and
   results flow back through the Coordinator.
-- Before opening a Codex child, check Pool health and acquire a Pool-issued
-  lease for a profile that Pool reports eligible. Never select a `tkN` profile
-  from a listing and launch it without the matching lease; this prevents
-  concurrent use of the same account.
-- Launch the leased profile with the fixed command
-  `codex-tk N -c check_for_update_on_startup=false`, using the `N` from the
-  lease. Keep the lease while the child is active and follow Pool's release/
-  expiry procedure when the child is settled; never bypass Pool eligibility or
-  lease ownership.
+- Codex profiles are the accounts already loaded in the Kanso Pool app. Before
+  opening a child, use the existing Pool API/token and account-health check to
+  confirm the requested profile is available and healthy. Do not create a
+  separate lease mechanism for children. If the existing Pool check cannot
+  establish availability/health, do not launch that profile.
+- Launch the checked profile with the fixed command
+  `codex-tk N -c check_for_update_on_startup=false`, using the checked profile
+  number. Track each active `slot → child → worktree` assignment centrally
+  within the coordinator's Orca run so the same account is not opened twice.
 - Before dispatch, wait for Orca to confirm the Codex TUI is ready in the
   intended child worktree and that the observed terminal handle belongs to
   that exact worktree. A newly created shell, missing/unregistered handle,
   startup/update prompt, or readiness from another workspace is not ready for
   dispatch. On timeout or ambiguous identity, do not send the task; reconcile
-  the lease/terminal state first.
+  the account/terminal state first.
 - Each coordinator owns the lifecycle of its own Orca children: choose the
-  workspace, acquire the Pool lease, wait for readiness, dispatch work, then
-  settle the child and release/expire the lease per Pool procedure. Do not let
-  a child select or manage sibling slots.
+  workspace and an available, healthy Pool account, wait for readiness,
+  dispatch work, then settle and clean up completed children. Do not let a
+  child select or manage sibling slots. “Lease” elsewhere in this repository
+  refers to Relay queue claims unless a specific Pool feature says otherwise.
 - The Relay Orca wake adapter in `apps/orca-wake/README.md` documents its
   Pool lease and TUI readiness checks for waking the exact configured Relay
   recipient. It does not currently own general child creation. Do not assume

@@ -6,6 +6,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+- Clarified Orca child Pool guidance: use existing account-health checks, track
+  slot/child/worktree assignments, and do not invent a separate child lease.
+
 - Documented the Orca-only coordinator/child launch flow, stable Relay
   coordinator identity, and TUI readiness gate in `AGENTS.md`.
 - Clarified that child launch requires Pool-issued eligibility and lease,
