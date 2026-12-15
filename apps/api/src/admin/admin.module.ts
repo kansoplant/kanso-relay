@@ -13,7 +13,9 @@ import { MessagingModule } from '../messaging/messaging.module';
 import { PolicyModule } from '../policy/policy.module';
 import { QueueModule } from '../queue/queue.module';
 import { RetentionModule } from '../retention/retention.module';
-import { AdminController } from './admin.controller';
+import { AdminIdentityController } from './admin-identity.controller';
+import { AdminOperationsController } from './admin-operations.controller';
+import { AdminPolicyController } from './admin-policy.controller';
 import { AdminService } from './admin.service';
 
 @Module({
@@ -27,7 +29,11 @@ import { AdminService } from './admin.service';
     MessagingModule,
     RetentionModule,
   ],
-  controllers: [AdminController],
+  controllers: [
+    AdminIdentityController,
+    AdminPolicyController,
+    AdminOperationsController,
+  ],
   providers: [AdminService],
   exports: [AdminService],
 })

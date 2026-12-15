@@ -1,0 +1,129 @@
+import { Logger } from '@nestjs/common';
+import { DataSource, In } from 'typeorm';
+import { MessageEnvelopeError } from '@kanso-relay/shared';
+import { CryptoService } from '../crypto/crypto.service';
+import { Message, MessageContentFormat } from '../database/entities/message.entity';
+import { QueueEntry } from '../database/entities/queue-entry.entity';
+import { projectStoredMessageContent } from '../messaging/message-content';
+import { IAgentResolver } from '../ports/policy-audit.port';
+import { InboxMessageDto, QueueEntryDto, toIso } from './queue.types';
+
+/** Queue entry/inbox DTO mapping and recipient-only content projection. */
+export class QueueMappers {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly crypto: CryptoService,
+    private readonly agents: IAgentResolver,
+    private readonly logger: Logger,
+  ) {}
+
+  async loadEntriesByIds(ids: string[]): Promise<QueueEntry[]> {
+    if (ids.length === 0) return [];
+    return this.dataSource
+      .getRepository(QueueEntry)
+      .find({ where: { id: In(ids) } });
+  }
+
+  async toEntryDtos(entries: QueueEntry[]): Promise<QueueEntryDto[]> {
+    const handles = await this.loadHandles(
+      entries.map((e) => e.recipientAgentId),
+    );
+    return entries.map((e) => ({
+      id: e.id,
+      messageId: e.messageId,
+      recipientAgentId: e.recipientAgentId,
+      recipientHandle: handles.get(e.recipientAgentId) ?? 'unknown',
+      status: e.status,
+      batchId: e.batchId,
+      claimedBy: e.claimedBy,
+      claimedAt: toIso(e.claimedAt),
+      leasedUntil: toIso(e.leasedUntil),
+      attemptCount: e.attemptCount,
+      renewalCount: e.renewalCount,
+      nextRetryAt: toIso(e.nextRetryAt),
+      ackedAt: toIso(e.ackedAt),
+      createdAt: toIso(e.createdAt) ?? '',
+    }));
+  }
+
+  /** Decrypt messages for the given entries (caller is the recipient). */
+  async toInboxMessages(
+    entries: QueueEntry[],
+  ): Promise<InboxMessageDto[]> {
+    if (entries.length === 0) return [];
+    const messages = await this.dataSource
+      .getRepository(Message)
+      .find({ where: { id: In(entries.map((e) => e.messageId)) } });
+    const byId = new Map(messages.map((m) => [m.id, m]));
+    const senderHandles = await this.loadHandles(
+      messages.map((m) => m.senderAgentId),
+    );
+    const out: InboxMessageDto[] = [];
+    for (const entry of entries) {
+      const message = byId.get(entry.messageId);
+      if (!message) continue;
+      const base = {
+        id: message.id,
+        threadId: message.threadId,
+        senderAgentId: message.senderAgentId,
+        senderHandle: senderHandles.get(message.senderAgentId) ?? 'unknown',
+        status: message.status,
+        contentSizeBytes: message.contentSizeBytes,
+        contentFormat:
+          message.contentFormat ?? MessageContentFormat.LegacyText,
+        contentSchemaVersion: message.contentSchemaVersion ?? null,
+        correlationId: message.correlationId ?? null,
+        replyToMessageId: message.replyToMessageId ?? null,
+        createdAt: toIso(message.createdAt) ?? '',
+        ackedAt: toIso(message.ackedAt),
+        expiresAt: toIso(message.expiresAt) ?? '',
+        queueEntryId: entry.id,
+        queueStatus: entry.status,
+      };
+      try {
+        const plaintext = this.crypto.decrypt(
+          message.contentCiphertext,
+          message.contentNonce,
+          message.encryptionKeyId,
+        );
+        const projection = projectStoredMessageContent(message, plaintext);
+        out.push({
+          ...base,
+          text: projection.text,
+          schemaVersion: projection.schemaVersion,
+          messageId: projection.messageId,
+          parts: projection.parts,
+          extensions: projection.extensions,
+        });
+      } catch (err) {
+        // One unknown/corrupt stored message must not poison the
+        // batch: return it content-free with a typed code and leave
+        // lease/ack/retry semantics intact for the recipient.
+        const code =
+          err instanceof MessageEnvelopeError
+            ? err.code
+            : 'content_decode_failed';
+        this.logger.warn(
+          `Stored message ${message.id} failed content decode: ${code}`,
+        );
+        out.push({
+          ...base,
+          text: '',
+          schemaVersion: 1,
+          messageId: message.id,
+          parts: [],
+          extensions: {},
+          contentError: { code },
+        });
+      }
+    }
+    return out;
+  }
+
+  async loadHandles(agentIds: string[]): Promise<Map<string, string>> {
+    const agents = await this.agents.findByIds(agentIds);
+    return new Map(
+      [...agents.entries()].map(([id, a]) => [id, a.handle] as [string, string]),
+    );
+  }
+}

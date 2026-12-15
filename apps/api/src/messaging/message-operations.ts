@@ -1,0 +1,296 @@
+import { randomUUID } from 'node:crypto';
+import { ForbiddenException, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { DataSource, QueryFailedError } from 'typeorm';
+import { MESSAGE_TTL_UNACKED_DAYS, SendMessageInput } from '@kanso-relay/shared';
+import { CryptoService } from '../crypto/crypto.service';
+import { Message, MessageContentFormat, MessageStatus } from '../database/entities/message.entity';
+import { QueueEntry } from '../database/entities/queue-entry.entity';
+import { Thread } from '../database/entities/thread.entity';
+import { ThreadKind } from '../database/entities/thread.entity';
+import { ThreadMember } from '../database/entities/thread-member.entity';
+import { IAuditLogger, IAgentResolver, IPolicyChecker } from '../ports/policy-audit.port';
+import { assertCanonicalWriteAllowed } from './canonical-write-gate';
+import { auditMessagingBestEffort } from './messaging-audit';
+import { toMessageDto, toSendResponse } from './message-mappers';
+import { normalizeCanonical, validateSendInput } from './message-send-validation';
+import { ListMessagesQuery, MessageDto, Paginated, SendMessageResponse, ThreadDto, UUID_RE, addDays, normalizePaging } from './messaging.types';
+import { ThreadLookup } from './thread-lookup';
+
+/** Message send, metadata listing and recipient-only decryption. */
+export class MessageOperations {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly crypto: CryptoService,
+    private readonly policy: IPolicyChecker,
+    private readonly agents: IAgentResolver,
+    private readonly audit: IAuditLogger,
+    private readonly logger: Logger,
+    private readonly lookup: ThreadLookup,
+    private readonly canonicalWritesEnabled: boolean,
+    private readonly createThread: (creatorAgentId: string, kind: ThreadKind, memberHandles: string[]) => Promise<ThreadDto>,
+  ) {}
+
+  async sendMessage(
+    senderAgentId: string,
+    threadId: string,
+    text: string,
+    idempotencyKey: string,
+  ): Promise<SendMessageResponse> {
+    return this.sendMessageInput(senderAgentId, threadId, {
+      text,
+      idempotencyKey,
+    });
+  }
+
+  /**
+   * Send legacy or canonical typed content (M6). Exactly one shape is
+   * accepted; canonical content is validated/canonicalised by the
+   * shared envelope code with server-assigned metadata before
+   * encryption. Membership, allowlist, idempotency, queue rows, TTL
+   * and ack semantics are unchanged.
+   */
+  async sendMessageInput(
+    senderAgentId: string,
+    threadId: string,
+    input: SendMessageInput,
+  ): Promise<SendMessageResponse> {
+    const isLegacy = validateSendInput(senderAgentId, threadId, input);
+    assertCanonicalWriteAllowed(this.canonicalWritesEnabled, isLegacy);
+    await this.lookup.requireMember(senderAgentId, threadId);
+
+    const existing = await this.dataSource
+      .getRepository(Message)
+      .findOne({
+        where: { senderAgentId, idempotencyKey: input.idempotencyKey },
+      });
+    if (existing) return toSendResponse(existing, true);
+
+    const members = await this.dataSource
+      .getRepository(ThreadMember)
+      .find({ where: { threadId } });
+    const recipientIds = members
+      .map((m) => m.agentId)
+      .filter((id) => id !== senderAgentId);
+    for (const recipientId of recipientIds) {
+      if (!(await this.policy.canMessage(senderAgentId, recipientId))) {
+        throw new ForbiddenException(
+          'Allowlist does not permit messaging a thread member',
+        );
+      }
+    }
+
+    // Allocate row identity/timestamp on the server first: canonical
+    // envelope metadata must match the persisted row exactly.
+    const messageId = randomUUID();
+    const now = new Date();
+    let plaintext: string;
+    let contentFormat: MessageContentFormat;
+    let contentSchemaVersion: number | null;
+    let correlationId: string | null = null;
+    let replyToMessageId: string | null = null;
+    let sizeBytes: number;
+    if (isLegacy) {
+      plaintext = input.text as string;
+      contentFormat = MessageContentFormat.LegacyText;
+      contentSchemaVersion = null;
+      sizeBytes = Buffer.byteLength(plaintext, 'utf8');
+    } else {
+      const normalized = normalizeCanonical(input, {
+        messageId,
+        threadId,
+        senderAgentId,
+        createdAt: now.toISOString(),
+      });
+      plaintext = normalized.canonicalJson;
+      contentFormat = MessageContentFormat.CanonicalV1;
+      contentSchemaVersion = normalized.contentSchemaVersion;
+      correlationId = normalized.envelope.correlationId ?? null;
+      replyToMessageId = normalized.envelope.replyToMessageId ?? null;
+      sizeBytes = normalized.contentSizeBytes;
+    }
+    const encrypted = this.crypto.encrypt(plaintext);
+    const expiresAt = addDays(now, MESSAGE_TTL_UNACKED_DAYS);
+
+    let saved: Message;
+    try {
+      saved = await this.dataSource.transaction(async (manager) => {
+        const message = await manager.getRepository(Message).save(
+          manager.getRepository(Message).create({
+            id: messageId,
+            threadId,
+            senderAgentId,
+            idempotencyKey: input.idempotencyKey,
+            contentCiphertext: encrypted.ciphertext,
+            contentNonce: encrypted.nonce,
+            encryptionKeyId: encrypted.keyId,
+            contentSizeBytes: sizeBytes,
+            contentFormat,
+            contentSchemaVersion,
+            correlationId,
+            replyToMessageId,
+            status: MessageStatus.Queued,
+            createdAt: now,
+            expiresAt,
+          }),
+        );
+        if (recipientIds.length > 0) {
+          const entries = recipientIds.map((recipientAgentId) =>
+            manager.getRepository(QueueEntry).create({
+              messageId: message.id,
+              recipientAgentId,
+            }),
+          );
+          await manager.getRepository(QueueEntry).save(entries);
+        }
+        return message;
+      });
+    } catch (err) {
+      // Race: a concurrent send with the same key won the UNIQUE
+      // (sender, idempotencyKey) constraint — return its message.
+      if (err instanceof QueryFailedError && (err as { code?: string }).code === '23505') {
+        const winner = await this.dataSource
+          .getRepository(Message)
+          .findOne({
+            where: { senderAgentId, idempotencyKey: input.idempotencyKey },
+          });
+        if (winner) return toSendResponse(winner, true);
+      }
+      throw err;
+    }
+    await auditMessagingBestEffort(this.audit, this.logger, {
+      actor:
+        (await this.agents.findById(senderAgentId))?.handle ?? 'system',
+      actorAgentId: senderAgentId,
+      action: 'message.send',
+      targetType: 'message',
+      targetId: saved.id,
+      metadata: { threadId, contentSizeBytes: sizeBytes, contentFormat },
+    });
+    return toSendResponse(saved, false);
+  }
+
+  /**
+   * MCP `send_message` semantics (docs/api/mcp.md §3.2): `to` is either
+   * an agent handle (find-or-create the DM) or `group:<thread_id>`.
+   * Worker C (MCP transport) calls this; the rules are identical to REST.
+   */
+  async sendToRecipient(
+    senderAgentId: string,
+    to: string,
+    text: string,
+    idempotencyKey: string,
+  ): Promise<SendMessageResponse> {
+    return this.sendToRecipientInput(senderAgentId, to, {
+      text,
+      idempotencyKey,
+    });
+  }
+
+  /** MCP send with legacy or canonical content; same rules as REST. */
+  async sendToRecipientInput(
+    senderAgentId: string,
+    to: string,
+    input: SendMessageInput,
+  ): Promise<SendMessageResponse> {
+    if (to.startsWith('group:')) {
+      const threadId = to.slice('group:'.length);
+      if (!UUID_RE.test(threadId)) {
+        throw new UnprocessableEntityException(
+          'group: target must be group:<thread uuid>',
+        );
+      }
+      return this.sendMessageInput(senderAgentId, threadId, input);
+    }
+    const isLegacy = validateSendInput(senderAgentId, randomUUID(), input);
+    assertCanonicalWriteAllowed(this.canonicalWritesEnabled, isLegacy);
+    const peer = await this.agents.findByHandle(to);
+    if (!peer) {
+      throw new NotFoundException(`Unknown agent handle: ${to}`);
+    }
+    if (peer.id === senderAgentId) {
+      throw new UnprocessableEntityException('Cannot message yourself');
+    }
+    const thread = await this.createThread(senderAgentId, ThreadKind.Direct, [
+      peer.handle,
+    ]);
+    return this.sendMessageInput(senderAgentId, thread.id, input);
+  }
+
+  /** List messages in a thread — metadata only, never content. */
+  async listMessages(
+    agentId: string,
+    threadId: string,
+    query: ListMessagesQuery,
+  ): Promise<Paginated<MessageDto>> {
+    await this.lookup.requireMember(agentId, threadId);
+    return this.listMessagesInThread(threadId, query);
+  }
+
+  /**
+   * Admin message metadata in a thread (M5, ADR-0013) — metadata only,
+   * never content, no membership check. 404 only when the thread does
+   * not exist. This is what lets the admin dashboard show the history
+   * of a thread the admin agent is not a member of. Admin inspect
+   * (§5.8) is likewise metadata-only; content is available only to
+   * the recipient through claim/inbox.
+   */
+  async listMessagesAsAdmin(
+    threadId: string,
+    query: ListMessagesQuery,
+  ): Promise<Paginated<MessageDto>> {
+    const thread = await this.dataSource
+      .getRepository(Thread)
+      .findOne({ where: { id: threadId } });
+    if (!thread) throw new NotFoundException('Thread not found');
+    return this.listMessagesInThread(threadId, query);
+  }
+
+  /** Shared message-metadata listing once access has been established. */
+  private async listMessagesInThread(
+    threadId: string,
+    query: ListMessagesQuery,
+  ): Promise<Paginated<MessageDto>> {
+    const { limit, offset } = normalizePaging(query);
+    const where: { threadId: string; status?: MessageStatus } = { threadId };
+    if (query.status) where.status = query.status;
+    const repo = this.dataSource.getRepository(Message);
+    const [rows, total] = await repo.findAndCount({
+      where,
+      order: { createdAt: 'ASC' },
+      skip: offset,
+      take: limit,
+    });
+    const handles = await this.lookup.loadHandles(rows.map((r) => r.senderAgentId));
+    return {
+      data: rows.map((r) => toMessageDto(r, handles.get(r.senderAgentId))),
+      total,
+      limit,
+      offset,
+    };
+  }
+
+  /** One message's metadata — caller must be a thread member. */
+  async getMessage(agentId: string, messageId: string): Promise<MessageDto> {
+    const message = await this.dataSource
+      .getRepository(Message)
+      .findOne({ where: { id: messageId } });
+    if (!message) throw new NotFoundException('Message not found');
+    await this.lookup.requireMember(agentId, message.threadId);
+    const sender = await this.agents.findById(message.senderAgentId);
+    return toMessageDto(message, sender?.handle);
+  }
+
+  /**
+   * Decrypt a stored message. Only callers that already established the
+   * caller is the rightful recipient (or sender) may use this — the
+   * QueueService (claim/inbox) and the MCP layer (Worker C) do so.
+   * This method performs no authorisation itself.
+   */
+  decryptMessageContent(message: Message): string {
+    return this.crypto.decrypt(
+      message.contentCiphertext,
+      message.contentNonce,
+      message.encryptionKeyId,
+    );
+  }
+}
