@@ -70,6 +70,7 @@ packages/shared/ Shared types / DTOs / constants (no secrets, no DB code)
 | `retention` | Daily purge job per TTL; expiry marking + admin warning | `expires_at`, purge runs |
 | `audit` | Metadata-only audit log | `audit_log` |
 | `admin` | Admin REST: agents, queues, audit, purge, inspect (metadata-only break-glass) | — (orchestrates other modules) |
+| `assets` | Chunked upload, MIME/checksum verification, encrypted blob lifecycle, authorised download | `assets`, `message_assets` |
 | `health` | `/health`: liveness, queue depth | — |
 
 ### 2.2 `apps/web` — dashboard (M4)
@@ -118,6 +119,10 @@ queue(id UUID PK, message_id FK, agent_id FK,
       attempts INT, created_at TIMESTAMPTZ)
 processed_events(event_id TEXT UNIQUE, agent_id FK,
                  processed_at TIMESTAMPTZ)
+assets(id UUID PK, owner_agent_id FK, filename, declared/detected MIME,
+       size_bytes, sha256, status, chunk state, storage_key,
+       encryption_key_id/nonce, attached_at, expires_at)
+message_assets(message_id FK, asset_id FK, position, PK(message_id, asset_id))
 audit_log(id UUID PK, actor TEXT, action TEXT, target TEXT,
           meta_json JSONB, created_at TIMESTAMPTZ)  -- metadata only
 ```

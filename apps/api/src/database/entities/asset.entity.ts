@@ -1,0 +1,42 @@
+import {
+  Check, Column, CreateDateColumn, Entity, Index, JoinColumn, ManyToOne,
+  PrimaryGeneratedColumn, UpdateDateColumn,
+} from 'typeorm';
+import { Agent } from './agent.entity';
+
+export enum AssetStatus {
+  Uploading = 'uploading',
+  Ready = 'ready',
+  Failed = 'failed',
+  Expired = 'expired',
+}
+
+@Entity({ name: 'assets' })
+@Index(['ownerAgentId', 'status'])
+@Index(['expiresAt'])
+@Check(`"size_bytes" >= 1 AND "size_bytes" <= 52428800`)
+@Check(`"status" IN ('uploading','ready','failed','expired')`)
+export class Asset {
+  @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ name: 'owner_agent_id', type: 'uuid' }) ownerAgentId!: string;
+  @ManyToOne(() => Agent, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'owner_agent_id' }) owner!: Agent;
+  @Column({ type: 'varchar', length: 255 }) filename!: string;
+  @Column({ name: 'declared_mime_type', type: 'varchar', length: 128 }) declaredMimeType!: string;
+  @Column({ name: 'detected_mime_type', type: 'varchar', length: 128, nullable: true }) detectedMimeType!: string | null;
+  @Column({ name: 'size_bytes', type: 'bigint' }) sizeBytes!: string;
+  @Column({ type: 'varchar', length: 64 }) sha256!: string;
+  @Column({ type: 'varchar', length: 32, default: AssetStatus.Uploading }) status!: AssetStatus;
+  @Column({ name: 'chunk_size_bytes', type: 'integer' }) chunkSizeBytes!: number;
+  @Column({ name: 'total_chunks', type: 'integer' }) totalChunks!: number;
+  @Column({ name: 'received_chunks', type: 'jsonb', default: () => "'[]'::jsonb" }) receivedChunks!: number[];
+  @Column({ name: 'storage_key', type: 'varchar', length: 512, nullable: true }) storageKey!: string | null;
+  @Column({ name: 'encryption_key_id', type: 'varchar', length: 64, nullable: true }) encryptionKeyId!: string | null;
+  @Column({ name: 'encryption_nonce', type: 'bytea', nullable: true }) encryptionNonce!: Buffer | null;
+  @Column({ type: 'integer', nullable: true }) width!: number | null;
+  @Column({ type: 'integer', nullable: true }) height!: number | null;
+  @Column({ name: 'attached_at', type: 'timestamptz', nullable: true }) attachedAt!: Date | null;
+  @Column({ name: 'expires_at', type: 'timestamptz', nullable: true }) expiresAt!: Date | null;
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' }) createdAt!: Date;
+  @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' }) updatedAt!: Date;
+}

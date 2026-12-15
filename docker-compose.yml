@@ -38,6 +38,10 @@ services:
       - .env
     ports:
       - "3000:3000"
+    environment:
+      ASSET_STORAGE_DIR: /data/assets
+    volumes:
+      - assetdata:/data/assets
     profiles:
       - dev
 
@@ -56,3 +60,4 @@ services:
 
 volumes:
   pgdata:
+  assetdata:

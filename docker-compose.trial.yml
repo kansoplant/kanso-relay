@@ -57,9 +57,12 @@ services:
       PORT: "3000"
       NODE_ENV: production
       CORS_ORIGINS: ${CORS_ORIGINS}
+      ASSET_STORAGE_DIR: /data/assets
     depends_on:
       postgres:
         condition: service_healthy
+    volumes:
+      - relay_trial_assetdata:/data/assets
     networks:
       - relay_trial_net
     # No `ports:` — the api is NOT published to the host. It listens
@@ -83,6 +86,8 @@ services:
 volumes:
   relay_trial_pgdata:
     name: kanso-relay-trial-pgdata
+  relay_trial_assetdata:
+    name: kanso-relay-trial-assetdata
 
 networks:
   relay_trial_net:

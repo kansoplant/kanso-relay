@@ -199,6 +199,49 @@ export function validatePart(
       fail('data_too_large', `parts[${index}].data exceeds maximum nodes`);
     }
     part = { type: 'data', data };
+  } else if (rawPart.type === 'file' || rawPart.type === 'image') {
+    const allowed = new Set([
+      'type', 'assetId', 'filename', 'mimeType', 'sizeBytes', 'sha256',
+      ...(rawPart.type === 'image' ? ['width', 'height'] : []),
+    ]);
+    if (Object.keys(rawPart).some((key) => !allowed.has(key))) {
+      fail('invalid_part', `parts[${index}] ${rawPart.type} part has unknown fields`);
+    }
+    if (typeof rawPart.assetId !== 'string' || !UUID_RE.test(rawPart.assetId)) {
+      fail('invalid_part', `parts[${index}].assetId must be a UUID`);
+    }
+    if (typeof rawPart.filename !== 'string' || !rawPart.filename.trim() || rawPart.filename.length > 255 || /[\0/\\]/.test(rawPart.filename)) {
+      fail('invalid_part', `parts[${index}].filename is invalid`);
+    }
+    if (typeof rawPart.mimeType !== 'string' || !/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(rawPart.mimeType)) {
+      fail('invalid_part', `parts[${index}].mimeType is invalid`);
+    }
+    if (!Number.isSafeInteger(rawPart.sizeBytes) || (rawPart.sizeBytes as number) < 1 || (rawPart.sizeBytes as number) > 50 * 1024 * 1024) {
+      fail('invalid_part', `parts[${index}].sizeBytes is invalid`);
+    }
+    if (typeof rawPart.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(rawPart.sha256)) {
+      fail('invalid_part', `parts[${index}].sha256 is invalid`);
+    }
+    const base = {
+      assetId: rawPart.assetId.toLowerCase(),
+      filename: rawPart.filename,
+      mimeType: rawPart.mimeType.toLowerCase(),
+      sizeBytes: rawPart.sizeBytes as number,
+      sha256: rawPart.sha256.toLowerCase(),
+    };
+    if (rawPart.type === 'file') {
+      part = { type: 'file', ...base };
+    } else {
+      if (!base.mimeType.startsWith('image/')) fail('invalid_part', `parts[${index}] image mimeType must be image/*`);
+      const dims: { width?: number; height?: number } = {};
+      for (const key of ['width', 'height'] as const) {
+        if (rawPart[key] !== undefined) {
+          if (!Number.isSafeInteger(rawPart[key]) || (rawPart[key] as number) < 1 || (rawPart[key] as number) > 100000) fail('invalid_part', `parts[${index}].${key} is invalid`);
+          dims[key] = rawPart[key] as number;
+        }
+      }
+      part = { type: 'image', ...base, ...dims };
+    }
   } else {
     fail(
       'unknown_part_type',

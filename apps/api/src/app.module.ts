@@ -1,5 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { AdminModule } from './admin/admin.module';
+import { AssetsModule } from './assets/assets.module';
 import { AgentsModule } from './agents/agents.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
@@ -38,6 +39,7 @@ import { RetentionModule } from './retention/retention.module';
     PortsModule,
     CryptoModule,
     MessagingModule,
+    AssetsModule,
     QueueModule,
     RetentionModule,
     AdminModule,

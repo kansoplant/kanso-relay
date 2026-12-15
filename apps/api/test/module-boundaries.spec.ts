@@ -60,6 +60,8 @@ const OWNERSHIP: Record<string, string> = {
   QueueEntry: 'queue',
   ProcessedEvent: 'queue',
   AuditLog: 'audit',
+  Asset: 'assets',
+  MessageAsset: 'assets',
 };
 
 interface WriteException {

@@ -1,7 +1,7 @@
 # ADR-0020: Asset references with pluggable binary storage
 
-- Status: Proposed (2026-12-12; standardised 2026-12-13; pending Owner approval)
-- Deciders: Owner (anh Trần), after roadmap review
+- Status: Accepted (Owner direction 2026-12-15; implementation defaults recorded below)
+- Deciders: Owner (anh Trần)
 - Related: ADR-0005 (encryption and retention), ADR-0019 (multipart messages), post-MVP roadmap M7
 
 ## Context
@@ -38,6 +38,20 @@ is readable, producing a valid-looking attachment that returns 404.
   those resources public.
 - Folders, document versions, collaborative editing, content classification,
   approval workflows and long-term records management remain out of scope.
+
+## Accepted M7 defaults
+
+- Maximum 50 MiB per file and 10 asset parts per message.
+- Images, video, audio, PDF, Office documents, text formats and ZIP are
+  accepted only when content sniffing matches the declared MIME type.
+- Uploads are chunked/resumable; incomplete or unverified assets cannot attach.
+- Unattached assets expire after 24 hours. Attached assets follow message
+  retention; blob cleanup is part of retention/recovery operations.
+- Asset bytes use a separate AES-256-GCM key ring (`ASSET_MASTER_KEY`,
+  `ASSET_KEY_ID`, optional `ASSET_PREVIOUS_KEYS`) so keys can rotate without
+  reusing the message master key.
+- Download streams through Relay after owner/thread-membership authorisation.
+  Signed URLs are optional future adapter capability, not message identity.
 
 ## Consequences
 

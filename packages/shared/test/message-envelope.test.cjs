@@ -150,7 +150,7 @@ test('unknown schema and part versions fail with typed codes', () => {
     'unknown_schema_version',
   );
   assertCode(
-    () => validateMessageEnvelope(envelope({ parts: [{ type: 'image', assetId: 'x' }] })),
+    () => validateMessageEnvelope(envelope({ parts: [{ type: 'video', assetId: 'x' }] })),
     'unknown_part_type',
   );
 });
@@ -442,5 +442,18 @@ test('extension registry is empty by default and duplicates are rejected', () =>
         allowedExtensionKeys: ['vendor.trace', 'vendor.trace'],
       }),
     'invalid_extension_key',
+  );
+});
+
+
+test('file and image asset parts are bounded to ten per message', () => {
+  const asset = {
+    type: 'image', assetId: KEY, filename: 'a.png', mimeType: 'image/png',
+    sizeBytes: 123, sha256: 'a'.repeat(64), width: 10, height: 20,
+  };
+  assert.deepEqual(validateMessageEnvelope(envelope({ parts: [asset] })).parts, [asset]);
+  assertCode(
+    () => validateMessageEnvelope(envelope({ parts: Array.from({ length: 11 }, () => asset) })),
+    'too_many_assets',
   );
 });
