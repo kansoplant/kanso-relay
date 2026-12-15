@@ -204,18 +204,22 @@ curl -s -X POST -H "Authorization: Bearer <admin-token>" \
   -d '{"reason":"Owner yêu cầu xóa tin nhạy cảm"}' \
   https://<relay-host>/admin/messages/<message-id>/purge
 
-# View one message's content to debug a stuck message (reason
-# mandatory; audited as message.inspect). Single message only;
-# there is no bulk content view, and the dashboard has no
-# content-view button by design.
+# View one message's metadata to debug a stuck message (reason
+# mandatory; audited as message.inspect). The response is
+# metadata-only with contentRedacted: true; admin authority is not
+# content authority, and there is no content view by design.
 curl -s -X POST -H "Authorization: Bearer <admin-token>" \
   -H "Content-Type: application/json" \
-  -d '{"reason":"Tin kẹt, cần xem nội dung để debug"}' \
+  -d '{"reason":"Tin kẹt, cần xem metadata để debug"}' \
   https://<relay-host>/admin/messages/<message-id>/inspect
 ```
 
-If the Owner later decides to remove break-glass, the `inspect` endpoint
-is deleted; the relay still operates on metadata + logs.
+This metadata-only boundary was recorded on 2026-12-14 during M6
+review, following the Owner decisions of 2026-12-08 to keep `inspect`
+with per-instance approval/audit and to grant admin metadata visibility
+without a default right to read content (specification §10). If the
+Owner later decides to remove break-glass, the `inspect` endpoint is
+deleted; the relay still operates on metadata + logs.
 
 ## 5. Tokens and agents
 

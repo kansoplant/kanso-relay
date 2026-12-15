@@ -1,7 +1,7 @@
 {
     "baseline": [
         {
-            "maxLines": 303,
+            "maxLines": 302,
             "path": "apps/api/src/admin/admin.controller.ts"
         },
         {
@@ -9,11 +9,11 @@
             "path": "apps/api/src/mcp/mcp.controller.ts"
         },
         {
-            "maxLines": 773,
+            "maxLines": 933,
             "path": "apps/api/src/messaging/messaging.service.ts"
         },
         {
-            "maxLines": 940,
+            "maxLines": 986,
             "path": "apps/api/src/queue/queue.service.ts"
         },
         {
@@ -25,7 +25,7 @@
             "path": "apps/api/test/messaging-queue-retention.e2e-spec.ts"
         },
         {
-            "maxLines": 908,
+            "maxLines": 912,
             "path": "apps/api/test/rest-mcp.e2e-spec.ts"
         },
         {
@@ -93,8 +93,31 @@
             "path": "scripts/m5-recovery-verify.sh"
         }
     ],
-    "baselineRef": "main b8c0a75 (audit 2026-12-14)",
-    "exceptions": [],
+    "baselineRef": "main 623e555 + M6 reconciliation audit 2026-12-15 (explicit M6 delta; split before M7)",
+    "exceptions": [
+        {
+            "created": "2026-12-14",
+            "expires": "2027-01-13",
+            "followUp": "Split message-envelope by contract area before M7",
+            "maxLines": 711,
+            "milestone": "M7",
+            "milestoneDate": "2027-01-13",
+            "owner": "Hanah",
+            "path": "packages/shared/src/message-envelope.ts",
+            "reason": "M6 canonical envelope landed before ES-21; split by contract area before M7 file/image work"
+        },
+        {
+            "created": "2026-12-14",
+            "expires": "2027-01-13",
+            "followUp": "Split canonical message types from shared types before M7",
+            "maxLines": 437,
+            "milestone": "M7",
+            "milestoneDate": "2027-01-13",
+            "owner": "Hanah",
+            "path": "packages/shared/src/types.ts",
+            "reason": "M6 canonical message types pushed shared types over ceiling; split message types before M7 file/image work"
+        }
+    ],
     "generatedExemptions": [],
     "historicalMigrations": [
         "apps/api/src/database/migrations/20261207210000-Init.ts",

@@ -183,7 +183,7 @@ becoming an unvalidated second payload:
 | `data` part size (serialised JSON) | ≤ 64 KiB |
 | `data` nesting depth | ≤ 8 |
 | `data` total nodes (objects + arrays + scalars) | ≤ 4,096 |
-| Envelope metadata (excluding parts) | ≤ 4 KiB serialised |
+| Envelope metadata (excluding `parts` and `extensions`) | ≤ 4 KiB serialised |
 | Extensions total | ≤ 8 KiB serialised |
 | Extension keys | ≤ 16, namespaced `vendor.key`, lowercase `[a-z0-9._-]` |
 | Extension value size | Each value ≤ 2 KiB serialised, nesting depth ≤ 4, scalars/strings only beyond one level (no unbounded nested payloads) |
@@ -206,7 +206,10 @@ whitespace, numbers in shortest round-trip form, strings as UTF-8
 with only mandatory JSON escapes. Part bounds count the canonical
 serialisation of the whole part object (including its type and part
 metadata fields); the metadata bound counts the canonical
-serialisation of the envelope object with `parts` removed; the
+serialisation of the envelope object with `parts` and `extensions`
+removed (Owner decision 2026-12-14: core metadata and extensions are
+bounded separately, as in common messaging systems; extensions still
+count toward the total envelope cap); the
 extensions bound counts the canonical serialisation of the extensions
 object; the total cap counts the canonical serialisation of the
 complete envelope. The same bytes are the input to encryption, so

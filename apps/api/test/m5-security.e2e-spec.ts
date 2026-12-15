@@ -365,7 +365,11 @@ describe('M5 security review (e2e, real PostgreSQL)', () => {
         .set('Authorization', `Bearer ${hanahToken}`)
         .send({ reason })
         .expect(200);
-      expect(inspected.body.text).toBe(INSPECT_TEXT);
+      expect(inspected.body).toMatchObject({ contentRedacted: true });
+      expect(inspected.body).not.toHaveProperty('text');
+      expect(inspected.body).not.toHaveProperty('parts');
+      expect(inspected.body).not.toHaveProperty('extensions');
+      expect(JSON.stringify(inspected.body)).not.toContain(INSPECT_TEXT);
       const logs = await http
         .get('/admin/audit-logs')
         .query({ action: 'message.inspect', targetId: inspectMessageId })

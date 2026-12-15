@@ -217,30 +217,32 @@ Relay's choices.
 ### ES-9 — Access and visibility defaults: metadata only, 404 not 403 for existence
 
 **Layer: [Relay]** — the rule as written records an Owner decision for
-this project (non-member read returns 404, break-glass `inspect` with
-per-instance approval + audit, admin 120 req/min vs agent 60 req/min,
-ADR-0015). The underlying principle — show metadata by default and
-never leak a resource's existence through an error code — is
+this project (non-member read returns 404, metadata-only break-glass
+`inspect` with per-instance approval + audit, admin 120 req/min vs
+agent 60 req/min, ADR-0015). The underlying principle — show metadata
+by default and never leak a resource's existence through an error code — is
 [Shared]; the numbers and the break-glass shape must be re-decided
 per project with its Owner.
 
 - **Rule.** Dashboards and list endpoints show metadata by default,
   never content. A non-member requesting a resource they are not
   part of gets **404** (not 403), so the response does not leak the
-  resource's existence. Content inspection, if it exists at all, is
-  a separate break-glass endpoint: per-instance Owner approval +
-  mandatory reason + full audit row, no bulk view, no dashboard
-  button.
-- **How.** Decide the break-glass question explicitly with the
-  Owner before implementing it; record the decision in the
-  specification. Rate limits are separate per scope (admin vs
-  agent) and recorded in the API contract.
+  resource's existence. In KANSO Relay, break-glass `inspect` is
+  metadata-only: it returns redacted metadata, never decrypts or
+  returns content, and requires per-instance Owner approval + a
+  mandatory reason + full audit row. It has no bulk view or dashboard
+  button; any future content-access mechanism needs a separate Owner
+  decision and design, not a widened `inspect` path.
+- **How.** Decide whether to retain the metadata-only break-glass
+  endpoint explicitly with the Owner before implementing it; record
+  the decision in the specification. Rate limits are separate per
+  scope (admin vs agent) and recorded in the API contract.
 - **Verify.** Named tests assert metadata-only responses and the
   403/404 matrix (see `quality-gates.md` QG-4).
 - **Source.** KANSO Relay specification §3.4 (FR-D5), §9.4–9.7:
   non-member read returns 404 by design (Owner-approved
-  2026-12-08); break-glass `inspect` kept with per-instance
-  approval + audit (verified by e2e); admin 120 req/min vs agent
+  2026-12-08); metadata-only break-glass `inspect` kept with
+  per-instance approval + audit (verified by e2e); admin 120 req/min vs agent
   60 req/min (ADR-0015, Owner decision Option B).
 
 ## 5. Decisions (ADRs)
@@ -660,19 +662,19 @@ line thresholds are this repo's parameters (Owner decision
   controllers, pages and tests already exceed the ceilings — see
   the baseline below.
 
-**Baseline over ceiling — main `b8c0a75`, audit 2026-12-14 (23 files).**
+**Baseline over ceiling — main `623e555` + M6 reconciliation audit 2026-12-15 (23 files).**
 
 | File | Lines | Ceiling |
 |---|---:|---:|
-| `apps/api/src/queue/queue.service.ts` | 940 | 350 |
-| `apps/api/src/messaging/messaging.service.ts` | 773 | 350 |
+| `apps/api/src/queue/queue.service.ts` | 986 | 350 |
+| `apps/api/src/messaging/messaging.service.ts` | 933 | 350 |
 | `apps/orca-wake/src/session-supervisor.mjs` | 900 | 350 |
 | `apps/orca-wake/bin/orca-wake.mjs` | 715 | 350 |
 | `apps/orca-wake/src/orca-inbox.mjs` | 492 | 350 |
 | `apps/orca-wake/src/terminal-launcher.mjs` | 490 | 350 |
 | `apps/hook/hook.sh` | 477 | 350 |
 | `apps/orca-wake/src/pool-client.mjs` | 354 | 350 |
-| `apps/api/src/admin/admin.controller.ts` | 303 | 150 |
+| `apps/api/src/admin/admin.controller.ts` | 302 | 150 |
 | `apps/api/src/mcp/mcp.controller.ts` | 159 | 150 |
 | `apps/web/src/lib/api.ts` | 514 | 400 |
 | `scripts/m5-recovery-verify.sh` | 618 | 400 |
@@ -684,7 +686,7 @@ line thresholds are this repo's parameters (Owner decision
 | `apps/web/src/pages/OverviewPage.tsx` | 276 | 250 |
 | `apps/web/src/pages/security/AuditLogPage.tsx` | 262 | 250 |
 | `apps/orca-wake/test/session-supervisor.test.mjs` | 923 | 600 |
-| `apps/api/test/rest-mcp.e2e-spec.ts` | 908 | 600 |
+| `apps/api/test/rest-mcp.e2e-spec.ts` | 912 | 600 |
 | `apps/api/test/m3/harness.ts` | 846 | 600 |
 | `apps/api/test/messaging-queue-retention.e2e-spec.ts` | 690 | 600 |
 
@@ -696,16 +698,18 @@ controller → per-resource controllers with logic in services
 (ES-22); pages → hook + sub-components; tests → scenario groups
 with shared harness helpers under the test ceiling.
 
-**M6 delta (not main baseline).** On the unmerged M6 branch the
-same audit measured `queue.service.ts` 986 and
-`messaging.service.ts` 932, and M6 adds
-`packages/shared/src/message-envelope.ts` at 711 lines (ceiling
-400). These are recorded so the M6 merge cannot silently raise the
-baseline: before or in the M6 merge PR, either split
-`message-envelope.ts` by contract area and offset the service
-growth, or record an explicit ES-21 exception with owner and
-expiry; the baseline table above is then updated to the merged
-counts in that same PR. Until M6 merges, main counts govern.
+**M6 delta reconciled 2026-12-15.** Reconciling M6 with main
+`623e555` measured `queue.service.ts` 986,
+`messaging.service.ts` 933 and `rest-mcp.e2e-spec.ts` 912; those
+explicit M6 counts replace the pre-M6 baseline values above under
+the same no-net-growth ratchet and split-before-M7 requirement.
+`admin.controller.ts` ratchets down to 302. M6 also adds
+`packages/shared/src/message-envelope.ts` at 711 lines and pushes
+`packages/shared/src/types.ts` to 437 (ceiling 400); both carry
+explicit ES-21 exceptions owned by Hanah, created 2026-12-14 and
+expiring 2027-01-13 or M7, whichever is sooner, to split by
+contract area before M7 file/image work. No further growth is
+allowed under either baseline or exception.
 
 ### ES-22 — Responsibility separation: component displays, hook thinks; controller is reception, service is kitchen
 

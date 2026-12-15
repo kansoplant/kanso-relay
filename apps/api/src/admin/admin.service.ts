@@ -7,8 +7,8 @@
  * - the message + its queue entries are deleted in one SQL `DELETE`
  *   (the DB foreign keys cascade to `queue_entries` and
  *   `processed_events` — see migration `20261207210000-Init`);
- * - content is decrypted only through `CryptoService` (the crypto
- *   module stays the only place that touches the master key);
+ * - inspect is metadata-only: admin authority is not content
+ *   authority, so this service never decrypts message content;
  * - every call writes a metadata-only audit row (`message.purge` /
  *   `message.inspect`) with the mandatory `reason`.
  *
@@ -22,13 +22,15 @@
  */
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import type { InboxMessageDto } from '@kanso-relay/shared';
+import type { AdminInspectMessageDto } from '@kanso-relay/shared';
 import { AgentsService } from '../agents/agents.service';
 import type { AuthenticatedAgent } from '../auth/authenticated-agent';
 import { AuditService } from '../audit/audit.service';
 import { NotFoundError } from '../common/errors';
-import { CryptoService } from '../crypto/crypto.service';
-import { Message } from '../database/entities/message.entity';
+import {
+  Message,
+  MessageContentFormat,
+} from '../database/entities/message.entity';
 import { QueueEntry } from '../database/entities/queue-entry.entity';
 import { RetentionService } from '../retention/retention.service';
 import type { RetentionResult } from '../retention/retention.service';
@@ -37,7 +39,6 @@ import type { RetentionResult } from '../retention/retention.service';
 export class AdminService {
   constructor(
     private readonly dataSource: DataSource,
-    private readonly crypto: CryptoService,
     private readonly audit: AuditService,
     private readonly agents: AgentsService,
     private readonly retention: RetentionService,
@@ -103,23 +104,23 @@ export class AdminService {
   }
 
   /**
-   * Decrypt one message for incident debugging. The decrypted text is
-   * returned ONLY to this single call; there is no bulk-view endpoint.
-   * `queueEntryId`/`queueStatus` describe the message's earliest queue
-   * entry (empty/`pending` when the message has no entries left) so the
-   * shape stays `InboxMessageDto`.
+   * Inspect one message's metadata for incident debugging.
    *
-   * Atomicity (finding 4.4): the `message.inspect` audit row is written
-   * inside the same transaction BEFORE decryption, so a successful
-   * disclosure always has a preceding audit record. Decryption itself
-   * is read-only; if it fails, the transaction rolls back the audit row
-   * too — no disclosure happened, so no audit row is owed.
+   * Gate: admin authority is not content authority. This method does
+   * not decrypt and returns no `text`, `parts`, or `extensions`; the
+   * explicit `contentRedacted: true` marker makes that contract clear
+   * to clients. `queueEntryId`/`queueStatus` describe the earliest
+   * queue entry (empty/`pending` when none remain).
+   *
+   * Atomicity: the metadata-only `message.inspect` audit row is
+   * written in the same transaction as the metadata read. An audit
+   * failure therefore returns no inspection result.
    */
   async inspectMessage(
     messageId: string,
     reason: string,
     actor: AuthenticatedAgent,
-  ): Promise<InboxMessageDto> {
+  ): Promise<AdminInspectMessageDto> {
     return this.dataSource.transaction(async (manager) => {
       const messages = manager.getRepository(Message);
       const message = await messages.findOne({ where: { id: messageId } });
@@ -131,6 +132,9 @@ export class AdminService {
         .find({ where: { messageId }, order: { createdAt: 'ASC' } });
       const first = entries[0];
       const sender = await this.agents.findById(message.senderAgentId);
+      const contentFormat =
+        message.contentFormat ?? MessageContentFormat.LegacyText;
+      const queueStatus = first?.status ?? 'pending';
       await this.audit.record(
         {
           actor: actor.handle,
@@ -138,29 +142,36 @@ export class AdminService {
           action: 'message.inspect',
           targetType: 'message',
           targetId: messageId,
-          metadata: { reason },
+          metadata: {
+            reason,
+            redacted: true,
+            format: contentFormat,
+            schemaVersion: message.contentSchemaVersion ?? null,
+            queueStatus,
+          },
         },
         manager,
       );
-      const text = this.crypto.decrypt(
-        message.contentCiphertext,
-        message.contentNonce,
-        message.encryptionKeyId,
-      );
       return {
         id: message.id,
+        messageId: message.id,
         threadId: message.threadId,
         senderAgentId: message.senderAgentId,
         senderHandle: sender?.handle ?? 'unknown',
         status: message.status,
         contentSizeBytes: message.contentSizeBytes,
+        contentFormat,
+        contentSchemaVersion: message.contentSchemaVersion ?? null,
+        correlationId: message.correlationId ?? null,
+        replyToMessageId: message.replyToMessageId ?? null,
         createdAt: message.createdAt.toISOString(),
         ackedAt: message.ackedAt?.toISOString() ?? null,
         expiresAt: message.expiresAt.toISOString(),
-        text,
         queueEntryId: first?.id ?? '',
-        queueStatus: first?.status ?? 'pending',
+        queueStatus,
+        contentRedacted: true,
       };
     });
   }
+
 }

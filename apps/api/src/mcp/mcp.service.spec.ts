@@ -36,7 +36,7 @@ function toolText(result: CallToolResult): unknown {
 
 describe('McpService.dispatch', () => {
   const messaging = {
-    sendToRecipient: jest.fn(),
+    sendToRecipientInput: jest.fn(),
     getThread: jest.fn(),
     listThreads: jest.fn(),
   };
@@ -58,8 +58,8 @@ describe('McpService.dispatch', () => {
     });
   });
 
-  it('send_message forwards to sendToRecipient (handle and group forms)', async () => {
-    messaging.sendToRecipient.mockResolvedValue({
+  it('send_message forwards legacy and canonical input (handle and group forms)', async () => {
+    messaging.sendToRecipientInput.mockResolvedValue({
       messageId: MESSAGE_ID,
       threadId: THREAD_ID,
       duplicate: false,
@@ -69,11 +69,10 @@ describe('McpService.dispatch', () => {
       text: 'hello',
       idempotencyKey: KEY,
     });
-    expect(messaging.sendToRecipient).toHaveBeenCalledWith(
+    expect(messaging.sendToRecipientInput).toHaveBeenCalledWith(
       AGENT.agentId,
       'muse-peter',
-      'hello',
-      KEY,
+      { text: 'hello', idempotencyKey: KEY },
     );
     expect(toolText(result)).toMatchObject({ messageId: MESSAGE_ID });
 
@@ -82,11 +81,25 @@ describe('McpService.dispatch', () => {
       text: 'hello group',
       idempotencyKey: KEY,
     });
-    expect(messaging.sendToRecipient).toHaveBeenCalledWith(
+    expect(messaging.sendToRecipientInput).toHaveBeenCalledWith(
       AGENT.agentId,
       `group:${THREAD_ID}`,
-      'hello group',
-      KEY,
+      { text: 'hello group', idempotencyKey: KEY },
+    );
+    await svc.dispatch(AGENT, 'send_message', {
+      to: 'muse-peter',
+      schemaVersion: 1,
+      parts: [{ type: 'data', data: { ok: true } }],
+      idempotencyKey: KEY,
+    });
+    expect(messaging.sendToRecipientInput).toHaveBeenCalledWith(
+      AGENT.agentId,
+      'muse-peter',
+      {
+        schemaVersion: 1,
+        parts: [{ type: 'data', data: { ok: true } }],
+        idempotencyKey: KEY,
+      },
     );
   });
 
@@ -97,11 +110,11 @@ describe('McpService.dispatch', () => {
     });
     expect(result.isError).toBe(true);
     expect(toolText(result)).toMatchObject({ code: 'VALIDATION_ERROR' });
-    expect(messaging.sendToRecipient).not.toHaveBeenCalled();
+    expect(messaging.sendToRecipientInput).not.toHaveBeenCalled();
   });
 
   it('maps a service NotFound to isError NOT_FOUND', async () => {
-    messaging.sendToRecipient.mockRejectedValue(
+    messaging.sendToRecipientInput.mockRejectedValue(
       new NotFoundException('Unknown agent handle: muse-ghost'),
     );
     const result = await svc.dispatch(AGENT, 'send_message', {
@@ -179,7 +192,7 @@ describe('McpService.dispatch', () => {
     });
     expect(send.isError).toBe(true);
     expect(toolText(send)).toMatchObject({ code: 'FORBIDDEN' });
-    expect(messaging.sendToRecipient).not.toHaveBeenCalled();
+    expect(messaging.sendToRecipientInput).not.toHaveBeenCalled();
   });
 
   it('createServer declares the tools capability with all 7 tools', async () => {

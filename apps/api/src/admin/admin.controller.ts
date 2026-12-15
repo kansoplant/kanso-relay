@@ -202,8 +202,7 @@ export class AdminController {
   // ---- Threads (rest.md §5.5, M5 admin scope — ADR-0013) ---------------
   // Admin sees metadata of EVERY thread, no membership required
   // (Owner approval 2026-12-08 09:55). Metadata only — never content;
-  // reading content still requires break-glass inspect (§5.8) with
-  // per-instance Owner approval + audit. Agent tokens on `/threads`
+  // break-glass inspect (§5.8) is also metadata-only. Agent tokens on `/threads`
   // remain membership-scoped; nothing here widens them.
 
   @Get('threads')

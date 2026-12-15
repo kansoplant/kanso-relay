@@ -13,6 +13,7 @@
  *   Nội dung giải mã chỉ trả cho đúng người nhận qua endpoint inbox/message
  *   có Bearer token (xem docs/api/rest.md).
  */
+import type { JsonValue, MessagePart } from './message-envelope';
 
 // ---------------------------------------------------------------------------
 // Enums — khớp với enum Postgres trong migration Init (20261207210000)
@@ -34,6 +35,9 @@ export type MessageStatus =
   | 'acked'
   | 'expired'
   | 'dead_letter';
+
+/** Stored plaintext format inside the ciphertext (M6). */
+export type MessageContentFormat = 'legacy_text' | 'canonical_v1';
 
 /** Trạng thái queue entry (mức từng người nhận). Xem `queue-entry.entity.ts`. */
 export type QueueEntryStatus =
@@ -154,15 +158,27 @@ export interface MessageDto {
   status: MessageStatus;
   /** Kích thước plaintext (byte) — metadata, không phải nội dung. */
   contentSizeBytes: number;
+  contentFormat: MessageContentFormat;
+  contentSchemaVersion: number | null;
+  correlationId: string | null;
+  replyToMessageId: string | null;
   createdAt: string;
   ackedAt: string | null;
   expiresAt: string;
 }
 
 export interface SendMessageRequest {
-  /** Nội dung plaintext (client gửi lên; server mã hóa AES-256-GCM
-   *  rồi mới lưu). Giới hạn xem `MAX_MESSAGE_BYTES`. */
-  text: string;
+  /**
+   * Legacy plaintext shape. Mutually exclusive with the canonical
+   * fields below; exactly one shape must be sent.
+   */
+  text?: string;
+  /** Canonical typed-message shape (M6), content fields only. */
+  schemaVersion?: number;
+  parts?: unknown;
+  extensions?: unknown;
+  correlationId?: string;
+  replyToMessageId?: string;
   /** Khóa idempotency do client tự sinh (UUID), bắt buộc. Gửi trùng
    *  cùng key + cùng sender -> trả message đã có, `duplicate: true`. */
   idempotencyKey: string;
@@ -174,14 +190,40 @@ export interface SendMessageResponse {
   status: MessageStatus;
   /** `true` khi gửi trùng idempotency key — không tạo message mới. */
   duplicate: boolean;
+  contentFormat: MessageContentFormat;
+  contentSchemaVersion: number | null;
   createdAt: string;
   expiresAt: string;
 }
 
+/**
+ * Admin inspect response: metadata only. It deliberately has no
+ * `text`, `parts`, or `extensions`; admin authority is not content
+ * authority, so the service must not decrypt for this response.
+ */
+export interface AdminInspectMessageDto extends MessageDto {
+  messageId: string;
+  queueEntryId: string;
+  queueStatus: QueueEntryStatus;
+  contentRedacted: true;
+}
+
 /** Một tin trong inbox của người nhận — có nội dung đã giải mã. */
 export interface InboxMessageDto extends MessageDto {
-  /** Nội dung plaintext, chỉ trả cho đúng người nhận (hoặc người gửi). */
+  /**
+   * Compatibility text projection, recipient only. Legacy rows return
+   * the exact original text; canonical rows join text parts with LF
+   * (data-only messages project to ''). Canonical clients read parts.
+   */
   text: string;
+  /** Canonical schema version of the projection (1 for dual-read). */
+  schemaVersion: 1;
+  messageId: string;
+  /** Ordered typed parts; empty only when contentError is present. */
+  parts: MessagePart[];
+  extensions: Record<string, JsonValue>;
+  /** Typed decode failure for this entry only; never carries content. */
+  contentError?: { code: string };
   queueEntryId: string;
   queueStatus: QueueEntryStatus;
 }

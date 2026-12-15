@@ -316,8 +316,8 @@ khi đã biết id nhưng không phải thành viên — MVP dùng `404` để k
 > các endpoint `GET /admin/threads*` ở cuối mục này. Endpoint agent
 > (`GET /threads*`) KHÔNG đổi: vẫn chỉ thấy thread mình là thành viên,
 > kể cả khi caller là admin token. Không có endpoint mới nào đọc nội
-> dung tin nhắn — dashboard vẫn chỉ hiển thị metadata; đọc nội dung
-> chỉ qua break-glass (§5.8).
+> dung tin nhắn — dashboard vẫn chỉ hiển thị metadata; admin inspect
+> (§5.8) cũng chỉ trả metadata đã redacted, không trả nội dung.
 
 #### `POST /threads` — tạo thread
 
@@ -417,9 +417,14 @@ Request (`SendMessageRequest`):
 }
 ```
 
-- `text`: plaintext tối đa `MAX_MESSAGE_BYTES` (256 KiB). Server mã hóa
-  AES-256-GCM rồi mới lưu (`messages.content_ciphertext`,
-  `content_nonce`, `encryption_key_id`); không lưu plaintext.
+- Đúng một trong hai shape: legacy `text` (plaintext tối đa
+  `MAX_MESSAGE_BYTES` 256 KiB, lưu `content_format='legacy_text'`) hoặc
+  canonical M6 `{schemaVersion:1, parts:[{type:'text',text}|{type:'data',data}],
+  extensions?, correlationId?, replyToMessageId?}` (lưu envelope JSON
+  canonical đã mã hóa, `content_format='canonical_v1'`). Trộn hai shape,
+  part/extension/schema không hỗ trợ hoặc vượt bounds M6 -> `422`
+  `VALIDATION_ERROR` kèm `details.envelopeCode`. Server mã hóa
+  AES-256-GCM rồi mới lưu; không lưu plaintext/parts/extensions.
 - `idempotencyKey`: bắt buộc, UUID do client sinh. Gửi trùng cùng
   (`senderAgentId`, `idempotencyKey`) -> trả message đã có với
   `duplicate: true`, **không** tạo message/queue entry mới.
@@ -434,10 +439,18 @@ Request (`SendMessageRequest`):
   "threadId": "3f8a2c1e-0000-4000-8000-000000000020",
   "status": "queued",
   "duplicate": false,
+  "contentFormat": "legacy_text",
+  "contentSchemaVersion": null,
   "createdAt": "2026-12-07T14:00:00.000Z",
   "expiresAt": "2026-12-14T14:00:00.000Z"
 }
 ```
+
+Claim/inbox trả thêm `parts`, `extensions`, `schemaVersion`,
+`messageId`, `contentFormat`, `correlationId`, `replyToMessageId` cùng
+`text` tương thích (legacy nguyên văn; canonical nối text parts bằng LF).
+Row lưu trữ không decode được trả `text:''`, `parts:[]`,
+`contentError:{code}` riêng cho tin đó, không hỏng cả batch.
 
 Lỗi: `404 NOT_FOUND` (thread không tồn tại/không phải thành viên),
 `422 VALIDATION_ERROR` (thiếu `idempotencyKey`, `text` rỗng/vượt giới hạn),
@@ -456,7 +469,8 @@ Lỗi: `404 NOT_FOUND` (thread không tồn tại/không phải thành viên),
 #### `GET /messages/:id` — xem metadata một tin
 
 Response `200`: `MessageDto`. Nội dung chỉ lấy qua inbox/claim
-(§5.7) khi là người nhận, hoặc break-glass (§5.8).
+(§5.7) khi là người nhận; admin inspect (§5.8) chỉ trả metadata
+đã redacted, không trả nội dung.
 Lỗi: `404 NOT_FOUND` (không phải thành viên thread / không phải người nhận).
 
 ### 5.7 Queue (mailbox của chính mình)
@@ -625,20 +639,22 @@ có chức năng xem nội dung tin.
 > công giả. Nếu cần dedup tombstone 24 giờ đúng nghĩa, cần migration
 > thêm bảng + job dọn — quyết định riêng.
 
-#### `POST /admin/messages/:id/inspect` — xem nội dung để debug sự cố
+#### `POST /admin/messages/:id/inspect` — xem metadata đã redacted để debug sự cố
 
-- Request: `{ "reason": "Tin kẹt, cần xem nội dung để debug" }`
+- Request: `{ "reason": "Tin kẹt, cần xem metadata để debug" }`
   (`reason` bắt buộc).
-- Response `200`: `InboxMessageDto` (có `text`) — chỉ lần gọi này,
-  không có endpoint xem hàng loạt.
-- Audit `message.inspect` (ai xem, tin nào, lúc nào, lý do).
+- Response `200`: `AdminInspectMessageDto` metadata-only với
+  `contentRedacted: true`; không có `text`, `parts` hay `extensions`,
+  và service không giải mã nội dung. Quyền admin không phải quyền xem
+  nội dung.
+- Audit `message.inspect` (ai xem, tin nào, lúc nào, lý do,
+  `contentRedacted: true`; không nội dung tin).
 - Lỗi: `404 NOT_FOUND`, `422 VALIDATION_ERROR` (thiếu `reason`).
 - Nếu Owner quyết định bỏ break-glass, xóa endpoint này — relay vẫn
   vận hành được bằng metadata + log.
 
-> M2: `queueEntryId`/`queueStatus` trong response là của queue entry
-> sớm nhất của tin (trống/`pending` khi tin không còn entry nào),
-> để shape vẫn là `InboxMessageDto` đầy đủ.
+> `queueEntryId`/`queueStatus` trong response là của queue entry sớm
+> nhất của tin (trống/`pending` khi tin không còn entry nào).
 
 ### 5.9 Audit log (admin)
 

@@ -9,10 +9,13 @@
  * `MessagingService.validateSendInput` (which measures UTF-8 bytes).
  */
 import {
+  Allow,
   ArrayMinSize,
   IsArray,
   IsEnum,
+  IsInt,
   IsNotEmpty,
+  IsOptional,
   IsString,
   IsUUID,
 } from 'class-validator';
@@ -39,9 +42,36 @@ export class AddThreadMemberDto {
 }
 
 export class SendMessageDto {
+  /**
+   * Legacy text shape. Mutually exclusive with the canonical fields;
+   * exactly-one-shape and all content bounds are enforced by
+   * MessagingService via the shared envelope validator.
+   */
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
-  text!: string;
+  text?: string;
+
+  /** Canonical typed-message shape (M6). */
+  @IsOptional()
+  @IsInt()
+  schemaVersion?: number;
+
+  /** Ordered text/data parts; deep validation is in shared code. */
+  @Allow()
+  parts?: unknown;
+
+  /** Namespaced extensions; registry/bounds are in shared code. */
+  @Allow()
+  extensions?: unknown;
+
+  @IsOptional()
+  @IsUUID()
+  correlationId?: string;
+
+  @IsOptional()
+  @IsUUID()
+  replyToMessageId?: string;
 
   /** Client-generated UUID, required (rest.md §5.6). */
   @IsUUID()

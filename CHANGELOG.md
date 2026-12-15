@@ -38,6 +38,32 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   requests targeting `main` and pushes to `main`; this records configuration,
   not a claim that a remote workflow run has completed.
 
+### Added (M6 canonical typed messages branch — 2026-12-14)
+
+- Clarified controller and engineering-standard wording: break-glass
+  `inspect` returns redacted metadata only and never decrypts or returns
+  message content; admin authority is not content authority.
+- Added additive `messages` content-format/schema/correlation/reply
+  columns with a rollback guard, REST + MCP canonical send through the
+  shared envelope validator, and dual-read claim/inbox projection with
+  per-message `contentError` isolation. Legacy text remains
+  `legacy_text` to preserve the 256 KiB cap and exact round-trip.
+  Branch-only; not merged or deployed.
+- Reconciled M6 with main `623e555` (ES-21/ES-22) on 2026-12-15 and
+  reconciled the line-count gate explicitly: baseline counts now
+  record queue 986, messaging 933, REST/MCP e2e 912 and admin
+  controller ratcheted down to 302; `message-envelope.ts` (711)
+  and shared `types.ts` (437) carry Hanah-owned ES-21 exceptions
+  expiring 2027-01-13 or M7, whichever is sooner, to split before
+  M7. No further growth is allowed.
+- `inspectMessage` is now explicitly metadata-only: admin inspect no
+  longer decrypts or returns message content, returns
+  `contentRedacted: true`, and audit records contain metadata/reason only.
+  Admin authority is not content authority; any future content-access
+  mechanism requires a separate Owner decision and design. Historical
+  changelog entries below describe the earlier decrypting implementation
+  and are superseded for current behaviour by this entry.
+
 ### Added (Reusable Orca watcher installation — 2026-12-14)
 
 - Added a Windows installer and reusable templates for per-repository Orca

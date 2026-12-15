@@ -6,8 +6,8 @@
  * - purgeMessage used to DELETE the message first and write the audit row
  *   afterwards, outside any transaction — an audit failure left the message
  *   gone with no audit record.
- * - inspectMessage used to decrypt and return content BEFORE writing the
- *   audit row — a successful disclosure could exist with no audit record.
+ * - inspectMessage must remain metadata-only: admin authority is not
+ *   content authority, so it neither decrypts nor returns plaintext.
  *
  * The fix wraps both operations in `DataSource.transaction(...)` and writes
  * the audit row FIRST via the manager-aware `AuditService.record()`, so a
@@ -20,7 +20,6 @@
 import { AdminService } from './admin.service';
 import type { AuditService } from '../audit/audit.service';
 import type { AgentsService } from '../agents/agents.service';
-import type { CryptoService } from '../crypto/crypto.service';
 import type { RetentionService } from '../retention/retention.service';
 import { Message, MessageStatus } from '../database/entities/message.entity';
 import type { DataSource } from 'typeorm';
@@ -92,12 +91,6 @@ describe('AdminService (break-glass atomicity)', () => {
         return { id: 'audit-1' };
       }),
     };
-    const crypto = {
-      decrypt: jest.fn(() => {
-        calls.push('decrypt');
-        return 'Sensitive draft, please delete.';
-      }),
-    };
     const agents = {
       findById: jest.fn(async () => ({ handle: 'muse-peter' })),
     };
@@ -113,12 +106,11 @@ describe('AdminService (break-glass atomicity)', () => {
     };
     const service = new AdminService(
       dataSource as unknown as DataSource,
-      crypto as unknown as CryptoService,
       audit as unknown as AuditService,
       agents as unknown as AgentsService,
       retention as unknown as RetentionService,
     );
-    return { service, calls, store, audit, crypto, dataSource, messageRepo };
+    return { service, calls, store, audit, dataSource, messageRepo };
   }
 
   describe('purgeMessage', () => {
@@ -161,39 +153,46 @@ describe('AdminService (break-glass atomicity)', () => {
   });
 
   describe('inspectMessage', () => {
-    it('audit failure: throws and no content is decrypted or returned', async () => {
-      const { service, audit, crypto } = setup();
+    it('audit failure: throws and returns no inspection result', async () => {
+      const { service, audit } = setup();
       audit.record.mockRejectedValueOnce(new Error('audit write failed'));
       await expect(
-        service.inspectMessage(messageId, 'Stuck message, need content', actor),
+        service.inspectMessage(messageId, 'Stuck message metadata', actor),
       ).rejects.toThrow('audit write failed');
-      expect(crypto.decrypt).not.toHaveBeenCalled();
     });
 
-    it('writes the audit row BEFORE decrypting', async () => {
-      const { service, calls } = setup();
-      await service.inspectMessage(messageId, 'Stuck message, need content', actor);
-      expect(calls).toEqual(['audit', 'decrypt']);
-    });
-
-    it('happy path: returns decrypted content AND message.inspect audit row written', async () => {
+    it('happy path: returns redacted metadata only and audits it', async () => {
       const { service, audit } = setup();
       const dto = await service.inspectMessage(
         messageId,
-        'Stuck message, need content',
+        'Stuck message metadata',
         actor,
       );
-      expect(dto.text).toBe('Sensitive draft, please delete.');
-      expect(dto.id).toBe(messageId);
+      expect(dto).toMatchObject({
+        id: messageId,
+        messageId,
+        contentRedacted: true,
+        queueStatus: 'pending',
+      });
+      expect(dto).not.toHaveProperty('text');
+      expect(dto).not.toHaveProperty('parts');
+      expect(dto).not.toHaveProperty('extensions');
+      expect(JSON.stringify(dto)).not.toContain('Sensitive draft');
       expect(audit.record).toHaveBeenCalledTimes(1);
       expect(audit.record).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'message.inspect',
           targetType: 'message',
           targetId: messageId,
-          metadata: { reason: 'Stuck message, need content' },
+          metadata: expect.objectContaining({
+            reason: 'Stuck message metadata',
+            redacted: true,
+          }),
         }),
         expect.anything(),
+      );
+      expect(JSON.stringify(audit.record.mock.calls)).not.toContain(
+        'Sensitive draft',
       );
     });
   });

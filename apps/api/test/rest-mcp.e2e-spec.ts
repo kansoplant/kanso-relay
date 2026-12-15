@@ -563,7 +563,7 @@ describe('REST + MCP (e2e, real PostgreSQL)', () => {
 
   // ---- Break-glass purge / inspect ---------------------------------------
 
-  it('break-glass inspect returns content once; purge deletes; both audited', async () => {
+  it('break-glass inspect returns redacted metadata; purge deletes; both audited', async () => {
     const sent = await http
       .post(`/threads/${dmThreadId}/messages`)
       .set('Authorization', `Bearer ${peterToken}`)
@@ -581,7 +581,11 @@ describe('REST + MCP (e2e, real PostgreSQL)', () => {
       .set('Authorization', `Bearer ${hanahToken}`)
       .send({ reason: 'Stuck message, need content to debug' })
       .expect(200);
-    expect(inspected.body.text).toBe('Sensitive draft, please delete.');
+    expect(inspected.body).toMatchObject({ contentRedacted: true });
+    expect(inspected.body).not.toHaveProperty('text');
+    expect(inspected.body).not.toHaveProperty('parts');
+    expect(inspected.body).not.toHaveProperty('extensions');
+    expect(JSON.stringify(inspected.body)).not.toContain('Sensitive draft');
 
     await http
       .post(`/admin/messages/${targetId}/purge`)

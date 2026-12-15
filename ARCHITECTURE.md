@@ -69,15 +69,15 @@ packages/shared/ Shared types / DTOs / constants (no secrets, no DB code)
 | `crypto` | AES-256-GCM encrypt/decrypt, key version (`key_id`), rotation support | Master-key handling (via env/secret store, never DB) |
 | `retention` | Daily purge job per TTL; expiry marking + admin warning | `expires_at`, purge runs |
 | `audit` | Metadata-only audit log | `audit_log` |
-| `admin` | Admin REST: agents, queues, audit, purge, inspect (break-glass) | — (orchestrates other modules) |
+| `admin` | Admin REST: agents, queues, audit, purge, inspect (metadata-only break-glass) | — (orchestrates other modules) |
 | `health` | `/health`: liveness, queue depth | — |
 
 ### 2.2 `apps/web` — dashboard (M4)
 
 React 18.3 + Vite 6 + Tailwind 3.4 + shadcn/ui. Talks to the API only
 through admin REST endpoints. Displays metadata only by default; no
-message-content view in normal screens (break-glass is a separate,
-approval-gated flow — see specification §3.4).
+message-content view in any admin screen; break-glass inspect is a
+separate approval-gated metadata flow (specification §3.4 and §10).
 
 ### 2.3 `apps/hook` — native hook and outbox (M3)
 
@@ -308,8 +308,9 @@ and a proof.
   views, or the repository. Full policy: specification §6 and
   ADR-0004 / ADR-0005.
 - Rate limit 60 req/min/agent; 429 on excess.
-- Admin actions are audit-logged; content inspection needs Owner
-  approval per instance (break-glass).
+- Admin actions are audit-logged. Admin authority is not content
+  authority: break-glass inspect needs Owner approval per instance
+  and returns metadata only (`contentRedacted: true`).
 
 ## 8. Deployment view (post-MVP: development + Windows trial; production is a plan)
 
@@ -336,6 +337,8 @@ and a proof.
 - Production hosting topology, domain/TLS provisioning (M5).
 - Fallback polling interval and busy-worker wake serialisation
   details (M3; see specification §9).
-- Whether break-glass content inspection exists at all (Owner decision
-  before M2).
+- Break-glass content inspection does not exist in the admin API;
+  inspect is metadata-only (boundary recorded 2026-12-14,
+  specification §10). Any future content-access mechanism needs a
+  separate Owner decision and design.
 - Admin-endpoint rate limits (API contract, `docs/api/`).

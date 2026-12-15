@@ -31,7 +31,7 @@ import {
   McpError,
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
-import type { McpToolName } from '@kanso-relay/shared';
+import type { McpToolName, SendMessageInput } from '@kanso-relay/shared';
 import type { AuthenticatedAgent } from '../auth/authenticated-agent';
 import { ForbiddenError, ValidationError } from '../common/errors';
 import { toRelayError } from '../common/relay-error';
@@ -200,15 +200,16 @@ export class McpService {
         }
         case 'send_message': {
           const to = requireString(args, 'to');
-          const text = requireString(args, 'text');
           const idempotencyKey = requireUuid(args, 'idempotencyKey');
+          // Forward every remaining field so the shared validator
+          // rejects unknown/mixed shapes exactly as REST does.
+          const input = { ...args };
+          delete input.to;
           return okResult(
-            await this.messaging.sendToRecipient(
-              agent.agentId,
-              to,
-              text,
+            await this.messaging.sendToRecipientInput(agent.agentId, to, {
+              ...input,
               idempotencyKey,
-            ),
+            } as SendMessageInput),
           );
         }
         case 'inbox': {

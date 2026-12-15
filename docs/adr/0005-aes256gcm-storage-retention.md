@@ -40,10 +40,14 @@ Owner, on the Owner's infrastructure — not mutually untrusting parties.
 
 - Expired un-acked messages get an explicit `expired` status and an
   admin-visible warning — never silent deletion.
-- Dashboard default: metadata only. Content inspection is break-glass
-  only (`POST /admin/inspect`, admin token + mandatory reason, Owner
-  approval per instance, audit-logged). If the Owner declines
-  break-glass, the endpoint is removed; the relay still operates.
+- Dashboard default: metadata only. Break-glass inspection
+  (`POST /admin/messages/:id/inspect`, admin token + mandatory reason,
+  Owner approval per instance, audit-logged) is also metadata-only
+  with `contentRedacted: true`; it never decrypts or returns content.
+  This supersedes any earlier wording implying admin content access
+  (admin/content boundary recorded 2026-12-14, specification §10).
+  If the Owner declines break-glass, the endpoint is removed; the
+  relay still operates.
 - No message content or secret in application logs, audit log,
   dashboard, backups beyond TTL, or the repository.
 

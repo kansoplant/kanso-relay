@@ -1,6 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { CryptoService } from '../crypto/crypto.service';
-import { Message, MessageStatus } from '../database/entities/message.entity';
+import {
+  Message,
+  MessageContentFormat,
+  MessageStatus,
+} from '../database/entities/message.entity';
+import { normalizeSendMessageInput } from '@kanso-relay/shared';
 import {
   QueueEntry,
   QueueEntryStatus,
@@ -134,6 +139,7 @@ describe('QueueService (mocked repositories)', () => {
       expect(leasedMs).toBeLessThanOrEqual(300_000);
       expect(res.messages).toHaveLength(2);
       expect(res.messages[0].text).toBe('hello Peter');
+      expect(res.messages[0].parts).toEqual([{ type: 'text', text: 'hello Peter' }]);
       expect(res.messages[0].queueEntryId).toBe(entry.id);
       // 6.7: the batch is persisted with ONE update, never
       // repo.save(array) (TypeORM parallel updates on one pg client).
@@ -143,6 +149,89 @@ describe('QueueService (mocked repositories)', () => {
       );
       expect(claimUpdates).toHaveLength(1);
       expect(claimUpdates[0][1][4]).toEqual([entry.id, entry2.id]);
+    });
+
+    it('dual-reads canonical rows and isolates unknown-format rows', async () => {
+      const db = createFakeDb();
+      const crypto = new CryptoService(randomBytes(32).toString('hex'));
+      const svc = new QueueService(
+        db.dataSource as never,
+        crypto,
+        createFakeAgents([HANAH, PETER]) as never,
+        createFakeAudit() as never,
+      );
+      const threadId = randomUUID();
+      const createdAt = new Date();
+      const normalized = normalizeSendMessageInput(
+        {
+          schemaVersion: 1,
+          parts: [
+            { type: 'text', text: 'Kết quả' },
+            { type: 'data', data: { ok: true } },
+          ],
+          idempotencyKey: randomUUID(),
+        },
+        {
+          messageId: MESSAGE_ID,
+          threadId,
+          senderAgentId: HANAH.id,
+          createdAt: createdAt.toISOString(),
+        },
+      );
+      const canonicalEncrypted = crypto.encrypt(normalized.canonicalJson);
+      const unknownId = randomUUID();
+      const unknownEncrypted = crypto.encrypt('???');
+      const base = {
+        threadId,
+        senderAgentId: HANAH.id,
+        status: MessageStatus.Queued,
+        contentSizeBytes: 1,
+        correlationId: null,
+        replyToMessageId: null,
+        createdAt,
+        ackedAt: null,
+        expiresAt: new Date(Date.now() + 7 * 24 * 3600 * 1000),
+      };
+      const canonical = {
+        ...base,
+        id: MESSAGE_ID,
+        contentFormat: MessageContentFormat.CanonicalV1,
+        contentSchemaVersion: 1,
+        contentCiphertext: canonicalEncrypted.ciphertext,
+        contentNonce: canonicalEncrypted.nonce,
+        encryptionKeyId: canonicalEncrypted.keyId,
+      };
+      const unknown = {
+        ...base,
+        id: unknownId,
+        contentFormat: 'future_v9',
+        contentSchemaVersion: null,
+        contentCiphertext: unknownEncrypted.ciphertext,
+        contentNonce: unknownEncrypted.nonce,
+        encryptionKeyId: unknownEncrypted.keyId,
+      };
+      const entry = pendingEntry();
+      const entry2 = pendingEntry({
+        id: randomUUID(),
+        messageId: unknownId,
+      });
+      db.manager.query
+        .mockResolvedValueOnce([[], 0])
+        .mockResolvedValueOnce([[], 0])
+        .mockResolvedValue([{ id: entry.id }, { id: entry2.id }]);
+      db.repoFor(QueueEntry).find.mockResolvedValue([entry, entry2]);
+      db.repoFor(QueueEntry).count.mockResolvedValue(0);
+      db.repoFor(Message).find.mockResolvedValue([canonical, unknown]);
+      db.repoFor(Message).findOne.mockResolvedValue({ ...canonical });
+      const res = await svc.claim(PETER.id, 10);
+      expect(res.count).toBe(2);
+      expect(res.messages[0].text).toBe('Kết quả');
+      expect(res.messages[0].parts).toHaveLength(2);
+      expect(res.messages[1].text).toBe('');
+      expect(res.messages[1].parts).toEqual([]);
+      expect(res.messages[1].contentError).toEqual({
+        code: 'unknown_content_format',
+      });
     });
 
     it('rejects a limit above 100 with 422', async () => {

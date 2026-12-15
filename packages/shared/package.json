@@ -1,6 +1,8 @@
 {
   "description": "Shared types, constants and utilities for KANSO Relay, used by the API and web.",
   "devDependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
     "typescript": "^5.7.3"
   },
   "main": "dist/index.js",
@@ -9,7 +11,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "lint": "eslint src",
-    "test": "pnpm build && node --test test/constants.test.cjs",
+    "test": "pnpm build && node --test test/constants.test.cjs test/message-envelope.test.cjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "types": "dist/index.d.ts",

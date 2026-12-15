@@ -6,7 +6,7 @@
   being a member of the thread. This ADR records the API change that
   implements that approval; it does not extend it.
 - Related: specification §6.3 access matrix (Admin metadata: "All
-  (operations)"), rest.md §5.5, §5.8 (break-glass, unchanged).
+  (operations)"), rest.md §5.5, §5.8 (break-glass metadata inspection).
 
 ## Context
 
@@ -23,9 +23,11 @@ Messages page showed only the admin agent's own threads.
 The Owner's approval of 2026-12-08 09:55 changes exactly this:
 Relay Admin monitors metadata of ALL threads, delivery status and
 queues, WITHOUT being a thread member. The approval is explicitly
-metadata-only: no default right to read message content outside the
-permitted scope (break-glass `POST /admin/messages/:id/inspect`,
-per-instance Owner approval + audit, rest.md §5.8, unchanged).
+metadata-only: no right to read message content through admin
+surfaces. Break-glass `POST /admin/messages/:id/inspect` requires
+per-instance Owner approval + audit and returns metadata only with
+`contentRedacted: true` (boundary recorded 2026-12-14,
+specification §10).
 
 ## Decision
 
@@ -52,9 +54,10 @@ per-instance Owner approval + audit, rest.md §5.8, unchanged).
   agent belongs to. The widened scope exists only on the explicit
   `/admin/*` routes, never implicitly.
 - **No new content-reading endpoint:** the dashboard still shows
-  metadata only and gains no content-view button. Break-glass
-  (`POST /admin/messages/:id/inspect`, `POST /admin/messages/:id/purge`)
-  is unchanged: per-instance Owner approval + audit per call.
+  metadata only and gains no content-view button. Break-glass inspect
+  (`POST /admin/messages/:id/inspect`) returns metadata only;
+  purge (`POST /admin/messages/:id/purge`) deletes without returning
+  content. Both require per-instance Owner approval + audit per call.
 - **Implementation:** `MessagingService.listAllThreads`,
   `getThreadAsAdmin`, `listMessagesAsAdmin` (no membership check;
   `listMessagesAsAdmin` still 404s on an unknown thread). They share
@@ -89,8 +92,8 @@ per-instance Owner approval + audit, rest.md §5.8, unchanged).
 - Negative: a compromised admin token is more revealing than before
   (thread graph + delivery metadata of the whole system). Mitigation:
   admin tokens are issued/rotated/revoked via `§5.4`, are
-  rate-limited like any token, and content still requires break-glass
-  with Owner approval + audit. If the Owner later wants read
+  rate-limited like any token, and admin surfaces never return
+  content. If the Owner later wants read
   auditing, an `admin.thread_read` audit row can be added without
   changing the endpoints.
 - No schema change, no migration, no new table, no change to
@@ -119,5 +122,5 @@ per-instance Owner approval + audit, rest.md §5.8, unchanged).
 - **Audit-log every admin thread-metadata read** — rejected for MVP:
   read-only listing is high-volume and the existing admin read
   endpoints (`/admin/queues`, `/admin/audit-logs`) are not
-  audit-logged either. Content reads (break-glass) remain
-  audit-logged per call.
+  audit-logged either. Break-glass metadata inspection and purge
+  remain audit-logged per call.

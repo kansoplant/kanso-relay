@@ -4,8 +4,9 @@
  * - `POST /threads/:threadId/messages` returns 201 for a new message
  *   and 200 with `duplicate: true` for a repeated `idempotencyKey`.
  * - List/get return metadata only (`MessageDto`) — never content.
- *   Decrypted content is available only through claim/inbox (§5.7) or
- *   the break-glass inspect endpoint (§5.8).
+ *   Decrypted content is available only through claim/inbox (§5.7).
+ *   Break-glass inspect (§5.8) returns redacted metadata only and
+ *   never decrypts or returns content.
  */
 import {
   Body,
@@ -39,11 +40,10 @@ export class MessagesController {
     @Body() dto: SendMessageDto,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.messaging.sendMessage(
+    const result = await this.messaging.sendMessageInput(
       agent.agentId,
       assertUuid(threadId, 'threadId'),
-      dto.text,
-      dto.idempotencyKey,
+      dto,
     );
     // New send -> 201; idempotent replay -> 200 (rest.md §5.6).
     res.status(result.duplicate ? 200 : 201);

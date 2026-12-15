@@ -150,7 +150,7 @@ describe('ThreadsController', () => {
 
 describe('MessagesController', () => {
   const messaging = {
-    sendMessage: jest.fn(),
+    sendMessageInput: jest.fn(),
     listMessages: jest.fn(),
     getMessage: jest.fn(),
   };
@@ -160,14 +160,14 @@ describe('MessagesController', () => {
 
   it('answers 201 for a new send and 200 for a duplicate', async () => {
     const res = mockRes();
-    messaging.sendMessage.mockResolvedValue({
+    messaging.sendMessageInput.mockResolvedValue({
       messageId: MESSAGE_ID,
       duplicate: false,
     });
     await c.sendMessage(AGENT, THREAD_ID, { text: 'hi', idempotencyKey: '44444444-4444-4444-8444-444444444444' }, res as never);
     expect(res.calls).toEqual([201]);
 
-    messaging.sendMessage.mockResolvedValue({
+    messaging.sendMessageInput.mockResolvedValue({
       messageId: MESSAGE_ID,
       duplicate: true,
     });
