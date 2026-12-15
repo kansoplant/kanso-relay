@@ -6,6 +6,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+- Fixed the API production image's missing entity JavaScript by recursively
+  excluding TypeScript incremental metadata and deleting any surviving cache
+  before the container build. CI now boots the image against an empty,
+  isolated PostgreSQL container, verifies migrations ran, and requires a
+  healthy `GET /health` response.
 - Documented the Relay chat feature map in `docs/roadmap.md` as
   direction only: foundation features stay in M6–M9, the interaction
   layer (quote, forward, mention, reaction, read receipts) is a

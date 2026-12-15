@@ -77,6 +77,10 @@ TTL.
   on `main` and on demand in M3+ (it is slower by design).
 - Required checks must be green before merge (see `AGENTS.md`).
   No merge on a red required check.
+- CI builds the production API image, starts it against an isolated empty
+  PostgreSQL container, waits for the compiled migrations to apply, and probes
+  `GET /health` from inside the API container. This runtime smoke catches
+  missing compiled modules that an image build alone cannot detect.
 - CI runs `gitleaks`-style secret scanning (or equivalent) and
   `pnpm audit` on every PR. A high-severity vulnerability blocks
   merge until triaged.

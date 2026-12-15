@@ -17,7 +17,7 @@ pgdata/
 coverage/
 *.log
 *.tmp
-*.tsbuildinfo
+**/*.tsbuildinfo
 *.swp
 .DS_Store
 apps/*/dist/
