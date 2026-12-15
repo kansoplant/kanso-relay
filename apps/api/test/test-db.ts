@@ -19,6 +19,8 @@ import { DataSource } from 'typeorm';
 import {
   Agent,
   AgentToken,
+  Asset,
+  MessageAsset,
   AllowlistEntry,
   AuditLog,
   Message,
@@ -33,6 +35,7 @@ import { RenewalCount20261207233000 } from '../src/database/migrations/202612072
 import { DmPairIndex20261208180000 } from '../src/database/migrations/20261208180000-DmPairIndex';
 import { MessageExpiredAt20261212090000 } from '../src/database/migrations/20261212090000-MessageExpiredAt';
 import { MessageContentFormat20261214220000 } from '../src/database/migrations/20261214220000-MessageContentFormat';
+import { Assets20261216090000 } from '../src/database/migrations/20261216090000-Assets';
 
 export const TEST_DB_HOST = process.env.TEST_DATABASE_HOST ?? 'localhost';
 export const TEST_DB_PORT = Number(process.env.TEST_DATABASE_PORT ?? 5432);
@@ -51,6 +54,8 @@ export const TEST_DB_NAME =
 export const TEST_ENTITIES = [
   Agent,
   AgentToken,
+  Asset,
+  MessageAsset,
   AllowlistEntry,
   Thread,
   ThreadMember,
@@ -67,6 +72,7 @@ export const TEST_MIGRATIONS = [
   DmPairIndex20261208180000,
   MessageExpiredAt20261212090000,
   MessageContentFormat20261214220000,
+  Assets20261216090000,
 ];
 
 export function testDbOptions(): {
