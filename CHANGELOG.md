@@ -6,6 +6,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+- Split legacy messaging, queue, admin, MCP and shared-envelope modules,
+  plus the largest API e2e suites and M3 harness, by responsibility under
+  ES-21/ES-22 before M7. Public service/controller exports, routes, message
+  validation, queue semantics and test registration order are preserved;
+  the corresponding baseline entries and shared-envelope exceptions are
+  removed.
+
 - Fixed the API production image's missing entity JavaScript by recursively
   excluding TypeScript incremental metadata and deleting any surviving cache
   before the container build. CI now boots the image against an empty,

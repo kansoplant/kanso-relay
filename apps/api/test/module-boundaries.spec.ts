@@ -19,7 +19,7 @@
  *   are not tracked here: this test only looks at repository access
  *   (`getRepository(X)` / `InjectRepository(X)`), never at imports.
  *
- * How it works: the test parses every `*.service.ts` under
+ * How it works: the test parses every production TypeScript file under
  * `apps/api/src/<module>/` with the TypeScript compiler API, resolves
  * each repository write (`.save` / `.update` / `.delete` / `.remove` /
  * `.insert` / `.upsert` / query-builder `.delete()` / `.update()`,
@@ -135,14 +135,24 @@ interface ServiceScan {
 
 function listServiceFiles(): string[] {
   const out: string[] = [];
-  for (const module of fs.readdirSync(SRC_DIR, { withFileTypes: true })) {
-    if (!module.isDirectory()) continue;
-    const dir = path.join(SRC_DIR, module.name);
+  const walk = (dir: string): void => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.endsWith('.service.ts')) {
-        out.push(path.join(dir, entry.name));
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== 'dto') walk(full);
+      } else if (
+        entry.isFile() &&
+        entry.name.endsWith('.ts') &&
+        !entry.name.endsWith('.spec.ts') &&
+        !entry.name.endsWith('.controller.ts') &&
+        !entry.name.endsWith('.module.ts')
+      ) {
+        out.push(full);
       }
     }
+  };
+  for (const module of fs.readdirSync(SRC_DIR, { withFileTypes: true })) {
+    if (module.isDirectory()) walk(path.join(SRC_DIR, module.name));
   }
   return out.sort();
 }
@@ -426,7 +436,7 @@ function scanServiceFile(file: string, module: string): ServiceScan {
 
 describe('module boundaries (ARCHITECTURE.md §4)', () => {
   const scans = listServiceFiles().map((file) =>
-    scanServiceFile(file, path.basename(path.dirname(file))),
+    scanServiceFile(file, path.relative(SRC_DIR, file).split(path.sep)[0]),
   );
   const allWrites = scans.flatMap((s) => s.writes);
   const allTargets = scans.flatMap((s) => s.targets);

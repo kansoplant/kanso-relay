@@ -1,0 +1,117 @@
+import { DataSource } from 'typeorm';
+import { QueueEntry, QueueEntryStatus } from '../database/entities/queue-entry.entity';
+import { QueueMappers } from './queue-mappers';
+import {
+  InboxMessageDto,
+  ListEntriesQuery,
+  ListQuery,
+  Paginated,
+  QueueDepth,
+  QueueEntryDto,
+  RequeueResult,
+  normalizePaging,
+} from './queue.types';
+
+/** Caller-scoped queue reads plus admin depth/dead-letter metadata. */
+export class QueueReads {
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly mappers: QueueMappers,
+    private readonly requeueExpired: (
+      recipientAgentId?: string,
+      now?: Date,
+    ) => Promise<RequeueResult>,
+  ) {}
+
+  async listEntries(
+    agentId: string,
+    query: ListEntriesQuery,
+  ): Promise<Paginated<QueueEntryDto>> {
+    await this.requeueExpired(agentId);
+    const { limit, offset } = normalizePaging(query);
+    const where: { recipientAgentId: string; status?: QueueEntryStatus } = {
+      recipientAgentId: agentId,
+    };
+    if (query.status) where.status = query.status;
+    const repo = this.dataSource.getRepository(QueueEntry);
+    const [rows, total] = await repo.findAndCount({
+      where,
+      order: { createdAt: 'ASC' },
+      skip: offset,
+      take: limit,
+    });
+    return {
+      data: await this.mappers.toEntryDtos(rows),
+      total,
+      limit,
+      offset,
+    };
+  }
+
+  /**
+   * MCP `inbox` semantics (docs/api/mcp.md §3.3): the caller's entries
+   * with decrypted content. Read-only — it does not claim.
+   */
+  async inbox(
+    agentId: string,
+    query: ListEntriesQuery,
+  ): Promise<{
+    messages: InboxMessageDto[];
+    total: number;
+    limit: number;
+    offset: number;
+  }> {
+    const page = await this.listEntries(agentId, query);
+    const messages = await this.mappers.toInboxMessages(
+      await this.mappers.loadEntriesByIds(page.data.map((d) => d.id)),
+    );
+    return { messages, total: page.total, limit: page.limit, offset: page.offset };
+  }
+
+  /** Queue depth for the whole system + per agent (admin/health). */
+  async queueDepth(): Promise<QueueDepth> {
+    const rows: {
+      agentId: string;
+      handle: string;
+      pending: string;
+      claimed: string;
+      deadLetter: string;
+    }[] = await this.dataSource.query(
+      `SELECT a.id AS "agentId", a.handle AS handle,
+              COUNT(*) FILTER (WHERE qe.status = 'pending') AS pending,
+              COUNT(*) FILTER (WHERE qe.status = 'claimed') AS claimed,
+              COUNT(*) FILTER (WHERE qe.status = 'dead_letter') AS "deadLetter"
+         FROM agents a
+         LEFT JOIN queue_entries qe ON qe.recipient_agent_id = a.id
+        GROUP BY a.id, a.handle
+        ORDER BY a.handle ASC`,
+    );
+    const byAgent = rows.map((r) => ({
+      agentId: r.agentId,
+      handle: r.handle,
+      pending: Number(r.pending),
+      claimed: Number(r.claimed),
+      deadLetter: Number(r.deadLetter),
+    }));
+    return {
+      totalPending: byAgent.reduce((s, a) => s + a.pending, 0),
+      totalClaimed: byAgent.reduce((s, a) => s + a.claimed, 0),
+      totalDeadLetter: byAgent.reduce((s, a) => s + a.deadLetter, 0),
+      byAgent,
+    };
+  }
+
+  /** Dead-letter entries (metadata only, admin). */
+  async listDeadLetter(query: ListQuery): Promise<Paginated<QueueEntryDto>> {
+    const { limit, offset } = normalizePaging(query);
+    const repo = this.dataSource.getRepository(QueueEntry);
+    const [rows, total] = await repo.findAndCount({
+      where: { status: QueueEntryStatus.DeadLetter },
+      order: { createdAt: 'DESC' },
+      skip: offset,
+      take: limit,
+    });
+    return { data: await this.mappers.toEntryDtos(rows), total, limit, offset };
+  }
+
+}

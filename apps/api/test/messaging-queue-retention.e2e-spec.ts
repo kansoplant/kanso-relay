@@ -10,7 +10,7 @@ import { DataSource } from 'typeorm';
 import { CryptoModule } from '../src/crypto/crypto.module';
 import { Agent } from '../src/database/entities/agent.entity';
 import { AuditLog } from '../src/database/entities/audit-log.entity';
-import { Message, MessageStatus } from '../src/database/entities/message.entity';
+import { Message } from '../src/database/entities/message.entity';
 import { ProcessedEvent } from '../src/database/entities/processed-event.entity';
 import { QueueEntry } from '../src/database/entities/queue-entry.entity';
 import { Thread, ThreadKind } from '../src/database/entities/thread.entity';
@@ -19,17 +19,16 @@ import { MessagingModule } from '../src/messaging/messaging.module';
 import { QueueService } from '../src/queue/queue.service';
 import { QueueModule } from '../src/queue/queue.module';
 import {
-  RETENTION_LOCK_KEY,
   RetentionService,
 } from '../src/retention/retention.service';
 import { RetentionModule } from '../src/retention/retention.module';
 import { TEST_ENTITIES, dropTestDb, resetTestDb, testDbOptions } from './test-db';
 import { restoreTestEnv } from './test-env';
+import { RetentionContext } from './retention-context';
+import { registerRetentionCases } from './retention-cases';
 
 // Test-only master key: generated fresh per run, never a real key.
 process.env.MASTER_KEY = randomBytes(32).toString('hex');
-
-const DAY = 24 * 3600 * 1000;
 
 describe('Messaging + Queue + Retention (integration, real PostgreSQL)', () => {
   let seedDs: DataSource;
@@ -41,6 +40,7 @@ describe('Messaging + Queue + Retention (integration, real PostgreSQL)', () => {
   let hanah: Agent;
   let peter: Agent;
   let ethan: Agent;
+  const ctx = {} as RetentionContext;
 
   beforeAll(async () => {
     seedDs = await resetTestDb();
@@ -70,6 +70,17 @@ describe('Messaging + Queue + Retention (integration, real PostgreSQL)', () => {
     queue = moduleRef.get(QueueService);
     retention = moduleRef.get(RetentionService);
     ds = moduleRef.get(DataSource);
+    Object.assign(ctx, {
+      messaging,
+      queue,
+      retention,
+      ds,
+      hanah,
+      peter,
+      ethan,
+      expireLease,
+      clearRetryAt,
+    });
   }, 60_000);
 
   afterAll(async () => {
@@ -382,309 +393,6 @@ describe('Messaging + Queue + Retention (integration, real PostgreSQL)', () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 
-  it('A11: retention marks un-acked messages expired, then purges them on the next run', async () => {
-    const thread = await messaging.createThread(hanah.id, ThreadKind.Direct, [
-      peter.handle,
-    ]);
-    const sent = await messaging.sendMessage(
-      hanah.id,
-      thread.id,
-      'will expire',
-      randomUUID(),
-    );
-    await ds
-      .getRepository(Message)
-      .update({ id: sent.messageId }, { expiresAt: new Date(Date.now() - 1000) });
-    const first = await retention.runOnce();
-    expect(first.markedExpired).toBeGreaterThanOrEqual(1);
-    const marked = await ds
-      .getRepository(Message)
-      .findOne({ where: { id: sent.messageId } });
-    expect(marked?.status).toBe('expired');
-    expect(marked?.expiredAt).not.toBeNull();
-    // 6.4: an immediate second run must not purge the just-marked row
-    // (the `expired` state is visible for at least one full interval).
-    const immediate = await retention.runOnce();
-    expect(immediate.skipped).toBe(false);
-    expect(
-      await ds
-        .getRepository(Message)
-        .findOne({ where: { id: sent.messageId } }),
-    ).not.toBeNull();
-    // Simulate one retention interval passing since the mark.
-    await ds
-      .getRepository(Message)
-      .update(
-        { id: sent.messageId },
-        { expiredAt: new Date(Date.now() - DAY - 1000) },
-      );
-    const second = await retention.runOnce();
-    expect(second.purgedExpired).toBeGreaterThanOrEqual(1);
-    const gone = await ds
-      .getRepository(Message)
-      .findOne({ where: { id: sent.messageId } });
-    expect(gone).toBeNull();
-    // Queue entries cascade with the purged message.
-    const entries = await ds
-      .getRepository(QueueEntry)
-      .find({ where: { messageId: sent.messageId } });
-    expect(entries).toHaveLength(0);
-  });
 
-  it('A11: retention purges acked, dead-letter and old audit rows past their TTL', async () => {
-    // Acked message past 24 h.
-    const thread = await messaging.createThread(hanah.id, ThreadKind.Direct, [
-      ethan.handle,
-    ]);
-    const sent = await messaging.sendMessage(
-      hanah.id,
-      thread.id,
-      'acked long ago',
-      randomUUID(),
-    );
-    await queue.claim(ethan.id);
-    await queue.ackByMessageIds(ethan.id, [sent.messageId]);
-    await ds
-      .getRepository(Message)
-      .update(
-        { id: sent.messageId },
-        { expiresAt: new Date(Date.now() - 1000) },
-      );
-    // Dead-letter message past 14 days.
-    const dead = await messaging.sendMessage(
-      hanah.id,
-      thread.id,
-      'dead long ago',
-      randomUUID(),
-    );
-    await ds.getRepository(Message).update(
-      { id: dead.messageId },
-      {
-        status: MessageStatus.DeadLetter,
-        expiresAt: new Date(Date.now() - 1000),
-      },
-    );
-    // Audit row 31 days old.
-    const auditRepo = ds.getRepository(AuditLog);
-    const oldRow = auditRepo.create({
-      actor: 'system',
-      actorAgentId: null,
-      action: 'test.old',
-      targetType: null,
-      targetId: null,
-      metadata: null,
-      createdAt: new Date(Date.now() - 31 * DAY),
-    });
-    await auditRepo.save(oldRow);
-
-    const res = await retention.runOnce();
-    expect(res.purgedAcked).toBeGreaterThanOrEqual(1);
-    expect(res.purgedDeadLetter).toBeGreaterThanOrEqual(1);
-    expect(res.purgedAudit).toBeGreaterThanOrEqual(1);
-    expect(
-      await ds.getRepository(Message).findOne({ where: { id: sent.messageId } }),
-    ).toBeNull();
-    expect(
-      await ds.getRepository(Message).findOne({ where: { id: dead.messageId } }),
-    ).toBeNull();
-    expect(await auditRepo.findOne({ where: { id: oldRow.id } })).toBeNull();
-  });
-
-  it('A11/4.5: future-expiry rows are untouched while overdue rows are processed', async () => {
-    const thread = await messaging.createThread(hanah.id, ThreadKind.Direct, [
-      peter.handle,
-    ]);
-    // Overdue un-acked message: marked `expired` on run N.
-    const overdue = await messaging.sendMessage(
-      hanah.id,
-      thread.id,
-      'overdue, mark me',
-      randomUUID(),
-    );
-    await ds
-      .getRepository(Message)
-      .update(
-        { id: overdue.messageId },
-        { expiresAt: new Date(Date.now() - 1000) },
-      );
-    // Future-expiry un-acked message: must survive every run untouched.
-    const future = await messaging.sendMessage(
-      hanah.id,
-      thread.id,
-      'not due yet',
-      randomUUID(),
-    );
-    await ds
-      .getRepository(Message)
-      .update(
-        { id: future.messageId },
-        { expiresAt: new Date(Date.now() + 6 * DAY) },
-      );
-    // Overdue acked message: purged on the same run.
-    const acked = await messaging.sendMessage(
-      hanah.id,
-      thread.id,
-      'acked and overdue',
-      randomUUID(),
-    );
-    await queue.claim(peter.id);
-    await queue.ackByMessageIds(peter.id, [acked.messageId]);
-    await ds
-      .getRepository(Message)
-      .update(
-        { id: acked.messageId },
-        { expiresAt: new Date(Date.now() - 1000) },
-      );
-    // Future-expiry acked message: must survive.
-    const ackedFuture = await messaging.sendMessage(
-      hanah.id,
-      thread.id,
-      'acked, not due yet',
-      randomUUID(),
-    );
-    await queue.claim(peter.id);
-    await queue.ackByMessageIds(peter.id, [ackedFuture.messageId]);
-
-    const first = await retention.runOnce();
-    expect(first.markedExpired).toBeGreaterThanOrEqual(1);
-    expect(
-      await ds
-        .getRepository(Message)
-        .findOne({ where: { id: overdue.messageId } }),
-    ).toMatchObject({ status: 'expired' });
-    const futureRow = await ds
-      .getRepository(Message)
-      .findOne({ where: { id: future.messageId } });
-    // `claim` below may have moved it queued -> delivered; either way
-    // retention must not have marked it expired.
-    expect(['queued', 'delivered']).toContain(futureRow?.status);
-    expect(
-      await ds
-        .getRepository(Message)
-        .findOne({ where: { id: acked.messageId } }),
-    ).toBeNull();
-    const ackedFutureRow = await ds
-      .getRepository(Message)
-      .findOne({ where: { id: ackedFuture.messageId } });
-    expect(ackedFutureRow?.status).toBe('acked');
-
-    // Run N+1 (one interval after the mark — simulated by backdating
-    // `expired_at`, 6.4) purges the marked row; future rows survive.
-    await ds
-      .getRepository(Message)
-      .update(
-        { id: overdue.messageId },
-        { expiredAt: new Date(Date.now() - DAY - 1000) },
-      );
-    const second = await retention.runOnce();
-    expect(second.purgedExpired).toBeGreaterThanOrEqual(1);
-    expect(
-      await ds
-        .getRepository(Message)
-        .findOne({ where: { id: overdue.messageId } }),
-    ).toBeNull();
-    const futureRowAfter = await ds
-      .getRepository(Message)
-      .findOne({ where: { id: future.messageId } });
-    expect(['queued', 'delivered']).toContain(futureRowAfter?.status);
-    expect(
-      await ds
-        .getRepository(Message)
-        .findOne({ where: { id: ackedFuture.messageId } }),
-    ).toMatchObject({ status: 'acked' });
-  });
-
-  it('6.4: a run overlapping the lock holder skips safely and deletes nothing early', async () => {
-    const thread = await messaging.createThread(hanah.id, ThreadKind.Direct, [
-      peter.handle,
-    ]);
-    const sent = await messaging.sendMessage(
-      hanah.id,
-      thread.id,
-      'overlap guard',
-      randomUUID(),
-    );
-    await ds
-      .getRepository(Message)
-      .update({ id: sent.messageId }, { expiresAt: new Date(Date.now() - 1000) });
-
-    // Hold the retention advisory lock in a separate transaction, as a
-    // concurrent run (timer vs manual trigger, or a second instance)
-    // would. The run under test must skip, not interleave.
-    let releaseLock!: () => void;
-    let signalHeld!: () => void;
-    const lockHeld = new Promise<void>((resolve) => {
-      signalHeld = resolve;
-    });
-    const lockTx = ds.transaction(async (manager) => {
-      await manager.query(
-        `SELECT pg_advisory_xact_lock(hashtext($1)::bigint)`,
-        [RETENTION_LOCK_KEY],
-      );
-      signalHeld();
-      await new Promise<void>((r) => {
-        releaseLock = r;
-      });
-    });
-    await lockHeld;
-    try {
-      const skipped = await retention.runOnce();
-      expect(skipped.skipped).toBe(true);
-      expect(skipped.markedExpired).toBe(0);
-      expect(skipped.purgedExpired).toBe(0);
-      const row = await ds
-        .getRepository(Message)
-        .findOne({ where: { id: sent.messageId } });
-      expect(row).not.toBeNull();
-      expect(row?.status).not.toBe(MessageStatus.Expired);
-    } finally {
-      releaseLock();
-      await lockTx; // lock is released only when the holder commits
-    }
-
-    // After the holder finishes, a normal run marks it expired...
-    const marked = await retention.runOnce();
-    expect(marked.skipped).toBe(false);
-    expect(marked.markedExpired).toBeGreaterThanOrEqual(1);
-    const row = await ds
-      .getRepository(Message)
-      .findOne({ where: { id: sent.messageId } });
-    expect(row?.status).toBe(MessageStatus.Expired);
-    expect(row?.expiredAt).not.toBeNull();
-
-    // ...and five concurrent runs right after cannot purge it early:
-    // at most one runs at a time (the rest skip or find nothing due),
-    // and the minimum mark age protects the row regardless.
-    await Promise.all(Array.from({ length: 5 }, () => retention.runOnce()));
-    expect(
-      await ds
-        .getRepository(Message)
-        .findOne({ where: { id: sent.messageId } }),
-    ).not.toBeNull();
-
-    // One interval after the mark, it purges normally.
-    await ds
-      .getRepository(Message)
-      .update(
-        { id: sent.messageId },
-        { expiredAt: new Date(Date.now() - DAY - 1000) },
-      );
-    const purged = await retention.runOnce();
-    expect(purged.purgedExpired).toBeGreaterThanOrEqual(1);
-    expect(
-      await ds
-        .getRepository(Message)
-        .findOne({ where: { id: sent.messageId } }),
-    ).toBeNull();
-  }, 60_000);
-
-  it('queueDepth reports system totals and per-agent counts', async () => {
-    const depth = await queue.queueDepth();
-    expect(depth.byAgent.map((a) => a.handle).sort()).toEqual([
-      'muse-ethan',
-      'muse-hanah',
-      'muse-peter',
-    ]);
-    expect(depth.totalPending).toBeGreaterThanOrEqual(0);
-  });
+  registerRetentionCases(ctx);
 });

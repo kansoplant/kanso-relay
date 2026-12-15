@@ -32,18 +32,8 @@ import { extractBearerToken } from '../auth/token.util';
 import { PreAuthRateLimiter } from '../common/pre-auth-rate-limiter.service';
 import { toRelayError } from '../common/relay-error';
 import { McpService } from './mcp.service';
+import { jsonRpcId, sendTransportError } from './mcp-transport-error';
 import { TokenScope } from '../database/entities/agent-token.entity';
-
-/** JSON-RPC request id from an already-parsed body, or null. */
-function jsonRpcId(body: unknown): string | number | null {
-  if (body !== null && typeof body === 'object' && !Array.isArray(body)) {
-    const id = (body as { id?: unknown }).id;
-    if (typeof id === 'string' || typeof id === 'number') {
-      return id;
-    }
-  }
-  return null;
-}
 
 @Controller('mcp')
 export class McpController {
@@ -62,7 +52,7 @@ export class McpController {
       req.headers.authorization as string | undefined,
     );
     if (!token) {
-      this.sendTransportError(
+      sendTransportError(
         res,
         401,
         'Unauthorized: missing or malformed Authorization header (expected: Bearer kr_...)',
@@ -77,7 +67,7 @@ export class McpController {
       agent = await this.auth.verifyToken(token);
     } catch (err) {
       const mapped = toRelayError(err);
-      this.sendTransportError(
+      sendTransportError(
         res,
         mapped.status,
         mapped.error.message,
@@ -97,7 +87,7 @@ export class McpController {
         ? ADMIN_RATE_LIMIT_REQUESTS_PER_MINUTE
         : RATE_LIMIT_REQUESTS_PER_MINUTE;
     if (!this.rateLimiter.consume(agent.agentId, Date.now(), capacity)) {
-      this.sendTransportError(
+      sendTransportError(
         res,
         429,
         `Rate limit exceeded: ${capacity} requests per minute (${agent.scope} scope)`,
@@ -124,7 +114,7 @@ export class McpController {
       // The transport normally answers JSON-RPC errors itself; this is
       // only reached if it throws before responding.
       if (!res.headersSent) {
-        this.sendTransportError(
+        sendTransportError(
           res,
           500,
           'Internal server error',
@@ -136,24 +126,5 @@ export class McpController {
       await transport.close().catch(() => undefined);
       await server.close().catch(() => undefined);
     }
-  }
-
-  private sendTransportError(
-    res: Response,
-    httpStatus: number,
-    message: string,
-    relayCode: string,
-    requestId: string | number | null,
-  ): void {
-    if (res.headersSent) {
-      return;
-    }
-    // -32000: JSON-RPC "server error" (implementation-defined range);
-    // the Relay code rides in `data` so clients can match on it.
-    res.status(httpStatus).json({
-      jsonrpc: '2.0',
-      id: requestId,
-      error: { code: -32000, message, data: { code: relayCode } },
-    });
   }
 }
