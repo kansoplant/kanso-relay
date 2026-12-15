@@ -16,7 +16,7 @@ import {
   MessageContentFormat,
 } from '../src/database/entities/message.entity';
 import { QueueEntry } from '../src/database/entities/queue-entry.entity';
-import { ThreadKind } from '../src/database/entities/thread.entity';
+import { Thread, ThreadKind } from '../src/database/entities/thread.entity';
 import { MessagingModule } from '../src/messaging/messaging.module';
 import { MessagingService } from '../src/messaging/messaging.service';
 import { QueueModule } from '../src/queue/queue.module';
@@ -30,6 +30,7 @@ import {
 import { restoreTestEnv } from './test-env';
 
 process.env.MASTER_KEY = randomBytes(32).toString('hex');
+const originalCanonicalWritesEnabled = process.env.CANONICAL_WRITES_ENABLED;
 
 describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
   let seedDs: DataSource;
@@ -44,6 +45,7 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
   let threadId: string;
 
   beforeAll(async () => {
+    process.env.CANONICAL_WRITES_ENABLED = 'true';
     seedDs = await resetTestDb();
     const agentRepo = seedDs.getRepository(Agent);
     [hanah, peter] = await agentRepo.save([
@@ -87,8 +89,56 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
     if (moduleRef) await moduleRef.close();
     if (seedDs?.isInitialized) await seedDs.destroy();
     await dropTestDb();
+    if (originalCanonicalWritesEnabled === undefined) {
+      delete process.env.CANONICAL_WRITES_ENABLED;
+    } else {
+      process.env.CANONICAL_WRITES_ENABLED = originalCanonicalWritesEnabled;
+    }
     restoreTestEnv();
   }, 60_000);
+
+  it('fails closed when canonical writes are OFF without creating a DM, message or audit', async () => {
+    const agentRepo = ds.getRepository(Agent);
+    const ethan = await agentRepo.save(
+      agentRepo.create({ handle: 'muse-ethan', displayName: 'Ethan' }),
+    );
+    const before = {
+      threads: await ds.getRepository(Thread).count(),
+      messages: await ds.getRepository(Message).count(),
+      audits: await ds.getRepository(AuditLog).count(),
+    };
+    process.env.CANONICAL_WRITES_ENABLED = 'false';
+    let disabledModule: TestingModule | undefined;
+    try {
+      disabledModule = await Test.createTestingModule({
+        imports: [
+          TypeOrmModule.forRoot({
+            type: 'postgres',
+            ...testDbOptions(),
+            entities: TEST_ENTITIES,
+            synchronize: false,
+          } as never),
+          CryptoModule,
+          MessagingModule,
+        ],
+      }).compile();
+      await disabledModule.init();
+      const disabledMessaging = disabledModule.get(MessagingService);
+      await expect(
+        disabledMessaging.sendToRecipientInput(hanah.id, ethan.handle, {
+          schemaVersion: 1,
+          parts: [{ type: 'text', text: 'must not persist' }],
+          idempotencyKey: randomUUID(),
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(await ds.getRepository(Thread).count()).toBe(before.threads);
+      expect(await ds.getRepository(Message).count()).toBe(before.messages);
+      expect(await ds.getRepository(AuditLog).count()).toBe(before.audits);
+    } finally {
+      process.env.CANONICAL_WRITES_ENABLED = 'true';
+      if (disabledModule) await disabledModule.close();
+    }
+  });
 
   it('canonical text+data send claims with parts, metadata and duplicate dedup', async () => {
     const key = randomUUID();

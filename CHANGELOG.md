@@ -6,6 +6,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+- Added a fail-closed, default-off canonical message write gate. Legacy text
+  writes remain available; blocked canonical attempts have no persistence,
+  audit, recipient-resolution or DM-creation side effects. MCP handle sends
+  enforce the gate before resolving the recipient.
+
 - Documented the Orca-only coordinator/child launch flow, stable Relay
   coordinator identity, and TUI readiness gate in `AGENTS.md`.
 - Clarified that child launch requires Pool-issued eligibility and lease,
@@ -61,7 +66,7 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   Branch-only; not merged or deployed.
 - Reconciled M6 with main `623e555` (ES-21/ES-22) on 2026-12-15 and
   reconciled the line-count gate explicitly: baseline counts now
-  record queue 986, messaging 933, REST/MCP e2e 912 and admin
+  record queue 986, messaging 928, REST/MCP e2e 912 and admin
   controller ratcheted down to 302; `message-envelope.ts` (711)
   and shared `types.ts` (437) carry Hanah-owned ES-21 exceptions
   expiring 2027-01-13 or M7, whichever is sooner, to split before

@@ -9,7 +9,7 @@
             "path": "apps/api/src/mcp/mcp.controller.ts"
         },
         {
-            "maxLines": 933,
+            "maxLines": 928,
             "path": "apps/api/src/messaging/messaging.service.ts"
         },
         {

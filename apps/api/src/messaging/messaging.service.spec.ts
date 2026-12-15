@@ -39,6 +39,15 @@ function buildService() {
   return { db, service, policy, agents, audit };
 }
 
+const ORIGINAL_CANONICAL_WRITES_ENABLED = process.env.CANONICAL_WRITES_ENABLED;
+afterEach(() => {
+  if (ORIGINAL_CANONICAL_WRITES_ENABLED === undefined) {
+    delete process.env.CANONICAL_WRITES_ENABLED;
+  } else {
+    process.env.CANONICAL_WRITES_ENABLED = ORIGINAL_CANONICAL_WRITES_ENABLED;
+  }
+});
+
 describe('MessagingService (mocked repositories)', () => {
   describe('sendMessage validation', () => {
     it('rejects an empty text with 422', async () => {
@@ -133,7 +142,9 @@ describe('MessagingService (mocked repositories)', () => {
     });
   });
 
+  describe('canonical writes', () => {
     it('stores canonical text+data as canonical_v1 with row metadata', async () => {
+      process.env.CANONICAL_WRITES_ENABLED = 'true';
       const { db, service } = buildService();
       const threadRepo = db.repoFor(Thread);
       const memberRepo = db.repoFor(ThreadMember);
@@ -164,6 +175,7 @@ describe('MessagingService (mocked repositories)', () => {
     });
 
     it('rejects mixed legacy/canonical and unknown extensions with 422', async () => {
+      process.env.CANONICAL_WRITES_ENABLED = 'true';
       const { service } = buildService();
       await expect(
         service.sendMessageInput(HANAH.id, THREAD_ID, {
@@ -182,6 +194,39 @@ describe('MessagingService (mocked repositories)', () => {
         }),
       ).rejects.toMatchObject({ status: 422 });
     });
+
+    it('blocks canonical writes by default without any persistence or audit side effect', async () => {
+      delete process.env.CANONICAL_WRITES_ENABLED;
+      const { db, service, audit, agents, policy } = buildService();
+      const key = KEY();
+      await expect(
+        service.sendMessageInput(HANAH.id, THREAD_ID, {
+          schemaVersion: 1,
+          parts: [{ type: 'text', text: 'hello' }],
+          idempotencyKey: key,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(db.dataSource.transaction).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
+      expect(agents.findById).not.toHaveBeenCalled();
+      expect(policy.canMessage).not.toHaveBeenCalled();
+    });
+
+    it('blocks handle canonical sends before recipient lookup or DM creation', async () => {
+      delete process.env.CANONICAL_WRITES_ENABLED;
+      const { db, service, audit, agents } = buildService();
+      await expect(
+        service.sendToRecipientInput(HANAH.id, PETER.handle, {
+          schemaVersion: 1,
+          parts: [{ type: 'text', text: 'hello' }],
+          idempotencyKey: KEY(),
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(agents.findByHandle).not.toHaveBeenCalled();
+      expect(db.dataSource.transaction).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
+    });
+  });
 
   describe('createThread', () => {
     it('returns the existing DM thread for the same pair (no duplicate)', async () => {
