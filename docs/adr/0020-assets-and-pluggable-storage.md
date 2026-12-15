@@ -45,11 +45,20 @@ is readable, producing a valid-looking attachment that returns 404.
 - Images, video, audio, PDF, Office documents, text formats and ZIP are
   accepted only when content sniffing matches the declared MIME type.
 - Uploads are chunked/resumable; incomplete or unverified assets cannot attach.
+  Upload, completion verification and download are bounded streams: exact
+  chunk-size enforcement before/during body consumption, one chunk in memory
+  at a time, and a configurable concurrent-stream cap.
 - Unattached assets expire after 24 hours. Attached assets follow message
-  retention; blob cleanup is part of retention/recovery operations.
+  retention; when the last linked message is purged, retention expires the
+  asset and deletes its chunks in the same run (bounded, retryable cleanup).
 - Asset bytes use a separate AES-256-GCM key ring (`ASSET_MASTER_KEY`,
   `ASSET_KEY_ID`, optional `ASSET_PREVIOUS_KEYS`) so keys can rotate without
-  reusing the message master key.
+  reusing the message master key. Each chunk is encrypted before storage,
+  with asset id and chunk index as authenticated additional data; there is
+  no plaintext staging area on the asset volume.
+- A complete backup is a paired set: PostgreSQL dump, encrypted asset
+  archive and SHA-256 manifest, taken at one quiesced point in time and
+  restored/drill-tested together. Keys remain outside the backup.
 - Download streams through Relay after owner/thread-membership authorisation.
   Signed URLs are optional future adapter capability, not message identity.
 

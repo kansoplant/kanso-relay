@@ -9,8 +9,9 @@
 #
 # What is deleted, exactly:
 # - regular files directly in the backup directory (no recursion,
-#   no symlinks followed) whose name matches `backup-*.sql` or
-#   `backup-*.sql.gz` — the naming from docs/recovery/backup-restore.md;
+#   no symlinks followed) whose name matches `backup-*.sql`,
+#   `backup-*.sql.gz`, `backup-*-assets.tar.gz` or
+#   `backup-*-manifest.sha256` — the naming from docs/recovery/backup-restore.md;
 # - and whose modification time is strictly older than the retention
 #   window (`find -mtime +N`: more than N * 24 h ago, whole days
 #   rounded down — a file exactly 7 days old is KEPT).
@@ -89,7 +90,8 @@ while IFS= read -r -d '' file; do
   fi
   deleted=$((deleted + 1))
 done < <(find "$DIR" -maxdepth 1 -type f \
-  \( -name 'backup-*.sql' -o -name 'backup-*.sql.gz' \) \
+  \( -name 'backup-*.sql' -o -name 'backup-*.sql.gz' \
+     -o -name 'backup-*-assets.tar.gz' -o -name 'backup-*-manifest.sha256' \) \
   -mtime "+$RETENTION_DAYS" -print0)
 
 if [[ "$DRY_RUN" -eq 1 ]]; then

@@ -29,7 +29,8 @@
     "typecheck": "pnpm --filter @kanso-relay/shared typecheck && pnpm --filter @kanso-relay/api typecheck && pnpm --filter @kanso-relay/web typecheck",
     "db:migrate": "pnpm --filter @kanso-relay/api migration:run",
     "db:migrate:revert": "pnpm --filter @kanso-relay/api migration:revert",
-    "test:int": "pnpm --filter @kanso-relay/api test:e2e"
+    "test:int": "pnpm --filter @kanso-relay/api test:e2e",
+    "test:compose": "node --test scripts/check-compose-duplicates.test.mjs && node scripts/check-compose-duplicates.mjs"
   },
   "version": "0.1.0",
   "type": "module"

@@ -9,6 +9,7 @@ export const ASSET_LIMITS = {
 
 export type AssetStatus =
   | 'uploading'
+  | 'completing'
   | 'ready'
   | 'failed'
   | 'expired';

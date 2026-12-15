@@ -6,6 +6,7 @@ import { Agent } from './agent.entity';
 
 export enum AssetStatus {
   Uploading = 'uploading',
+  Completing = 'completing',
   Ready = 'ready',
   Failed = 'failed',
   Expired = 'expired',
@@ -15,7 +16,7 @@ export enum AssetStatus {
 @Index(['ownerAgentId', 'status'])
 @Index(['expiresAt'])
 @Check(`"size_bytes" >= 1 AND "size_bytes" <= 52428800`)
-@Check(`"status" IN ('uploading','ready','failed','expired')`)
+@Check(`"status" IN ('uploading','completing','ready','failed','expired')`)
 export class Asset {
   @PrimaryGeneratedColumn('uuid') id!: string;
   @Column({ name: 'owner_agent_id', type: 'uuid' }) ownerAgentId!: string;

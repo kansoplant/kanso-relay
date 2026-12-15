@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
 import {
-  ForbiddenException, Inject, Injectable, NotFoundException,
-  UnprocessableEntityException,
+  ForbiddenException, HttpException, HttpStatus, Inject, Injectable,
+  NotFoundException, PayloadTooLargeException, UnprocessableEntityException,
 } from '@nestjs/common';
-import { DataSource, LessThanOrEqual } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { ASSET_LIMITS, AssetDto, CreateAssetUploadInput } from '@kanso-relay/shared';
 import { Asset, AssetStatus } from '../database/entities/asset.entity';
 import { Message } from '../database/entities/message.entity';
@@ -12,9 +13,19 @@ import { ThreadMember } from '../database/entities/thread-member.entity';
 import { AssetCryptoService } from './asset-crypto.service';
 import { ASSET_STORAGE, AssetStorageAdapter } from './asset-storage';
 import { detectMime, mimeMatches } from './mime-detector';
+import {
+  AssetCleanupResult, cleanupExpiredAssets, deleteAssetChunks,
+} from './asset-cleanup';
+
+const PREFIX_BYTES = 1024 * 1024;
+const ZIP_MARKERS = ['[Content_Types].xml', 'word/', 'xl/', 'ppt/'];
 
 @Injectable()
 export class AssetsService {
+  private activeStreams = 0;
+  private readonly maxStreams = Math.min(32, Math.max(1,
+    Number(process.env.ASSET_MAX_CONCURRENT_STREAMS ?? 4) || 4));
+
   constructor(
     private readonly dataSource: DataSource,
     private readonly crypto: AssetCryptoService,
@@ -23,7 +34,17 @@ export class AssetsService {
 
   private repo() { return this.dataSource.getRepository(Asset); }
   private chunkKey(id: string, index: number) { return `uploads/${id}/${index}`; }
-  private blobKey(id: string) { return `blobs/${id}`; }
+
+  private acquireStream(): () => void {
+    if (this.activeStreams >= this.maxStreams) {
+      throw new HttpException('too many concurrent asset streams', HttpStatus.TOO_MANY_REQUESTS);
+    }
+    this.activeStreams += 1;
+    let released = false;
+    return () => {
+      if (!released) { released = true; this.activeStreams -= 1; }
+    };
+  }
 
   async createUpload(ownerAgentId: string, input: CreateAssetUploadInput): Promise<AssetDto> {
     if (!input.filename?.trim() || input.filename.length > 255 || /[\0/\\]/.test(input.filename)) {
@@ -32,14 +53,16 @@ export class AssetsService {
     if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(input.mimeType ?? '')) {
       throw new UnprocessableEntityException('mimeType is invalid');
     }
-    if (!Number.isSafeInteger(input.sizeBytes) || input.sizeBytes < 1 || input.sizeBytes > ASSET_LIMITS.maxFileBytes) {
+    if (!Number.isSafeInteger(input.sizeBytes) || input.sizeBytes < 1 ||
+        input.sizeBytes > ASSET_LIMITS.maxFileBytes) {
       throw new UnprocessableEntityException(`sizeBytes must be 1..${ASSET_LIMITS.maxFileBytes}`);
     }
     if (!/^[0-9a-f]{64}$/i.test(input.sha256 ?? '')) {
       throw new UnprocessableEntityException('sha256 must be 64 hex chars');
     }
     const chunkSizeBytes = input.chunkSizeBytes ?? ASSET_LIMITS.defaultChunkBytes;
-    if (!Number.isSafeInteger(chunkSizeBytes) || chunkSizeBytes < ASSET_LIMITS.minChunkBytes || chunkSizeBytes > ASSET_LIMITS.maxChunkBytes) {
+    if (!Number.isSafeInteger(chunkSizeBytes) || chunkSizeBytes < ASSET_LIMITS.minChunkBytes ||
+        chunkSizeBytes > ASSET_LIMITS.maxChunkBytes) {
       throw new UnprocessableEntityException('chunkSizeBytes is out of range');
     }
     const asset = await this.repo().save(this.repo().create({
@@ -67,74 +90,208 @@ export class AssetsService {
   private async owned(ownerAgentId: string, id: string): Promise<Asset> {
     const asset = await this.repo().findOne({ where: { id } });
     if (!asset) throw new NotFoundException('Asset not found');
-    if (asset.ownerAgentId !== ownerAgentId) throw new ForbiddenException('Asset is not owned by this agent');
+    if (asset.ownerAgentId !== ownerAgentId) {
+      throw new ForbiddenException('Asset is not owned by this agent');
+    }
     return asset;
   }
 
-  async putChunk(ownerAgentId: string, id: string, index: number, bytes: Buffer): Promise<AssetDto> {
-    const asset = await this.owned(ownerAgentId, id);
-    if (asset.status !== AssetStatus.Uploading) throw new UnprocessableEntityException('asset is not uploading');
+  private expectedChunkBytes(asset: Asset, index: number): number {
     if (!Number.isSafeInteger(index) || index < 0 || index >= asset.totalChunks) {
       throw new UnprocessableEntityException('chunk index is out of range');
     }
-    const size = Number(asset.sizeBytes);
-    const expected = index === asset.totalChunks - 1
-      ? size - asset.chunkSizeBytes * index
+    return index === asset.totalChunks - 1
+      ? Number(asset.sizeBytes) - asset.chunkSizeBytes * index
       : asset.chunkSizeBytes;
-    if (bytes.length !== expected) throw new UnprocessableEntityException(`chunk must be ${expected} bytes`);
-    await this.storage.put(this.chunkKey(id, index), bytes);
-    asset.receivedChunks = [...new Set([...asset.receivedChunks, index])].sort((a, b) => a - b);
-    return this.toDto(await this.repo().save(asset));
+  }
+
+  async putChunk(ownerAgentId: string, id: string, index: number, bytes: Buffer): Promise<AssetDto> {
+    return this.putChunkStream(ownerAgentId, id, index, Readable.from([bytes]), bytes.length);
+  }
+
+  async putChunkStream(
+    ownerAgentId: string,
+    id: string,
+    index: number,
+    input: AsyncIterable<Buffer>,
+    contentLength?: number,
+  ): Promise<AssetDto> {
+    const asset = await this.owned(ownerAgentId, id);
+    if (asset.status !== AssetStatus.Uploading) {
+      throw new UnprocessableEntityException('asset is not uploading');
+    }
+    const expected = this.expectedChunkBytes(asset, index);
+    if (contentLength !== undefined &&
+        (!Number.isSafeInteger(contentLength) || contentLength !== expected)) {
+      throw new PayloadTooLargeException(`chunk must be ${expected} bytes`);
+    }
+    const release = this.acquireStream();
+    try {
+      const { header, cipher, authTag } = this.crypto.createChunkCipher(id, index);
+      let received = 0;
+      const encrypted = async function* (): AsyncGenerator<Buffer> {
+        yield header;
+        for await (const part of input) {
+          const bytes = Buffer.isBuffer(part) ? part : Buffer.from(part);
+          received += bytes.length;
+          if (received > expected) {
+            throw new PayloadTooLargeException(`chunk must be ${expected} bytes`);
+          }
+          const ciphertext = cipher.update(bytes);
+          if (ciphertext.length) yield ciphertext;
+        }
+        if (received !== expected) {
+          throw new UnprocessableEntityException(`chunk must be ${expected} bytes`);
+        }
+        const final = cipher.final();
+        if (final.length) yield final;
+        yield authTag();
+      };
+      await this.storage.putStream(this.chunkKey(id, index), encrypted());
+    } finally {
+      release();
+    }
+
+    // Merge receivedChunks under a row lock so concurrent chunk uploads do
+    // not overwrite one another; complete() uses the same lock/status gate.
+    return this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(Asset);
+      const locked = await repo.findOne({
+        where: { id }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!locked || locked.ownerAgentId !== ownerAgentId ||
+          locked.status !== AssetStatus.Uploading) {
+        throw new UnprocessableEntityException('asset is not uploading');
+      }
+      locked.receivedChunks = [...new Set([...locked.receivedChunks, index])]
+        .sort((a, b) => a - b);
+      return this.toDto(await repo.save(locked));
+    });
   }
 
   async complete(ownerAgentId: string, id: string): Promise<AssetDto> {
-    const asset = await this.owned(ownerAgentId, id);
-    if (asset.status === AssetStatus.Ready) return this.toDto(asset);
-    if (asset.status !== AssetStatus.Uploading) throw new UnprocessableEntityException('asset cannot be completed');
-    if (asset.receivedChunks.length !== asset.totalChunks) {
-      throw new UnprocessableEntityException('upload is incomplete');
+    const release = this.acquireStream();
+    try {
+      return await this.completeClaimed(ownerAgentId, id);
+    } finally {
+      release();
     }
-    const chunks: Buffer[] = [];
-    for (let index = 0; index < asset.totalChunks; index += 1) {
-      chunks.push(await this.storage.get(this.chunkKey(id, index)));
+  }
+
+  private async completeClaimed(ownerAgentId: string, id: string): Promise<AssetDto> {
+    const claimed = await this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(Asset);
+      const asset = await repo.findOne({
+        where: { id }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!asset) throw new NotFoundException('Asset not found');
+      if (asset.ownerAgentId !== ownerAgentId) {
+        throw new ForbiddenException('Asset is not owned by this agent');
+      }
+      if (asset.status === AssetStatus.Ready) return asset;
+      if (asset.status !== AssetStatus.Uploading) {
+        throw new UnprocessableEntityException('asset cannot be completed');
+      }
+      if (asset.receivedChunks.length !== asset.totalChunks) {
+        throw new UnprocessableEntityException('upload is incomplete');
+      }
+      asset.status = AssetStatus.Completing;
+      return repo.save(asset);
+    });
+    if (claimed.status === AssetStatus.Ready) return this.toDto(claimed);
+
+    try {
+      const hash = createHash('sha256');
+      const prefix: Buffer[] = [];
+      let prefixBytes = 0;
+      let total = 0;
+      const markers = new Set<string>();
+      let overlap = '';
+      for (let index = 0; index < claimed.totalChunks; index += 1) {
+        const encoded = await this.storage.get(this.chunkKey(id, index));
+        const bytes = this.crypto.decryptChunk(encoded, id, index);
+        if (bytes.length !== this.expectedChunkBytes(claimed, index)) {
+          throw new UnprocessableEntityException('asset chunk size mismatch');
+        }
+        total += bytes.length;
+        hash.update(bytes);
+        if (prefixBytes < PREFIX_BYTES) {
+          const part = bytes.subarray(0, PREFIX_BYTES - prefixBytes);
+          prefix.push(Buffer.from(part));
+          prefixBytes += part.length;
+        }
+        const searchable = overlap + bytes.toString('latin1');
+        for (const marker of ZIP_MARKERS) {
+          if (searchable.includes(marker)) markers.add(marker);
+        }
+        overlap = searchable.slice(-32);
+      }
+      const detected = detectMime(Buffer.concat(prefix), claimed.filename, markers);
+      const failure = total !== Number(claimed.sizeBytes)
+        ? 'asset size mismatch'
+        : hash.digest('hex') !== claimed.sha256
+          ? 'asset sha256 mismatch'
+          : !detected || !mimeMatches(claimed.declaredMimeType, detected.mimeType)
+            ? 'asset MIME type does not match file content'
+            : null;
+      if (failure || !detected) {
+        await deleteAssetChunks(this.storage, claimed);
+        claimed.status = AssetStatus.Failed;
+        claimed.receivedChunks = [];
+        claimed.storageKey = null;
+        await this.repo().save(claimed);
+        throw new UnprocessableEntityException(failure ?? 'asset verification failed');
+      }
+      claimed.detectedMimeType = detected.mimeType;
+      claimed.width = detected.width ?? null;
+      claimed.height = detected.height ?? null;
+      claimed.storageKey = `uploads/${id}`;
+      claimed.encryptionKeyId = null;
+      claimed.encryptionNonce = null;
+      claimed.status = AssetStatus.Ready;
+      return this.toDto(await this.repo().save(claimed));
+    } catch (error) {
+      if (claimed.status === AssetStatus.Completing) {
+        claimed.status = AssetStatus.Failed;
+        claimed.receivedChunks = [];
+        claimed.storageKey = null;
+        await deleteAssetChunks(this.storage, claimed).catch(() => undefined);
+        await this.repo().save(claimed).catch(() => undefined);
+      }
+      throw error;
     }
-    const bytes = Buffer.concat(chunks);
-    const fail = async (message: string): Promise<never> => {
-      asset.status = AssetStatus.Failed;
-      await this.repo().save(asset);
-      throw new UnprocessableEntityException(message);
-    };
-    if (bytes.length !== Number(asset.sizeBytes)) return fail('asset size mismatch');
-    if (createHash('sha256').update(bytes).digest('hex') !== asset.sha256) return fail('asset sha256 mismatch');
-    const detected = detectMime(bytes, asset.filename);
-    if (!detected || !mimeMatches(asset.declaredMimeType, detected.mimeType)) {
-      return fail('asset MIME type does not match file content');
-    }
-    const encrypted = this.crypto.encrypt(bytes);
-    asset.storageKey = this.blobKey(id);
-    await this.storage.put(asset.storageKey, encrypted.ciphertext);
-    asset.detectedMimeType = detected.mimeType;
-    asset.width = detected.width ?? null;
-    asset.height = detected.height ?? null;
-    asset.encryptionKeyId = encrypted.keyId;
-    asset.encryptionNonce = encrypted.nonce;
-    asset.status = AssetStatus.Ready;
-    const saved = await this.repo().save(asset);
-    await Promise.all(chunks.map((_, index) => this.storage.delete(this.chunkKey(id, index))));
-    return this.toDto(saved);
   }
 
   async getMetadata(agentId: string, id: string): Promise<AssetDto> {
     return this.toDto(await this.authorised(agentId, id));
   }
 
-  async download(agentId: string, id: string): Promise<{ asset: Asset; bytes: Buffer }> {
+  async downloadStream(
+    agentId: string,
+    id: string,
+  ): Promise<{ asset: Asset; stream: Readable }> {
     const asset = await this.authorised(agentId, id);
-    if (asset.status !== AssetStatus.Ready || !asset.storageKey || !asset.encryptionNonce || !asset.encryptionKeyId) {
+    if (asset.status !== AssetStatus.Ready || !asset.storageKey) {
       throw new UnprocessableEntityException('asset is not ready');
     }
-    const ciphertext = await this.storage.get(asset.storageKey);
-    return { asset, bytes: this.crypto.decrypt(ciphertext, asset.encryptionNonce, asset.encryptionKeyId) };
+    const release = this.acquireStream();
+    const chunks = async function* (
+      service: AssetsService,
+    ): AsyncGenerator<Buffer> {
+      try {
+        for (let index = 0; index < asset.totalChunks; index += 1) {
+          const encoded = await service.storage.get(service.chunkKey(id, index));
+          const bytes = service.crypto.decryptChunk(encoded, id, index);
+          if (bytes.length !== service.expectedChunkBytes(asset, index)) {
+            throw new Error('asset chunk size mismatch');
+          }
+          yield bytes;
+        }
+      } finally {
+        release();
+      }
+    };
+    return { asset, stream: Readable.from(chunks(this)) };
   }
 
   private async authorised(agentId: string, id: string): Promise<Asset> {
@@ -143,7 +300,8 @@ export class AssetsService {
     if (asset.ownerAgentId === agentId) return asset;
     const links = await this.dataSource.getRepository(MessageAsset).find({ where: { assetId: id } });
     for (const link of links) {
-      const message = await this.dataSource.getRepository(Message).findOne({ where: { id: link.messageId } });
+      const message = await this.dataSource.getRepository(Message)
+        .findOne({ where: { id: link.messageId } });
       if (!message) continue;
       const member = await this.dataSource.getRepository(ThreadMember).findOne({
         where: { threadId: message.threadId, agentId },
@@ -153,22 +311,12 @@ export class AssetsService {
     throw new ForbiddenException('Agent cannot access this asset');
   }
 
+  async cleanupExpired(now = new Date()): Promise<AssetCleanupResult> {
+    return cleanupExpiredAssets(this.dataSource, this.storage, now);
+  }
+
   async expireUnattached(now = new Date()): Promise<number> {
-    const rows = await this.repo().find({
-      where: { attachedAt: null as never, expiresAt: LessThanOrEqual(now) },
-    });
-    let expired = 0;
-    for (const asset of rows) {
-      if (asset.status === AssetStatus.Expired) continue;
-      if (asset.storageKey) await this.storage.delete(asset.storageKey);
-      await Promise.all(Array.from({ length: asset.totalChunks }, (_, index) =>
-        this.storage.delete(this.chunkKey(asset.id, index))));
-      asset.status = AssetStatus.Expired;
-      asset.storageKey = null;
-      await this.repo().save(asset);
-      expired += 1;
-    }
-    return expired;
+    return (await this.cleanupExpired(now)).expiredAssets;
   }
 
   toDto(asset: Asset): AssetDto {

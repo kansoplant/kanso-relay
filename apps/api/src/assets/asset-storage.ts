@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { createReadStream } from 'node:fs';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
-import type { Readable } from 'node:stream';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 export interface AssetStorageAdapter {
-  put(key: string, bytes: Buffer): Promise<void>;
+  putStream(key: string, bytes: AsyncIterable<Buffer>): Promise<void>;
   get(key: string): Promise<Buffer>;
   stream(key: string): Readable;
   stat(key: string): Promise<{ sizeBytes: number } | null>;
@@ -25,10 +27,25 @@ export class LocalAssetStorage implements AssetStorageAdapter {
     return path;
   }
 
-  async put(key: string, bytes: Buffer): Promise<void> {
+  /**
+   * Stream to a same-directory temporary file and rename only after the
+   * producer completes. An oversized/aborted upload therefore cannot replace
+   * a previously stored chunk with a partial object.
+   */
+  async putStream(key: string, bytes: AsyncIterable<Buffer>): Promise<void> {
     const path = this.pathFor(key);
     await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, bytes, { mode: 0o600 });
+    const temporary = `${path}.tmp-${randomUUID()}`;
+    try {
+      await pipeline(
+        Readable.from(bytes),
+        createWriteStream(temporary, { flags: 'wx', mode: 0o600 }),
+      );
+      await rename(temporary, path);
+    } catch (error) {
+      await rm(temporary, { force: true });
+      throw error;
+    }
   }
 
   get(key: string): Promise<Buffer> {

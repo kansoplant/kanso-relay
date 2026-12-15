@@ -34,12 +34,11 @@ services:
       DATABASE_URL: postgres://${DATABASE_USER:-kanso_relay}:${DATABASE_PASSWORD:-kanso_relay_dev_password}@postgres:5432/${DATABASE_NAME:-kanso_relay_dev}
       NODE_ENV: development
       PORT: "3000"
+      ASSET_STORAGE_DIR: /data/assets
     env_file:
       - .env
     ports:
       - "3000:3000"
-    environment:
-      ASSET_STORAGE_DIR: /data/assets
     volumes:
       - assetdata:/data/assets
     profiles:

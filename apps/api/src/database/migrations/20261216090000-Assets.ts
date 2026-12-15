@@ -29,7 +29,7 @@ export class Assets20261216090000 implements MigrationInterface {
         CONSTRAINT "PK_assets" PRIMARY KEY ("id"),
         CONSTRAINT "FK_assets_owner" FOREIGN KEY ("owner_agent_id") REFERENCES "agents"("id") ON DELETE CASCADE,
         CONSTRAINT "CHK_assets_size" CHECK ("size_bytes" >= 1 AND "size_bytes" <= 52428800),
-        CONSTRAINT "CHK_assets_status" CHECK ("status" IN ('uploading','ready','failed','expired'))
+        CONSTRAINT "CHK_assets_status" CHECK ("status" IN ('uploading','completing','ready','failed','expired'))
       )`);
     await queryRunner.query(`CREATE INDEX "IDX_assets_owner_status" ON "assets" ("owner_agent_id","status")`);
     await queryRunner.query(`CREATE INDEX "IDX_assets_expires_at" ON "assets" ("expires_at")`);

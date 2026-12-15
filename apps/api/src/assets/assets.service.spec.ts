@@ -7,86 +7,149 @@ import { detectMime } from './mime-detector';
 
 class MemoryStorage {
   files = new Map<string, Buffer>();
-  async put(key: string, bytes: Buffer) { this.files.set(key, Buffer.from(bytes)); }
-  async get(key: string) { const value = this.files.get(key); if (!value) throw new Error('missing'); return Buffer.from(value); }
+  async putStream(key: string, bytes: AsyncIterable<Buffer>) {
+    const parts: Buffer[] = [];
+    for await (const part of bytes) parts.push(Buffer.from(part));
+    this.files.set(key, Buffer.concat(parts));
+  }
+  async get(key: string) {
+    const value = this.files.get(key);
+    if (!value) throw new Error('missing');
+    return Buffer.from(value);
+  }
   stream(key: string) { return Readable.from(this.files.get(key) ?? []); }
-  async stat(key: string) { const value = this.files.get(key); return value ? { sizeBytes: value.length } : null; }
+  async stat(key: string) {
+    const value = this.files.get(key);
+    return value ? { sizeBytes: value.length } : null;
+  }
   async delete(key: string) { this.files.delete(key); }
+}
+
+async function collect(stream: Readable): Promise<Buffer> {
+  const parts: Buffer[] = [];
+  for await (const part of stream) parts.push(Buffer.from(part as Buffer));
+  return Buffer.concat(parts);
 }
 
 function harness() {
   process.env.ASSET_MASTER_KEY = '11'.repeat(32);
   process.env.ASSET_KEY_ID = 'asset-v2';
   process.env.ASSET_PREVIOUS_KEYS = JSON.stringify({ 'asset-v1': '22'.repeat(32) });
+  process.env.ASSET_MAX_CONCURRENT_STREAMS = '4';
   const rows: Asset[] = [];
   const repo = {
     create: (value: Partial<Asset>) => value as Asset,
     save: async (value: Asset) => {
       if (!value.id) value.id = randomUUID();
-      value.createdAt ??= new Date(); value.updatedAt = new Date();
+      value.createdAt ??= new Date();
+      value.updatedAt = new Date();
       const index = rows.findIndex((row) => row.id === value.id);
       if (index >= 0) rows[index] = value; else rows.push(value);
       return value;
     },
-    findOne: async ({ where }: { where: { id: string } }) => rows.find((row) => row.id === where.id) ?? null,
+    findOne: async ({ where }: { where: { id: string } }) =>
+      rows.find((row) => row.id === where.id) ?? null,
     find: async () => rows,
   };
-  const dataSource = { getRepository: () => repo };
+  const dataSource = {
+    getRepository: () => repo,
+    transaction: async (callback: (manager: unknown) => Promise<unknown>) =>
+      callback({ getRepository: () => repo }),
+  };
   const storage = new MemoryStorage();
-  return { service: new AssetsService(dataSource as never, new AssetCryptoService(), storage), storage, rows };
+  return {
+    service: new AssetsService(dataSource as never, new AssetCryptoService(), storage),
+    storage,
+    rows,
+  };
 }
 
 describe('AssetsService', () => {
-  it('uploads chunks resumably, verifies MIME/checksum, encrypts and downloads', async () => {
+  it('encrypts chunks before storage, verifies and streams download', async () => {
     const { service, storage } = harness();
     const bytes = Buffer.concat([
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
       Buffer.alloc(70000, 7),
     ]);
-    bytes.writeUInt32BE(10, 16); bytes.writeUInt32BE(20, 20);
+    bytes.writeUInt32BE(10, 16);
+    bytes.writeUInt32BE(20, 20);
     const upload = await service.createUpload('owner', {
       filename: 'a.png', mimeType: 'image/png', sizeBytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'), chunkSizeBytes: 65536,
     });
     await service.putChunk('owner', upload.id, 1, bytes.subarray(65536));
     await service.putChunk('owner', upload.id, 0, bytes.subarray(0, 65536));
+
+    // Regression: neither stored chunk may contain the plaintext chunk.
+    for (const stored of storage.files.values()) {
+      expect(stored.equals(bytes.subarray(0, 65536))).toBe(false);
+      expect(stored.subarray(0, 4).toString()).toBe('KAC1');
+    }
+
     const ready = await service.complete('owner', upload.id);
     expect(ready.status).toBe(AssetStatus.Ready);
     expect(ready.width).toBe(10);
-    expect([...storage.files.values()][0].equals(bytes)).toBe(false);
-    await expect(service.download('other', upload.id)).rejects.toThrow('cannot access');
-    expect((await service.download('owner', upload.id)).bytes.equals(bytes)).toBe(true);
+    expect(ready.height).toBe(20);
+    await expect(service.downloadStream('other', upload.id)).rejects.toThrow('cannot access');
+    const download = await service.downloadStream('owner', upload.id);
+    expect((await collect(download.stream)).equals(bytes)).toBe(true);
   });
 
-  it('rejects oversized uploads and MIME mismatch', async () => {
-    const { service } = harness();
+  it('rejects oversized uploads, oversized chunk streams and MIME mismatch', async () => {
+    const { service, storage } = harness();
     await expect(service.createUpload('owner', {
       filename: 'x.txt', mimeType: 'text/plain', sizeBytes: 50 * 1024 * 1024 + 1,
       sha256: 'a'.repeat(64),
     })).rejects.toThrow('sizeBytes');
+
     const bytes = Buffer.from('%PDF-1.7\nhello');
     const upload = await service.createUpload('owner', {
       filename: 'x.png', mimeType: 'image/png', sizeBytes: bytes.length,
       sha256: createHash('sha256').update(bytes).digest('hex'), chunkSizeBytes: 65536,
     });
+    await expect(service.putChunkStream(
+      'owner', upload.id, 0, Readable.from([Buffer.alloc(bytes.length + 1)]),
+    )).rejects.toThrow(`chunk must be ${bytes.length} bytes`);
+    expect(storage.files.size).toBe(0);
+
     await service.putChunk('owner', upload.id, 0, bytes);
     await expect(service.complete('owner', upload.id)).rejects.toThrow('MIME');
+    expect(storage.files.size).toBe(0);
   });
 
-  it('detects common document and media types from content', () => {
+  it('detects document/media types and JPEG/WebP dimensions from content', () => {
     expect(detectMime(Buffer.from('%PDF-'), 'x.bin')?.mimeType).toBe('application/pdf');
     expect(detectMime(Buffer.from('hello'), 'x.md')?.mimeType).toBe('text/markdown');
+
+    const jpeg = Buffer.from([
+      0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x20, 0x00, 0x10,
+      0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+    ]);
+    expect(detectMime(jpeg, 'x.jpg')).toEqual({
+      mimeType: 'image/jpeg', width: 16, height: 32,
+    });
+
+    const webp = Buffer.alloc(30);
+    webp.write('RIFF', 0, 'ascii');
+    webp.write('WEBP', 8, 'ascii');
+    webp.write('VP8X', 12, 'ascii');
+    webp.writeUIntLE(639, 24, 3);
+    webp.writeUIntLE(479, 27, 3);
+    expect(detectMime(webp, 'x.webp')).toEqual({
+      mimeType: 'image/webp', width: 640, height: 480,
+    });
   });
 
-  it('decrypts assets encrypted with a previous rotated key', () => {
+  it('decrypts chunks encrypted with a previous rotated key', () => {
     process.env.ASSET_MASTER_KEY = '22'.repeat(32);
     process.env.ASSET_KEY_ID = 'asset-v1';
     const oldCrypto = new AssetCryptoService();
-    const encrypted = oldCrypto.encrypt(Buffer.from('secret'));
+    const encrypted = oldCrypto.encryptChunk(Buffer.from('secret'), 'asset-1', 0);
     process.env.ASSET_MASTER_KEY = '11'.repeat(32);
     process.env.ASSET_KEY_ID = 'asset-v2';
     process.env.ASSET_PREVIOUS_KEYS = JSON.stringify({ 'asset-v1': '22'.repeat(32) });
     const rotated = new AssetCryptoService();
-    expect(rotated.decrypt(encrypted.ciphertext, encrypted.nonce, encrypted.keyId).toString()).toBe('secret');
+    expect(rotated.decryptChunk(encrypted, 'asset-1', 0).toString()).toBe('secret');
+    expect(() => rotated.decryptChunk(encrypted, 'asset-1', 1)).toThrow();
   });
 });

@@ -11,7 +11,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   chunked/resumable upload, separate rotating asset key ring and authorised
   Relay download streaming). Added asset/message-asset schema, local storage
   adapter, upload/complete/metadata/download endpoints, file/image message
-  parts and transactional attach validation. Not deployed.
+  parts and transactional attach validation. Review hardening: chunks are
+  encrypted before storage, upload/complete/download stream with byte and
+  concurrency bounds, image dimensions are verified at attach, retention
+  deletes attached assets orphaned by message purge, Compose duplicate keys
+  are CI-checked, and backup tooling archives the asset volume with a paired
+  SHA-256 manifest. Not deployed.
 
 - Split legacy messaging, queue, admin, MCP and shared-envelope modules,
   plus the largest API e2e suites and M3 harness, by responsibility under

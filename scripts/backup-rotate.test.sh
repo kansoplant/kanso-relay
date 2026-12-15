@@ -31,6 +31,8 @@ check() { # check <name> <condition-command...>
 # old-link.sql: symlink to old.sql -> the link itself is never deleted.
 mkdir -p "$TMP/backups/sub"
 touch -d "8 days ago" "$TMP/backups/backup-old.sql"
+touch -d "8 days ago" "$TMP/backups/backup-old-assets.tar.gz"
+touch -d "8 days ago" "$TMP/backups/backup-old-manifest.sha256"
 touch -d "7 days ago" "$TMP/backups/backup-boundary.sql"
 touch -d "6 days ago" "$TMP/backups/backup-young.sql"
 touch -d "1 hour ago" "$TMP/backups/backup-fresh.sql.gz"
@@ -42,18 +44,20 @@ ln -s backup-old.sql "$TMP/backups/backup-old-link.sql"
 dry_out="$(bash "$SCRIPT" --dir "$TMP/backups" --dry-run)"
 check "dry-run lists the expired file" grep -q "backup-old.sql" <<<"$dry_out"
 check "dry-run deletes nothing (old file still there)" test -f "$TMP/backups/backup-old.sql"
-check "dry-run reports 1 file would be deleted" grep -q "1 file(s) would be deleted" <<<"$dry_out"
+check "dry-run reports 3 files would be deleted" grep -q "3 file(s) would be deleted" <<<"$dry_out"
 
 # --- Real run: deletes only the expired file --------------------------
 real_out="$(bash "$SCRIPT" --dir "$TMP/backups")"
 check "real run deletes the 8-day-old backup" test ! -e "$TMP/backups/backup-old.sql"
 check "real run keeps the exactly-7-day-old backup" test -f "$TMP/backups/backup-boundary.sql"
+check "real run deletes the 8-day-old asset archive" test ! -e "$TMP/backups/backup-old-assets.tar.gz"
+check "real run deletes the 8-day-old manifest" test ! -e "$TMP/backups/backup-old-manifest.sha256"
 check "real run keeps the 6-day-old backup" test -f "$TMP/backups/backup-young.sql"
 check "real run keeps the fresh .gz backup" test -f "$TMP/backups/backup-fresh.sql.gz"
 check "real run keeps the non-matching old file" test -f "$TMP/backups/notes.txt"
 check "real run keeps the old backup in a subdirectory" test -f "$TMP/backups/sub/backup-old.sql"
 check "real run does not delete the symlink" test -L "$TMP/backups/backup-old-link.sql"
-check "real run reports 1 file deleted" grep -q "deleted 1 file(s)" <<<"$real_out"
+check "real run reports 3 files deleted" grep -q "deleted 3 file(s)" <<<"$real_out"
 
 # --- Second run: nothing left to delete --------------------------------
 second_out="$(bash "$SCRIPT" --dir "$TMP/backups")"

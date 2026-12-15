@@ -70,7 +70,7 @@ packages/shared/ Shared types / DTOs / constants (no secrets, no DB code)
 | `retention` | Daily purge job per TTL; expiry marking + admin warning | `expires_at`, purge runs |
 | `audit` | Metadata-only audit log | `audit_log` |
 | `admin` | Admin REST: agents, queues, audit, purge, inspect (metadata-only break-glass) | — (orchestrates other modules) |
-| `assets` | Chunked upload, MIME/checksum verification, encrypted blob lifecycle, authorised download | `assets`, `message_assets` |
+| `assets` | Bounded chunked upload, per-chunk encryption before storage, MIME/checksum/dimension verification, orphan cleanup, authorised streaming download | `assets`, `message_assets` |
 | `health` | `/health`: liveness, queue depth | — |
 
 ### 2.2 `apps/web` — dashboard (M4)

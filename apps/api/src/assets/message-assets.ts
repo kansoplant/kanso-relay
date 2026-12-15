@@ -39,6 +39,11 @@ export async function attachMessageAssets(
     if (part.type === 'image' && !part.mimeType.startsWith('image/')) {
       throw new UnprocessableEntityException('image part must reference an image asset');
     }
+    if (part.type === 'image' &&
+        ((part.width !== undefined && part.width !== asset.width) ||
+         (part.height !== undefined && part.height !== asset.height))) {
+      throw new UnprocessableEntityException('image dimensions do not match uploaded asset');
+    }
   }
   await manager.getRepository(MessageAsset).save(parts.map((part, position) =>
     manager.getRepository(MessageAsset).create({ messageId, assetId: part.assetId, position })));

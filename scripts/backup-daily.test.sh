@@ -31,7 +31,8 @@ dev_password() {
 export PGHOST=localhost PGPORT=5432 PGUSER=kanso_relay
 export PGPASSWORD="$(dev_password)" PGDATABASE="$TEST_DB"
 export BACKUP_DIR="$TMP/backups"
-mkdir -p "$BACKUP_DIR"
+mkdir -p "$BACKUP_DIR" "$TMP/assets/uploads/asset-1"
+printf "encrypted-chunk-fixture" > "$TMP/assets/uploads/asset-1/0"
 
 # Seed one row so the dump has identifiable content.
 PGPASSWORD="$(dev_password)" psql -w -h localhost -U kanso_relay -d "$TEST_DB" \
@@ -54,23 +55,27 @@ TODAY="$(date +%F)"
 FILE="$BACKUP_DIR/backup-$TODAY.sql"
 
 # --- Dry-run: writes nothing -------------------------------------------
-dry_out="$(bash "$SCRIPT" --dir "$BACKUP_DIR" --dry-run)"
+dry_out="$(bash "$SCRIPT" --dir "$BACKUP_DIR" --asset-dir "$TMP/assets" --dry-run)"
 check "dry-run writes no dump file" test ! -e "$FILE"
 check "dry-run names the file it would write" grep -q "backup-$TODAY.sql" <<<"$dry_out"
+check "dry-run names the asset archive it would write" grep -q "backup-$TODAY-assets.tar.gz" <<<"$dry_out"
 
 # --- Real run: dump written, mode 600, content present ------------------
-real_out="$(bash "$SCRIPT" --dir "$BACKUP_DIR")"
+real_out="$(bash "$SCRIPT" --dir "$BACKUP_DIR" --asset-dir "$TMP/assets")"
 check "real run writes today's dump" test -f "$FILE"
 check "dump file is mode 600" test "$(stat -c %a "$FILE")" = "600"
 check "dump is non-empty" test -s "$FILE"
 check "dump contains the seeded row" grep -q "backup-daily-test-row" "$FILE"
 check "dump reports sha256" grep -q "sha256" <<<"$real_out"
+check "asset archive is written" test -s "$BACKUP_DIR/backup-$TODAY-assets.tar.gz"
+check "manifest verifies DB and asset archive" \
+  bash -c "cd '$BACKUP_DIR' && sha256sum -c 'backup-$TODAY-manifest.sha256'"
 check "second run without --force refuses to overwrite" \
   bash -c "! bash \"$SCRIPT\" --dir \"$BACKUP_DIR\" >/dev/null 2>&1"
 
 # --- Rotation: an 8-day-old backup is pruned by the same run ------------
 touch -d "8 days ago" "$BACKUP_DIR/backup-old.sql"
-bash "$SCRIPT" --dir "$BACKUP_DIR" --force >/dev/null
+bash "$SCRIPT" --dir "$BACKUP_DIR" --asset-dir "$TMP/assets" --force >/dev/null
 check "real run prunes the 8-day-old backup" test ! -e "$BACKUP_DIR/backup-old.sql"
 check "real run keeps today's dump" test -f "$FILE"
 

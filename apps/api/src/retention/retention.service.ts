@@ -27,6 +27,8 @@ export interface RetentionResult {
   /** Audit rows past their 30 d TTL, purged. */
   purgedAudit: number;
   expiredAssets: number;
+  /** Attached assets deleted after their last message link was purged. */
+  orphanedAssets: number;
   /**
    * True when another retention run held the execution lock and this
    * run did nothing (Review V2 6.4). All counts are 0 in that case;
@@ -149,6 +151,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
             purgedDeadLetter: 0,
             purgedAudit: 0,
             expiredAssets: 0,
+            orphanedAssets: 0,
             skipped: true,
           };
         }
@@ -216,11 +219,16 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
           purgedDeadLetter,
           purgedAudit,
           expiredAssets: 0,
+          orphanedAssets: 0,
           skipped: false,
         };
       },
     );
-    if (!result.skipped && this.assets) result.expiredAssets = await this.assets.expireUnattached(now);
+    if (!result.skipped && this.assets) {
+      const cleanup = await this.assets.cleanupExpired(now);
+      result.expiredAssets = cleanup.expiredAssets;
+      result.orphanedAssets = cleanup.orphanedAssets;
+    }
     if (result.skipped) {
       this.logger.warn(
         'Retention run skipped: another run holds the execution lock',
