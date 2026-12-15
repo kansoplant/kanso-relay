@@ -6,6 +6,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+- Documented the Orca-only coordinator/child launch flow, stable Relay
+  coordinator identity, and TUI readiness gate in `AGENTS.md`.
+
 ### Added (Engineering standard v1.2 — anti-bloat/responsibility rules — 2026-12-14)
 
 - Added ES-21 (anti-bloat) and ES-22 (responsibility separation) to

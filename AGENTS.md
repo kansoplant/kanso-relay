@@ -153,6 +153,32 @@ uses a different name, update this file in the same change).
 - Keep `AUTO_LAUNCH_ENABLED` and the fallback wake configuration at
   their existing values unless separately approved.
 
+### Orca-managed coordinators and children
+
+- This guidance applies only to coordinators and child agents started and
+  managed through Orca. It does not apply to Hanah's subagent team or other
+  agents that do not use Orca.
+- For KANSO Relay coordination, the coordinator identity is
+  `codex-coordinator-ks-relay`. Keep that identity stable when resolving the
+  exact Orca workspace/recipient; do not route by whichever Codex terminal is
+  active.
+- Before opening a Codex child, inspect the Orca terminal/agent pool health,
+  select an eligible `tkN` profile, and launch that exact slot with
+  `codex-tk <N>`. Wait until Orca confirms the Codex TUI is registered and
+  ready in the intended child workspace before sending the task. A newly
+  created shell or an unregistered terminal is not ready for dispatch.
+- Each coordinator owns the lifecycle of its own Orca children: choose the
+  workspace and slot, wait for readiness, dispatch work, then settle and clean
+  up completed children. Do not let a child select or manage sibling slots.
+- The Relay Orca wake adapter in `apps/orca-wake/README.md` documents its
+  Pool lease and TUI readiness checks for waking the exact configured Relay
+  recipient. It does not currently own general child creation. Do not assume
+  the watcher reserves a slot for arbitrary coordinator children; use the
+  supported Pool/Orca launch flow and never bypass Pool health/eligibility.
+- Preserve existing `AUTO_LAUNCH_ENABLED` and fallback settings. Enabling,
+  changing, or deploying watcher automation still requires separate Owner
+  approval.
+
 ### Commits
 
 - One meaningful work unit per commit; message in English, imperative
