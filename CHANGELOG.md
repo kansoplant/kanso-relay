@@ -6,6 +6,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+- Added a fail-closed, default-off canonical message write gate. Legacy text
+  writes remain available; blocked canonical attempts emit metadata-only audit.
+
 - Documented the Orca-only coordinator/child launch flow, stable Relay
   coordinator identity, and TUI readiness gate in `AGENTS.md`.
 - Clarified that child launch requires Pool-issued eligibility and lease,

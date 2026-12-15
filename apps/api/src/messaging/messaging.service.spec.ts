@@ -39,6 +39,15 @@ function buildService() {
   return { db, service, policy, agents, audit };
 }
 
+const ORIGINAL_CANONICAL_WRITES_ENABLED = process.env.CANONICAL_WRITES_ENABLED;
+afterEach(() => {
+  if (ORIGINAL_CANONICAL_WRITES_ENABLED === undefined) {
+    delete process.env.CANONICAL_WRITES_ENABLED;
+  } else {
+    process.env.CANONICAL_WRITES_ENABLED = ORIGINAL_CANONICAL_WRITES_ENABLED;
+  }
+});
+
 describe('MessagingService (mocked repositories)', () => {
   describe('sendMessage validation', () => {
     it('rejects an empty text with 422', async () => {
@@ -134,6 +143,7 @@ describe('MessagingService (mocked repositories)', () => {
   });
 
     it('stores canonical text+data as canonical_v1 with row metadata', async () => {
+      process.env.CANONICAL_WRITES_ENABLED = 'true';
       const { db, service } = buildService();
       const threadRepo = db.repoFor(Thread);
       const memberRepo = db.repoFor(ThreadMember);
@@ -164,6 +174,7 @@ describe('MessagingService (mocked repositories)', () => {
     });
 
     it('rejects mixed legacy/canonical and unknown extensions with 422', async () => {
+      process.env.CANONICAL_WRITES_ENABLED = 'true';
       const { service } = buildService();
       await expect(
         service.sendMessageInput(HANAH.id, THREAD_ID, {
@@ -182,6 +193,27 @@ describe('MessagingService (mocked repositories)', () => {
         }),
       ).rejects.toMatchObject({ status: 422 });
     });
+
+    it('blocks canonical writes by default without touching message/queue storage and audits metadata', async () => {
+      delete process.env.CANONICAL_WRITES_ENABLED;
+      const { db, service, audit } = buildService();
+      const key = KEY();
+      await expect(
+        service.sendMessageInput(HANAH.id, THREAD_ID, {
+          schemaVersion: 1,
+          parts: [{ type: 'text', text: 'hello' }],
+          idempotencyKey: key,
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(db.dataSource.transaction).not.toHaveBeenCalled();
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'message.canonical_write_blocked',
+          metadata: { reason: 'feature_disabled', contentFormat: 'canonical_v1' },
+        }),
+      );
+    });
+  });
 
   describe('createThread', () => {
     it('returns the existing DM thread for the same pair (no duplicate)', async () => {

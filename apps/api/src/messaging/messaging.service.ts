@@ -147,6 +147,7 @@ function toIso(d: Date | string): string {
 @Injectable()
 export class MessagingService {
   private readonly logger = new Logger(MessagingService.name);
+  private readonly canonicalWritesEnabled: boolean;
 
   constructor(
     private readonly dataSource: DataSource,
@@ -154,7 +155,16 @@ export class MessagingService {
     @Inject(POLICY_CHECKER) private readonly policy: IPolicyChecker,
     @Inject(AGENT_RESOLVER) private readonly agents: IAgentResolver,
     @Inject(AUDIT_LOGGER) private readonly audit: IAuditLogger,
-  ) {}
+  ) {
+    const setting = process.env.CANONICAL_WRITES_ENABLED;
+    if (setting !== undefined && setting !== 'true' && setting !== 'false') {
+      throw new Error('CANONICAL_WRITES_ENABLED must be exactly true or false');
+    }
+    this.canonicalWritesEnabled = setting === 'true';
+    this.logger.log(
+      `canonical_write_gate=${this.canonicalWritesEnabled ? 'enabled' : 'disabled'}`,
+    );
+  }
 
   // ---- Threads -----------------------------------------------------------
 
@@ -451,6 +461,17 @@ export class MessagingService {
     input: SendMessageInput,
   ): Promise<SendMessageResponse> {
     const isLegacy = this.validateSendInput(senderAgentId, threadId, input);
+    if (!isLegacy && !this.canonicalWritesEnabled) {
+      await this.auditBestEffort({
+        actor: senderAgentId,
+        actorAgentId: senderAgentId,
+        action: 'message.canonical_write_blocked',
+        targetType: 'thread',
+        targetId: threadId,
+        metadata: { reason: 'feature_disabled', contentFormat: 'canonical_v1' },
+      });
+      throw new ConflictException('Canonical message writes are disabled');
+    }
     await this.requireMember(senderAgentId, threadId);
 
     const existing = await this.dataSource
