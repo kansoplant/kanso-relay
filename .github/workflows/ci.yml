@@ -93,10 +93,9 @@ jobs:
           docker build --file apps/api/Dockerfile --tag kanso-relay-api:ci .
           docker build --build-arg VITE_API_URL=/api --file apps/web/Dockerfile --tag kanso-relay-web:ci .
 
-  - name: API container migration and health smoke
-          run: bash scripts/docker-api-smoke.sh kanso-relay-api:ci
-              
-  - name: E2E tests (API, against the PostgreSQL service above)
-          run: pnpm --filter @kanso-relay/api test:e2e
+      - name: API container migration and health smoke
+        run: bash scripts/docker-api-smoke.sh kanso-relay-api:ci
 
+      - name: E2E tests (API, against the PostgreSQL service above)
+          run: pnpm --filter @kanso-relay/api test:e2e
 
