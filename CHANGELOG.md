@@ -6,6 +6,18 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+- Added the repo-local UI/UX Pro Max agent skill at
+  `.agents/skills/ui-ux-pro-max`, pinned to upstream commit
+  `220148514edcea428b28176f25f9b5e47c702db2`. Preserved its MIT
+  license and attribution. This adds agent guidance and local reference
+  data only; no KANSO Relay runtime dependency was added.
+
+- Added the repo-local UI/UX Pro Max agent skill at
+  `.agents/skills/ui-ux-pro-max`, pinned to upstream commit
+  `220148514edcea428b28176f25f9b5e47c702db2`. Preserved its MIT
+  license and attribution. This adds agent guidance and local reference
+  data only; no KANSO Relay runtime dependency was added.
+
 - Fixed the trial nginx config missing the M7 `/assets` proxy: asset
   upload/download requests fell through to the static dashboard.
   `location /assets` now proxies to the API with
