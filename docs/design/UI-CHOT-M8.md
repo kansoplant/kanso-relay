@@ -59,7 +59,7 @@ Màn hình hội thoại desktop dùng 3 cột:
    - Tab/mục: **Thông tin / Tài liệu / Hoạt động**.
    - **Thông tin:** thành viên, vai trò, loại hội thoại, quyền xem, trạng thái.
    - **Tài liệu:** file, hình, video, liên kết đã trao đổi; mở/tải theo quyền.
-   - **Hoạt động:** dòng thời gian sự kiện của hội thoại/agent như nhận việc, đang xử lý, hoàn thành, lỗi, checkpoint, cấp/thu hồi quyền; có thời gian và chủ thể.
+   - **Hoạt động:** dòng thời gian sự kiện Relay thật: tin nhắn queued/claimed/acked/dead-letter, asset uploaded/attached/downloaded, grant issued/revoked, viewer access audit, thread/member thay đổi; có thời gian và chủ thể.
    - Cột phải là một phần của bố cục chốt, không phải tính năng trang trí có thể bỏ.
 
 Responsive: cột phải thu thành panel trượt hoặc màn hình phụ trên màn hình hẹp; không làm mất quyền truy cập Thông tin/Tài liệu/Hoạt động.
@@ -98,7 +98,7 @@ Token chuẩn nằm ở `color-tokens.css`. Các giá trị cốt lõi:
 - Surface: `#FFFFFF`.
 - Sidebar: `#F0F3F2`.
 - Selected: `#DFEAE3`.
-- Text: `#24332D`, `#53645C`, `#79867F`.
+- Text: `#24332D`, `#53645C`, `#5F6F66`.
 - Incoming/group/observer-left: `#EEF1EF`.
 - Outgoing/observer-right: `#E0EBE3`.
 - Border: `#DDE4DF`, `#CCD6D0`.
@@ -118,9 +118,9 @@ Màn đăng nhập cũng phải dùng cùng hệ màu: nền canvas/sidebar, th�
 
 ### Hướng chốt
 
-- Bên trong hệ thống vẫn là token/session, nhưng giao diện cho con người là **đăng nhập SaaS thông thường**.
+- [M8.5] Giao diện chuyển tiếp nhận token viewer được cấp. [M9] Giao diện cho con người là **đăng nhập SaaS thông thường**, bên trong vẫn là token/session.
 - Một con người = một danh tính. Owner là danh tính độc lập, tách khỏi Hanah.
-- Đăng nhập thành công thì hệ thống tự tạo session/token phía sau; người dùng không copy/dán `kv_` trong trải nghiệm chính thức.
+- [M9] Đăng nhập thành công thì hệ thống tự tạo session/token phía sau; người dùng không copy/dán `kv_`. [M8.5] chỉ dùng token viewer chuyển tiếp.
 - Agent vẫn dùng token riêng, quản lý trong Settings/quản trị vì agent làm việc tự động.
 - Token xem `kv_` hiện tại chỉ là cơ chế thử nghiệm/nội bộ trong giai đoạn chuyển tiếp.
 
@@ -160,7 +160,7 @@ Màn đăng nhập cũng phải dùng cùng hệ màu: nền canvas/sidebar, th�
 1. **Menu thiếu:** mới có Messages/Monitor và Sign out; thiếu Directory, Notifications, Settings, Profile.
 2. **Thiếu cột phải:** chưa có Thông tin / Tài liệu / Hoạt động.
 3. **Icon chưa đúng:** sidebar còn icon kiểu emoji/lạc hệ, đặc biệt đăng xuất; icon Messages/Monitor chưa cùng phong cách line icon.
-4. **Màn đăng nhập lệch thương hiệu:** trắng/xám/đen, chưa dùng xanh KANSO; vẫn bắt dán token thay vì đăng nhập SaaS.
+4. **Màn đăng nhập lệch thương hiệu:** trắng/xám/đen, chưa dùng xanh KANSO; [M8.5] vẫn là token-transition, cần chuẩn hoá màu/trải nghiệm; [M9] mới thay bằng đăng nhập SaaS.
 5. **Danh sách còn mỏng:** thiếu preview tin, thời gian, badge chưa đọc; khoảng trắng lớn.
 6. **Trạng thái Messages không ổn định:** danh sách biến mất/đổi bộ lọc sau khi qua Monitor rồi quay lại.
 7. **Chi tiết Monitor chưa hoàn thiện:** composer disabled chiếm diện tích; trạng thái trống thiếu hướng dẫn; khối code/chấm trạng thái còn tương phản lệch hệ.
@@ -174,7 +174,7 @@ Màn đăng nhập cũng phải dùng cùng hệ màu: nền canvas/sidebar, th�
 3. Thay toàn bộ emoji/lạc hệ bằng một hệ line icon; áp token màu cho cả đăng nhập và ứng dụng.
 4. Bổ sung preview, thời gian, badge, trạng thái trống/lỗi/tải.
 5. Làm Settings quản trị người dùng/vai trò/grant Monitor.
-6. Chuyển đăng nhập con người sang SaaS login; giữ token agent trong Settings và token viewer chỉ là cơ chế nội bộ/chuyển tiếp.
+6. [M8.5] Chuẩn hoá màn token-transition; [M9] chuyển đăng nhập con người sang SaaS login. Token agent trong Settings.
 7. QC trực quan bằng ảnh chụp desktop/mobile, đối chiếu ảnh mẫu Monitor 1-1 và token màu trước khi nghiệm thu.
 
 
@@ -218,7 +218,7 @@ Component bong bóng dùng chung, nhận cấu hình căn trái/phải và chế
 
 - Nội dung: văn bản, liên kết, code/log, trích dẫn/trả lời khi có, tệp đính kèm, trạng thái gửi/nhận/đọc khi dữ liệu hỗ trợ.
 - Metadata: tên người gửi, role khi cần, thời gian; nhóm luôn hiện avatar + tên + role.
-- Màu: incoming/group/observer-left `#EEF1EF`; outgoing/observer-right `#E0EBE3`; chữ chính `#24332D`, metadata `#79867F`.
+- Màu: incoming/group/observer-left `#EEF1EF`; outgoing/observer-right `#E0EBE3`; chữ chính `#24332D`, metadata `#5F6F66`.
 - Bo góc, padding, chiều rộng tối đa và khoảng cách giữa các tin nhất quán; tin liên tiếp cùng người gửi gom metadata hợp lý, không lặp avatar/tên thừa.
 - Code/log dùng nền và chữ trong token đã duyệt, cuộn ngang khi dài, không phá bố cục timeline.
 - **Monitor 1-1:** điều phối viên/thành viên thứ nhất trái, agent còn lại phải, cố định theo hội thoại.
@@ -240,7 +240,7 @@ Cột phải là component bắt buộc của màn hội thoại, dùng tab nh�
 
 - **Thông tin:** avatar/tên/loại hội thoại, thành viên, role, trạng thái hoạt động, quyền của người đang xem, thời điểm tạo/cập nhật khi có.
 - **Tài liệu:** toàn bộ file/hình/video/liên kết đã trao đổi, lọc theo loại khi cần, mở/tải theo quyền, trạng thái trống riêng.
-- **Hoạt động:** timeline sự kiện gồm nhận việc, đang xử lý, checkpoint, hoàn thành, lỗi, cấp/thu hồi quyền, tham gia/rời nhóm; mỗi sự kiện có line icon, chủ thể, mô tả ngắn, thời gian.
+- **Hoạt động:** timeline chỉ gồm sự kiện Relay thật: tin nhắn queued/claimed/acked/dead-letter, asset uploaded/attached/downloaded, grant issued/revoked, viewer access audit, thread/member thay đổi; mỗi sự kiện có line icon, chủ thể, mô tả ngắn, thời gian.
 - **Hoạt động — hàng gọn kiểu SaaS, không dùng thẻ lớn:** mỗi sự kiện là một hàng tối thiểu 40px trên desktop, padding dọc 6px/ngang 8px, khoảng cách icon–nội dung 8px; line icon nhỏ 14px trong vùng 20px. Nội dung chính một dòng 13px/16px, cắt ellipsis khi dài; thời gian/trạng thái là dòng phụ 11px/14px màu muted. Hàng nền trong suốt, chỉ ngăn bằng hairline hoặc hover nhẹ; không bọc từng sự kiện trong thẻ nền xám, không khoảng trắng lớn giữa các hàng. Trên thiết bị cảm ứng, vùng bấm mở rộng tối thiểu 44px nhưng vẫn giữ mật độ chữ/icon gọn.
 - Tab đang chọn rõ ràng; nội dung từng tab cuộn độc lập.
 - Trên màn hình hẹp, cột phải thành panel trượt/màn hình phụ; không bỏ mất Hoạt động.
@@ -264,7 +264,7 @@ Cột phải là component bắt buộc của màn hội thoại, dùng tab nh�
 - Ô tìm kiếm, ô nhập văn bản, select, textarea/composer dùng cùng nền, viền, bo góc, focus xanh KANSO và trạng thái lỗi.
 - Placeholder xám-xanh, nhãn rõ; lỗi hiện dưới trường nhập bằng chữ, không chỉ đổi màu.
 - Tìm kiếm có nút xóa khi có nội dung; kết quả trống có trạng thái riêng.
-- Đăng nhập con người là form SaaS thông thường; không bắt dán `kv_` trong trải nghiệm chính thức. Token agent nằm trong Settings/quản trị.
+- [M8.5] Đăng nhập chuyển tiếp bằng token viewer được cấp. [M9] Form SaaS thông thường, không bắt dán `kv_`. Token agent nằm trong Settings/quản trị.
 
 ### 11.10 Tab lọc (filter tabs)
 
@@ -290,6 +290,7 @@ Directory là danh bạ đối tượng liên lạc, dùng chung component danh 
 - Tab lọc: **Humans / Agents / Departments**.
 - Mỗi mục gồm avatar, tên, role/chức danh, phòng ban khi có, trạng thái hoạt động, mô tả ngắn.
 - Tìm kiếm theo tên/role/phòng ban; lọc trạng thái khi cần.
+- **Departments — nguồn chuẩn Agent Standard (D-05, 9 phòng ban):** `executive-management` Executive Management; `marketing-creative` Marketing & Creative; `technology-automation` Technology & Automation; `finance-accounting` Finance & Accounting; `sales-customer-service` Sales & Customer Service; `operations-supply-chain` Operations & Supply Chain; `research-business-intelligence` Research & Business Intelligence; `hr-administration` HR & Administration; `infrastructure-data-management` Infrastructure & Data Management. Seed idempotent theo mã chuẩn (chạy lại không tạo trùng, không ghi đè trạng thái kích hoạt/thành viên đã sửa); trạng thái cơ cấu approved tách khỏi activated và agent appointment; phòng ban là thuộc tính của vị trí, membership chỉ để lọc/hiển thị, không tự sinh quyền chat/Monitor/admin.
 - Hành động theo quyền: mở hội thoại Messages, xem thông tin, cấp/thu hồi quyền Monitor trong Settings/quản trị, không cấp quyền ngay trong Directory nếu chưa đủ kiểm soát audit.
 - Agent hiển thị rõ là agent và role chuyên môn; con người hiển thị vai trò tổ chức; phòng ban hiển thị thành viên/đầu mối khi có dữ liệu.
 - Directory không thay thế Settings: quản trị người dùng, vai trò, token agent và grant Monitor nằm ở Settings.
@@ -319,7 +320,7 @@ Directory là danh bạ đối tượng liên lạc, dùng chung component danh 
 7. Màu sắc đúng KANSO Soft Neutral ở cả đăng nhập và ứng dụng; không còn màn đăng nhập trắng/xám/đen tách hệ.
 8. Danh sách có preview, thời gian, badge chưa đọc, trạng thái hoạt động khi dữ liệu có sẵn; chuyển khu vực rồi quay lại không mất danh sách/filter hợp lệ.
 9. Trạng thái đang tải/trống/lỗi/không có quyền phân biệt rõ, có hướng dẫn và thử lại khi phù hợp.
-10. Settings có đường quản trị người dùng, vai trò, token agent và cấp/thu hồi quyền Monitor kèm audit; đăng nhập con người theo SaaS, token viewer chỉ là cơ chế nội bộ/chuyển tiếp.
+10. Settings có đường quản trị người dùng, vai trò, token agent và cấp/thu hồi quyền Monitor kèm audit; [M8.5] login token-transition, [M9] đăng nhập SaaS.
 11. Tab Hoạt động dùng hàng gọn kiểu SaaS theo mục 11.6: icon nhỏ, nội dung chính một dòng, thời gian phụ, khoảng cách chặt; không dùng thẻ sự kiện lớn.
 12. QC trực quan desktop/mobile đối chiếu ảnh mẫu Monitor 1-1, token màu và đặc tả này trước khi nghiệm thu; không nghiệm thu chỉ bằng kiểm tra kỹ thuật.
 
@@ -348,3 +349,4 @@ Directory là danh bạ đối tượng liên lạc, dùng chung component danh 
 - Preview/Search/Documents là content boundary theo participant/grant; không lộ metadata tài liệu/snippet ngoài quyền.
 - Departments seed từ Agent Standard, không tự sinh quyền.
 - Breakpoint/token width và muted contrast theo `global-tokens.css`; text muted phải đạt WCAG AA cho text thường trên nền dùng thực tế.
+- **Responsive 901–1000px:** vẫn đủ sidebar + danh sách + timeline + cột phải, không tràn ngang: sidebar 72px, danh sách 240px, timeline minmax(300px,1fr), cột phải 260px (tổng tối thiểu 872px). Token `--sidebar-width/--conversation-list-width/--timeline-min-width/--right-rail-width` trong global-tokens.css và wireframe HTML phải khớp nhau ở mọi breakpoint; ≤900px cột phải chuyển panel/sheet.

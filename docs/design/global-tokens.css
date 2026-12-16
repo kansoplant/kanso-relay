@@ -123,4 +123,5 @@
  --conversation-list-width-compact:300px;--right-rail-width-compact:288px;
 }
 @media (max-width:1199px){:root{--conversation-list-width:var(--conversation-list-width-compact);--right-rail-width:var(--right-rail-width-compact)}}
-@media (max-width:899px){:root{--sidebar-width:64px}}
+@media (max-width:1000px){:root{--sidebar-width:72px;--conversation-list-width:240px;--conversation-list-min:240px;--timeline-min-width:300px;--right-rail-width:260px;--right-rail-min:260px}}
+@media (max-width:900px){:root{--sidebar-width:72px}}

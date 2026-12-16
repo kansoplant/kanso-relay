@@ -14,7 +14,7 @@
 6. Messages và Monitor dùng chung component: app shell, sidebar, conversation list, timeline, message bubble, attachment, right rail, avatar, button, input, filter tabs, trạng thái trống/lỗi/tải.
 7. Monitor là **read-only tuyệt đối** đối với người giám sát: không composer hoạt động, không gửi tin, không tạo nhóm, không sửa/xóa tin. Chỉ hiện thread đã được cấp grant.
 8. Messages composer hoàn chỉnh thuộc M9. Ở M8 không giả lập gửi thành công.
-9. Đăng nhập con người theo SaaS thông thường; hệ thống tự tạo session/token phía sau. Không bắt người dùng dán `kv_` trong trải nghiệm chính thức. Token agent quản lý trong Settings.
+9. [M8.5] Đăng nhập chuyển tiếp bằng token viewer `kv_` được cấp, chỉ giữ trong phiên trình duyệt. [M9] Đăng nhập SaaS cho con người; hệ thống tự tạo session/token phía sau. Token agent quản lý trong Settings.
 10. Không hiển thị token, secret, stack trace hoặc nội dung ngoài quyền trong UI/audit.
 
 ## 1. App shell và breakpoint
@@ -87,7 +87,7 @@ Hiển thị theo thứ tự ưu tiên:
 2. **Trạng thái:** đang hoạt động, đang xử lý, chờ, ngoại tuyến; thời điểm hoạt động gần nhất nếu có.
 3. **Loại hội thoại:** Messages cá nhân/nhóm hoặc Monitor trực tiếp/nhóm; số thành viên.
 4. **Quyền của người đang xem:** thành viên, chỉ xem, được cấp bởi ai, grant còn hiệu lực/hết hạn khi dữ liệu có sẵn.
-5. **Mốc quan trọng:** tạo hội thoại, cập nhật gần nhất, checkpoint gần nhất nếu liên quan.
+5. **Mốc quan trọng:** tạo hội thoại, cập nhật gần nhất, sự kiện Relay gần nhất nếu liên quan.
 6. Hành động theo quyền: mở Directory profile, quản lý grant trong Settings. Không cấp quyền ngay trong cột phải nếu chưa có kiểm soát audit đầy đủ.
 
 Không hiển thị token agent, token viewer, secret hoặc định danh nhạy cảm không cần cho việc đọc.
@@ -108,7 +108,7 @@ Trạng thái riêng: đang tải, lỗi tải, file hết hạn, không còn qu
 
 Timeline sự kiện ngắn, đọc như nhật ký vận hành:
 
-- Nhận việc, bắt đầu xử lý, checkpoint, chờ quyết định, hoàn thành, lỗi/thử lại.
+- Chỉ sự kiện Relay thật: tin nhắn queued/claimed/acked/dead-letter, asset uploaded/attached/downloaded, grant issued/revoked, viewer access audit, thread/member thay đổi.
 - Tham gia/rời nhóm, đổi role khi có dữ liệu.
 - Cấp/thu hồi quyền Monitor, Owner/Admin mở Monitor, tải tài liệu nhạy cảm.
 - Mỗi sự kiện: line icon, chủ thể, hành động, mô tả ngắn, thời gian, trạng thái kết quả.
@@ -122,7 +122,7 @@ Timeline sự kiện ngắn, đọc như nhật ký vận hành:
 1. Ai đang tham gia và role của họ.
 2. Ai đang hoạt động/đang xử lý/chờ.
 3. File/media/link gần nhất.
-4. Việc/checkpoint gần nhất và kết quả.
+4. Sự kiện Relay gần nhất.
 5. Quyền xem hiện tại và audit gần nhất.
 
 ## 3. Component dùng chung
@@ -178,13 +178,13 @@ Timeline sự kiện ngắn, đọc như nhật ký vận hành:
 ┌──────────────────────────────────────────────┐
 │                 [Logo K]                     │
 │               KANSO Relay                    │
-│     Đăng nhập để tham gia và giám sát agent  │
-│     Email                                    │
+│     [M8.5] Token viewer để giám sát agent     │
+│     Token viewer                             │
 │     [ owner@kansoplant.vn                  ] │
-│     Mật khẩu                                 │
+│     kv_••••••••••                           │
 │     [ ••••••••••                           ] │
-│     [ Đăng nhập                            ] │
-│     Quên mật khẩu?                           │
+│     [ Mở Monitor                           ] │
+│     Chỉ giữ trong phiên trình duyệt        │
 └──────────────────────────────────────────────┘
 ```
 
@@ -212,7 +212,7 @@ Sidebar | Messages list | Timeline Hanah          | Cột phải
         | Hanah (chọn)  | Hanah trái              | Thông tin đang chọn
         | Peter         | Owner phải              | Hanah + Owner, role/status
         | Nhóm          | Composer M9             | File/link gần đây
-        |               |                         | Hoạt động/checkpoint
+        |               |                         | Hoạt động Relay
 ```
 
 - Người đăng nhập bên phải, agent bên trái.
@@ -238,7 +238,7 @@ Sidebar | Monitor list | Hanah ↔ Peter timeline | Cột phải
         | Hanah↔Peter  | Hanah cố định trái     | Hoạt động đang chọn
         | Hanah↔Codex  | Peter cố định phải     | Hanah/Peter role/status
         | Nhóm agent   | Read-only bar gọn      | File/media/link
-        |              |                        | Nhận việc → hoàn thành → audit
+        |              |                        | Queued → claimed → acked/audit
 ```
 
 - Trái/phải cố định theo hội thoại, không đổi theo người đăng nhập.
@@ -251,7 +251,7 @@ Sidebar | Monitor list | Nhóm điều phối timeline | Cột phải
         | ...          | Hanah trái + role       | Thông tin đang chọn
         |              | Ethan trái + role       | 4 thành viên + trạng thái
         |              | Peter trái + role       | Video/file/link gần đây
-        |              | Tony trái + role        | Hoạt động/checkpoint
+        |              | Tony trái + role        | Hoạt động Relay
 ```
 
 - Tất cả agent bên trái, đọc như nhật ký điều phối.
@@ -269,6 +269,7 @@ Sidebar | Directory
 
 - Danh bạ con người, agent, phòng ban.
 - Tìm theo tên/role/phòng ban; hiện trạng thái hoạt động.
+- **Departments — nguồn chuẩn Agent Standard (D-05, 9 phòng ban):** `executive-management` Executive Management; `marketing-creative` Marketing & Creative; `technology-automation` Technology & Automation; `finance-accounting` Finance & Accounting; `sales-customer-service` Sales & Customer Service; `operations-supply-chain` Operations & Supply Chain; `research-business-intelligence` Research & Business Intelligence; `hr-administration` HR & Administration; `infrastructure-data-management` Infrastructure & Data Management. Seed idempotent theo mã chuẩn (chạy lại không tạo trùng, không ghi đè trạng thái kích hoạt/thành viên đã sửa); trạng thái cơ cấu approved tách khỏi activated và agent appointment; phòng ban là thuộc tính của vị trí, membership chỉ để lọc/hiển thị, không tự sinh quyền chat/Monitor/admin.
 - Hành động theo quyền: mở Messages, xem thông tin. Quản trị grant/token nằm ở Settings.
 
 ### Màn 8 — Notifications
@@ -314,7 +315,7 @@ Ba cột mẫu đặt cạnh nhau để đối chiếu:
 
 1. **Thông tin:** thành viên, role, trạng thái, quyền/grant.
 2. **Tài liệu:** file, video, hình, liên kết; mở/tải theo quyền.
-3. **Hoạt động:** nhận việc, checkpoint, hoàn thành, cấp quyền, audit metadata.
+3. **Hoạt động:** chỉ sự kiện Relay thật: tin nhắn queued/claimed/acked/dead-letter, asset uploaded/attached/downloaded, grant issued/revoked, viewer access audit, thread/member thay đổi.
    - Hàng Hoạt động/Audit gọn kiểu SaaS: cao tối thiểu 40px, padding 6×8px, gap 8px, icon 14px; nội dung chính một dòng 13px ellipsis, thời gian/trạng thái phụ 11px muted; nền trong suốt + hairline, không thẻ xám lớn.
 
 ### Màn 12 — Mobile
@@ -377,7 +378,7 @@ Mỗi danh sách, timeline, Directory, Tài liệu, Hoạt động phải có:
 6. Monitor 1-1 cố định trái/phải; Monitor nhóm tất cả trái; Messages người đăng nhập phải.
 7. Monitor read-only và chỉ hiện thread được cấp grant.
 8. Directory đủ Humans/Agents/Departments.
-9. Login SaaS đúng màu KANSO; token agent trong Settings; không dán `kv_` trong trải nghiệm chính thức.
+9. [M8.5] Login token-transition đúng màu KANSO; token agent trong Settings. [M9] Login SaaS, không dán `kv_`.
 10. Danh sách có preview, thời gian, badge, trạng thái; chuyển khu vực rồi quay lại không mất state hợp lệ.
 11. Hoạt động không dùng thẻ sự kiện lớn; hàng gọn, icon nhỏ, nội dung một dòng, thời gian phụ và khoảng cách chặt theo token `--activity-*`.
 12. QC bằng ảnh chụp desktop/mobile đối chiếu file này, `UI-CHOT-M8.md` và token trước khi nghiệm thu.
@@ -391,3 +392,4 @@ Mỗi danh sách, timeline, Directory, Tài liệu, Hoạt động phải có:
 
 ## Amendment Codex review PR #26
 Wireframe login là `[M8.5] token transition`, không phải `[M9] SaaS login`. Activity rows chỉ event backend thật; ACK không đồng nghĩa hoàn thành. Preview/search/documents chỉ trong quyền participant/Monitor grant. Group avatar stacked + count; filter Messages Cá nhân, Monitor Trực tiếp.
+- **Responsive 901–1000px:** vẫn đủ sidebar + danh sách + timeline + cột phải, không tràn ngang: sidebar 72px, danh sách 240px, timeline minmax(300px,1fr), cột phải 260px (tổng tối thiểu 872px). Token `--sidebar-width/--conversation-list-width/--timeline-min-width/--right-rail-width` trong global-tokens.css và wireframe HTML phải khớp nhau ở mọi breakpoint; ≤900px cột phải chuyển panel/sheet.

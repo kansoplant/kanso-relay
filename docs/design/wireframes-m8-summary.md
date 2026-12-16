@@ -9,11 +9,11 @@
 
 - Desktop luôn hiện **sidebar + danh sách + timeline + cột phải**. Hai màn danh sách Messages/Monitor cũng có cột phải, không còn trông như 2 cột.
 - Breakpoint desktop vừa/hẹp thu nhỏ cột nhưng vẫn giữ cột phải. Màn tối đa 900px trong wireframe tĩnh xếp cột phải xuống dưới timeline; sản phẩm thật mở panel/sheet. Không còn `display:none` làm mất cột phải.
-- Cột phải được làm giàu để đọc nhanh: thành viên + role + trạng thái, file/media/liên kết gần đây, hoạt động/checkpoint/audit gần đây, quyền xem/grant.
+- Cột phải được làm giàu để đọc nhanh: thành viên + role + trạng thái, file/media/liên kết gần đây, sự kiện Relay/audit gần đây, quyền xem/grant.
 
 ## Các màn hình
 
-1. **Login** — đăng nhập SaaS cho con người; hệ thống tự tạo phiên/token phía sau, không dán `kv_`.
+1. **Login** — [M8.5] token viewer chuyển tiếp, chỉ giữ trong phiên trình duyệt; [M9] đăng nhập SaaS cho con người.
 2. **Messages — danh sách** — lọc Tất cả/Cá nhân/Nhóm, preview, thời gian, badge chưa đọc, trạng thái hoạt động; cột phải hiện tóm tắt ngữ cảnh.
 3. **Messages — chi tiết** — con người bên phải, agent bên trái, composer M9, cột phải Thông tin/Tài liệu/Hoạt động.
 4. **Monitor — danh sách** — chỉ thread agent–agent đã cấp quyền; lọc Tất cả/Trực tiếp/Nhóm; cột phải hiện thành viên, tài liệu, hoạt động/audit.
@@ -30,9 +30,9 @@
 
 - **Thông tin:** thành viên, role, loại đối tượng, trạng thái hoạt động/đang xử lý/chờ/ngoại tuyến, loại hội thoại, quyền của người xem, grant và mốc cập nhật/checkpoint gần nhất.
 - **Tài liệu:** file, hình, video, âm thanh và liên kết đã trao đổi; tên, loại, dung lượng/thời lượng, người gửi, thời gian, mở/tải theo quyền.
-- **Hoạt động:** nhận việc, đang xử lý, checkpoint, chờ quyết định, hoàn thành, lỗi, cấp/thu hồi quyền, mở Monitor/tải tài liệu nhạy cảm; audit chỉ hiện metadata cần thiết, không token/secret.
+- **Hoạt động:** chỉ sự kiện Relay thật: queued/claimed/acked/dead-letter, asset uploaded/attached/downloaded, grant issued/revoked, viewer access audit, thread/member thay đổi. ACK không suy diễn hoàn thành công việc.
 - **Mật độ Hoạt động:** hàng gọn kiểu SaaS, icon 14px, nội dung chính một dòng, thời gian phụ nhỏ, padding/gap chặt; không bọc từng sự kiện thành thẻ lớn.
-- **Tóm tắt nhanh:** ai đang tham gia, ai đang xử lý, tài liệu gần nhất, việc/checkpoint gần nhất, quyền xem hiện tại.
+- **Tóm tắt nhanh:** ai đang tham gia, ai đang xử lý, tài liệu gần nhất, sự kiện Relay gần nhất, quyền xem hiện tại.
 
 ## Chuẩn dùng chung
 

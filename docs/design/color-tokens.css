@@ -22,7 +22,7 @@
   /* Text */
   --text-primary: #24332D;
   --text-secondary: #53645C;
-  --text-muted: #79867F;
+  --text-muted: #5F6F66; /* WCAG AA >=4.5:1 on white/canvas/sidebar/incoming */
   --text-inverse: #FFFFFF;
 
   /* Border & Divider */

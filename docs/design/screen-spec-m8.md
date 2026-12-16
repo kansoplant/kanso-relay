@@ -28,14 +28,14 @@ Từ trên xuống:
 1. Logo K trong ô bo góc xanh KANSO.
 2. Tiêu đề “KANSO Relay”.
 3. Mô tả ngắn: đăng nhập để tham gia và giám sát agent.
-4. Nhãn Email + ô nhập email.
-5. Nhãn Mật khẩu + ô nhập mật khẩu + nút hiện/ẩn bằng line icon.
-6. Hàng phụ: ghi nhớ đăng nhập bên trái, Quên mật khẩu bên phải.
-7. Nút chính “Đăng nhập” xanh KANSO, rộng hết thẻ.
+4. [M8.5] Nhãn Token viewer + ô nhập token dạng ẩn, nút hiện/ẩn bằng line icon.
+5. Ghi chú: token chỉ giữ trong phiên trình duyệt; không lưu lâu dài.
+6. Nút chính “Mở Monitor” xanh KANSO, rộng hết thẻ.
+7. [M9] Thay bằng email/mật khẩu, ghi nhớ đăng nhập và quên mật khẩu khi có danh tính SaaS.
 8. Lỗi đăng nhập hiện ngay dưới form, không chỉ đổi màu.
 9. Ghi chú bảo mật/phiên đăng nhập ở đáy thẻ.
 
-**Logic:** con người đăng nhập SaaS thông thường; hệ thống tự tạo session/token phía sau. Không bắt dán `kv_`. Token agent quản lý trong Settings.
+**Logic:** [M8.5] token viewer chuyển tiếp, chỉ giữ trong phiên trình duyệt. [M9] con người đăng nhập SaaS thông thường; hệ thống tự tạo session/token phía sau, không bắt dán `kv_`. Token agent quản lý trong Settings.
 
 ## 2. Messages
 
@@ -100,7 +100,7 @@ Vị trí: thay cột danh sách Messages, vẫn giữ sidebar/timeline/cột ph
 - Banner/thanh “Chỉ xem” gọn ở đáy timeline; không composer, không nút gửi.
 
 ### Cột phải
-- Mặc định ưu tiên tab Hoạt động khi giám sát: nhận việc, đang xử lý, checkpoint, hoàn thành, lỗi.
+- Mặc định ưu tiên tab Hoạt động khi giám sát: queued/claimed/acked/dead-letter, asset, grant, audit.
 - Chuyển được sang Thông tin/Tài liệu mà không rời timeline.
 
 ## 5. Monitor nhóm
@@ -110,7 +110,7 @@ Vị trí: thay cột danh sách Messages, vẫn giữ sidebar/timeline/cột ph
 - Mỗi tin bắt buộc avatar + tên + role + thời gian.
 - Tin hệ thống/sự kiện căn giữa hoặc hàng sự kiện riêng, không giả làm bong bóng người.
 - Không composer/gửi/tạo nhóm.
-- Cột phải: thành viên/role/trạng thái ở Thông tin; file/media ở Tài liệu; checkpoint/lỗi/hoàn thành ở Hoạt động.
+- Cột phải: thành viên/role/trạng thái ở Thông tin; file/media ở Tài liệu; sự kiện Relay ở Hoạt động.
 
 ## 6. Directory
 
@@ -121,6 +121,7 @@ Vị trí: thay cột danh sách Messages, vẫn giữ sidebar/timeline/cột ph
 2. Tìm kiếm theo tên, role, phòng ban.
 3. Tab: Humans / Agents / Departments.
 4. Mỗi hàng: avatar, tên, role/chức danh, phòng ban, trạng thái hoạt động, mô tả ngắn.
+- **Departments — nguồn chuẩn Agent Standard (D-05, 9 phòng ban):** `executive-management` Executive Management; `marketing-creative` Marketing & Creative; `technology-automation` Technology & Automation; `finance-accounting` Finance & Accounting; `sales-customer-service` Sales & Customer Service; `operations-supply-chain` Operations & Supply Chain; `research-business-intelligence` Research & Business Intelligence; `hr-administration` HR & Administration; `infrastructure-data-management` Infrastructure & Data Management. Seed idempotent theo mã chuẩn (chạy lại không tạo trùng, không ghi đè trạng thái kích hoạt/thành viên đã sửa); trạng thái cơ cấu approved tách khỏi activated và agent appointment; phòng ban là thuộc tính của vị trí, membership chỉ để lọc/hiển thị, không tự sinh quyền chat/Monitor/admin.
 5. Lọc trạng thái khi cần.
 
 ### Cột chi tiết
@@ -196,7 +197,7 @@ Vị trí: cột phải desktop; panel trượt/màn phụ trên màn hẹp. Hea
 1. Timeline dọc sự kiện mới nhất trước hoặc theo thứ tự đọc đã chốt trong sản phẩm.
 2. Mỗi sự kiện là **hàng gọn kiểu SaaS**, không phải thẻ lớn: cao tối thiểu 40px desktop, padding 6px dọc/8px ngang, gap 8px; line icon 14px trong vùng 20px ở trái.
 3. Nội dung chính gồm chủ thể + hành động trên **một dòng** 13px/16px, ellipsis khi dài; thời gian/trạng thái nằm dòng phụ 11px/14px màu muted. Nền trong suốt, ngăn cách bằng hairline/hover nhẹ, không margin lớn giữa hàng.
-4. Loại sự kiện: nhận việc, đang xử lý, checkpoint, hoàn thành, lỗi, cấp/thu hồi quyền, tham gia/rời nhóm, tải/xem tài liệu nhạy cảm.
+4. Loại sự kiện: queued/claimed/acked/dead-letter, asset, grant, audit, cấp/thu hồi quyền, tham gia/rời nhóm, tải/xem tài liệu nhạy cảm.
 5. Bấm sự kiện nhảy tới tin/mốc liên quan khi có liên kết; vùng bấm cảm ứng tối thiểu 44px.
 
 ## 11. Mobile
@@ -216,7 +217,7 @@ Vị trí: cột phải desktop; panel trượt/màn phụ trên màn hẹp. Hea
 4. Monitor 1-1 cố định trái/phải; nhóm tất cả trái; Messages con người phải.
 5. Directory đủ Humans/Agents/Departments.
 6. Settings có người dùng/vai trò/grant Monitor/token agent/audit.
-7. Login SaaS, màu KANSO, không dán `kv_` trong trải nghiệm chính thức.
+7. [M8.5] Login token-transition màu KANSO. [M9] Login SaaS, không dán `kv_`.
 8. Trạng thái tải/trống/lỗi/không quyền phân biệt rõ.
 9. Mobile truy cập đủ cột phải qua panel.
 10. QC ảnh chụp desktop/mobile đối chiếu wireframe và token trước nghiệm thu.
@@ -229,3 +230,4 @@ Vị trí: cột phải desktop; panel trượt/màn phụ trên màn hẹp. Hea
 
 ## Amendment Codex review PR #26
 Áp dụng phase tags M8.5 token-transition login vs M9 SaaS login; Admin delegation chờ ADR amendment; Activity event thật, ACK không suy diễn hoàn thành; preview/search/documents theo content boundary; Departments seed Agent Standard không sinh quyền; responsive theo token breakpoint/column widths.
+- **Responsive 901–1000px:** vẫn đủ sidebar + danh sách + timeline + cột phải, không tràn ngang: sidebar 72px, danh sách 240px, timeline minmax(300px,1fr), cột phải 260px (tổng tối thiểu 872px). Token `--sidebar-width/--conversation-list-width/--timeline-min-width/--right-rail-width` trong global-tokens.css và wireframe HTML phải khớp nhau ở mọi breakpoint; ≤900px cột phải chuyển panel/sheet.
