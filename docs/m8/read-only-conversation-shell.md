@@ -4,9 +4,83 @@ Status: approved design direction relayed 2026-12-16; documentation only. No UI/
 
 ## Visual direction and color tokens
 
-Use macOS/iOS clarity with Scandinavian Minimalism and the approved KANSO Soft Neutral v1.0 palette. Preserve the palette's original semantic token names and values; do not substitute a generated palette or hard-code colors in components. The canonical Soft Neutral v1.0 token values were not present in the repository when this document was prepared. Add them verbatim from the approved source before UI implementation; this document deliberately does not invent or approximate them.
+Use macOS/iOS clarity with Scandinavian Minimalism and the approved KANSO Soft Neutral v1.0 palette. Preserve the palette's original semantic token names and values; do not substitute a generated palette or hard-code colors in components.
 
-Apply the UI/UX Pro Max local search guidance for collaboration dashboards and Minimalism & Swiss Style: calm neutral surfaces, clear hierarchy, deliberate whitespace, visible keyboard focus, responsive layouts, reduced motion, and at least 4.5:1 contrast for normal text. Treat this guidance as layout/accessibility advice; KANSO's approved color tokens remain authoritative.
+```css
+/* KANSO Soft Neutral v1.0 */
+/* Light Theme — Color Tokens */
+
+:root {
+  color-scheme: light;
+
+  /* Brand */
+  --primary-900: #193B32;
+  --primary-700: #285446;
+  --primary-600: #326653;
+  --primary-200: #C9DED2;
+  --primary-100: #E4EEE7;
+
+  /* Background & Surface */
+  --bg-canvas: #F7F8F7;
+  --bg-surface: #FFFFFF;
+  --bg-sidebar: #F0F3F2;
+  --bg-subtle: #EDF0EE;
+  --bg-hover: #E9EEEB;
+  --bg-selected: #DFEAE3;
+
+  /* Text */
+  --text-primary: #24332D;
+  --text-secondary: #53645C;
+  --text-muted: #79867F;
+  --text-inverse: #FFFFFF;
+
+  /* Border & Divider */
+  --border-default: #DDE4DF;
+  --border-strong: #CCD6D0;
+  --border-focus: #326653;
+
+  /* Interactive */
+  --action-primary: #285446;
+  --action-primary-hover: #193B32;
+  --action-secondary: #E4EEE7;
+  --action-secondary-hover: #C9DED2;
+  --action-disabled: #E4E7E5;
+
+  /* Semantic Foreground */
+  --status-success: #32815C;
+  --status-warning: #B48A3D;
+  --status-error: #B95353;
+  --status-info: #527C98;
+  --status-offline: #9AA39E;
+
+  /* Semantic Background */
+  --status-success-bg: #E5F1E9;
+  --status-warning-bg: #F6EFDF;
+  --status-error-bg: #F7E8E8;
+  --status-info-bg: #E6EEF4;
+  --status-offline-bg: #EDF0EE;
+
+  /* Chat */
+  --message-incoming: #EEF1EF;
+  --message-outgoing: #E0EBE3;
+  --message-observer-left: #EEF1EF;
+  --message-observer-right: #E0EBE3;
+  --message-group: #EEF1EF;
+  --message-system: #F0F3F2;
+
+  /* Avatar */
+  --avatar-sage: #D5E3D8;
+  --avatar-blue: #DCE5EB;
+  --avatar-sand: #EAE1D5;
+  --avatar-lavender: #E5DFEB;
+  --avatar-neutral: #E4E7E5;
+
+  /* Overlay */
+  --overlay-backdrop: rgba(25, 59, 50, 0.28);
+}
+```
+
+Apply the UI/UX Pro Max local search guidance for collaboration dashboards and Minimalism & Swiss Style: calm neutral surfaces, clear hierarchy, deliberate whitespace, visible keyboard focus, responsive layouts, reduced motion, and at least 4.5:1 contrast for normal text. KANSO's approved color tokens remain authoritative.
 
 ## Main navigation
 
