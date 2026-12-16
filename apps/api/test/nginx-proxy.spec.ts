@@ -11,6 +11,11 @@
  * `/assets` additionally needs `client_max_body_size` at or above
  * ASSET_LIMITS.maxChunkBytes: nginx's 1m default would reject chunk
  * uploads larger than 1 MiB with 413 before they reach the API.
+ *
+ * `/assets` is also Vite's default bundle directory. The dashboard
+ * build must therefore emit bundles under `/dashboard-assets`, or
+ * nginx would proxy its JavaScript/CSS to the M7 API and the page
+ * would load without an application.
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,6 +24,10 @@ import { ASSET_LIMITS } from '@kanso-relay/shared';
 
 const conf = readFileSync(
   join(__dirname, '..', '..', 'web', 'nginx.trial.conf'),
+  'utf8',
+);
+const viteConfig = readFileSync(
+  join(__dirname, '..', '..', 'web', 'vite.config.ts'),
   'utf8',
 );
 
@@ -49,10 +58,20 @@ describe('trial nginx proxy (apps/web/nginx.trial.conf)', () => {
     '/messages',
     '/me',
     '/assets',
+    '/viewer',
   ])('proxies %s to the api service', (path) => {
     const body = locationBody(path);
     expect(body).toBeDefined();
     expect(body).toContain('proxy_pass http://api:3000;');
+  });
+
+  it('keeps Vite bundles outside the /assets API namespace', () => {
+    expect(viteConfig).toContain("assetsDir: 'dashboard-assets'");
+    const body = locationBody('/dashboard-assets/');
+    expect(body).toBeDefined();
+    expect(body).toContain('root /usr/share/nginx/html;');
+    expect(body).toContain('try_files $uri =404;');
+    expect(body).not.toContain('proxy_pass');
   });
 
   it('allows /assets chunk bodies up to the API chunk cap', () => {
