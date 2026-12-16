@@ -226,3 +226,6 @@ Vị trí: cột phải desktop; panel trượt/màn phụ trên màn hẹp. Hea
 - Ưu tiên avatar xếp chồng của 2–3 thành viên đại diện, kèm badge số thành viên còn lại/tổng số thành viên khi phù hợp.
 - Nếu chưa có ảnh thành viên, dùng line icon nhiều người (people) trong khung avatar + badge số thành viên.
 - Áp dụng nhất quán ở danh sách Messages/Monitor, header timeline nhóm, cột phải và mobile; avatar từng tin nhắn vẫn là avatar cá nhân của người gửi.
+
+## Amendment Codex review PR #26
+Áp dụng phase tags M8.5 token-transition login vs M9 SaaS login; Admin delegation chờ ADR amendment; Activity event thật, ACK không suy diễn hoàn thành; preview/search/documents theo content boundary; Departments seed Agent Standard không sinh quyền; responsive theo token breakpoint/column widths.

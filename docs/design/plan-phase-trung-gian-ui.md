@@ -370,3 +370,12 @@ Sau giai đoạn này, Relay sẽ có giao diện quản trị/giám sát đủ 
 - Search chỉ metadata/danh bạ/tài liệu.
 - Presence chỉ vận hành.
 - Profile khung/tùy chọn; bảo mật thuộc M9.
+
+## Amendment sau Codex review PR #26 (bắt buộc trước code)
+
+- **Admin delegation:** ADR-0022 hiện chỉ cho Owner cấp viewer token/grant. M8.5 Admin cấp/thu hồi grant trong phạm vi chỉ được triển khai sau ADR amendment được Owner duyệt, nêu rõ phạm vi thread/department, không tự cấp cho mình, không mở rộng quyền, audit actor/delegator/reason/expiry và thu hồi dây chuyền khi Admin mất quyền. Chưa có ADR amendment thì Settings chỉ Owner dùng cho grant/token/role.
+- **Phase tags:** `[M8.5]` login vẫn là token transition cho viewer/participant hiện hữu, hiển thị rõ chế độ chuyển tiếp; `[M9]` mới là SaaS login (password/2FA/session/reset). Không mô tả M8.5 login như SaaS hoàn chỉnh.
+- **Activity semantics:** chỉ hiện sự kiện backend ghi nhận thật (message queued/claimed/acked/dead-letter, grant issued/revoked, asset attached/downloaded, viewer opened). ACK chỉ nghĩa recipient client xác nhận nhận/xử lý theo delivery contract, không suy diễn agent đã đọc hiểu, nhận việc, checkpoint hay hoàn thành nếu không có event riêng.
+- **Preview/Search/Documents boundary:** preview tin nhắn, tìm nội dung và mở tài liệu là content access, chỉ khi participant hoặc Monitor grant hiệu lực; Search M8.5 chỉ metadata/directory/document metadata đã được phép thấy, không lộ snippet/file name của thread không có quyền. Documents list/download kiểm quyền từng asset/thread và audit download.
+- **Departments:** nguồn chuẩn là Agent Standard 9 departments; seed idempotent theo mã chuẩn, trạng thái approved/activated tách khỏi agent appointment; membership là liên kết đơn giản, không tự sinh quyền chat/Monitor/admin.
+- **Slice order:** Slice 0 contract first (API/permission matrix/event taxonomy/content boundary/ADR amendment) trước mọi UI slice; sau đó tokens/components, shell/list state, right rail, Settings, Directory, Notifications, Profile frame, Search metadata/Presence, QC.

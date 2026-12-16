@@ -340,3 +340,11 @@ Directory là danh bạ đối tượng liên lạc, dùng chung component danh 
 - Ưu tiên avatar xếp chồng của 2–3 thành viên đại diện, kèm badge số thành viên còn lại/tổng số thành viên khi phù hợp.
 - Nếu chưa có ảnh thành viên, dùng line icon nhiều người (people) trong khung avatar + badge số thành viên.
 - Áp dụng nhất quán ở danh sách Messages/Monitor, header timeline nhóm, cột phải và mobile; avatar từng tin nhắn vẫn là avatar cá nhân của người gửi.
+
+## Amendment Codex review PR #26
+- Login `[M8.5]` là token transition; SaaS login thuộc `[M9]`.
+- Admin delegation cần ADR amendment; chưa duyệt thì chỉ Owner cấp grant/token/role.
+- Activity không suy diễn từ ACK; chỉ event thật.
+- Preview/Search/Documents là content boundary theo participant/grant; không lộ metadata tài liệu/snippet ngoài quyền.
+- Departments seed từ Agent Standard, không tự sinh quyền.
+- Breakpoint/token width và muted contrast theo `global-tokens.css`; text muted phải đạt WCAG AA cho text thường trên nền dùng thực tế.

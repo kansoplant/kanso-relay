@@ -116,3 +116,11 @@
     --motion-normal: 0ms; --motion-slow: 0ms;
   }
 }
+
+:root{
+ --breakpoint-sm:640px;--breakpoint-md:900px;--breakpoint-lg:1200px;--breakpoint-xl:1440px;
+ --sidebar-width:76px;--conversation-list-width:340px;--right-rail-width:320px;
+ --conversation-list-width-compact:300px;--right-rail-width-compact:288px;
+}
+@media (max-width:1199px){:root{--conversation-list-width:var(--conversation-list-width-compact);--right-rail-width:var(--right-rail-width-compact)}}
+@media (max-width:899px){:root{--sidebar-width:64px}}

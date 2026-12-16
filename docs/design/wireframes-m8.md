@@ -388,3 +388,6 @@ Mỗi danh sách, timeline, Directory, Tài liệu, Hoạt động phải có:
 - Nếu chưa có ảnh thành viên, dùng line icon nhiều người (people) trong khung avatar + badge số thành viên.
 - Áp dụng nhất quán ở danh sách Messages/Monitor, header timeline nhóm, cột phải và mobile; avatar từng tin nhắn vẫn là avatar cá nhân của người gửi.
 
+
+## Amendment Codex review PR #26
+Wireframe login là `[M8.5] token transition`, không phải `[M9] SaaS login`. Activity rows chỉ event backend thật; ACK không đồng nghĩa hoàn thành. Preview/search/documents chỉ trong quyền participant/Monitor grant. Group avatar stacked + count; filter Messages Cá nhân, Monitor Trực tiếp.
