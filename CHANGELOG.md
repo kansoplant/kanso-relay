@@ -6,6 +6,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M8.5 UI design spec package)
+
+- `docs/design/` — Owner-approved M8 UI chốt, screen spec, 12-screen
+  wireframes (Markdown + HTML), KANSO Soft Neutral color tokens, global
+  design tokens, and M8.5 UI Foundation & Backend Readiness plan with
+  roadmap draft. Design spec only; no implementation, merge or deploy.
+
 - Fixed M8 Monitor thread listing returning HTTP 500: paginated
   `getMany()` ordering used a raw joined-table alias, so TypeORM
   could not resolve the order column metadata. The query now joins
