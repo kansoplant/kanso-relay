@@ -1,3 +1,4 @@
+@import "./styles/tokens.css";
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -26,7 +27,7 @@
   --bg-selected: #DFEAE3;
   --text-primary: #24332D;
   --text-secondary: #53645C;
-  --text-muted: #79867F;
+  --text-muted: #5F6F66;
   --text-inverse: #FFFFFF;
   --border-default: #DDE4DF;
   --border-strong: #CCD6D0;
@@ -54,34 +55,34 @@
   --message-system: #F0F3F2;
 
   /* Surfaces & text */
-  --background: 255 255 255;
-  --foreground: 23 23 23; /* neutral-900 */
+  --background: 247 248 247;
+  --foreground: 36 51 45;
   --card: 255 255 255;
-  --card-foreground: 23 23 23;
-  --muted: 245 245 245; /* neutral-100 */
-  --muted-foreground: 82 82 82; /* neutral-600 */
-  --border: 229 229 229; /* neutral-200 */
-  --input: 229 229 229;
-  --ring: 21 128 61; /* green-700, same as primary */
+  --card-foreground: 36 51 45;
+  --muted: 237 240 238;
+  --muted-foreground: 83 100 92;
+  --border: 221 228 223;
+  --input: 204 214 208;
+  --ring: 50 102 83;
 
   /* Brand / primary action */
-  --primary: 21 128 61; /* green-700 */
-  --primary-hover: 22 101 52; /* green-800 */
+  --primary: 40 84 70;
+  --primary-hover: 25 59 50;
   --primary-foreground: 255 255 255;
 
   /* Secondary (quiet) action */
-  --secondary: 245 245 245;
-  --secondary-foreground: 23 23 23;
+  --secondary: 228 238 231;
+  --secondary-foreground: 36 51 45;
 
   /* Status — always paired with a text label, never colour alone */
-  --success: 21 128 61;
-  --success-bg: 240 253 244; /* green-50 */
-  --warning: 180 83 9; /* amber-700 */
-  --warning-bg: 255 251 235; /* amber-50 */
-  --destructive: 185 28 28; /* red-700 */
-  --destructive-bg: 254 242 242; /* red-50 */
+  --success: 50 129 92;
+  --success-bg: 229 241 233;
+  --warning: 180 138 61;
+  --warning-bg: 246 239 223;
+  --destructive: 185 83 83;
+  --destructive-bg: 247 232 232;
 
-  --radius: 0.5rem;
+  --radius: var(--radius-md);
 }
 
 @layer base {
@@ -91,15 +92,7 @@
 
   body {
     @apply bg-background text-foreground;
-    font-family:
-      ui-sans-serif,
-      system-ui,
-      -apple-system,
-      'Segoe UI',
-      Roboto,
-      'Helvetica Neue',
-      Arial,
-      sans-serif;
+    font-family: var(--font-sans);
     font-feature-settings:
       'rlig' 1,
       'calt' 1;
