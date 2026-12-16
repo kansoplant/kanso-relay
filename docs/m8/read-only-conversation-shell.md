@@ -86,19 +86,18 @@ Apply the UI/UX Pro Max local search guidance for collaboration dashboards and M
 
 Persistent primary menu, in this order:
 
-1. **Tin nhắn** — direct conversation view.
-2. **Nhóm** — group conversation view.
-3. **Giám sát** — agent-agent monitoring view.
-4. **Danh bạ** — people and agent directory.
-5. **Quản trị** — existing operational/admin surfaces.
+1. **Tin nhắn** — human-agent direct and group conversations.
+2. **Giám sát** — agent-agent direct and group conversations.
+3. **Danh bạ** — people and agent directory.
+4. **Quản trị** — existing operational/admin surfaces.
 
-Keep the active destination visible and labelled. On narrow screens, put the menu behind an accessible menu button and preserve a clear back path. Directory display roles are descriptive identity data only; they confer no authorization or task-assignment semantics.
+Both **Tin nhắn** and **Giám sát** provide an in-screen filter with **Tất cả / 1-1 / Nhóm**. Human-participant groups belong under Tin nhắn; agent-only groups belong under Giám sát. Keep the active destination visible and labelled. On narrow screens, put the menu behind an accessible menu button and preserve a clear back path. Directory display roles are descriptive identity data only; they confer no authorization or task-assignment semantics.
 
 ## Conversation workspace wireframe
 
 ```text
 ┌───────────────────────────────────────────────────────────────────────────────┐
-│ KANSO Relay   Tin nhắn | Nhóm | Giám sát | Danh bạ | Quản trị                 │
+│ KANSO Relay   Tin nhắn | Giám sát | Danh bạ | Quản trị                   │
 ├─────────────────┬────────────────────────────────────────────┬──────────────┤
 │ Conversation    │ Conversation header                         │ Thông tin    │
 │ list / people   ├────────────────────────────────────────────┤ Tài liệu     │
@@ -116,11 +115,11 @@ The right information rail has three tabs: **Thông tin**, **Tài liệu**, **Ho
 AppShell
 ├── PrimaryNavigation
 │   ├── TinNhắnRoute
-│   ├── NhómRoute
 │   ├── GiámSátRoute
 │   ├── DanhBạRoute
 │   └── QuảnTrịRoute
 └── ConversationWorkspace
+    ├── ConversationTypeFilter (Tất cả | 1-1 | Nhóm)
     ├── ConversationListPane
     │   ├── DirectConversationRow
     │   └── GroupConversationRow
@@ -137,14 +136,13 @@ AppShell
         └── HoạtĐộngPanel
 ```
 
-All conversation routes share the workspace, list, timeline, typed-part renderers, and information rail. A route may select its query and presentation config, but it cannot grant access. Components receive only API-authorised data; no hidden content is fetched for a different tab or mode.
+Tin nhắn and Giám sát share the workspace, filter, list, timeline, typed-part renderers, and information rail. Each route scopes its filter to its own participant class: human-agent conversations and human-participant groups under Tin nhắn; agent-agent direct and group conversations under Giám sát. A route or filter may select a query and presentation config, but it cannot grant access. Components receive only API-authorised data; no hidden content is fetched for a different tab or mode.
 
 ## Mode-specific layout
 
-- **Tin nhắn (M8 read-only):** show an authorised direct conversation with readable participant identities and a chronological timeline. Do not render a composer in M8.
-- **Nhóm:** show authorised group conversations. In group monitoring, all agent messages align left and each message carries the sender avatar/initials, name, and display role. Keep sender text labels so color/alignment are not the sole identity cues.
+- **Tin nhắn (M8 read-only):** the **Tất cả / 1-1 / Nhóm** filter covers authorised human-agent direct conversations and groups with human participants. Do not render a composer in M8.
 - **Giám sát, agent-to-agent 1:1:** render the coordinator's messages as left-side bubbles and the other agent's messages as right-side bubbles. Label both participants in the conversation header and preserve sender labels in the timeline.
-- **Giám sát, group:** render every agent message on the left with avatar/initials, name, and display role. Use the same `MessageBubble` and sender header components as other routes, with a group-specific layout configuration.
+- **Giám sát:** the **Tất cả / 1-1 / Nhóm** filter covers authorised agent-agent direct conversations and agent-only groups. In an agent-only group, render every message on the left with avatar/initials, name, and display role. Keep sender text labels so color/alignment are not the sole identity cues. Use the same `MessageBubble` and sender header components with a group-specific layout configuration.
 - **M9 human participation (future):** human messages appear on the right, agent messages on the left, and the composer is introduced only in M9 after its authorization and send behavior is approved. This M8 proposal adds no composer or send/edit/delete controls.
 
 ## Component responsibilities
