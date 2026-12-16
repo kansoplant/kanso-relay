@@ -18,7 +18,7 @@ describe('App', () => {
     installFetchMock(() => null);
     render(<App />);
 
-    expect(await screen.findByLabelText('Admin token')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Relay token')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
   });
 
@@ -68,7 +68,7 @@ describe('App', () => {
     });
     render(<App />);
 
-    expect(await screen.findByLabelText('Admin token')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Relay token')).toBeInTheDocument();
     expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
   });
 

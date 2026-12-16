@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { AgentStatus } from '../database/entities/agent.entity';
 import { AgentToken, TokenScope } from '../database/entities/agent-token.entity';
+import { ViewerToken } from '../database/entities/viewer-token.entity';
 import { AuditService } from '../audit/audit.service';
 import { UnauthorizedError } from '../common/errors';
 import { AuthService } from './auth.service';
@@ -13,6 +14,7 @@ describe('AuthService', () => {
     findOne: jest.Mock;
     update: jest.Mock;
   };
+  let viewerTokensRepo: { findOne: jest.Mock; update: jest.Mock };
   let audit: { record: jest.Mock };
 
   const agent = {
@@ -41,11 +43,13 @@ describe('AuthService', () => {
 
   beforeEach(async () => {
     tokensRepo = { findOne: jest.fn(), update: jest.fn().mockResolvedValue(undefined) };
+    viewerTokensRepo = { findOne: jest.fn().mockResolvedValue(null), update: jest.fn().mockResolvedValue(undefined) };
     audit = { record: jest.fn().mockResolvedValue({}) };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
         { provide: getRepositoryToken(AgentToken), useValue: tokensRepo },
+        { provide: getRepositoryToken(ViewerToken), useValue: viewerTokensRepo },
         { provide: AuditService, useValue: audit },
       ],
     }).compile();
@@ -146,6 +150,23 @@ describe('AuthService', () => {
     tokensRepo.findOne.mockResolvedValue(tokenRow({ scope: TokenScope.Admin }));
     const result = await service.verifyToken('kr_valid');
     expect(result.scope).toBe(TokenScope.Admin);
+  });
+
+  it('verifies a separate viewer token and refreshes its last-used time', async () => {
+    tokensRepo.findOne.mockResolvedValue(null);
+    viewerTokensRepo.findOne.mockResolvedValue({
+      id: 'viewer-token-1', agentId: agent.id, tokenHash: hashAgentToken('kv_valid'),
+      tokenPrefix: 'kv_valid', revokedAt: null, expiresAt: null, lastUsedAt: null,
+      agent,
+    });
+    const result = await service.verifyToken('kv_valid');
+    expect(result).toEqual({
+      agentId: agent.id, handle: agent.handle, displayName: agent.displayName,
+      scope: 'viewer', status: AgentStatus.Active, tokenId: 'viewer-token-1',
+    });
+    expect(viewerTokensRepo.update).toHaveBeenCalledWith(
+      'viewer-token-1', expect.objectContaining({ lastUsedAt: expect.any(Date) }),
+    );
   });
 
   it('never compares the plaintext token itself (only its hash)', async () => {

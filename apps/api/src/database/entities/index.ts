@@ -13,3 +13,5 @@ export { ProcessedEvent } from './processed-event.entity';
 export { AuditLog } from './audit-log.entity';
 export { Asset, AssetStatus } from './asset.entity';
 export { MessageAsset } from './message-asset.entity';
+export { ViewerToken } from './viewer-token.entity';
+export { ViewerThreadGrant } from './viewer-thread-grant.entity';

@@ -1,6 +1,6 @@
 # M8 conversation UI: wireframe and shared components
 
-Status: approved design direction relayed 2026-12-16; documentation only. No UI/API implementation is included in this change.
+Status: approved design direction relayed 2026-12-16; implemented by the M8 viewer API and workspace.
 
 ## Visual direction and color tokens
 
@@ -167,7 +167,7 @@ Messages and Monitor share the workspace, list, timeline, typed-part renderers, 
 
 ## Content access and interaction
 
-The Owner approved a dedicated M8 content-view permission. The viewer identity, grant issuer, grant lifecycle/revocation, and audit contract still need specification before implementation. The API must authorize each content and asset read against the explicit thread grant. Messages requires current-human membership plus its allowed actions; Monitor requires the current human to be a non-participant plus an explicit viewer grant, and is always read-only. Menu selection, admin scope, participant display role, and possession of an identifier are not authorization. Until the server contract is implemented, the running dashboard remains metadata-only. Keep reasoning/private model internals out of the normal view.
+The Owner approved a dedicated M8 content-view permission and its model: a separate token per human, Owner-only issuance, per-thread Monitor grants with expiry/revocation, and metadata-only audits. The API authorizes each content and asset read against membership or the explicit thread grant. Monitor requires the current human to be a non-participant and is always read-only. Menu selection, admin scope, participant display role, and possession of an identifier are not authorization. Keep reasoning/private model internals out of the normal view.
 
 ## Responsive behavior and acceptance criteria
 

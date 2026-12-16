@@ -61,7 +61,7 @@ packages/shared/ Shared types / DTOs / constants (no secrets, no DB code)
 
 | Module | Responsibility | Owns |
 |---|---|---|
-| `auth` | Token issuance/verification/revocation, admin token, rate limiting | `tokens` table (hash only) |
+| `auth` | Agent/admin token issuance and verification, Owner-controlled viewer-token lifecycle, rate limiting | `agent_tokens`, `viewer_tokens` (hash only) |
 | `agents` | Agent records, handles, status | `agents` table |
 | `policy` | Allowlist: who may message whom / which group | `allowlist` / `thread_members` |
 | `messaging` | Send DM/group, inbox pull, message status | `messages`, `threads` |
@@ -71,14 +71,16 @@ packages/shared/ Shared types / DTOs / constants (no secrets, no DB code)
 | `audit` | Metadata-only audit log | `audit_log` |
 | `admin` | Admin REST: agents, queues, audit, purge, inspect (metadata-only break-glass) | — (orchestrates other modules) |
 | `assets` | Bounded chunked upload, per-chunk encryption before storage, MIME/checksum/dimension verification, orphan cleanup, authorised streaming download | `assets`, `message_assets` |
+| `viewer` | Separate read-only Messages/Monitor API; per-token/thread grants and access checks | `viewer_thread_grants` |
 | `health` | `/health`: liveness, queue depth | — |
 
 ### 2.2 `apps/web` — dashboard (M4)
 
-React 18.3 + Vite 6 + Tailwind 3.4 + shadcn/ui. Talks to the API only
-through admin REST endpoints. Displays metadata only by default; no
-message-content view in any admin screen; break-glass inspect is a
-separate approval-gated metadata flow (specification §3.4 and §10).
+React 18.3 + Vite 6 + Tailwind 3.4 + shadcn/ui. The admin shell uses
+admin REST endpoints and remains metadata-only; the separate M8 viewer
+shell uses a dedicated viewer token for membership-scoped Messages and
+explicitly granted, non-participant Monitor reads. Break-glass inspect
+remains metadata-only (specification §3.4, §10 and ADR-0022).
 
 ### 2.3 `apps/hook` — native hook and outbox (M3)
 

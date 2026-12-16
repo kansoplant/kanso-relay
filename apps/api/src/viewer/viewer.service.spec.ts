@@ -1,0 +1,77 @@
+import { NotFoundError } from '../common/errors';
+import { ViewerService } from './viewer.service';
+
+describe('ViewerService content authorization', () => {
+  const viewer = {
+    agentId: 'human-agent-id', handle: 'human', displayName: null,
+    scope: 'viewer' as const, status: 'active' as never, tokenId: 'viewer-token-id',
+  };
+  const thread = { id: 'thread-id', kind: 'dm', members: [] } as never;
+  let service: ViewerService;
+  let members: { findOne: jest.Mock };
+  let grants: { findOne: jest.Mock };
+  let messaging: { getThread: jest.Mock; getThreadAsAdmin: jest.Mock; listThreads: jest.Mock };
+  let content: { readThread: jest.Mock };
+  let assets: { linkedThreadIds: jest.Mock; download: jest.Mock };
+  let audit: { record: jest.Mock };
+
+  beforeEach(() => {
+    members = { findOne: jest.fn().mockResolvedValue(null) };
+    grants = { findOne: jest.fn().mockResolvedValue({ id: 'grant-id' }) };
+    messaging = {
+      getThread: jest.fn().mockResolvedValue(thread),
+      getThreadAsAdmin: jest.fn().mockResolvedValue(thread),
+      listThreads: jest.fn(),
+    };
+    content = { readThread: jest.fn().mockResolvedValue({ data: [], total: 0, limit: 50, offset: 0 }) };
+    assets = { linkedThreadIds: jest.fn().mockResolvedValue(['thread-id']), download: jest.fn().mockResolvedValue({}) };
+    audit = { record: jest.fn().mockResolvedValue(undefined) };
+    service = new ViewerService(
+      grants as never, {} as never, members as never, messaging as never,
+      content as never, assets as never, audit as never,
+    );
+  });
+
+  it('returns Monitor content only for a non-member with this token’s active grant', async () => {
+    const result = await service.getConversation(viewer, 'monitor', 'thread-id', {});
+    expect(grants.findOne).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.arrayContaining([
+        expect.objectContaining({ viewerTokenId: 'viewer-token-id', threadId: 'thread-id' }),
+      ]),
+    }));
+    expect(messaging.getThreadAsAdmin).toHaveBeenCalledWith('thread-id');
+    expect(content.readThread).toHaveBeenCalledWith('thread-id', { limit: 50, offset: 0 });
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'viewer.thread.monitor_read' }));
+    expect(result.mode).toBe('monitor');
+  });
+
+  it('does not decrypt when the Monitor grant is missing', async () => {
+    grants.findOne.mockResolvedValue(null);
+    await expect(service.getConversation(viewer, 'monitor', 'thread-id', {})).rejects.toBeInstanceOf(NotFoundError);
+    expect(content.readThread).not.toHaveBeenCalled();
+    expect(audit.record).not.toHaveBeenCalled();
+  });
+
+  it('rejects Monitor for a participant even when a grant exists', async () => {
+    members.findOne.mockResolvedValue({ agentId: viewer.agentId });
+    await expect(service.getConversation(viewer, 'monitor', 'thread-id', {})).rejects.toBeInstanceOf(NotFoundError);
+    expect(content.readThread).not.toHaveBeenCalled();
+  });
+
+  it('uses membership authorization for Messages and audits before content read', async () => {
+    await service.getConversation(viewer, 'messages', 'thread-id', {});
+    expect(messaging.getThread).toHaveBeenCalledWith(viewer.agentId, 'thread-id');
+    expect(grants.findOne).not.toHaveBeenCalled();
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'viewer.thread.read' }));
+    expect(audit.record.mock.invocationCallOrder[0]).toBeLessThan(content.readThread.mock.invocationCallOrder[0]);
+  });
+
+  it('audits an authorized asset read and denies unlinked/ungranted assets', async () => {
+    await service.downloadAsset(viewer, 'asset-id');
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'viewer.asset.download' }));
+    expect(assets.download).toHaveBeenCalledWith('asset-id', 'thread-id');
+    members.findOne.mockResolvedValue(null);
+    grants.findOne.mockResolvedValue(null);
+    await expect(service.downloadAsset(viewer, 'private-asset-id')).rejects.toBeInstanceOf(NotFoundError);
+  });
+});

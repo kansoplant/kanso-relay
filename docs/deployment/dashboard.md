@@ -41,25 +41,32 @@ pnpm --filter @kanso-relay/web build   # tsc + vite build
 pnpm lint                              # repo-wide, from the repo root
 ```
 
-## 2. Logging in with an admin token
+## 2. Logging in with an admin or viewer token
 
-The dashboard has no username/password login. It authenticates with a
-**Bearer <redacted> token** (`scope = admin`), typed in by hand at login
-(`apps/web/src/components/LoginForm.tsx`, `apps/web/src/lib/auth.tsx`).
+The dashboard has no username/password login. An admin may enter an
+admin-scoped Bearer token for the management shell; a human enters their
+Owner-issued `kv_` viewer token for the separate read-only Messages and
+Monitor shell.
 
 Rules:
 
 - The token is typed in by hand, per session. It is **never baked into
   the bundle**, never written to a file, and never logged. It lives in
-  `sessionStorage` only (key `kanso-relay.admin-token`).
-- Only an admin token can open the dashboard: login verifies with
-  `GET /me` (must be `scope = admin` + `active`). A messaging-scope
-  token is rejected at login with a clear message.
+  `sessionStorage` only under the separate admin or viewer key.
+- Login verifies with `GET /me`. Admin scope opens the management shell;
+  viewer scope opens only Messages/Monitor. Agent messaging tokens are
+  rejected. Viewer credentials cannot use queue, mutation, MCP, or admin
+  content routes.
 - If the token is revoked, expired, or belongs to a suspended agent,
   the API returns `401`/`403`; the client drops the session and returns
   to the login screen — the error is shown, never the token itself.
 - Rotate the admin token every 90 days (specification FR-A5) from the
   Tokens page; after rotation, log in again with the new token.
+- The Owner issues and revokes viewer credentials through
+  `/admin/viewer-tokens/*`; Monitor grants are per thread and audited.
+  `RELAY_OWNER_AGENT_ID` must match the Owner admin identity for these
+  routes to be available. The admin shell and inspect endpoint remain
+  metadata-only.
 
 ## 3. Pages
 

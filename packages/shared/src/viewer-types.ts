@@ -1,0 +1,59 @@
+import type { ThreadDto } from './identity-types';
+import type { MessageDto } from './messaging-types';
+import type { MessagePart } from './message-envelope.types';
+import type { PaginatedResponse } from './admin-types';
+
+/** Content-bearing message shape. Only viewer-scope endpoints return it. */
+export interface ViewerMessageDto extends MessageDto {
+  parts: MessagePart[];
+  contentError?: { code: string };
+}
+
+export type ViewerMode = 'messages' | 'monitor';
+
+export interface ViewerConversationDto {
+  thread: ThreadDto;
+  mode: ViewerMode;
+  messages: PaginatedResponse<ViewerMessageDto>;
+}
+
+export interface ViewerTokenDto {
+  id: string;
+  agentId: string;
+  handle: string;
+  tokenPrefix: string;
+  revokedAt: string | null;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export interface IssueViewerTokenRequest {
+  agentId: string;
+  expiresAt?: string;
+}
+
+export interface IssueViewerTokenResponse extends ViewerTokenDto {
+  token: string;
+}
+
+export interface ViewerThreadGrantDto {
+  id: string;
+  viewerTokenId: string;
+  threadId: string;
+  grantedByAgentId: string | null;
+  reason: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface CreateViewerThreadGrantRequest {
+  threadId: string;
+  reason: string;
+  expiresAt?: string;
+}
+
+export interface RevokeViewerThreadGrantRequest {
+  reason: string;
+}

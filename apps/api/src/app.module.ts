@@ -16,6 +16,7 @@ import { PolicyModule } from './policy/policy.module';
 import { PortsModule } from './ports/ports.module';
 import { QueueModule } from './queue/queue.module';
 import { RetentionModule } from './retention/retention.module';
+import { ViewerModule } from './viewer/viewer.module';
 
 /**
  * AppModule — wires all M2 modules, including the REST controllers
@@ -44,6 +45,7 @@ import { RetentionModule } from './retention/retention.module';
     RetentionModule,
     AdminModule,
     McpModule,
+    ViewerModule,
   ],
   providers: [AppService],
 })

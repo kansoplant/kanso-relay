@@ -22,9 +22,11 @@ import {
   type ReactNode,
 } from 'react';
 import { ApiError, RelayApiClient, getApiBaseUrl } from './api';
+import { ViewerRelayApiClient } from './viewer-api';
 import type { WhoAmIResponse } from '@kanso-relay/shared';
 
 export const ADMIN_TOKEN_STORAGE_KEY = 'kanso-relay.admin-token';
+export const VIEWER_TOKEN_STORAGE_KEY = 'kanso-relay.viewer-token';
 
 export interface AuthState {
   /** The logged-in identity (`GET /me`), or null when logged out. */
@@ -40,23 +42,28 @@ export interface AuthState {
   /** Clear the token and the identity. */
   logout: () => void;
   /** Client bound to the current token (token is re-set on every render). */
-  api: RelayApiClient;
+  api: ViewerRelayApiClient;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
 
 function readStoredToken(): string | null {
   try {
-    return sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
+    return sessionStorage.getItem(VIEWER_TOKEN_STORAGE_KEY) ?? sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY);
   } catch {
     return null;
   }
 }
 
-function writeStoredToken(token: string | null): void {
+function writeStoredToken(token: string | null, scope?: 'admin' | 'viewer'): void {
   try {
-    if (token) sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, token);
-    else sessionStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
+    if (token && scope) {
+      sessionStorage.setItem(scope === 'viewer' ? VIEWER_TOKEN_STORAGE_KEY : ADMIN_TOKEN_STORAGE_KEY, token);
+      sessionStorage.removeItem(scope === 'viewer' ? ADMIN_TOKEN_STORAGE_KEY : VIEWER_TOKEN_STORAGE_KEY);
+    } else {
+      sessionStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY);
+      sessionStorage.removeItem(VIEWER_TOKEN_STORAGE_KEY);
+    }
   } catch {
     // sessionStorage unavailable (private mode, etc.): the session
     // simply does not survive a reload; login still works in-memory.
@@ -80,7 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const api = useMemo(
     () =>
-      new RelayApiClient({
+      new ViewerRelayApiClient({
         baseUrl: getApiBaseUrl(),
         onUnauthorized: () => {
           // Token expired/revoked mid-session: drop it, show login.
@@ -104,9 +111,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       probe.setToken(candidate);
       try {
         const identity = await probe.getMe();
-        if (identity.scope !== 'admin') {
+        if (identity.scope !== 'admin' && identity.scope !== 'viewer') {
           setLoginError(
-            'This token is not an admin token. The dashboard needs an admin-scoped token.',
+            'Use an Owner-issued viewer token or an admin token.',
           );
           return false;
         }
@@ -114,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setLoginError(`This agent is ${identity.status}; the token cannot be used.`);
           return false;
         }
-        writeStoredToken(candidate);
+        writeStoredToken(candidate, identity.scope);
         setToken(candidate);
         setMe(identity);
         setLoginError(null);
@@ -151,7 +158,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .getMe()
       .then((identity) => {
         if (cancelled) return;
-        if (identity.scope === 'admin' && identity.status === 'active') {
+        if ((identity.scope === 'admin' || identity.scope === 'viewer') && identity.status === 'active') {
+          writeStoredToken(stored, identity.scope);
           setMe(identity);
           setToken(stored);
         } else {
@@ -197,7 +205,7 @@ export function useAuth(): AuthState {
 }
 
 /** The shared client for the current session (throws outside the provider). */
-export function useApi(): RelayApiClient {
+export function useApi(): ViewerRelayApiClient {
   return useAuth().api;
 }
 
@@ -205,6 +213,6 @@ export function useApi(): RelayApiClient {
  * The shared client when a provider exists, else null. Pages accept an
  * injected client (tests, embedding) and fall back to this.
  */
-export function useApiOptional(): RelayApiClient | null {
+export function useApiOptional(): ViewerRelayApiClient | null {
   return useContext(AuthContext)?.api ?? null;
 }

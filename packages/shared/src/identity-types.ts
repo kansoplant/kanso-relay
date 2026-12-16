@@ -23,6 +23,8 @@ export type AgentStatus = 'active' | 'suspended';
 
 /** Phạm vi token. Xem `agent-token.entity.ts`. */
 export type TokenScope = 'messaging' | 'admin';
+/** Scope returned by GET /me; viewer credentials are stored separately. */
+export type IdentityScope = TokenScope | 'viewer';
 
 /** Loại thread: DM 2 thành viên hoặc nhóm N thành viên. */
 export type ThreadKind = 'dm' | 'group';

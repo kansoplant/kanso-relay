@@ -6,12 +6,13 @@ import type { Request, Response } from 'express';
 import { CreateAssetUploadInput } from '@kanso-relay/shared';
 import { BearerAuthGuard } from '../auth/bearer-auth.guard';
 import { CurrentAgent } from '../auth/current-agent.decorator';
+import { RejectViewerGuard } from '../auth/viewer.guard';
 import type { AuthenticatedAgent } from '../auth/authenticated-agent';
 import { assertUuid } from '../common/validation';
 import { AssetsService } from './assets.service';
 
 @Controller('assets')
-@UseGuards(BearerAuthGuard)
+@UseGuards(BearerAuthGuard, RejectViewerGuard)
 export class AssetsController {
   constructor(private readonly assets: AssetsService) {}
 

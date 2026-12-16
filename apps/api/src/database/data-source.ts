@@ -21,6 +21,8 @@ import {
   QueueEntry,
   Thread,
   ThreadMember,
+  ViewerToken,
+  ViewerThreadGrant,
 } from './entities';
 import { Init20261207210000 } from './migrations/20261207210000-Init';
 import { Allowlist20261207220000 } from './migrations/20261207220000-Allowlist';
@@ -29,6 +31,7 @@ import { DmPairIndex20261208180000 } from './migrations/20261208180000-DmPairInd
 import { MessageExpiredAt20261212090000 } from './migrations/20261212090000-MessageExpiredAt';
 import { MessageContentFormat20261214220000 } from './migrations/20261214220000-MessageContentFormat';
 import { Assets20261216090000 } from './migrations/20261216090000-Assets';
+import { ViewerAccess20261216120000 } from './migrations/20261216120000-ViewerAccess';
 
 /**
  * DataSource dùng cho TypeORM CLI (migration:run / migration:revert).
@@ -62,12 +65,14 @@ export const AppDataSource = new DataSource({
     AllowlistEntry,
     Thread,
     ThreadMember,
+    ViewerToken,
+    ViewerThreadGrant,
     Message,
     QueueEntry,
     ProcessedEvent,
     AuditLog,
   ],
-  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000, MessageExpiredAt20261212090000, MessageContentFormat20261214220000, Assets20261216090000],
+  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000, MessageExpiredAt20261212090000, MessageContentFormat20261214220000, Assets20261216090000, ViewerAccess20261216120000],
   synchronize: false,
   logging: process.env.DATABASE_LOGGING === 'true',
 });

@@ -82,6 +82,11 @@ export class McpController {
     // per-IP limit (finding 4.7d) — same refund as BearerAuthGuard.
     this.preAuth.refund(this.preAuth.clientIp(req));
 
+    if (agent.scope === 'viewer') {
+      sendTransportError(res, 403, 'Viewer tokens cannot use MCP', 'FORBIDDEN', requestId);
+      return;
+    }
+
     const capacity =
       agent.scope === TokenScope.Admin
         ? ADMIN_RATE_LIMIT_REQUESTS_PER_MINUTE

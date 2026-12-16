@@ -403,8 +403,9 @@ test evidence (see `docs/testing/strategy.md`).
 `inspect` endpoint subject to per-instance approval and audit (§9.4)
 and granted admin metadata visibility without a default right to read
 message content (§9.7). During M6 review on 2026-12-14, those
-decisions were recorded normatively as the boundary below; no Owner
-decision has approved admin content access.
+decisions were recorded normatively as the boundary below. On 2026-12-16,
+the Owner separately approved a dedicated M8 viewer capability as recorded
+in ADR-0022; this did not approve admin content access.
 
 **Decision (recorded 2026-12-14, M6 documentation hold):** admin authority
 is not content authority. Admin tokens, dashboard access, queue/thread
@@ -416,8 +417,11 @@ message content. `inspectMessage` is metadata-only, returns
 mandatory reason only, never content or secrets.
 
 This decision is normative for implementation, API documentation, tests, and
-review. A future content-access capability, if the Owner ever approves one,
-requires its own explicit decision record, threat model, endpoint/contract,
-authorisation model, audit design, and tests. It must not be introduced by
-reinterpreting break-glass inspect or by granting the admin role implicit
-content access.
+review. M8 viewer access is the separately approved capability in ADR-0022.
+It must not be introduced by reinterpreting break-glass inspect or by granting
+the admin role implicit content access. M8's separate viewer credential is allowed only under the
+Owner-approved contract in ADR-0022: per-human viewer tokens issued by the
+configured Owner identity, explicit per-thread Monitor grants with optional
+expiry and revocation, metadata-only audit of issuance/grant/revoke/read, and
+authorization on every message and asset read. Monitor requires the human
+to be a non-participant. This does not widen admin or inspect authority.

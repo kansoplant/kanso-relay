@@ -18,6 +18,7 @@ import {
 } from '@nestjs/common';
 import { BearerAuthGuard } from '../auth/bearer-auth.guard';
 import { CurrentAgent } from '../auth/current-agent.decorator';
+import { RejectViewerGuard } from '../auth/viewer.guard';
 import type { AuthenticatedAgent } from '../auth/authenticated-agent';
 import { ForbiddenError } from '../common/errors';
 import { normalizePagination } from '../common/pagination';
@@ -27,7 +28,7 @@ import { QueueService } from './queue.service';
 import { AckDto, ClaimDto, RenewDto } from './dto/queue.dto';
 
 @Controller('queue')
-@UseGuards(BearerAuthGuard)
+@UseGuards(BearerAuthGuard, RejectViewerGuard)
 export class QueueController {
   constructor(private readonly queue: QueueService) {}
 
