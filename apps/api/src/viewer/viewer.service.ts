@@ -56,7 +56,7 @@ export class ViewerService {
     const kind = parseThreadKind(query.kind);
     const now = new Date();
     const qb = this.grants.createQueryBuilder('viewerGrant')
-      .innerJoin('threads', 'thread', 'thread.id = viewerGrant.thread_id')
+      .innerJoinAndSelect('viewerGrant.thread', 'thread')
       .where('viewerGrant.viewer_token_id = :tokenId', { tokenId: viewer.tokenId })
       .andWhere('viewerGrant.revoked_at IS NULL')
       .andWhere('(viewerGrant.expires_at IS NULL OR viewerGrant.expires_at > :now)', { now })
@@ -67,7 +67,7 @@ export class ViewerService {
     if (kind) qb.andWhere('thread.kind = :kind', { kind });
     const total = await qb.getCount();
     const rows = await qb
-      .orderBy('thread.created_at', 'DESC')
+      .orderBy('thread.createdAt', 'DESC')
       .addOrderBy('thread.id', 'DESC')
       .skip(offset)
       .take(limit)

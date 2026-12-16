@@ -6,10 +6,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
-- Fixed M8 Monitor thread listing returning HTTP 500 on PostgreSQL:
-  the raw query conditions used the reserved word `grant` as an
-  unquoted table alias. The alias is now `viewerGrant`, with a
-  regression test covering `listMonitorThreads`.
+- Fixed M8 Monitor thread listing returning HTTP 500: paginated
+  `getMany()` ordering used a raw joined-table alias, so TypeORM
+  could not resolve the order column metadata. The query now joins
+  and orders through the `ViewerThreadGrant.thread` relation, with
+  unit and PostgreSQL integration regression coverage.
 
 - Fixed trial dashboard routing after M7/M8: Vite bundles now emit to
   `/dashboard-assets` instead of Vite's default `/assets`, which is
