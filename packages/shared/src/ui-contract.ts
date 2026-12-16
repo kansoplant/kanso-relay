@@ -23,6 +23,7 @@ export type ActivityEventType =
   | 'grant.revoked'
   | 'grant.expired'
   | 'viewer.opened'
+  | 'thread.created'
   | 'thread.member_added'
   | 'thread.member_removed'
   | 'token.issued'
@@ -56,11 +57,65 @@ export interface Presence {
   expiresAt: string;
 }
 
-export interface DirectoryEntry {
+/** The 9 Agent Standard departments (D-05); seeded idempotently by code. */
+export type DepartmentCode =
+  | 'executive-management'
+  | 'marketing-creative'
+  | 'technology-automation'
+  | 'finance-accounting'
+  | 'sales-customer-service'
+  | 'operations-supply-chain'
+  | 'research-business-intelligence'
+  | 'hr-administration'
+  | 'infrastructure-data-management';
+
+/**
+ * Three separate department states, never conflated:
+ * structure approved (Agent Standard) ≠ department activated ≠
+ * a person/agent appointed to a position in it. Membership alone
+ * grants no chat, Monitor, or admin rights.
+ */
+export type DepartmentStructureState = 'approved' | 'not_approved';
+export type DepartmentActivationState = 'activated' | 'not_activated';
+export type DepartmentMembershipState = 'member' | 'former_member' | 'not_member';
+export type DepartmentAppointmentState = 'appointed' | 'not_appointed';
+
+export interface DirectoryAvatar {
+  /** Real image when available; UI falls back to initials on a token tone. */
+  url?: string;
+  initials: string;
+  tone?: 'sage' | 'blue' | 'sand' | 'lavender' | 'neutral';
+}
+
+export interface DirectoryDepartmentLink {
+  code: DepartmentCode;
+  membershipState: DepartmentMembershipState;
+  appointmentState: DepartmentAppointmentState;
+}
+
+interface DirectoryEntryBase {
   id: string;
-  kind: 'human' | 'agent' | 'department';
   displayName: string;
-  role?: string;
-  departmentCode?: string;
+  avatar: DirectoryAvatar;
+  description?: string;
   status: 'active' | 'inactive' | 'unknown';
 }
+
+export interface PersonDirectoryEntry extends DirectoryEntryBase {
+  kind: 'human' | 'agent';
+  role?: string;
+  department?: DirectoryDepartmentLink;
+  presence?: Presence;
+}
+
+export interface DepartmentDirectoryEntry extends DirectoryEntryBase {
+  kind: 'department';
+  code: DepartmentCode;
+  structureState: DepartmentStructureState;
+  activationState: DepartmentActivationState;
+  memberCount: number;
+  /** Representative members for the stacked department avatar. */
+  avatarMemberIds: string[];
+}
+
+export type DirectoryEntry = PersonDirectoryEntry | DepartmentDirectoryEntry;

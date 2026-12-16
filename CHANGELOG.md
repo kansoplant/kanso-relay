@@ -14,7 +14,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 - `docs/adr/0023-admin-delegation-monitor-grants.md` — draft ADR for scoped
   Admin Monitor-grant delegation; Owner approval required before slice 6b.
 - `packages/shared/src/ui-contract.ts` — shared contract types (roles,
-  activity events, conversation list, presence, directory).
+  activity events incl. `thread.created`, conversation list, presence,
+  directory entries with avatar and separate department
+  structure/activation/membership/appointment states).
 
 ### Added (M8.5 UI design spec package)
 

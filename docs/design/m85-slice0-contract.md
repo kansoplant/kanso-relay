@@ -84,6 +84,7 @@ never inferred.
 | `asset.uploaded` / `asset.attached` / `asset.downloaded` | asset lifecycle step recorded | recipient reviewed the file |
 | `grant.issued` / `grant.revoked` / `grant.expired` | Monitor grant state change | viewer opened the thread |
 | `viewer.opened` | grant viewer read content (audited) | viewer approved anything |
+| `thread.created` | thread row created by actor | participants saw or accepted anything |
 | `thread.member_added` / `thread.member_removed` | membership change | role/permission beyond membership |
 | `token.issued` / `token.revoked` | agent/viewer token lifecycle | token was used |
 
@@ -108,10 +109,18 @@ only, and opening one re-checks grant/participation at open time.
   permission), Documents (asset metadata + download, filter
   all|image|video|file|link), Activity (compact SaaS rows, event taxonomy
   above). Desktop always shows the rail; mobile opens it as panel/sheet.
-- Directory: `id, kind (human|agent|department), displayName, role,
-  departmentCode?, status, avatar?`. Departments are the 9 Agent Standard
-  departments, seeded idempotently by code; approved ≠ activated ≠
-  appointment; membership grants no chat/Monitor/admin rights.
+- Directory: discriminated union by `kind`. Every entry carries
+  `id, displayName, avatar {url?, initials, tone?}, description?, status`.
+  Human/agent entries add `role?, presence?` and an optional department link
+  `{code, membershipState (member|former_member|not_member),
+  appointmentState (appointed|not_appointed)}`. Department entries add
+  `code` (one of the 9 Agent Standard codes), `structureState
+  (approved|not_approved)`, `activationState (activated|not_activated)`,
+  `memberCount`, and `avatarMemberIds[]` for the stacked avatar. The three
+  department states are separate fields and must never be collapsed into one
+  status: structure approved ≠ department activated ≠ person/agent
+  appointed. Departments are seeded idempotently by code; membership grants
+  no chat/Monitor/admin rights.
 - Presence: `status (active|processing|offline|unknown), observedAt,
   expiresAt`. Stale past TTL renders unknown/offline, never a stale green dot.
   Presence is operational signal only, not productivity monitoring.

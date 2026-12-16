@@ -17,6 +17,24 @@ Owner-only grant UI in slice 6a).
 
 - An Admin may issue/revoke Monitor grants only inside an explicit scope set
   by the Owner (named threads and/or departments). No scope = no delegation.
+- Department scope is dynamic and fail-closed, never a snapshot taken at
+  issuance. A thread qualifies under a department scope only while the
+  department is activated and every thread participant is a current member
+  of that department; the grant recipient must likewise stay inside the
+  scope the Owner set. At issuance the backend records the qualifying
+  department and participant set so later changes can be re-evaluated.
+- Thread membership changes (`thread.member_added` /
+  `thread.member_removed`), department membership or activation changes,
+  and changes to the Admin's own scope trigger immediate re-evaluation of
+  every delegated grant they affect. If a thread or recipient no longer
+  qualifies — a participant from outside the department was added, a
+  participant or the recipient left the department, or the department was
+  deactivated — the delegated grant is revoked at once (not merely hidden),
+  audited with reason `scope_no_longer_qualifies`, and the Admin cannot
+  issue a replacement until the thread qualifies again. Removing a
+  participant does not revive a revoked grant; re-adding one requires a
+  new grant. Owner-issued grants are unaffected by delegation-scope
+  re-evaluation.
 - An Admin can never grant content access to themselves, widen their own
   scope, issue/revoke viewer tokens, or manage roles/agent tokens; those
   remain Owner-only.
@@ -31,7 +49,10 @@ Owner-only grant UI in slice 6a).
 ## Consequences
 
 - Backend needs a delegation-scope record and grant checks against it;
-  UI alone never enforces scope.
+  UI alone never enforces scope. Membership/activation change paths must
+  re-evaluate delegated grants in the same transaction (or fail closed
+  until re-evaluation completes), so a disqualifying change can never
+  leave a live delegated grant behind.
 - Slice 6a (Owner grant UI) does not depend on this ADR; slice 6b does.
 - If the Owner does not approve, M8.5 ships Owner-only Settings and this
   draft is withdrawn, with no code change needed.
