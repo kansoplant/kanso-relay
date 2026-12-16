@@ -1,7 +1,7 @@
 # KANSO Relay — Đặc tả từng màn hình M8
 
-**Mục đích:** tài liệu agent/code đọc để triển khai đúng vị trí thành phần, không tự suy diễn bố cục.  
-**Nguồn chuẩn:** `UI-CHOT-M8.md`, `global-tokens.css`, `color-tokens.css`, `wireframes-m8.html`.  
+**Mục đích:** tài liệu agent/code đọc để triển khai đúng vị trí thành phần, không tự suy diễn bố cục.
+**Nguồn chuẩn:** `UI-CHOT-M8.md`, `global-tokens.css`, `color-tokens.css`, `wireframes-m8.html`.
 **Quy tắc chung:** KANSO Soft Neutral, iOS/macOS + Scandinavian Minimalism, một hệ line icon, không emoji, không inline style/giá trị thô ngoài token. shadcn/ui là nền component; UI/UX Pro Max là skill review.
 
 ## 0. Khung ứng dụng dùng chung
@@ -170,12 +170,10 @@ Menu phụ:
 ## 9. Profile
 
 **Bố cục:** sidebar + thẻ hồ sơ ở vùng nội dung chính.
-1. Avatar lớn, tên, vai trò, email.
-2. Thông tin cá nhân: tên hiển thị, chức danh, phòng ban.
-3. Bảo mật: đổi mật khẩu, xác thực hai lớp khi có.
-4. Phiên đăng nhập: thiết bị/phiên đang hoạt động, đăng xuất phiên.
-5. Tùy chọn giao diện/thông báo.
-6. Nút đăng xuất rõ ràng, line icon, không emoji.
+1. Avatar lớn, tên hiển thị, vai trò, phòng ban (chỉ dữ liệu hồ sơ đã có thật).
+2. Tùy chọn không phụ thuộc danh tính: ngôn ngữ, giao diện, thông báo.
+3. Nút đăng xuất khỏi phiên trình duyệt hiện tại, line icon, không emoji.
+4. [M8.5] Profile chỉ là khung hồ sơ + tùy chọn không phụ thuộc danh tính (tên hiển thị, avatar, ngôn ngữ, giao diện, thông báo). **Không** có đổi mật khẩu, quản lý phiên đăng nhập hay xác thực hai lớp (2FA) trong M8.5 — các mục đó thuộc [M9] khi có danh tính/phiên SaaS thật; không hiển thị nút/quản lý giả cho chúng.
 
 ## 10. Cột phải — Thông tin / Tài liệu / Hoạt động
 
@@ -196,7 +194,7 @@ Vị trí: cột phải desktop; panel trượt/màn phụ trên màn hẹp. Hea
 ### Hoạt động
 1. Timeline dọc sự kiện mới nhất trước hoặc theo thứ tự đọc đã chốt trong sản phẩm.
 2. Mỗi sự kiện là **hàng gọn kiểu SaaS**, không phải thẻ lớn: cao tối thiểu 40px desktop, padding 6px dọc/8px ngang, gap 8px; line icon 14px trong vùng 20px ở trái.
-3. Nội dung chính gồm chủ thể + hành động trên **một dòng** 13px/16px, ellipsis khi dài; thời gian/trạng thái nằm dòng phụ 11px/14px màu muted. Nền trong suốt, ngăn cách bằng hairline/hover nhẹ, không margin lớn giữa hàng.
+3. Nội dung chính là **sự kiện Relay thuần + chủ thể** `<event> · <actor>` trên **một dòng** 13px/16px, ellipsis khi dài (ví dụ `Message acked · Peter`); thời gian/đối tượng nằm dòng phụ 11px/14px màu muted. Không nhãn công việc/suy diễn (“nhận việc”, “duyệt”, “chia việc”, “đang thực hiện”, “checkpoint”, “hoàn thành”) khi không có event backend tương ứng. Nền trong suốt, ngăn cách bằng hairline/hover nhẹ, không margin lớn giữa hàng.
 4. Loại sự kiện: queued/claimed/acked/dead-letter, asset, grant, audit, cấp/thu hồi quyền, tham gia/rời nhóm, tải/xem tài liệu nhạy cảm.
 5. Bấm sự kiện nhảy tới tin/mốc liên quan khi có liên kết; vùng bấm cảm ứng tối thiểu 44px.
 
@@ -230,4 +228,4 @@ Vị trí: cột phải desktop; panel trượt/màn phụ trên màn hẹp. Hea
 
 ## Amendment Codex review PR #26
 Áp dụng phase tags M8.5 token-transition login vs M9 SaaS login; Admin delegation chờ ADR amendment; Activity event thật, ACK không suy diễn hoàn thành; preview/search/documents theo content boundary; Departments seed Agent Standard không sinh quyền; responsive theo token breakpoint/column widths.
-- **Responsive 901–1000px:** vẫn đủ sidebar + danh sách + timeline + cột phải, không tràn ngang: sidebar 72px, danh sách 240px, timeline minmax(300px,1fr), cột phải 260px (tổng tối thiểu 872px). Token `--sidebar-width/--conversation-list-width/--timeline-min-width/--right-rail-width` trong global-tokens.css và wireframe HTML phải khớp nhau ở mọi breakpoint; ≤900px cột phải chuyển panel/sheet.
+- **Responsive không tràn ngang:** ≥1200px sidebar 76 + danh sách 340 + timeline min 420 + cột phải 320 = 1156px; 1001–1199px 72 + 280 + minmax(340px,1fr) + 280 = 972px; 901–1000px 72 + 240 + minmax(300px,1fr) + 260 = 872px; ≤900px cột phải chuyển panel/sheet. Mọi cột dùng `minmax(0,…)`/`min-width:0` ở item con, không đặt `min-width` cố định lớn hơn cột chứa nó; token trong `global-tokens.css` và wireframe HTML phải khớp ở mọi breakpoint.

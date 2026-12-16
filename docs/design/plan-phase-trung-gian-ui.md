@@ -1,7 +1,7 @@
 # KANSO Relay — Kế hoạch giai đoạn trung gian UI trước M9
 
-**Ngày lập:** 17/12/2026  
-**Trạng thái:** Owner đã duyệt bộ mặc định M8.5 ngày 17/12/2026; chưa code/merge/deploy.  
+**Ngày lập:** 17/12/2026
+**Trạng thái:** Owner đã duyệt bộ mặc định M8.5 ngày 17/12/2026; chưa code/merge/deploy.
 **Mục đích:** Chuẩn hoá UI và bổ sung các năng lực backend còn thiếu để giao diện đã chốt có dữ liệu thật, trước khi M9 mở đăng nhập con người và gửi tin thật.
 
 Tài liệu đầu vào:
@@ -375,7 +375,7 @@ Sau giai đoạn này, Relay sẽ có giao diện quản trị/giám sát đủ 
 
 - **Admin delegation:** ADR-0022 hiện chỉ cho Owner cấp viewer token/grant. M8.5 Admin cấp/thu hồi grant trong phạm vi chỉ được triển khai sau ADR amendment được Owner duyệt, nêu rõ phạm vi thread/department, không tự cấp cho mình, không mở rộng quyền, audit actor/delegator/reason/expiry và thu hồi dây chuyền khi Admin mất quyền. Chưa có ADR amendment thì Settings chỉ Owner dùng cho grant/token/role.
 - **Phase tags:** `[M8.5]` login vẫn là token transition cho viewer/participant hiện hữu, hiển thị rõ chế độ chuyển tiếp; `[M9]` mới là SaaS login (password/2FA/session/reset). Không mô tả M8.5 login như SaaS hoàn chỉnh.
-- **Activity semantics:** chỉ hiện sự kiện backend ghi nhận thật (message queued/claimed/acked/dead-letter, grant issued/revoked, asset attached/downloaded, viewer opened). ACK chỉ nghĩa recipient client xác nhận nhận/xử lý theo delivery contract, không suy diễn agent đã đọc hiểu, nhận việc, checkpoint hay hoàn thành nếu không có event riêng.
+- **Activity semantics:** chỉ hiện sự kiện backend ghi nhận thật (message queued/claimed/acked/dead-letter, grant issued/revoked, asset attached/downloaded, viewer opened). ACK chỉ nghĩa recipient client xác nhận nhận/xử lý theo delivery contract, không suy diễn agent đã đọc hiểu, nhận việc, checkpoint hay hoàn thành nếu không có event riêng. Nhãn hiển thị là `<event> · <actor>` thuần Relay; không nhãn công việc tự do.
 - **Preview/Search/Documents boundary:** preview tin nhắn, tìm nội dung và mở tài liệu là content access, chỉ khi participant hoặc Monitor grant hiệu lực; Search M8.5 chỉ metadata/directory/document metadata đã được phép thấy, không lộ snippet/file name của thread không có quyền. Documents list/download kiểm quyền từng asset/thread và audit download.
 - **Departments:** nguồn chuẩn là Agent Standard 9 departments; seed idempotent theo mã chuẩn, trạng thái approved/activated tách khỏi agent appointment; membership là liên kết đơn giản, không tự sinh quyền chat/Monitor/admin.
 - **Departments — nguồn chuẩn Agent Standard (D-05, 9 phòng ban):** `executive-management` Executive Management; `marketing-creative` Marketing & Creative; `technology-automation` Technology & Automation; `finance-accounting` Finance & Accounting; `sales-customer-service` Sales & Customer Service; `operations-supply-chain` Operations & Supply Chain; `research-business-intelligence` Research & Business Intelligence; `hr-administration` HR & Administration; `infrastructure-data-management` Infrastructure & Data Management. Seed idempotent theo mã chuẩn (chạy lại không tạo trùng, không ghi đè trạng thái kích hoạt/thành viên đã sửa); trạng thái cơ cấu approved tách khỏi activated và agent appointment; phòng ban là thuộc tính của vị trí, membership chỉ để lọc/hiển thị, không tự sinh quyền chat/Monitor/admin.

@@ -1,7 +1,7 @@
 # KANSO Relay — Wireframes M8 (bản Markdown cho AI agent)
 
-**Mục đích:** mô tả đủ chi tiết để AI agent/code agent triển khai đúng bố cục mà không phải suy diễn từ HTML.  
-**File trực quan đi kèm:** `wireframes-m8.html`  
+**Mục đích:** mô tả đủ chi tiết để AI agent/code agent triển khai đúng bố cục mà không phải suy diễn từ HTML.
+**File trực quan đi kèm:** `wireframes-m8.html`
 **Nguồn chuẩn cao hơn:** `UI-CHOT-M8.md`, `global-tokens.css`, `color-tokens.css`. Nếu file này mâu thuẫn với ba nguồn trên, ưu tiên `UI-CHOT-M8.md` và token.
 
 ## 0. Quy tắc không được vi phạm
@@ -19,12 +19,12 @@
 
 ## 1. App shell và breakpoint
 
-### 1.1 Desktop rộng — từ 1321px
+### 1.1 Desktop rộng — từ 1200px
 
 ```text
 ┌──────────┬──────────────────┬──────────────────────────────┬──────────────────┐
 │ Sidebar  │ Danh sách        │ Timeline                     │ Cột phải         │
-│ 92px     │ 340px            │ min 420px, co giãn           │ 320px            │
+│ 76px     │ 340px            │ min 420px, co giãn           │ 320px            │
 │          │                  │                              │ Thông tin        │
 │ Messages │ Tìm kiếm         │ Header hội thoại             │ Tài liệu         │
 │ Monitor  │ Filter tabs      │ Tin nhắn / file / media      │ Hoạt động        │
@@ -37,15 +37,16 @@
 - Danh sách và timeline cuộn độc lập. Cột phải cuộn độc lập.
 - Timeline không bị cột phải che; cột phải không phải overlay ở desktop.
 
-### 1.2 Desktop vừa — 1121–1320px
+### 1.2 Desktop vừa — 1001–1199px
 
-- Sidebar 84px; danh sách 300px; timeline tối thiểu 380px; cột phải 300px.
+- Sidebar 72px; danh sách 280px; timeline tối thiểu 340px; cột phải 280px (tổng tối thiểu 972px, vừa khung 1001px).
 - Vẫn hiện đủ sidebar + 3 cột nội dung.
 - Rút ngắn preview/metadata trước khi thu hẹp cột phải dưới mức đọc được.
 
-### 1.3 Desktop hẹp/tablet ngang — 901–1120px
+### 1.3 Desktop hẹp/tablet ngang — 901–1000px
 
-- Sidebar 76px; danh sách 280px; timeline tối thiểu 340px; cột phải 280px.
+- Sidebar 72px; danh sách 240px; timeline tối thiểu 300px; cột phải 260px (tổng tối thiểu 872px, vừa khung 901px).
+- Mọi cột/item con dùng `minmax(0,…)`/`min-width:0`; không `min-width` cố định lớn hơn cột chứa (ví dụ cột phải 260px không được chứa item `min-width:280px`), tránh tràn ngang ở mọi breakpoint.
 - Vẫn hiện đủ 3 cột nội dung.
 - Tab cột phải giữ đủ nhãn Thông tin/Tài liệu/Hoạt động; giảm padding/gap bằng token, không cắt nhãn thành ký hiệu khó hiểu.
 
@@ -111,7 +112,7 @@ Timeline sự kiện ngắn, đọc như nhật ký vận hành:
 - Chỉ sự kiện Relay thật: tin nhắn queued/claimed/acked/dead-letter, asset uploaded/attached/downloaded, grant issued/revoked, viewer access audit, thread/member thay đổi.
 - Tham gia/rời nhóm, đổi role khi có dữ liệu.
 - Cấp/thu hồi quyền Monitor, Owner/Admin mở Monitor, tải tài liệu nhạy cảm.
-- Mỗi sự kiện: line icon, chủ thể, hành động, mô tả ngắn, thời gian, trạng thái kết quả.
+- Mỗi sự kiện: line icon, nhãn `<event> · <actor>` thuần Relay (ví dụ `Message acked · Peter`, `Monitor grant issued · Owner`), thời gian, đối tượng. Nhãn Hoạt động là **sự kiện Relay thuần + chủ thể** theo dạng `<event> · <actor>` (ví dụ `Message acked · Peter`, `Asset attached · Peter`, `Monitor grant issued · Owner`, `Viewer access audited · Owner`); dòng phụ chỉ thời gian/đối tượng. Không dùng nhãn công việc/suy diễn như “nhận việc”, “duyệt kết quả”, “chia việc”, “đang dựng”, “chốt đặc tả”, “đang thực hiện”, “checkpoint” hay “hoàn thành” khi backend không có event tương ứng.
 - Audit chỉ hiện metadata cần thiết; không hiện token, secret, stack trace hoặc nội dung ngoài grant.
 - Sự kiện mới nhất ở trên hoặc theo thứ tự thời gian nhất quán với timeline; phải ghi rõ nếu sắp xếp ngược.
 
@@ -300,13 +301,14 @@ Sidebar | Settings
 ### Màn 10 — Profile
 
 ```text
-Sidebar | Profile
-        | Avatar — Tên — Owner — Email
-        | Bảo mật đăng nhập
-        | Phiên đang hoạt động / xác thực hai lớp
+Sidebar | Profile [M8.5]
+        | Avatar — Tên hiển thị — Vai trò — Phòng ban
+        | Tùy chọn ngôn ngữ / giao diện / thông báo
+        | Đăng xuất khỏi phiên trình duyệt
 ```
 
 - Tài khoản con người độc lập; Owner tách khỏi Hanah.
+- [M8.5] Profile chỉ là khung hồ sơ + tùy chọn không phụ thuộc danh tính (tên hiển thị, avatar, ngôn ngữ, giao diện, thông báo). **Không** có đổi mật khẩu, quản lý phiên đăng nhập hay xác thực hai lớp (2FA) trong M8.5 — các mục đó thuộc [M9] khi có danh tính/phiên SaaS thật; không hiển thị nút/quản lý giả cho chúng.
 - Không hiển thị token viewer như thông tin hồ sơ thường ngày.
 
 ### Màn 11 — Cột phải, ba tab
@@ -355,7 +357,7 @@ Ba cột mẫu đặt cạnh nhau để đối chiếu:
 
 - `participants[]`: avatar, tên, role, loại đối tượng, trạng thái, hoạt động gần nhất
 - `documents[]`: loại file/media/link, tên, metadata, người gửi, thời gian, quyền mở/tải, trạng thái
-- `activities[]`: chủ thể, hành động, mô tả, thời gian, kết quả, loại audit khi phù hợp
+- `activities[]`: `eventType` (Relay event thuần), `actor`, `object`, `occurredAt`; nhãn hiển thị suy ra dạng `<event> · <actor>`, không chứa mô tả công việc tự do
 - `viewerPermission`: thành viên/chỉ xem, người cấp, trạng thái grant, hạn grant khi có
 
 ## 6. Trạng thái bắt buộc
@@ -392,4 +394,4 @@ Mỗi danh sách, timeline, Directory, Tài liệu, Hoạt động phải có:
 
 ## Amendment Codex review PR #26
 Wireframe login là `[M8.5] token transition`, không phải `[M9] SaaS login`. Activity rows chỉ event backend thật; ACK không đồng nghĩa hoàn thành. Preview/search/documents chỉ trong quyền participant/Monitor grant. Group avatar stacked + count; filter Messages Cá nhân, Monitor Trực tiếp.
-- **Responsive 901–1000px:** vẫn đủ sidebar + danh sách + timeline + cột phải, không tràn ngang: sidebar 72px, danh sách 240px, timeline minmax(300px,1fr), cột phải 260px (tổng tối thiểu 872px). Token `--sidebar-width/--conversation-list-width/--timeline-min-width/--right-rail-width` trong global-tokens.css và wireframe HTML phải khớp nhau ở mọi breakpoint; ≤900px cột phải chuyển panel/sheet.
+- **Responsive không tràn ngang:** ≥1200px sidebar 76 + danh sách 340 + timeline min 420 + cột phải 320 = 1156px; 1001–1199px 72 + 280 + minmax(340px,1fr) + 280 = 972px; 901–1000px 72 + 240 + minmax(300px,1fr) + 260 = 872px; ≤900px cột phải chuyển panel/sheet. Mọi cột dùng `minmax(0,…)`/`min-width:0` ở item con, không đặt `min-width` cố định lớn hơn cột chứa nó; token trong `global-tokens.css` và wireframe HTML phải khớp ở mọi breakpoint.

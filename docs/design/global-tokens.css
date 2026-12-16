@@ -120,8 +120,8 @@
 :root{
  --breakpoint-sm:640px;--breakpoint-md:900px;--breakpoint-lg:1200px;--breakpoint-xl:1440px;
  --sidebar-width:76px;--conversation-list-width:340px;--right-rail-width:320px;
- --conversation-list-width-compact:300px;--right-rail-width-compact:288px;
+ --conversation-list-width-compact:280px;--right-rail-width-compact:280px;
 }
-@media (max-width:1199px){:root{--conversation-list-width:var(--conversation-list-width-compact);--right-rail-width:var(--right-rail-width-compact)}}
+@media (max-width:1199px){:root{--sidebar-width:72px;--conversation-list-width:var(--conversation-list-width-compact);--conversation-list-min:280px;--timeline-min-width:340px;--right-rail-width:var(--right-rail-width-compact);--right-rail-min:280px}} /* 72+280+340+280=972 <= 1001 */
 @media (max-width:1000px){:root{--sidebar-width:72px;--conversation-list-width:240px;--conversation-list-min:240px;--timeline-min-width:300px;--right-rail-width:260px;--right-rail-min:260px}}
 @media (max-width:900px){:root{--sidebar-width:72px}}

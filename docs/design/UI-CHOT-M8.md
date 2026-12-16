@@ -1,6 +1,6 @@
 # KANSO Relay — UI chốt M8
 
-**Trạng thái:** bản chốt để triển khai/sửa M8, gom từ spec/wireframe M8, KANSO Soft Neutral v1.0 và phản hồi trực tiếp của anh Trần ngày 16/12/2026.  
+**Trạng thái:** bản chốt để triển khai/sửa M8, gom từ spec/wireframe M8, KANSO Soft Neutral v1.0 và phản hồi trực tiếp của anh Trần ngày 16/12/2026.
 **Phạm vi:** giao diện web Relay cho con người tham gia và giám sát agent. M8 là read-only đối với Monitor; gửi tin/composer hoàn chỉnh thuộc M9, nhưng bố cục phải chốt ngay từ M8 để không dựng lại.
 
 ## 1. Nguyên tắc thiết kế
@@ -59,7 +59,7 @@ Màn hình hội thoại desktop dùng 3 cột:
    - Tab/mục: **Thông tin / Tài liệu / Hoạt động**.
    - **Thông tin:** thành viên, vai trò, loại hội thoại, quyền xem, trạng thái.
    - **Tài liệu:** file, hình, video, liên kết đã trao đổi; mở/tải theo quyền.
-   - **Hoạt động:** dòng thời gian sự kiện Relay thật: tin nhắn queued/claimed/acked/dead-letter, asset uploaded/attached/downloaded, grant issued/revoked, viewer access audit, thread/member thay đổi; có thời gian và chủ thể.
+   - **Hoạt động:** dòng thời gian sự kiện Relay thật: tin nhắn queued/claimed/acked/dead-letter, asset uploaded/attached/downloaded, grant issued/revoked, viewer access audit, thread/member thay đổi; có thời gian và chủ thể. Nhãn Hoạt động là **sự kiện Relay thuần + chủ thể** theo dạng `<event> · <actor>` (ví dụ `Message acked · Peter`, `Asset attached · Peter`, `Monitor grant issued · Owner`, `Viewer access audited · Owner`); dòng phụ chỉ thời gian/đối tượng. Không dùng nhãn công việc/suy diễn như “nhận việc”, “duyệt kết quả”, “chia việc”, “đang dựng”, “chốt đặc tả”, “đang thực hiện”, “checkpoint” hay “hoàn thành” khi backend không có event tương ứng.
    - Cột phải là một phần của bố cục chốt, không phải tính năng trang trí có thể bỏ.
 
 Responsive: cột phải thu thành panel trượt hoặc màn hình phụ trên màn hình hẹp; không làm mất quyền truy cập Thông tin/Tài liệu/Hoạt động.
@@ -218,7 +218,7 @@ Component bong bóng dùng chung, nhận cấu hình căn trái/phải và chế
 
 - Nội dung: văn bản, liên kết, code/log, trích dẫn/trả lời khi có, tệp đính kèm, trạng thái gửi/nhận/đọc khi dữ liệu hỗ trợ.
 - Metadata: tên người gửi, role khi cần, thời gian; nhóm luôn hiện avatar + tên + role.
-- Màu: incoming/group/observer-left `#EEF1EF`; outgoing/observer-right `#E0EBE3`; chữ chính `#24332D`, metadata `#5F6F66`.
+- Màu: incoming/group/observer-left `#EEF1EF`; outgoing/observer-right `#E0EBE3`; chữ chính `#24332D`; metadata thường `#5F6F66` (`--text-muted`), riêng metadata trên bong bóng outgoing dùng `--message-outgoing-meta: #53645C` (5.13:1 trên `#E0EBE3`; `--text-muted` chỉ đạt 4.34:1 nên không dùng trên outgoing/selected).
 - Bo góc, padding, chiều rộng tối đa và khoảng cách giữa các tin nhất quán; tin liên tiếp cùng người gửi gom metadata hợp lý, không lặp avatar/tên thừa.
 - Code/log dùng nền và chữ trong token đã duyệt, cuộn ngang khi dài, không phá bố cục timeline.
 - **Monitor 1-1:** điều phối viên/thành viên thứ nhất trái, agent còn lại phải, cố định theo hội thoại.
@@ -349,4 +349,5 @@ Directory là danh bạ đối tượng liên lạc, dùng chung component danh 
 - Preview/Search/Documents là content boundary theo participant/grant; không lộ metadata tài liệu/snippet ngoài quyền.
 - Departments seed từ Agent Standard, không tự sinh quyền.
 - Breakpoint/token width và muted contrast theo `global-tokens.css`; text muted phải đạt WCAG AA cho text thường trên nền dùng thực tế.
-- **Responsive 901–1000px:** vẫn đủ sidebar + danh sách + timeline + cột phải, không tràn ngang: sidebar 72px, danh sách 240px, timeline minmax(300px,1fr), cột phải 260px (tổng tối thiểu 872px). Token `--sidebar-width/--conversation-list-width/--timeline-min-width/--right-rail-width` trong global-tokens.css và wireframe HTML phải khớp nhau ở mọi breakpoint; ≤900px cột phải chuyển panel/sheet.
+- **Responsive không tràn ngang:** ≥1200px sidebar 76 + danh sách 340 + timeline min 420 + cột phải 320 = 1156px; 1001–1199px 72 + 280 + minmax(340px,1fr) + 280 = 972px; 901–1000px 72 + 240 + minmax(300px,1fr) + 260 = 872px; ≤900px cột phải chuyển panel/sheet. Mọi cột dùng `minmax(0,…)`/`min-width:0` ở item con, không đặt `min-width` cố định lớn hơn cột chứa nó; token trong `global-tokens.css` và wireframe HTML phải khớp ở mọi breakpoint.
+- [M8.5] Profile chỉ là khung hồ sơ + tùy chọn không phụ thuộc danh tính (tên hiển thị, avatar, ngôn ngữ, giao diện, thông báo). **Không** có đổi mật khẩu, quản lý phiên đăng nhập hay xác thực hai lớp (2FA) trong M8.5 — các mục đó thuộc [M9] khi có danh tính/phiên SaaS thật; không hiển thị nút/quản lý giả cho chúng.

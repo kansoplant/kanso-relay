@@ -1,6 +1,6 @@
 # KANSO Relay — Tóm tắt wireframes M8
 
-- File trực quan: `wireframes-m8.html` (12 màn hình, mở bằng trình duyệt).  
+- File trực quan: `wireframes-m8.html` (12 màn hình, mở bằng trình duyệt).
 Đặc tả từng màn hình/vị trí thành phần: `screen-spec-m8.md`. Bản wireframe Markdown cho AI agent: `wireframes-m8.md`.
 - File Markdown chi tiết cho AI agent: `wireframes-m8.md`.
 - Nguồn chuẩn: `UI-CHOT-M8.md`, `global-tokens.css`, `color-tokens.css`.
@@ -22,15 +22,15 @@
 7. **Directory** — Humans/Agents/Departments; tìm theo tên, role, phòng ban.
 8. **Notifications** — thông báo, chưa đọc, Monitor.
 9. **Settings** — người dùng/vai trò, grant Monitor kèm audit, token agent, nhật ký kiểm tra.
-10. **Profile** — tài khoản Owner, bảo mật và phiên đăng nhập.
+10. **Profile** — [M8.5] khung hồ sơ + tùy chọn; mật khẩu/phiên/2FA thuộc [M9], không hiển thị quản lý giả.
 11. **Cột phải** — ba trạng thái Thông tin, Tài liệu, Hoạt động đặt cạnh nhau để đối chiếu.
 12. **Mobile** — timeline Monitor, điều hướng dưới, cột phải mở panel/sheet khi bấm thông tin.
 
 ## Cột phải nên chứa gì
 
-- **Thông tin:** thành viên, role, loại đối tượng, trạng thái hoạt động/đang xử lý/chờ/ngoại tuyến, loại hội thoại, quyền của người xem, grant và mốc cập nhật/checkpoint gần nhất.
+- **Thông tin:** thành viên, role, loại đối tượng, trạng thái hoạt động/đang xử lý/chờ/ngoại tuyến, loại hội thoại, quyền của người xem, grant và mốc cập nhật gần nhất.
 - **Tài liệu:** file, hình, video, âm thanh và liên kết đã trao đổi; tên, loại, dung lượng/thời lượng, người gửi, thời gian, mở/tải theo quyền.
-- **Hoạt động:** chỉ sự kiện Relay thật: queued/claimed/acked/dead-letter, asset uploaded/attached/downloaded, grant issued/revoked, viewer access audit, thread/member thay đổi. ACK không suy diễn hoàn thành công việc.
+- **Hoạt động:** chỉ sự kiện Relay thật, nhãn `<event> · <actor>` (ví dụ `Message acked · Peter`): queued/claimed/acked/dead-letter, asset uploaded/attached/downloaded, grant issued/revoked, viewer access audit, thread/member thay đổi. Không nhãn công việc/suy diễn; ACK không suy diễn hoàn thành công việc.
 - **Mật độ Hoạt động:** hàng gọn kiểu SaaS, icon 14px, nội dung chính một dòng, thời gian phụ nhỏ, padding/gap chặt; không bọc từng sự kiện thành thẻ lớn.
 - **Tóm tắt nhanh:** ai đang tham gia, ai đang xử lý, tài liệu gần nhất, sự kiện Relay gần nhất, quyền xem hiện tại.
 

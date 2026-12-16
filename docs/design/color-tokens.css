@@ -22,7 +22,7 @@
   /* Text */
   --text-primary: #24332D;
   --text-secondary: #53645C;
-  --text-muted: #5F6F66; /* WCAG AA >=4.5:1 on white/canvas/sidebar/incoming */
+  --text-muted: #5F6F66; /* AA on white/canvas/sidebar/incoming; NOT on outgoing/selected */
   --text-inverse: #FFFFFF;
 
   /* Border & Divider */
@@ -54,6 +54,7 @@
   /* Chat */
   --message-incoming: #EEF1EF;
   --message-outgoing: #E0EBE3;
+  --message-outgoing-meta: #53645C; /* 5.13:1 on outgoing; muted #5F6F66 is only 4.34:1 */
   --message-observer-left: #EEF1EF;
   --message-observer-right: #E0EBE3;
   --message-group: #EEF1EF;
