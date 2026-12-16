@@ -283,7 +283,7 @@ Sidebar | Notifications
 ```
 
 - Phân biệt chưa đọc; không gây nhiễu; bấm mở đúng hội thoại/sự kiện theo quyền.
-- Ví dụ thông báo chỉ dùng sự kiện Relay thuần (message queued/acked/dead-letter, asset, grant Monitor, audit viewer, token agent); không nhắc lịch/nội dung/khách hàng ngoài Relay.
+- Ví dụ thông báo chỉ dùng sự kiện Relay thuần (message queued/acked/dead-letter, asset, grant Monitor, audit viewer, token agent); không nhắc lịch/nội dung/khách hàng ngoài Relay. Thẻ thông báo theo dạng `<event> · <actor>`, dòng phụ chỉ thread/thời gian (ví dụ `Message acked · Codex Coordinator` — `Thread Hanah ↔ Codex`); không suy diễn checkpoint/tiến độ/hoàn thành từ ACK.
 
 ### Màn 9 — Settings
 

@@ -135,7 +135,7 @@ Vị trí: thay cột danh sách Messages, vẫn giữ sidebar/timeline/cột ph
 **Bố cục:** sidebar + danh sách thông báo + chi tiết/tóm tắt bên phải trên desktop.
 1. Tiêu đề “Notifications” + nút đánh dấu đã đọc.
 2. Tab lọc: Tất cả / Chưa đọc / Monitor / Hệ thống.
-3. Mỗi hàng: line icon loại sự kiện, tiêu đề, mô tả ngắn, thời gian, chấm chưa đọc.
+3. Mỗi hàng/thẻ: line icon loại sự kiện, tiêu đề dạng `<event> · <actor>` (sự kiện Relay thuần + chủ thể), dòng phụ chỉ thread/thời gian, chấm chưa đọc; không mô tả suy diễn tiến độ/checkpoint/hoàn thành.
 4. Bấm thông báo mở đúng hội thoại/sự kiện; thông báo Monitor chỉ mở thread có grant.
 5. Trạng thái trống có hướng dẫn, không khoảng trắng chết.
 6. **Ví dụ/sự kiện chỉ là sự kiện Relay thuần:** tin mới/message queued, message acked, dead-letter, asset uploaded/attached, thread tạo/thêm thành viên, grant Monitor cấp/thu hồi/hết hạn, viewer mở nội dung (audit), token agent cấp/thu hồi. Không dùng ví dụ nghiệp vụ ngoài Relay (lịch đăng nội dung, khách hàng, doanh thu) vì Relay không sinh các sự kiện đó; ACK chỉ là ack kỹ thuật, không suy diễn hoàn thành công việc.
