@@ -6,6 +6,18 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M8.5 Slice 0 contract foundation)
+
+- `docs/design/m85-slice0-contract.md` — phase matrix, permission matrix,
+  content-boundary field table, Activity event semantics (Relay events
+  only, ACK is not work completion), UI/API read contract.
+- `docs/adr/0023-admin-delegation-monitor-grants.md` — draft ADR for scoped
+  Admin Monitor-grant delegation; Owner approval required before slice 6b.
+- `packages/shared/src/ui-contract.ts` — shared contract types (roles,
+  activity events incl. `thread.created`, conversation list, presence,
+  directory entries with avatar and separate department
+  structure/activation/membership/appointment states).
+
 ### Added (M8.5 UI design spec package)
 
 - `docs/design/` — Owner-approved M8 UI chốt, screen spec, 12-screen
