@@ -28,6 +28,8 @@ import {
   QueueEntry,
   Thread,
   ThreadMember,
+  ViewerToken,
+  ViewerThreadGrant,
 } from '../src/database/entities';
 import { Init20261207210000 } from '../src/database/migrations/20261207210000-Init';
 import { Allowlist20261207220000 } from '../src/database/migrations/20261207220000-Allowlist';
@@ -36,6 +38,7 @@ import { DmPairIndex20261208180000 } from '../src/database/migrations/2026120818
 import { MessageExpiredAt20261212090000 } from '../src/database/migrations/20261212090000-MessageExpiredAt';
 import { MessageContentFormat20261214220000 } from '../src/database/migrations/20261214220000-MessageContentFormat';
 import { Assets20261216090000 } from '../src/database/migrations/20261216090000-Assets';
+import { ViewerAccess20261216120000 } from '../src/database/migrations/20261216120000-ViewerAccess';
 
 export const TEST_DB_HOST = process.env.TEST_DATABASE_HOST ?? 'localhost';
 export const TEST_DB_PORT = Number(process.env.TEST_DATABASE_PORT ?? 5432);
@@ -59,6 +62,8 @@ export const TEST_ENTITIES = [
   AllowlistEntry,
   Thread,
   ThreadMember,
+  ViewerToken,
+  ViewerThreadGrant,
   Message,
   QueueEntry,
   ProcessedEvent,
@@ -73,6 +78,7 @@ export const TEST_MIGRATIONS = [
   MessageExpiredAt20261212090000,
   MessageContentFormat20261214220000,
   Assets20261216090000,
+  ViewerAccess20261216120000,
 ];
 
 export function testDbOptions(): {

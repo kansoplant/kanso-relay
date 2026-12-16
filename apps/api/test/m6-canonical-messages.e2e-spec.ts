@@ -442,7 +442,8 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
   });
 
   it('migration down refuses canonical rows, then reverts/reapplies on legacy-only data', async () => {
-    // M7 Assets is now the last migration; undo it first to reach M6.
+    // Remove M8 viewer tables and M7 assets before testing the M6 migration.
+    await seedDs.undoLastMigration();
     await seedDs.undoLastMigration();
     await expect(seedDs.undoLastMigration()).rejects.toThrow(
       /canonical_v1 rows exist/,
