@@ -7,8 +7,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
 - Recorded the Owner-approved dedicated M8 content-view permission in
-  ADR-0022 and documented the Tin nhắn/Giám sát conversation shell
-  in `docs/m8/`. The grant lifecycle/API contract remains to be specified;
+  ADR-0022 and documented the final Messages/Monitor navigation, access
+  rules, three-column wireframe, and responsive acceptance criteria in
+  `docs/m8/`. The grant lifecycle/API contract remains to be specified;
   no UI/API implementation is included.
 
 - Added the repo-local UI/UX Pro Max agent skill at

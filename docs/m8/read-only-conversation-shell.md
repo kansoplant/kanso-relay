@@ -84,42 +84,51 @@ Apply the UI/UX Pro Max local search guidance for collaboration dashboards and M
 
 ## Main navigation
 
-Persistent primary menu, in this order:
+Use this persistent primary menu, in this order:
 
-1. **Tin nhắn** — human-agent direct and group conversations.
-2. **Giám sát** — agent-agent direct and group conversations.
-3. **Danh bạ** — people and agent directory.
-4. **Quản trị** — existing operational/admin surfaces.
+1. **Messages** — threads where the current human participates. Filters: **Tất cả / Cá nhân / Nhóm**.
+2. **Monitor** — threads where the current human does not participate, subject to an explicit viewer grant. Filters: **Tất cả / 1-1 / Nhóm**.
+3. **Directory** — filters: **Humans / Agents / Departments**.
+4. **Notifications**.
+5. **Settings**.
+6. **Profile**.
 
-Both **Tin nhắn** and **Giám sát** provide an in-screen filter with **Tất cả / 1-1 / Nhóm**. Human-participant groups belong under Tin nhắn; agent-only groups belong under Giám sát. Keep the active destination visible and labelled. On narrow screens, put the menu behind an accessible menu button and preserve a clear back path. Directory display roles are descriptive identity data only; they confer no authorization or task-assignment semantics.
+Messages is the place for authorised human participation: send to an agent, participate in a group, and create a group when the human has the required permission. M8 itself is read-only; composer and group-creation controls belong to the later human-participation milestone. Monitor is strictly observational: it has no composer, send, edit, delete, or group-creation action. Monitor can include agent-agent or other human conversations only when the current human is not a participant and the explicit viewer grant authorizes the thread. Directory display roles are descriptive identity data only; they confer no authorization or task-assignment semantics.
 
 ## Conversation workspace wireframe
 
 ```text
-┌───────────────────────────────────────────────────────────────────────────────┐
-│ KANSO Relay   Tin nhắn | Giám sát | Danh bạ | Quản trị                   │
-├─────────────────┬────────────────────────────────────────────┬──────────────┤
-│ Conversation    │ Conversation header                         │ Thông tin    │
-│ list / people   ├────────────────────────────────────────────┤ Tài liệu     │
-│                 │ Timeline                                    │ Hoạt động    │
-│                 │                                            │              │
-│                 │ typed message bubbles                       │              │
-└─────────────────┴────────────────────────────────────────────┴──────────────┘
+┌───────────────┬──────────────────┬─────────────────────────────┬────────────────┐
+│ Main menu     │ Thread list      │ Conversation               │ Information    │
+├───────────────┼──────────────────┼─────────────────────────────┼────────────────┤
+│ Messages      │ Tất cả           │ Header                      │ Thông tin      │
+│               │ Cá nhân / Nhóm   │ Timeline + typed bubbles    │ Tài liệu       │
+│ Monitor       │ Tất cả           │ Read-only timeline          │ Hoạt động      │
+│               │ 1-1 / Nhóm       │                             │                │
+│ Directory     │ Humans           │                             │                │
+│               │ Agents           │                             │                │
+│               │ Departments      │                             │                │
+│ Notifications │                 │                             │                │
+│ Settings      │                 │                             │                │
+│ Profile       │                 │                             │                │
+└───────────────┴──────────────────┴─────────────────────────────┴────────────────┘
 ```
 
-The right information rail has three tabs: **Thông tin**, **Tài liệu**, **Hoạt động**. On smaller screens, show one workspace pane at a time and make the information rail a labelled, keyboard-operable panel. Keep metadata panels visually distinct from message content.
+The workspace has three content columns: thread list, conversation timeline, and information rail. The global menu is a separate app-shell navigation rail. The right rail has tabs **Thông tin**, **Tài liệu**, **Hoạt động**. Its content follows the selected thread's access grant; switching tabs does not broaden access. Keep metadata panels visually distinct from message content.
 
 ## Shared component tree
 
 ```text
 AppShell
 ├── PrimaryNavigation
-│   ├── TinNhắnRoute
-│   ├── GiámSátRoute
-│   ├── DanhBạRoute
-│   └── QuảnTrịRoute
-└── ConversationWorkspace
-    ├── ConversationTypeFilter (Tất cả | 1-1 | Nhóm)
+│   ├── MessagesRoute
+│   ├── MonitorRoute
+│   ├── DirectoryRoute
+│   ├── NotificationsRoute
+│   ├── SettingsRoute
+│   └── ProfileRoute
+└── ConversationWorkspace (Messages | Monitor)
+    ├── ThreadFilter (Messages: Tất cả / Cá nhân / Nhóm; Monitor: Tất cả / 1-1 / Nhóm)
     ├── ConversationListPane
     │   ├── DirectConversationRow
     │   └── GroupConversationRow
@@ -136,14 +145,14 @@ AppShell
         └── HoạtĐộngPanel
 ```
 
-Tin nhắn and Giám sát share the workspace, filter, list, timeline, typed-part renderers, and information rail. Each route scopes its filter to its own participant class: human-agent conversations and human-participant groups under Tin nhắn; agent-agent direct and group conversations under Giám sát. A route or filter may select a query and presentation config, but it cannot grant access. Components receive only API-authorised data; no hidden content is fetched for a different tab or mode.
+Messages and Monitor share the workspace, list, timeline, typed-part renderers, and information rail. The filter labels differ by mode. The API supplies only threads authorized for that human and mode; a route or filter can select among returned threads but cannot grant access. Directory, Notifications, Settings, and Profile are separate destinations and do not alter conversation authorization.
 
 ## Mode-specific layout
 
-- **Tin nhắn (M8 read-only):** the **Tất cả / 1-1 / Nhóm** filter covers authorised human-agent direct conversations and groups with human participants. Do not render a composer in M8.
-- **Giám sát, agent-to-agent 1:1:** render the coordinator's messages as left-side bubbles and the other agent's messages as right-side bubbles. Label both participants in the conversation header and preserve sender labels in the timeline.
-- **Giám sát:** the **Tất cả / 1-1 / Nhóm** filter covers authorised agent-agent direct conversations and agent-only groups. In an agent-only group, render every message on the left with avatar/initials, name, and display role. Keep sender text labels so color/alignment are not the sole identity cues. Use the same `MessageBubble` and sender header components with a group-specific layout configuration.
-- **M9 human participation (future):** human messages appear on the right, agent messages on the left, and the composer is introduced only in M9 after its authorization and send behavior is approved. This M8 proposal adds no composer or send/edit/delete controls.
+- **Messages:** only conversations where the current human participates, limited to the viewer's thread permissions. **Tất cả / Cá nhân / Nhóm** filters direct human-agent conversations and human-participant groups. M8 displays them read-only. In the later participation milestone, the human's bubbles align right, agent bubbles left, and authorized send/group-creation controls appear here.
+- **Monitor:** only conversations where the current human is not a participant and has an explicit content-view grant. **Tất cả / 1-1 / Nhóm** filters the authorized set. It remains read-only with no composer, send, edit, delete, or group-creation action.
+- **Monitor, agent-agent 1:1:** render the coordinator's messages as left-side bubbles and the other agent's messages as right-side bubbles. Label both participants in the conversation header and preserve sender labels in the timeline. For other authorised 1:1 conversations outside the current human's membership, keep participant sides stable for the thread and label every sender explicitly.
+- **Monitor, group:** render every message on the left with avatar/initials, name, and display role. Keep sender text labels so color/alignment are not the sole identity cues. Use the same `MessageBubble` and sender header components with a group-specific layout configuration.
 
 ## Component responsibilities
 
@@ -153,11 +162,21 @@ Tin nhắn and Giám sát share the workspace, filter, list, timeline, typed-par
 - `MessageBubble` provides consistent alignment, sender identity, timestamps, and accessible labels. Alignment is presentation, not authorization.
 - `AttachmentPart` shows attachment metadata and downloads only through an authorised Relay request; no permanent storage URL or eager preview fetch.
 - `ConversationInfoRail` switches among Thông tin, Tài liệu, and Hoạt động without changing the active conversation's access policy.
-- `DanhBạ` rows expose accessible names and descriptive roles; avatars are decorative when the same identity is already text-labelled.
-- `QuảnTrị` continues to show operational metadata under existing admin rules. Admin scope does not grant message content.
+- `Directory` separates Humans, Agents, and Departments; rows expose accessible names and descriptive roles. Avatars are decorative when the same identity is already text-labelled.
+- `Notifications`, `Settings`, and `Profile` are separate app destinations. They do not grant access to message content.
 
 ## Content access and interaction
 
-The Owner approved a dedicated M8 content-view permission. The viewer identity, grant issuer, grant lifecycle/revocation, and audit contract still need specification before implementation. The API must authorize each content and asset read against the explicit thread grant. Menu selection, admin scope, participant display role, and possession of an identifier are not authorization. Until the server contract is implemented, the running dashboard remains metadata-only. Keep reasoning/private model internals out of the normal view.
+The Owner approved a dedicated M8 content-view permission. The viewer identity, grant issuer, grant lifecycle/revocation, and audit contract still need specification before implementation. The API must authorize each content and asset read against the explicit thread grant. Messages requires current-human membership plus its allowed actions; Monitor requires the current human to be a non-participant plus an explicit viewer grant, and is always read-only. Menu selection, admin scope, participant display role, and possession of an identifier are not authorization. Until the server contract is implemented, the running dashboard remains metadata-only. Keep reasoning/private model internals out of the normal view.
 
-Support keyboard navigation, visible focus, predictable back navigation, and touch targets of at least 44 × 44 CSS pixels. Provide loading, empty, and failure states. Respect reduced-motion preferences. Do not rely on color alone to convey sender identity or delivery state.
+## Responsive behavior and acceptance criteria
+
+- At wide desktop widths, show the three workspace columns together beside the app navigation rail.
+- At tablet widths, allow the thread list to collapse while keeping a clear selected-thread/back affordance; the information rail may become a labelled panel.
+- At phone widths, show one workspace pane at a time. Keep navigation and back behavior predictable; the information rail opens as a labelled, keyboard-operable panel.
+- Support keyboard navigation, visible focus, and touch targets of at least 44 × 44 CSS pixels. Respect reduced-motion preferences and provide loading, empty, and failure states.
+- Messages never lists a thread unless the current human participates; its actions follow the explicit per-thread permissions.
+- Monitor never lists a thread unless the current human is a non-participant with a valid content-view grant. It has no message or group mutation controls.
+- All three information tabs and every attachment download enforce the same thread grant. No unauthorized content or asset enters client state or previews.
+- Text, structured data, images, and files render safely; untrusted content cannot execute. Refresh/reconnect restores the same ordered timeline.
+- Do not rely on color alone to convey sender identity or delivery state. Verify normal-text contrast of at least 4.5:1 against the approved tokens.
