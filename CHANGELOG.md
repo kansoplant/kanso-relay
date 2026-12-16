@@ -6,6 +6,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+- Fixed trial dashboard routing after M7/M8: Vite bundles now emit to
+  `/dashboard-assets` instead of Vite's default `/assets`, which is
+  reserved for the M7 asset API and proxied by nginx. Trial nginx
+  serves `/dashboard-assets/` as static files and proxies `/viewer`
+  to the API for M8 Messages/Monitor reads and asset downloads.
+  Regression tests pin the bundle namespace and every API proxy.
+
 - Implemented the M8 read-only viewer: separate hashed `kv_` tokens, Owner-only issuance/revocation, per-token/per-thread Monitor grants with optional expiry and required reasons, metadata-only audits, membership/grant checks for message and asset reads, viewer-only routes, and a responsive Messages/Monitor workspace. Admin thread-content endpoints remain metadata-only. Requires `RELAY_OWNER_AGENT_ID` for viewer token/grant administration; not deployed.
 
 - Added the repo-local UI/UX Pro Max agent skill at

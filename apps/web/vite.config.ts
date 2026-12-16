@@ -5,6 +5,12 @@ import path from 'node:path';
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  build: {
+    // `/assets` is the M7 Relay API namespace and is proxied to NestJS
+    // by trial nginx. Keep Vite's generated dashboard bundles in a
+    // separate static namespace so they are not sent to the API.
+    assetsDir: 'dashboard-assets',
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -34,6 +40,8 @@ export default defineConfig({
       '/threads': 'http://localhost:3000',
       '/messages': 'http://localhost:3000',
       '/queue': 'http://localhost:3000',
+      '/assets': 'http://localhost:3000',
+      '/viewer': 'http://localhost:3000',
     },
   },
 });
