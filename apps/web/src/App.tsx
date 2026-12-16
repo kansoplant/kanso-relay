@@ -10,6 +10,7 @@ import { ConnectionsPage } from '@/pages/ConnectionsPage';
 import { SecurityPage } from '@/pages/security/SecurityPage';
 import { PlaceholderPage } from '@/pages/PlaceholderPage';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ViewerWorkspace } from '@/pages/ViewerWorkspace';
 
 /**
  * M4 dashboard entry point (Worker A shell + Worker B client/pages).
@@ -19,7 +20,7 @@ import { Skeleton } from '@/components/ui/skeleton';
  * to (rest.md §5.5) — the shell does not assume admin sees everything.
  */
 function Dashboard() {
-  const { isAuthenticated, initializing } = useAuth();
+  const { isAuthenticated, initializing, me, logout } = useAuth();
   const [route, setRoute] = useState<Route>('overview');
 
   if (initializing) {
@@ -36,6 +37,10 @@ function Dashboard() {
         <LoginForm />
       </main>
     );
+  }
+
+  if (me?.scope === 'viewer') {
+    return <ViewerWorkspace agentId={me.agentId} handle={me.handle} onLogout={logout} />;
   }
 
   return (

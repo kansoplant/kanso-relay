@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider, ADMIN_TOKEN_STORAGE_KEY, useAuth } from './auth';
+import { AuthProvider, ADMIN_TOKEN_STORAGE_KEY, VIEWER_TOKEN_STORAGE_KEY, useAuth } from './auth';
 import { LoginForm } from '@/components/LoginForm';
 import type { WhoAmIResponse } from '@kanso-relay/shared';
 
@@ -49,7 +49,7 @@ describe('AuthProvider + LoginForm', () => {
         <SessionProbe />
       </AuthProvider>,
     );
-    fireEvent.change(screen.getByLabelText('Admin token'), { target: { value: 'kr_admin-token' } });
+    fireEvent.change(screen.getByLabelText('Relay token'), { target: { value: 'kr_admin-token' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() =>
       expect(screen.getByTestId('auth-state')).toHaveTextContent('signed-in'),
@@ -71,7 +71,7 @@ describe('AuthProvider + LoginForm', () => {
         <SessionProbe />
       </AuthProvider>,
     );
-    fireEvent.change(screen.getByLabelText('Admin token'), { target: { value: 'kr_wrong' } });
+    fireEvent.change(screen.getByLabelText('Relay token'), { target: { value: 'kr_wrong' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent('Invalid or expired token'),
@@ -80,7 +80,7 @@ describe('AuthProvider + LoginForm', () => {
     expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
   });
 
-  it('rejects a valid but non-admin token', async () => {
+  it('rejects an agent token without viewer or admin scope', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
       Promise.resolve(jsonResponse({ ...adminMe, scope: 'messaging' })),
     );
@@ -89,11 +89,21 @@ describe('AuthProvider + LoginForm', () => {
         <LoginForm />
       </AuthProvider>,
     );
-    fireEvent.change(screen.getByLabelText('Admin token'), { target: { value: 'kr_agent-token' } });
+    fireEvent.change(screen.getByLabelText('Relay token'), { target: { value: 'kr_agent-token' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('not an admin token'),
+      expect(screen.getByRole('alert')).toHaveTextContent('Owner-issued viewer token or an admin token'),
     );
+    expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it('accepts and stores a separate viewer token', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(jsonResponse({ ...adminMe, scope: 'viewer' })));
+    render(<AuthProvider><LoginForm /><SessionProbe /></AuthProvider>);
+    fireEvent.change(screen.getByLabelText('Relay token'), { target: { value: 'kv_viewer-token' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await waitFor(() => expect(screen.getByTestId('auth-state')).toHaveTextContent('signed-in'));
+    expect(sessionStorage.getItem(VIEWER_TOKEN_STORAGE_KEY)).toBe('kv_viewer-token');
     expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
   });
 

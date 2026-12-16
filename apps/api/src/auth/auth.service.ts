@@ -20,6 +20,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AgentToken } from '../database/entities/agent-token.entity';
+import { ViewerToken } from '../database/entities/viewer-token.entity';
 import { Agent, AgentStatus } from '../database/entities/agent.entity';
 import { AuditService } from '../audit/audit.service';
 import { ForbiddenError, UnauthorizedError } from '../common/errors';
@@ -38,6 +39,8 @@ export class AuthService {
   constructor(
     @InjectRepository(AgentToken)
     private readonly tokens: Repository<AgentToken>,
+    @InjectRepository(ViewerToken)
+    private readonly viewerTokens: Repository<ViewerToken>,
     private readonly audit: AuditService,
   ) {}
 
@@ -46,13 +49,16 @@ export class AuthService {
    * `UnauthorizedError` (401) / `ForbiddenError` (403) per the rules above.
    */
   async verifyToken(plaintext: string): Promise<AuthenticatedAgent> {
+    const tokenHash = hashAgentToken(plaintext);
     const token = await this.tokens.findOne({
-      where: { tokenHash: hashAgentToken(plaintext) },
+      where: { tokenHash },
       relations: { agent: true },
     });
-    if (!token) {
-      throw new UnauthorizedError('Invalid token');
-    }
+    if (!token) return this.verifyViewerToken(tokenHash);
+    return this.verifyAgentToken(token);
+  }
+
+  private async verifyAgentToken(token: AgentToken): Promise<AuthenticatedAgent> {
     const agent: Agent = token.agent;
 
     if (token.revokedAt !== null) {
@@ -77,6 +83,44 @@ export class AuthService {
       status: agent.status,
       tokenId: token.id,
     };
+  }
+
+  private async verifyViewerToken(tokenHash: string): Promise<AuthenticatedAgent> {
+    const token = await this.viewerTokens.findOne({
+      where: { tokenHash },
+      relations: { agent: true },
+    });
+    if (!token) throw new UnauthorizedError('Invalid token');
+    const agent = token.agent;
+    if (token.revokedAt !== null) {
+      await this.auditAuthFailure(agent, token.id, 'viewer_revoked');
+      throw new ForbiddenError('Viewer token has been revoked');
+    }
+    if (token.expiresAt !== null && token.expiresAt.getTime() <= Date.now()) {
+      await this.auditAuthFailure(agent, token.id, 'viewer_expired');
+      throw new UnauthorizedError('Viewer token has expired');
+    }
+    if (agent.status === AgentStatus.Suspended) {
+      await this.auditAuthFailure(agent, token.id, 'agent_suspended');
+      throw new ForbiddenError('Agent is suspended');
+    }
+    await this.refreshViewerLastUsedAt(token);
+    return {
+      agentId: agent.id,
+      handle: agent.handle,
+      displayName: agent.displayName,
+      scope: 'viewer',
+      status: agent.status,
+      tokenId: token.id,
+    };
+  }
+
+  private async refreshViewerLastUsedAt(token: ViewerToken): Promise<void> {
+    if (
+      token.lastUsedAt !== null &&
+      Date.now() - token.lastUsedAt.getTime() <= LAST_USED_AT_REFRESH_MS
+    ) return;
+    await this.viewerTokens.update(token.id, { lastUsedAt: new Date() });
   }
 
   /**

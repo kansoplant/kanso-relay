@@ -1,4 +1,4 @@
-import type { AgentStatus, TokenScope } from './identity-types';
+import type { AgentStatus, IdentityScope } from './identity-types';
 
 
 export interface AllowlistEntryDto {
@@ -104,6 +104,6 @@ export interface WhoAmIResponse {
   agentId: string;
   handle: string;
   displayName: string | null;
-  scope: TokenScope;
+  scope: IdentityScope;
   status: AgentStatus;
 }

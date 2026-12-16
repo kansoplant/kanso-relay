@@ -35,8 +35,11 @@ import { ProcessedEvent } from '../src/database/entities/processed-event.entity'
 import { QueueEntry } from '../src/database/entities/queue-entry.entity';
 import { Thread } from '../src/database/entities/thread.entity';
 import { ThreadMember } from '../src/database/entities/thread-member.entity';
+import { ViewerToken } from '../src/database/entities/viewer-token.entity';
+import { ViewerThreadGrant } from '../src/database/entities/viewer-thread-grant.entity';
 import { Init20261207210000 } from '../src/database/migrations/20261207210000-Init';
 import { Allowlist20261207220000 } from '../src/database/migrations/20261207220000-Allowlist';
+import { ViewerAccess20261216120000 } from '../src/database/migrations/20261216120000-ViewerAccess';
 import { AuthModule } from '../src/auth/auth.module';
 import { AgentsModule } from '../src/agents/agents.module';
 import { AuditModule } from '../src/audit/audit.module';
@@ -73,6 +76,8 @@ const ALL_ENTITIES = [
   AllowlistEntry,
   Thread,
   ThreadMember,
+  ViewerToken,
+  ViewerThreadGrant,
   Message,
   QueueEntry,
   ProcessedEvent,
@@ -125,14 +130,16 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
       password: DB_PASSWORD,
       database: DB_NAME,
       entities: ALL_ENTITIES,
-      migrations: [Init20261207210000, Allowlist20261207220000],
+      migrations: [Init20261207210000, Allowlist20261207220000, ViewerAccess20261216120000],
       synchronize: false,
     });
     await dataSource.initialize();
     await dataSource.runMigrations();
 
-    // 3. Migration reversibility: the allowlist migration reverts cleanly,
-    //    then re-applies — the schema ends in the migrated state.
+    // 3. The latest viewer migration and the allowlist migration both
+    //    revert cleanly on an empty scratch database, then re-apply.
+    await dataSource.undoLastMigration();
+    expect((await dataSource.query(`SELECT to_regclass('public.viewer_tokens') AS tbl`))[0].tbl).toBeNull();
     await dataSource.undoLastMigration();
     const afterRevert = await dataSource.query(
       `SELECT to_regclass('public.allowlist_entries') AS tbl`,
@@ -143,6 +150,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
       `SELECT to_regclass('public.allowlist_entries') AS tbl`,
     );
     expect(afterReapply[0].tbl).toBe('allowlist_entries');
+    expect((await dataSource.query(`SELECT to_regclass('public.viewer_tokens') AS tbl`))[0].tbl).toBe('viewer_tokens');
 
     // 4. Boot the M2 modules standalone (app.module.ts does not wire them yet).
     moduleRef = await Test.createTestingModule({

@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { BearerAuthGuard } from '../auth/bearer-auth.guard';
 import { CurrentAgent } from '../auth/current-agent.decorator';
+import { RejectViewerGuard } from '../auth/viewer.guard';
 import type { AuthenticatedAgent } from '../auth/authenticated-agent';
 import { normalizePagination } from '../common/pagination';
 import { assertEnum, assertUuid } from '../common/validation';
@@ -28,7 +29,7 @@ import {
 } from './dto/messaging.dto';
 
 @Controller('threads')
-@UseGuards(BearerAuthGuard)
+@UseGuards(BearerAuthGuard, RejectViewerGuard)
 export class ThreadsController {
   constructor(private readonly messaging: MessagingService) {}
 

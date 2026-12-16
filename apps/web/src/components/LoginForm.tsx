@@ -1,7 +1,7 @@
 /**
- * Admin-token login form (M4, Worker B).
+ * Admin or Owner-issued viewer token login form.
  *
- * The admin pastes their own admin token; it is verified with `GET /me`
+ * The user pastes their token; it is verified with `GET /me`
  * before the session starts. The token is never displayed back, never
  * logged, and is stored only in `sessionStorage` (see `lib/auth.tsx`).
  */
@@ -30,23 +30,23 @@ export function LoginForm() {
     <form
       onSubmit={onSubmit}
       className="flex w-full max-w-sm flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-6 shadow-sm"
-      aria-label="Admin login"
+      aria-label="KANSO Relay sign in"
     >
       <div>
         <h1 className="text-xl font-semibold tracking-tight">KANSO Relay</h1>
         <p className="mt-1 text-sm text-neutral-500">
-          Sign in with an admin token to open the management dashboard.
+          Sign in with your Relay token to open your conversations.
         </p>
       </div>
       <label className="flex flex-col gap-1 text-sm font-medium">
-        Admin token
+        Relay token
         <input
           type="password"
           value={token}
           onChange={(e) => setToken(e.target.value)}
-          placeholder="kr_…"
+          placeholder="kv_…"
           autoComplete="off"
-          aria-label="Admin token"
+          aria-label="Relay token"
           className="rounded-md border border-neutral-300 px-3 py-2 text-sm font-normal outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900"
         />
       </label>

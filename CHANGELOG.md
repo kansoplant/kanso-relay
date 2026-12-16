@@ -6,11 +6,7 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
-- Recorded the Owner-approved dedicated M8 content-view permission in
-  ADR-0022 and documented the final Messages/Monitor navigation, access
-  rules, three-column wireframe, and responsive acceptance criteria in
-  `docs/m8/`. The grant lifecycle/API contract remains to be specified;
-  no UI/API implementation is included.
+- Implemented the M8 read-only viewer: separate hashed `kv_` tokens, Owner-only issuance/revocation, per-token/per-thread Monitor grants with optional expiry and required reasons, metadata-only audits, membership/grant checks for message and asset reads, viewer-only routes, and a responsive Messages/Monitor workspace. Admin thread-content endpoints remain metadata-only. Requires `RELAY_OWNER_AGENT_ID` for viewer token/grant administration; not deployed.
 
 - Added the repo-local UI/UX Pro Max agent skill at
   `.agents/skills/ui-ux-pro-max`, pinned to upstream commit

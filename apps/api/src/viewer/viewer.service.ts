@@ -1,0 +1,254 @@
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import {
+  IsNull,
+  MoreThan,
+  QueryFailedError,
+  Repository,
+} from 'typeorm';
+import type {
+  CreateViewerThreadGrantRequest,
+  RevokeViewerThreadGrantRequest,
+  ViewerConversationDto,
+  ViewerMode,
+  ViewerThreadGrantDto,
+} from '@kanso-relay/shared';
+import { AuditService } from '../audit/audit.service';
+import { ViewerAssetsAccess } from '../assets/viewer-assets-access.service';
+import { DuplicateError, NotFoundError, ValidationError } from '../common/errors';
+import { normalizePagination } from '../common/pagination';
+import { ThreadKind } from '../database/entities/thread.entity';
+import { ThreadMember } from '../database/entities/thread-member.entity';
+import { ViewerThreadGrant } from '../database/entities/viewer-thread-grant.entity';
+import { ViewerToken } from '../database/entities/viewer-token.entity';
+import { MessagingService } from '../messaging/messaging.service';
+import { ViewerContentReader } from '../messaging/viewer-content-reader';
+import type { AuthenticatedAgent } from '../auth/authenticated-agent';
+
+type AdminActor = Pick<AuthenticatedAgent, 'agentId' | 'handle'>;
+type GrantInput = CreateViewerThreadGrantRequest;
+type RevokeInput = RevokeViewerThreadGrantRequest;
+
+@Injectable()
+export class ViewerService {
+  constructor(
+    @InjectRepository(ViewerThreadGrant)
+    private readonly grants: Repository<ViewerThreadGrant>,
+    @InjectRepository(ViewerToken)
+    private readonly viewerTokens: Repository<ViewerToken>,
+    @InjectRepository(ThreadMember)
+    private readonly members: Repository<ThreadMember>,
+    private readonly messaging: MessagingService,
+    private readonly content: ViewerContentReader,
+    private readonly assets: ViewerAssetsAccess,
+    private readonly audit: AuditService,
+  ) {}
+
+  listParticipantThreads(viewer: AuthenticatedAgent, query: Record<string, unknown>) {
+    return this.messaging.listThreads(viewer.agentId, {
+      ...normalizePagination(query),
+      kind: parseThreadKind(query.kind),
+    });
+  }
+
+  async listMonitorThreads(viewer: AuthenticatedAgent, query: Record<string, unknown>) {
+    const { limit, offset } = normalizePagination(query);
+    const kind = parseThreadKind(query.kind);
+    const now = new Date();
+    const qb = this.grants.createQueryBuilder('grant')
+      .innerJoin('threads', 'thread', 'thread.id = grant.thread_id')
+      .where('grant.viewer_token_id = :tokenId', { tokenId: viewer.tokenId })
+      .andWhere('grant.revoked_at IS NULL')
+      .andWhere('(grant.expires_at IS NULL OR grant.expires_at > :now)', { now })
+      .andWhere(`NOT EXISTS (
+        SELECT 1 FROM thread_members member
+        WHERE member.thread_id = thread.id AND member.agent_id = :agentId
+      )`, { agentId: viewer.agentId });
+    if (kind) qb.andWhere('thread.kind = :kind', { kind });
+    const total = await qb.getCount();
+    const rows = await qb
+      .orderBy('thread.created_at', 'DESC')
+      .addOrderBy('thread.id', 'DESC')
+      .skip(offset)
+      .take(limit)
+      .getMany();
+    const data = await Promise.all(rows.map((grant) =>
+      this.messaging.getThreadAsAdmin(grant.threadId),
+    ));
+    return { data, total, limit, offset };
+  }
+
+  async getConversation(
+    viewer: AuthenticatedAgent,
+    mode: ViewerMode,
+    threadId: string,
+    query: Record<string, unknown>,
+  ): Promise<ViewerConversationDto> {
+    let thread;
+    if (mode === 'messages') {
+      thread = await this.messaging.getThread(viewer.agentId, threadId);
+    } else {
+      const member = await this.members.findOne({ where: { threadId, agentId: viewer.agentId } });
+      const grant = await this.activeGrant(viewer.tokenId, threadId);
+      if (member || !grant) throw new NotFoundError('Thread not found');
+      thread = await this.messaging.getThreadAsAdmin(threadId);
+    }
+    await this.audit.record({
+      actor: viewer.handle,
+      actorAgentId: viewer.agentId,
+      action: mode === 'monitor' ? 'viewer.thread.monitor_read' : 'viewer.thread.read',
+      targetType: 'thread',
+      targetId: threadId,
+      metadata: { viewerTokenId: viewer.tokenId, mode },
+    });
+    return {
+      thread,
+      mode,
+      messages: await this.content.readThread(threadId, normalizePagination(query)),
+    };
+  }
+
+  async grantThread(
+    tokenId: string,
+    input: GrantInput,
+    actor: AdminActor,
+  ): Promise<ViewerThreadGrantDto> {
+    const token = await this.viewerTokens.findOne({ where: { id: tokenId } });
+    if (!token || token.revokedAt || (token.expiresAt && token.expiresAt <= new Date())) {
+      throw new NotFoundError('Active viewer token not found');
+    }
+    await this.messaging.getThreadAsAdmin(input.threadId);
+    const reason = validateReason(input.reason);
+    const expiresAt = parseExpiry(input.expiresAt);
+    const previous = await this.grants.findOne({ where: { viewerTokenId: tokenId, threadId: input.threadId, revokedAt: IsNull() } });
+    if (previous && previous.expiresAt && previous.expiresAt <= new Date()) {
+      previous.revokedAt = previous.expiresAt;
+      await this.grants.save(previous);
+    }
+    let saved: ViewerThreadGrant;
+    try {
+      saved = await this.grants.save(this.grants.create({
+        viewerTokenId: tokenId,
+        threadId: input.threadId,
+        grantedByAgentId: actor.agentId,
+        reason,
+        expiresAt,
+        revokedAt: null,
+      }));
+    } catch (error) {
+      if (error instanceof QueryFailedError && (
+        (error as QueryFailedError & { driverError?: { code?: string } }).driverError?.code === '23505' ||
+        (error as QueryFailedError & { code?: string }).code === '23505'
+      )) {
+        throw new DuplicateError('An active viewer grant already exists', { threadId: input.threadId });
+      }
+      throw error;
+    }
+    try {
+      await this.audit.record({
+        actor: actor.handle, actorAgentId: actor.agentId,
+        action: 'viewer.thread.grant', targetType: 'thread', targetId: input.threadId,
+        metadata: { viewerTokenId: tokenId, reason, expiresAt: expiresAt?.toISOString() ?? null },
+      });
+    } catch (error) {
+      saved.revokedAt = new Date();
+      await this.grants.save(saved).catch(() => undefined);
+      throw error;
+    }
+    return toGrantDto(saved);
+  }
+
+  async listGrants(tokenId: string): Promise<ViewerThreadGrantDto[]> {
+    const token = await this.viewerTokens.findOne({ where: { id: tokenId } });
+    if (!token) throw new NotFoundError('Viewer token not found');
+    return (await this.grants.find({
+      where: { viewerTokenId: tokenId },
+      order: { createdAt: 'DESC' },
+    })).map(toGrantDto);
+  }
+
+  async revokeGrant(
+    tokenId: string,
+    threadId: string,
+    input: RevokeInput,
+    actor: AdminActor,
+  ): Promise<ViewerThreadGrantDto> {
+    const grant = await this.grants.findOne({
+      where: { viewerTokenId: tokenId, threadId, revokedAt: IsNull() },
+    });
+    if (!grant) throw new NotFoundError('Active viewer grant not found');
+    const reason = validateReason(input.reason);
+    grant.revokedAt = new Date();
+    const saved = await this.grants.save(grant);
+    await this.audit.record({
+      actor: actor.handle, actorAgentId: actor.agentId,
+      action: 'viewer.thread.revoke', targetType: 'thread', targetId: threadId,
+      metadata: { viewerTokenId: tokenId, reason },
+    });
+    return toGrantDto(saved);
+  }
+
+  async downloadAsset(viewer: AuthenticatedAgent, assetId: string) {
+    const threadIds = await this.assets.linkedThreadIds(assetId);
+    for (const threadId of threadIds) {
+      const member = await this.members.findOne({ where: { threadId, agentId: viewer.agentId } });
+      if (member || await this.activeGrant(viewer.tokenId, threadId)) {
+        await this.audit.record({
+          actor: viewer.handle,
+          actorAgentId: viewer.agentId,
+          action: 'viewer.asset.download',
+          targetType: 'asset',
+          targetId: assetId,
+          metadata: { viewerTokenId: viewer.tokenId, threadId },
+        });
+        return this.assets.download(assetId, threadId);
+      }
+    }
+    throw new NotFoundError('Asset not found');
+  }
+
+  private activeGrant(tokenId: string, threadId: string) {
+    return this.grants.findOne({
+      where: [
+        { viewerTokenId: tokenId, threadId, revokedAt: IsNull(), expiresAt: IsNull() },
+        { viewerTokenId: tokenId, threadId, revokedAt: IsNull(), expiresAt: MoreThan(new Date()) },
+      ],
+    });
+  }
+}
+
+function toGrantDto(grant: ViewerThreadGrant): ViewerThreadGrantDto {
+  return {
+    id: grant.id,
+    viewerTokenId: grant.viewerTokenId,
+    threadId: grant.threadId,
+    grantedByAgentId: grant.grantedByAgentId,
+    reason: grant.reason,
+    expiresAt: grant.expiresAt?.toISOString() ?? null,
+    revokedAt: grant.revokedAt?.toISOString() ?? null,
+    createdAt: grant.createdAt.toISOString(),
+  };
+}
+
+function parseThreadKind(value: unknown): ThreadKind | undefined {
+  if (value === undefined) return undefined;
+  if (value === ThreadKind.Direct || value === ThreadKind.Group) return value;
+  throw new ValidationError('kind must be dm or group', { field: 'kind' });
+}
+
+function parseExpiry(value?: string): Date | null {
+  if (value === undefined) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime()) || date.getTime() <= Date.now()) {
+    throw new ValidationError('expiresAt must be a future ISO 8601 date', { field: 'expiresAt' });
+  }
+  return date;
+}
+
+function validateReason(value: string): string {
+  const reason = value?.trim();
+  if (!reason || reason.length < 8 || reason.length > 500) {
+    throw new ValidationError('reason must contain 8..500 characters', { field: 'reason' });
+  }
+  return reason;
+}

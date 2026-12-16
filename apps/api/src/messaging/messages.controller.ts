@@ -21,6 +21,7 @@ import {
 import type { Response } from 'express';
 import { BearerAuthGuard } from '../auth/bearer-auth.guard';
 import { CurrentAgent } from '../auth/current-agent.decorator';
+import { RejectViewerGuard } from '../auth/viewer.guard';
 import type { AuthenticatedAgent } from '../auth/authenticated-agent';
 import { normalizePagination } from '../common/pagination';
 import { assertEnum, assertUuid } from '../common/validation';
@@ -29,7 +30,7 @@ import { MessagingService } from './messaging.service';
 import { SendMessageDto } from './dto/messaging.dto';
 
 @Controller()
-@UseGuards(BearerAuthGuard)
+@UseGuards(BearerAuthGuard, RejectViewerGuard)
 export class MessagesController {
   constructor(private readonly messaging: MessagingService) {}
 

@@ -19,6 +19,16 @@ export function generateAgentToken(): string {
   return AGENT_TOKEN_PREFIX + randomBytes(AGENT_TOKEN_RANDOM_BYTES).toString('hex');
 }
 
+/** Generate a separate, read-only viewer capability: `kv_` + 32 random bytes. */
+export function generateViewerToken(): string {
+  return `kv_${randomBytes(32).toString('hex')}`;
+}
+
+/** Public identifier of a viewer token; never sufficient to authenticate. */
+export function viewerTokenPrefix(token: string): string {
+  return token.slice(0, 10);
+}
+
 /** SHA-256 hex of a token plaintext — the only form ever stored. */
 export function hashAgentToken(token: string): string {
   return createHash('sha256').update(token, 'utf8').digest('hex');

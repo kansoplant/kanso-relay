@@ -318,14 +318,16 @@ log or ticket.**
 | `DATABASE_URL` | `postgres://kanso_relay:<password>@localhost:5432/kanso_relay` (or the managed-DB URL). Takes precedence over the individual `DATABASE_*` variables (data-source.ts) |
 | `DATABASE_HOST` / `DATABASE_PORT` / `DATABASE_USER` / `DATABASE_PASSWORD` / `DATABASE_NAME` | Only needed if `DATABASE_URL` is not set. Defaults in code are dev values (`localhost`, `5432`, `kanso_relay`, `kanso_relay_dev`) — never rely on defaults in production; set them explicitly |
 | `MASTER_KEY` | 64 hex chars (32 bytes), generated with `openssl rand -hex 32`. **Holder and custody per D-2.** Only the `crypto` module reads it (`apps/api/src/crypto/`). Store it in the secret store the Owner designates; the `.env` file is the fallback only if the Owner approves that custody. Keep the key-version history (`encryption_key_id`) so a restore can still read older messages |
+| `RELAY_OWNER_AGENT_ID` | UUID of the Owner's admin identity. Required for Owner-only issuance/revocation of separate `kv_` viewer tokens and per-thread grants; leave unset to keep those control routes unavailable. This does not grant admin message-content access |
 | `APP_VERSION` | The deployed version (e.g. `0.1.0`) |
 | `DATABASE_LOGGING` | Leave unset (default off). Set to `true` only while debugging a DB problem — TypeORM query logs can contain parameter values |
 | `TRUSTED_PROXY_HOPS` | Number of proxies that append to `X-Forwarded-For` between the client and the API; the pre-auth rate limiter keys on the entry the outermost trusted proxy appended. Default `0` = ignore the header, key on the socket (all clients behind a proxy then share one budget). Set to the exact chain length only — e.g. `1` for a single nginx reverse proxy (§5.7), `2` when Cloudflare (Tunnel or proxied DNS) sits in front of that nginx. Declaring more hops than really append trusts client-spoofable entries and lets callers bypass the pre-auth limit by rotating the header; invalid values fall back to `0` |
 
 No `JWT_SECRET`/`TOKEN_SECRET` variable exists in the implemented
-auth: agent/admin tokens are random `kr_` strings whose SHA-256 hash
-is stored (`apps/api/src/auth/token.util.ts`). Do not invent a token
-secret variable. The old M1 dev-only placeholder names in
+auth: agent/admin tokens are random `kr_` strings and viewer tokens are
+random `kv_` strings; only their SHA-256 hashes are stored
+(`apps/api/src/auth/token.util.ts`). Do not invent a token secret
+variable. The old M1 dev-only placeholder names in
 `.env.example` have been removed — the implemented variable is
 `MASTER_KEY`.
 
