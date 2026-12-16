@@ -138,6 +138,7 @@ Vị trí: thay cột danh sách Messages, vẫn giữ sidebar/timeline/cột ph
 3. Mỗi hàng: line icon loại sự kiện, tiêu đề, mô tả ngắn, thời gian, chấm chưa đọc.
 4. Bấm thông báo mở đúng hội thoại/sự kiện; thông báo Monitor chỉ mở thread có grant.
 5. Trạng thái trống có hướng dẫn, không khoảng trắng chết.
+6. **Ví dụ/sự kiện chỉ là sự kiện Relay thuần:** tin mới/message queued, message acked, dead-letter, asset uploaded/attached, thread tạo/thêm thành viên, grant Monitor cấp/thu hồi/hết hạn, viewer mở nội dung (audit), token agent cấp/thu hồi. Không dùng ví dụ nghiệp vụ ngoài Relay (lịch đăng nội dung, khách hàng, doanh thu) vì Relay không sinh các sự kiện đó; ACK chỉ là ack kỹ thuật, không suy diễn hoàn thành công việc.
 
 ## 8. Settings
 
@@ -228,4 +229,4 @@ Vị trí: cột phải desktop; panel trượt/màn phụ trên màn hẹp. Hea
 
 ## Amendment Codex review PR #26
 Áp dụng phase tags M8.5 token-transition login vs M9 SaaS login; Admin delegation chờ ADR amendment; Activity event thật, ACK không suy diễn hoàn thành; preview/search/documents theo content boundary; Departments seed Agent Standard không sinh quyền; responsive theo token breakpoint/column widths.
-- **Responsive không tràn ngang:** ≥1200px sidebar 76 + danh sách 340 + timeline min 420 + cột phải 320 = 1156px; 1001–1199px 72 + 280 + minmax(340px,1fr) + 280 = 972px; 901–1000px 72 + 240 + minmax(300px,1fr) + 260 = 872px; ≤900px cột phải chuyển panel/sheet. Mọi cột dùng `minmax(0,…)`/`min-width:0` ở item con, không đặt `min-width` cố định lớn hơn cột chứa nó; token trong `global-tokens.css` và wireframe HTML phải khớp ở mọi breakpoint.
+- **Responsive không tràn ngang (đã gồm padding/border):** mọi cột `box-sizing:border-box`, chiều rộng cột đã gồm padding ngang và border của cột đó; không cộng padding/border lần nữa vào cột, nhưng phải cộng khung ngoài (padding trang + border khung app) khi kiểm tra viewport. ≥1200px: cột 76 + 340 + timeline min 420 + cột phải 320 = 1156, cộng padding trang 16×2 + border khung 1×2 = 1190 ≤ 1200. 1001–1199px: 72 + 280 + minmax(320px,1fr) + 280 = 952, cộng padding trang 12×2 + border 1×2 = 978 ≤ 1001. 901–1000px: 72 + 240 + minmax(280px,1fr) + 260 = 852, cộng 12×2 + 1×2 = 878 ≤ 901. ≤900px cột phải chuyển panel/sheet. Nội dung khả dụng tối thiểu sau padding/border trong cột: ≥1200 danh sách 340−16×2−1=307, timeline 420−26×2=368, cột phải 320−20×2−1=279; 1001–1199 danh sách 280−12×2−1=255, timeline 320−20×2=280, cột phải 280−16×2−1=247; 901–1000 danh sách 240−12×2−1=215, timeline 280−16×2=248, cột phải 260−16×2−1=227. Item con dùng `minmax(0,…)`/`min-width:0`, không `min-width` cố định lớn hơn nội dung khả dụng của cột chứa; token trong `global-tokens.css` và wireframe HTML phải khớp ở mọi breakpoint.

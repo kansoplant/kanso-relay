@@ -73,6 +73,8 @@
   --bubble-max-width: 72%; --bubble-padding-x: var(--space-3);
   --bubble-padding-y: var(--space-2); --header-height: 56px;
   --composer-min-height: 52px; --content-padding: var(--space-5);
+  --frame-border-width: 1px; --page-padding-x: 16px;
+  --list-padding-x: 16px; --timeline-padding-x: 26px; --rail-padding-x: 20px;
 
   /* Activity feed — compact SaaS rows, not cards */
   --activity-row-min-height: 40px;
@@ -122,6 +124,6 @@
  --sidebar-width:76px;--conversation-list-width:340px;--right-rail-width:320px;
  --conversation-list-width-compact:280px;--right-rail-width-compact:280px;
 }
-@media (max-width:1199px){:root{--sidebar-width:72px;--conversation-list-width:var(--conversation-list-width-compact);--conversation-list-min:280px;--timeline-min-width:340px;--right-rail-width:var(--right-rail-width-compact);--right-rail-min:280px}} /* 72+280+340+280=972 <= 1001 */
-@media (max-width:1000px){:root{--sidebar-width:72px;--conversation-list-width:240px;--conversation-list-min:240px;--timeline-min-width:300px;--right-rail-width:260px;--right-rail-min:260px}}
+@media (max-width:1199px){:root{--sidebar-width:72px;--conversation-list-width:var(--conversation-list-width-compact);--conversation-list-min:280px;--timeline-min-width:320px;--right-rail-width:var(--right-rail-width-compact);--right-rail-min:280px}} /* columns incl. own padding/border (border-box): 72+280+320+280=952; + page padding 24 + frame border 2 = 978 <= 1001 */
+@media (max-width:1000px){:root{--sidebar-width:72px;--conversation-list-width:240px;--conversation-list-min:240px;--timeline-min-width:280px;--right-rail-width:260px;--right-rail-min:260px}}
 @media (max-width:900px){:root{--sidebar-width:72px}}
