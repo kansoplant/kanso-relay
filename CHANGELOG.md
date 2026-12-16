@@ -6,6 +6,14 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+- Fixed the trial nginx config missing the M7 `/assets` proxy: asset
+  upload/download requests fell through to the static dashboard.
+  `location /assets` now proxies to the API with
+  `client_max_body_size 9m` (above the 8 MiB chunk cap; nginx's 1m
+  default would 413 larger chunks) and request buffering off so chunks
+  stream to the API. A unit test pins every API path prefix to a proxy
+  location in `apps/web/nginx.trial.conf`.
+
 - Started M7 assets/files: accepted ADR-0020 defaults (50 MiB/file, 10
   assets/message, real MIME verification, 24-hour unattached TTL,
   chunked/resumable upload, separate rotating asset key ring and authorised
