@@ -5,5 +5,6 @@
  */
 export * from './types';
 export * from './constants';
+export * from './ui-contract';
 export * from './message-envelope';
 export * from './asset-types';
