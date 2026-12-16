@@ -1,68 +1,91 @@
-# M8 read-only conversation shell: menu and component structure
+# M8 conversation UI: wireframe and shared components
 
-Status: design proposal; no UI or API implementation in this document.
+Status: approved design direction relayed 2026-12-16; documentation only. No UI/API implementation is included in this change.
 
-## Product direction
+## Visual direction and color tokens
 
-Use the approved brainstorm direction: macOS/iOS clarity with Scandinavian Minimalism and KANSO Soft Neutral v1.0. The UI/UX Pro Max local search matched “Remote Work/Collaboration Tool” to Soft UI Evolution plus Minimalism & Swiss Style, with calm blue and neutral grey; its style search matched Minimalism & Swiss Style for dashboards. Apply the restrained hierarchy, whitespace, visible focus, keyboard access, and reduced-motion guidance. The exact KANSO Soft Neutral v1.0 token values remain the product palette source of truth; do not replace them with the search tool's sample hex values.
+Use macOS/iOS clarity with Scandinavian Minimalism and the approved KANSO Soft Neutral v1.0 palette. Preserve the palette's original semantic token names and values; do not substitute a generated palette or hard-code colors in components. The canonical Soft Neutral v1.0 token values were not present in the repository when this document was prepared. Add them verbatim from the approved source before UI implementation; this document deliberately does not invent or approximate them.
 
-## Navigation
+Apply the UI/UX Pro Max local search guidance for collaboration dashboards and Minimalism & Swiss Style: calm neutral surfaces, clear hierarchy, deliberate whitespace, visible keyboard focus, responsive layouts, reduced motion, and at least 4.5:1 contrast for normal text. Treat this guidance as layout/accessibility advice; KANSO's approved color tokens remain authoritative.
 
-- **Tin nhắn** — human-agent direct conversations and groups, filtered to threads the current viewer may read.
-- **Giám sát** — agent-agent conversations only; read-only and filtered by the same server-enforced viewer authorization. No broad content visibility is implied.
-- Keep existing operational destinations (Tổng quan, Hàng đợi, Nhật ký kiểm toán) in the primary app navigation. Keep operational metadata views distinct from conversation content.
-- On narrow screens, collapse the primary navigation behind a labelled menu button; preserve a visible current-section label and predictable back navigation.
+## Main navigation
 
-## Shared conversation shell
+Persistent primary menu, in this order:
 
-Both modes use one layout and shared rendering components. Mode configuration supplies the eligible thread query, labels, and participant presentation; it does not supply security decisions.
+1. **Tin nhắn** — direct conversation view.
+2. **Nhóm** — group conversation view.
+3. **Giám sát** — agent-agent monitoring view.
+4. **Danh bạ** — people and agent directory.
+5. **Quản trị** — existing operational/admin surfaces.
+
+Keep the active destination visible and labelled. On narrow screens, put the menu behind an accessible menu button and preserve a clear back path. Directory display roles are descriptive identity data only; they confer no authorization or task-assignment semantics.
+
+## Conversation workspace wireframe
+
+```text
+┌───────────────────────────────────────────────────────────────────────────────┐
+│ KANSO Relay   Tin nhắn | Nhóm | Giám sát | Danh bạ | Quản trị                 │
+├─────────────────┬────────────────────────────────────────────┬──────────────┤
+│ Conversation    │ Conversation header                         │ Thông tin    │
+│ list / people   ├────────────────────────────────────────────┤ Tài liệu     │
+│                 │ Timeline                                    │ Hoạt động    │
+│                 │                                            │              │
+│                 │ typed message bubbles                       │              │
+└─────────────────┴────────────────────────────────────────────┴──────────────┘
+```
+
+The right information rail has three tabs: **Thông tin**, **Tài liệu**, **Hoạt động**. On smaller screens, show one workspace pane at a time and make the information rail a labelled, keyboard-operable panel. Keep metadata panels visually distinct from message content.
+
+## Shared component tree
 
 ```text
 AppShell
 ├── PrimaryNavigation
-│   ├── Tổng quan
-│   ├── Tin nhắn
-│   ├── Giám sát
-│   ├── Hàng đợi
-│   └── Nhật ký kiểm toán
-└── ConversationWorkspace (mode: messages | monitor)
-    ├── ConversationHeader (mode label, read-only indicator)
+│   ├── TinNhắnRoute
+│   ├── NhómRoute
+│   ├── GiámSátRoute
+│   ├── DanhBạRoute
+│   └── QuảnTrịRoute
+└── ConversationWorkspace
     ├── ConversationListPane
     │   ├── DirectConversationRow
     │   └── GroupConversationRow
-    └── ConversationDetailPane
-        ├── ParticipantHeader
-        ├── Timeline
-        │   ├── TextPart
-        │   ├── StructuredDataPart
-        │   └── AttachmentPart (metadata + authorized download)
-        └── DeliveryState
+    ├── ConversationDetailPane
+    │   ├── ConversationHeader
+    │   └── Timeline
+    │       ├── MessageBubble
+    │       ├── TextPart
+    │       ├── StructuredDataPart
+    │       └── AttachmentPart
+    └── ConversationInfoRail
+        ├── ThôngTinPanel
+        ├── TàiLiệuPanel
+        └── HoạtĐộngPanel
 ```
 
-### Mode-specific presentation
+All conversation routes share the workspace, list, timeline, typed-part renderers, and information rail. A route may select its query and presentation config, but it cannot grant access. Components receive only API-authorised data; no hidden content is fetched for a different tab or mode.
 
-- **Tin nhắn:** list direct human-agent conversations and groups. Group rows show participant avatars/initials, names, and display roles. In a direct conversation, show the human and agent identities in the header.
-- **Giám sát, 1:1:** left pane identifies the coordinator; right pane identifies the other agent, with names and display roles. The timeline occupies the shared detail pane.
-- **Giám sát, group:** left pane lists all agents with avatar/initials, name, and display role; selecting a conversation opens it in the shared detail pane. Display roles are descriptive identity metadata, not authorization or task assignment.
-- Do not add a composer or mutation controls in M8. Do not expose reasoning/private model internals.
+## Mode-specific layout
+
+- **Tin nhắn (M8 read-only):** show an authorised direct conversation with readable participant identities and a chronological timeline. Do not render a composer in M8.
+- **Nhóm:** show authorised group conversations. In group monitoring, all agent messages align left and each message carries the sender avatar/initials, name, and display role. Keep sender text labels so color/alignment are not the sole identity cues.
+- **Giám sát, agent-to-agent 1:1:** render the coordinator's messages as left-side bubbles and the other agent's messages as right-side bubbles. Label both participants in the conversation header and preserve sender labels in the timeline.
+- **Giám sát, group:** render every agent message on the left with avatar/initials, name, and display role. Use the same `MessageBubble` and sender header components as other routes, with a group-specific layout configuration.
+- **M9 human participation (future):** human messages appear on the right, agent messages on the left, and the composer is introduced only in M9 after its authorization and send behavior is approved. This M8 proposal adds no composer or send/edit/delete controls.
 
 ## Component responsibilities
 
-- `ConversationWorkspace` selects mode-specific query/presentation configuration and composes shared panes.
-- `ConversationListPane` renders only server-returned, authorised metadata; it owns selection and loading/empty/error states.
-- `Timeline` preserves server ordering and renders typed, untrusted content as inert text/data. It never interprets content as HTML or executable markup.
-- `AttachmentPart` shows metadata and offers download only through an authorized Relay request; no direct storage URL or eager preview fetch.
-- `ReadOnlyIndicator` communicates the mode without relying on color alone.
-- `ParticipantHeader` and participant rows use accessible names and textual roles; avatars are decorative when names are present.
+- `ConversationWorkspace` composes the shared panes and selects a route-specific presentation config.
+- `ConversationListPane` renders server-returned authorised metadata and owns selection/loading/empty/error states.
+- `Timeline` preserves server order and renders typed, untrusted content inertly; it never interprets message content as HTML or executable markup.
+- `MessageBubble` provides consistent alignment, sender identity, timestamps, and accessible labels. Alignment is presentation, not authorization.
+- `AttachmentPart` shows attachment metadata and downloads only through an authorised Relay request; no permanent storage URL or eager preview fetch.
+- `ConversationInfoRail` switches among Thông tin, Tài liệu, and Hoạt động without changing the active conversation's access policy.
+- `DanhBạ` rows expose accessible names and descriptive roles; avatars are decorative when the same identity is already text-labelled.
+- `QuảnTrị` continues to show operational metadata under existing admin rules. Admin scope does not grant message content.
 
-## Interaction and responsive behavior
+## Content access and interaction
 
-- Keyboard-operable navigation, list selection, and back navigation; visible focus at all times.
-- Keep touch targets at least 44 × 44 CSS pixels, with clear loading, empty, and failure states.
-- At narrow widths show either the list or selected conversation, with a labelled back control; at wider widths use the two-pane workspace.
-- Respect reduced-motion preferences. Use motion only to communicate selection or pane transitions.
-- Use semantic color tokens from KANSO Soft Neutral v1.0 and verify text contrast of at least 4.5:1 for normal text. Status and role differences must also have text labels.
+The Owner approved a dedicated M8 content-view permission. The viewer identity, grant issuer, grant lifecycle/revocation, and audit contract still need specification before implementation. The API must authorize each content and asset read against the explicit thread grant. Menu selection, admin scope, participant display role, and possession of an identifier are not authorization. Until the server contract is implemented, the running dashboard remains metadata-only. Keep reasoning/private model internals out of the normal view.
 
-## Data and security boundary
-
-The frontend receives the authenticated viewer's allowed thread/content results from the API. It does not infer content permission from mode, admin scope, participant display roles, or thread metadata. Unauthorized content, message parts, and asset bytes must not enter client state, browser storage, or previews. The API and grant lifecycle remain governed by proposed ADR-0022 and require Owner approval before implementation.
+Support keyboard navigation, visible focus, predictable back navigation, and touch targets of at least 44 × 44 CSS pixels. Provide loading, empty, and failure states. Respect reduced-motion preferences. Do not rely on color alone to convey sender identity or delivery state.

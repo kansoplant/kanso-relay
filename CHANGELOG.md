@@ -6,10 +6,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
-- Proposed M8 read-only viewer/content authorization in ADR-0022 and
-  documented the two-mode conversation shell in `docs/m8/`. These are
-  design proposals only: no UI/API implementation or content-access
-  permission is added; Owner approval remains required.
+- Recorded the Owner-approved dedicated M8 content-view permission in
+  ADR-0022 and documented the Tin nhắn/Nhóm/Giám sát conversation shell
+  in `docs/m8/`. The grant lifecycle/API contract remains to be specified;
+  no UI/API implementation is included.
 
 - Added the repo-local UI/UX Pro Max agent skill at
   `.agents/skills/ui-ux-pro-max`, pinned to upstream commit
