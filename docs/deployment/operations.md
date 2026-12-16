@@ -346,25 +346,33 @@ changed.
 ## 7. Backup and restore
 
 Principles and retention: `docs/recovery/backup-restore.md`
-(backup = whole PostgreSQL database; ciphertext + metadata + token
-hashes; **master key is not in the backup**; backups kept **max
-7 days** — a snapshot can contain already-purged messages, so
-keeping it longer would silently extend retention past the approved
-policy, ADR-0005).
+(after M7, backup = paired PostgreSQL dump + encrypted asset archive +
+SHA-256 manifest from one quiesced point in time; ciphertext + metadata
++ token hashes; **message/asset keys are not in the backup**; backups
+kept **max 7 days** — a snapshot can contain already-purged messages or
+assets, so keeping it longer would silently extend retention past the
+approved policy, ADR-0005).
 
 ### 7.1 Scheduled backup (daily)
 
 ```bash
-# As the postgres user on the production host (adapt the database
-# name and credentials to the production .env):
-pg_dump -U kanso_relay -d kanso_relay \
-  > /var/backups/kanso-relay/backup-$(date +%F).sql
-chmod 600 /var/backups/kanso-relay/backup-$(date +%F).sql
-# Keep at most 7 daily files; delete older ones.
-# Store the backup off the relay host (separate disk / object
-# storage) — a backup on the same disk does not survive host loss.
-# Treat the file like database data: encrypted at rest where stored,
-# access limited to the operator, never committed, never shared.
+# Stop API writes first. Adapt DB credentials and asset directory/volume
+# to the deployment; for a Docker volume export it read-only as documented
+# in docs/recovery/backup-restore.md, then archive the exported directory.
+scripts/backup-daily.sh \
+  --dir /var/backups/kanso-relay \
+  --asset-dir /data/assets \
+  --dry-run
+scripts/backup-daily.sh \
+  --dir /var/backups/kanso-relay \
+  --asset-dir /data/assets
+cd /var/backups/kanso-relay
+sha256sum -c backup-$(date +%F)-manifest.sha256
+# Keep at most 7 daily paired sets; delete older ones.
+# Store the set off the relay host (separate disk / object storage) — a
+# backup on the same disk does not survive host loss. Treat it like
+# database data: encrypted at rest where stored, access limited to the
+# operator, never committed, never shared.
 ```
 
 The same steps are packaged as `scripts/backup-daily.sh` (dump +
@@ -377,9 +385,11 @@ Owner decides them, run it by hand (dry-run first) or from the
 operator's own cron; do not wire it into the relay service itself.
 Test: `bash scripts/backup-daily.test.sh` (12 checks, scratch DB).
 
-Verify the backup is restorable — a dump that has never been
-restored is not a backup. **Restore drill: monthly** (or after any
-change to the backup procedure), into a scratch database:
+Verify the paired set is restorable — a set that has never been
+restored together is not a backup. **Restore drill: monthly** (or after
+any change to the backup procedure), into a scratch database and scratch
+asset directory/volume; verify the manifest first, restore both, boot
+the API with matching keys, download one asset and compare SHA-256:
 
 ```bash
 createdb kanso_relay_restore
@@ -412,19 +422,20 @@ above is the proposed routine, not yet in force.
 
 1. Stop the API (`systemctl stop kanso-relay-api`) — never restore
    under a running writer.
-2. Restore the dump into the production database (or a fresh
-   database, then point `DATABASE_URL` at it).
-3. Verify migrations are at the expected version
-   (`SELECT * FROM migrations ORDER BY timestamp;` — all three M1–M2
-   migrations present).
-4. Verify queue depth matches the pre-incident count from the ops
-   log (`GET /admin/queues` after restart).
-5. Confirm the **master key** in use matches the key that encrypted
-   the restored messages (key custody: specification §9.1 / Owner
-   decision D-2 in `docs/deployment/production.md`). A restore with
-   the wrong key yields undecryptable content, not an error at
+2. Verify the paired-set manifest with `sha256sum -c`.
+3. Restore the dump into the production database (or a fresh
+   database, then point `DATABASE_URL` at it) and extract the asset
+   archive into the matching empty asset directory/volume.
+4. Verify migrations are at the expected version
+   (`SELECT * FROM migrations ORDER BY timestamp;`).
+5. Verify queue depth and asset/message-asset counts match the ops log.
+6. Confirm the **message master key and asset key ring** match the keys
+   that encrypted the restored content (key custody: specification §9.1
+   / Owner decision D-2 in `docs/deployment/production.md`). A restore
+   with the wrong keys yields undecryptable content, not an error at
    restore time.
-6. Restart, confirm `/health`, send a probe message end-to-end.
+7. Restart, confirm `/health`, download one known asset and compare its
+   SHA-256, then send a probe message end-to-end.
 
 ### 7.3 Retention (automatic)
 

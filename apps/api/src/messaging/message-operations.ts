@@ -13,6 +13,7 @@ import { assertCanonicalWriteAllowed } from './canonical-write-gate';
 import { auditMessagingBestEffort } from './messaging-audit';
 import { toMessageDto, toSendResponse } from './message-mappers';
 import { normalizeCanonical, validateSendInput } from './message-send-validation';
+import { attachMessageAssets } from '../assets/message-assets';
 import { ListMessagesQuery, MessageDto, Paginated, SendMessageResponse, ThreadDto, UUID_RE, addDays, normalizePaging } from './messaging.types';
 import { ThreadLookup } from './thread-lookup';
 
@@ -89,6 +90,7 @@ export class MessageOperations {
     let correlationId: string | null = null;
     let replyToMessageId: string | null = null;
     let sizeBytes: number;
+    let assetParts: import('@kanso-relay/shared').AssetMessagePart[] = [];
     if (isLegacy) {
       plaintext = input.text as string;
       contentFormat = MessageContentFormat.LegacyText;
@@ -107,6 +109,7 @@ export class MessageOperations {
       correlationId = normalized.envelope.correlationId ?? null;
       replyToMessageId = normalized.envelope.replyToMessageId ?? null;
       sizeBytes = normalized.contentSizeBytes;
+      assetParts = normalized.envelope.parts.filter((part): part is import('@kanso-relay/shared').AssetMessagePart => part.type === 'file' || part.type === 'image');
     }
     const encrypted = this.crypto.encrypt(plaintext);
     const expiresAt = addDays(now, MESSAGE_TTL_UNACKED_DAYS);
@@ -133,6 +136,7 @@ export class MessageOperations {
             expiresAt,
           }),
         );
+        await attachMessageAssets(manager, senderAgentId, message.id, assetParts, now);
         if (recipientIds.length > 0) {
           const entries = recipientIds.map((recipientAgentId) =>
             manager.getRepository(QueueEntry).create({

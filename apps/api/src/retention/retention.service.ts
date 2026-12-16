@@ -4,9 +4,11 @@ import {
   Logger,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { DataSource, In, IsNull, LessThanOrEqual } from 'typeorm';
 import { RETENTION_INTERVAL_MS } from '@kanso-relay/shared';
+import { AssetsService } from '../assets/assets.service';
 import { Message, MessageStatus } from '../database/entities/message.entity';
 import {
   AUDIT_LOGGER,
@@ -24,6 +26,9 @@ export interface RetentionResult {
   purgedDeadLetter: number;
   /** Audit rows past their 30 d TTL, purged. */
   purgedAudit: number;
+  expiredAssets: number;
+  /** Attached assets deleted after their last message link was purged. */
+  orphanedAssets: number;
   /**
    * True when another retention run held the execution lock and this
    * run did nothing (Review V2 6.4). All counts are 0 in that case;
@@ -103,6 +108,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly dataSource: DataSource,
     @Inject(AUDIT_LOGGER) private readonly audit: IAuditLogger,
+    @Optional() private readonly assets?: AssetsService,
   ) {}
 
   onModuleInit(): void {
@@ -144,6 +150,8 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
             purgedAcked: 0,
             purgedDeadLetter: 0,
             purgedAudit: 0,
+            expiredAssets: 0,
+            orphanedAssets: 0,
             skipped: true,
           };
         }
@@ -210,10 +218,17 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
           purgedAcked,
           purgedDeadLetter,
           purgedAudit,
+          expiredAssets: 0,
+          orphanedAssets: 0,
           skipped: false,
         };
       },
     );
+    if (!result.skipped && this.assets) {
+      const cleanup = await this.assets.cleanupExpired(now);
+      result.expiredAssets = cleanup.expiredAssets;
+      result.orphanedAssets = cleanup.orphanedAssets;
+    }
     if (result.skipped) {
       this.logger.warn(
         'Retention run skipped: another run holds the execution lock',

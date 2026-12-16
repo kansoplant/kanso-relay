@@ -348,6 +348,8 @@ describe('RetentionService (mocked repositories)', () => {
       purgedAcked: 0,
       purgedDeadLetter: 0,
       purgedAudit: 0,
+      expiredAssets: 0,
+      orphanedAssets: 0,
       skipped: true,
     });
     expect(lockQuery).toHaveBeenCalledWith(

@@ -11,3 +11,5 @@ export { Message, MessageStatus } from './message.entity';
 export { QueueEntry, QueueEntryStatus } from './queue-entry.entity';
 export { ProcessedEvent } from './processed-event.entity';
 export { AuditLog } from './audit-log.entity';
+export { Asset, AssetStatus } from './asset.entity';
+export { MessageAsset } from './message-asset.entity';

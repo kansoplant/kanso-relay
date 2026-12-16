@@ -33,6 +33,92 @@
             "data"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "assetId": {
+              "$ref": "#/$defs/uuid"
+            },
+            "filename": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "mimeType": {
+              "pattern": "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$",
+              "type": "string"
+            },
+            "sha256": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "sizeBytes": {
+              "maximum": 52428800,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "file"
+            }
+          },
+          "required": [
+            "type",
+            "assetId",
+            "filename",
+            "mimeType",
+            "sizeBytes",
+            "sha256"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "assetId": {
+              "$ref": "#/$defs/uuid"
+            },
+            "filename": {
+              "maxLength": 255,
+              "minLength": 1,
+              "type": "string"
+            },
+            "height": {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "mimeType": {
+              "pattern": "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$",
+              "type": "string"
+            },
+            "sha256": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "sizeBytes": {
+              "maximum": 52428800,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "type": {
+              "const": "image"
+            },
+            "width": {
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "type",
+            "assetId",
+            "filename",
+            "mimeType",
+            "sizeBytes",
+            "sha256"
+          ],
+          "type": "object"
         }
       ]
     },

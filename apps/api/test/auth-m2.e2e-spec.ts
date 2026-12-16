@@ -27,6 +27,8 @@ import {
   TokenScope,
 } from '../src/database/entities/agent-token.entity';
 import { AuditLog } from '../src/database/entities/audit-log.entity';
+import { Asset } from '../src/database/entities/asset.entity';
+import { MessageAsset } from '../src/database/entities/message-asset.entity';
 import { AllowlistEntry } from '../src/database/entities/allowlist-entry.entity';
 import { Message } from '../src/database/entities/message.entity';
 import { ProcessedEvent } from '../src/database/entities/processed-event.entity';
@@ -66,6 +68,8 @@ const DB_NAME = process.env.TEST_DATABASE_NAME ?? 'kanso_relay_test';
 const ALL_ENTITIES = [
   Agent,
   AgentToken,
+  Asset,
+  MessageAsset,
   AllowlistEntry,
   Thread,
   ThreadMember,

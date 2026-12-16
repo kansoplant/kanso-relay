@@ -20,7 +20,29 @@ export interface DataMessagePart {
   data: JsonValue;
 }
 
-export type MessagePart = TextMessagePart | DataMessagePart;
+export interface AssetMessagePartBase {
+  assetId: string;
+  filename: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+}
+
+export interface FileMessagePart extends AssetMessagePartBase {
+  type: 'file';
+}
+
+export interface ImageMessagePart extends AssetMessagePartBase {
+  type: 'image';
+  width?: number;
+  height?: number;
+}
+
+export type AssetMessagePart = FileMessagePart | ImageMessagePart;
+export type MessagePart =
+  | TextMessagePart
+  | DataMessagePart
+  | AssetMessagePart;
 
 /** Server-assigned identity and timestamp metadata for one stored message. */
 export interface MessageEnvelopeMetadata {
@@ -90,6 +112,7 @@ export const MESSAGE_ENVELOPE_LIMITS = {
   maxExtensionValueBytes: 2 * 1024,
   maxExtensionDepth: 4,
   maxEnvelopeBytes: 256 * 1024,
+  maxAssetParts: 10,
 } as const;
 
 export type MessageEnvelopeLimits = {

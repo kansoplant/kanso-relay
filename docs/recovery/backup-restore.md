@@ -7,13 +7,17 @@ claim that backup/restore has been tested in production.
 
 ## Principles
 
-1. **What is backed up:** the PostgreSQL database (all tables:
-   agents, tokens [hashes only], threads, messages [ciphertext],
-   queue, processed events, audit log). The master key is **not**
-   in the backup — it lives separately in the secret store. A backup
-   without the matching master key cannot decrypt message content;
-   keep key-version history (`key_id`) so a restore can still read
-   messages encrypted under a previous key.
+1. **What is backed up:** after M7, a complete backup is a paired set
+   from one quiesced point in time:
+   `backup-YYYY-MM-DD.sql` (PostgreSQL: agents, tokens [hashes only],
+   threads, messages [ciphertext], queue, processed events, audit log,
+   asset metadata), `backup-YYYY-MM-DD-assets.tar.gz` (the encrypted
+   asset volume/directory), and `backup-YYYY-MM-DD-manifest.sha256`.
+   A database-only backup is incomplete after M7. The message master key
+   and asset key ring are **not** in the backup — they live separately
+   in the secret store. A backup without the matching keys cannot decrypt
+   message or asset content; keep key-version history (`key_id` and asset
+   key ids) so a restore can still read older ciphertext.
 2. **Retention:** backups are kept **max 7 days** (rotation), equal
    to the longest message TTL. Rationale: a snapshot can contain
    already-purged messages, so keeping it longer would silently
@@ -35,20 +39,57 @@ claim that backup/restore has been tested in production.
 
 ## Local procedure (development)
 
-```bash
-# Backup (logical dump; database running via Docker Compose;
-# credentials from .env: user kanso_relay, db kanso_relay_dev)
-docker compose exec postgres pg_dump -U kanso_relay -d kanso_relay_dev \
-  > backup-dev-$(date +%F).sql
+Stop API writes first so the database dump and asset archive describe the
+same point in time. For a host directory:
 
-# Restore into an empty database
-docker compose exec -T postgres psql -U kanso_relay -d kanso_relay_dev \
-  < backup-dev-YYYY-MM-DD.sql
+```bash
+mkdir -p /var/backups/kanso-relay
+scripts/backup-daily.sh \
+  --dir /var/backups/kanso-relay \
+  --asset-dir /data/assets \
+  --dry-run
+scripts/backup-daily.sh \
+  --dir /var/backups/kanso-relay \
+  --asset-dir /data/assets
+cd /var/backups/kanso-relay
+sha256sum -c backup-$(date +%F)-manifest.sha256
 ```
 
-For a scratch restore test, restore into a separate database
-(e.g. `kanso_relay_restore`) and compare row counts for `messages`,
-`queue` and `processed_events` before trusting the dump.
+For the Docker trial volume, export the volume read-only into a host
+directory first (adapt the volume name from `docker volume ls`; never use
+`docker compose down -v`):
+
+```bash
+mkdir -p /var/backups/kanso-relay/asset-export
+docker run --rm \
+  -v kanso-relay-trial-assetdata:/data/assets:ro \
+  -v /var/backups/kanso-relay/asset-export:/export \
+  alpine:3.20 tar -czf /export/assets.tar.gz -C /data/assets .
+```
+
+Then archive that exported directory with `scripts/backup-assets.sh`, or
+point `--asset-dir` at an extracted copy. The paired manifest is the
+integrity record for the set; store all three files together, mode 600,
+off the relay host, encrypted at rest where stored.
+
+### Restore and drill (paired set)
+
+1. Stop the API. Never restore DB or assets under a running writer.
+2. Verify `sha256sum -c backup-YYYY-MM-DD-manifest.sha256`.
+3. Restore the SQL dump into an empty/scratch database.
+4. Extract `backup-YYYY-MM-DD-assets.tar.gz` into an empty scratch asset
+   directory/volume. Do not merge it into a live volume.
+5. Start the API against the scratch DB and scratch asset directory with
+   the matching message/asset keys from the secret store.
+6. Verify migrations, `/health`, row counts (`messages`, `queue_entries`,
+   `processed_events`, `assets`, `message_assets`), then download one
+   known asset through the authorised REST endpoint and compare its
+   SHA-256 with the asset metadata. Also claim/ack one queued message.
+7. Record date, backup set, counts, asset id/hash result and outcome in
+   the ops log. Drop the scratch DB and asset directory after the drill.
+
+Monthly, or after any backup-procedure change, run this drill. A paired
+set that has never been restored together is not a backup.
 
 ## Rotation (M5 follow-up — implemented and verified 2026-12-08)
 
@@ -69,8 +110,9 @@ Rules the script enforces (tested in `scripts/backup-rotate.test.sh`,
 21 cases, all synthetic files in a temp dir):
 
 - Only regular files directly in the backup directory, named
-  `backup-*.sql` or `backup-*.sql.gz`. Subdirectories, symlinks and
-  non-matching files are never deleted.
+  `backup-*.sql`, `backup-*.sql.gz`, `backup-*-assets.tar.gz` or
+  `backup-*-manifest.sha256`. Subdirectories, symlinks and non-matching
+  files are never deleted, so a paired set ages out together.
 - Age is by file modification time, strictly more than 7 × 24 h
   (`find -mtime +7`): a file exactly 7 days old is KEPT.
 - Refuses an empty/root directory and a missing directory; a bad
@@ -140,16 +182,18 @@ The proposed production routine, for the Owner to approve (schedule
 and storage location are open decisions, see §10 of the operations
 guide):
 
-- **Daily backup** (logical `pg_dump`, off-peak): one dated file per
-  day, `chmod 600`, stored off the relay host.
+- **Daily backup** (logical `pg_dump` + encrypted asset archive +
+  SHA-256 manifest, off-peak, API writes quiesced): one dated paired set
+  per day, `chmod 600`, stored off the relay host.
 - **Daily rotation** right after the backup: `backup-rotate.sh`
   `--dry-run` first, then the real run (deletes files older than
   7 days).
 - **Monthly restore drill** (or after any change to the backup
-  procedure): restore the latest dump into a scratch database,
-  compare row counts, boot the API against it, claim + ack one
-  batch, record the result in the ops log. A dump that has never
-  been restored is not a backup.
+  procedure): verify the manifest, restore the latest dump and asset
+  archive into scratch DB/volume, compare row counts, boot the API
+  against both, download and hash one asset, claim + ack one batch,
+  record the result in the ops log. A paired set that has never been
+  restored together is not a backup.
 
 Until the Owner decides the schedule and the storage location, do
 not present the daily/monthly routine above as in force — it is a

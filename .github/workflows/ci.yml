@@ -59,6 +59,14 @@ jobs:
       - name: Pinned image tags
         run: bash scripts/check-pinned-images.sh
 
+      - name: Compose duplicate-key check
+        run: pnpm test:compose
+
+      - name: Backup asset archive and rotation tests
+        run: |
+          bash scripts/backup-assets.test.sh
+          bash scripts/backup-rotate.test.sh
+
       - name: ES-21 line-count policy
         run: |
           pnpm test:line-counts
@@ -79,7 +87,7 @@ jobs:
           command -v jq
           bash apps/hook/hook.test.sh
           bash apps/hook/outbox.test.sh
-          
+
       # Build before E2E: the M3 A10 recovery test spawns the built
       # API (apps/api/dist/main.js) as a real process.
       - name: Build shared + API + web

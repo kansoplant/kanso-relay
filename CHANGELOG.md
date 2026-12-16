@@ -6,6 +6,18 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+- Started M7 assets/files: accepted ADR-0020 defaults (50 MiB/file, 10
+  assets/message, real MIME verification, 24-hour unattached TTL,
+  chunked/resumable upload, separate rotating asset key ring and authorised
+  Relay download streaming). Added asset/message-asset schema, local storage
+  adapter, upload/complete/metadata/download endpoints, file/image message
+  parts and transactional attach validation. Review hardening: chunks are
+  encrypted before storage, upload/complete/download stream with byte and
+  concurrency bounds, image dimensions are verified at attach, retention
+  deletes attached assets orphaned by message purge, Compose duplicate keys
+  are CI-checked, and backup tooling archives the asset volume with a paired
+  SHA-256 manifest. Not deployed.
+
 - Split legacy messaging, queue, admin, MCP and shared-envelope modules,
   plus the largest API e2e suites and M3 harness, by responsibility under
   ES-21/ES-22 before M7. Public service/controller exports, routes, message

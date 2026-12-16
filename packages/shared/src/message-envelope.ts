@@ -67,6 +67,12 @@ export function validateMessageEnvelope(
   }
 
   const metadata = validateMessageEnvelopeMetadata(rawEnvelope);
+  const assetCount = rawEnvelope.parts.filter(
+    (part) => isRecord(part) && (part.type === 'file' || part.type === 'image'),
+  ).length;
+  if (assetCount > limits.maxAssetParts) {
+    fail('too_many_assets', 'too many asset parts');
+  }
   const envelope: CanonicalMessageEnvelope = {
     schemaVersion: 1,
     ...metadata,

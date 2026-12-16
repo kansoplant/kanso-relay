@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AssetsModule } from '../assets/assets.module';
 import { PortsModule } from '../ports/ports.module';
 import { RetentionService } from './retention.service';
 
@@ -7,7 +8,7 @@ import { RetentionService } from './retention.service';
  * Runs on a `setInterval` (no `@nestjs/schedule` dependency).
  */
 @Module({
-  imports: [PortsModule],
+  imports: [PortsModule, AssetsModule],
   providers: [RetentionService],
   exports: [RetentionService],
 })

@@ -473,7 +473,30 @@ Response `200`: `MessageDto`. Nội dung chỉ lấy qua inbox/claim
 đã redacted, không trả nội dung.
 Lỗi: `404 NOT_FOUND` (không phải thành viên thread / không phải người nhận).
 
-### 5.7 Queue (mailbox của chính mình)
+### 5.7 Assets (M7)
+
+- `POST /assets/uploads` creates a chunked upload (`filename`, `mimeType`,
+  `sizeBytes`, `sha256`, optional `chunkSizeBytes`). Limits: 50 MiB/file.
+- `PUT /assets/:id/chunks/:index` uploads one raw chunk; chunks may arrive
+  out of order and be retried. The server checks ownership/status/index and
+  the exact expected byte count before consuming the body, streams with a
+  hard byte cap and a bounded number of concurrent asset streams
+  (`ASSET_MAX_CONCURRENT_STREAMS`, default 4), and encrypts each chunk with
+  the separate asset key ring before storage. Plaintext chunks are never
+  written to the asset volume.
+- `POST /assets/:id/complete` atomically moves the asset to `completing`,
+  then verifies size, SHA-256, real MIME type and image dimensions one
+  encrypted chunk at a time before marking it `ready`.
+- `GET /assets/:id` returns metadata; `GET /assets/:id/download` streams
+  bytes only to the owner or a member of a thread containing the attached
+  message. Canonical `file`/`image` parts reference `assetId` plus verified
+  filename/MIME/size/SHA-256; image width/height, when present, must match
+  the verified uploaded image. At most 10 asset parts per message.
+  Unattached assets expire after 24 hours; when retention purges the last
+  message linked to an attached asset, the same retention run expires the
+  asset and deletes its encrypted chunks.
+
+### 5.8 Queue (mailbox của chính mình)
 
 Auth: Bearer agent. Mọi thao tác chỉ trên queue entry mà
 `recipient_agent_id` = agent của token. Đọc queue người khác -> `403`.
@@ -616,7 +639,7 @@ Chỉ metadata, không nội dung tin.
 Query: `limit`, `offset`.
 Response `200`: `PaginatedResponse<QueueEntryDto>` (metadata, không nội dung).
 
-### 5.8 Admin: purge & inspect (break-glass)
+### 5.9 Admin: purge & inspect (break-glass)
 
 Hai endpoint này thuộc STORAGE.md §5/§8 — chỉ dùng khi sự cố, cần Owner
 phê duyệt từng lần, mọi lần gọi ghi audit. Dashboard mặc định **không**
@@ -656,7 +679,7 @@ có chức năng xem nội dung tin.
 > `queueEntryId`/`queueStatus` trong response là của queue entry sớm
 > nhất của tin (trống/`pending` khi tin không còn entry nào).
 
-### 5.9 Audit log (admin)
+### 5.10 Audit log (admin)
 
 #### `GET /admin/audit-logs` — liệt kê audit (metadata only)
 
@@ -681,7 +704,7 @@ Ví dụ một record:
 - Audit **không bao giờ** chứa nội dung tin nhắn hay token.
 - Retention: 30 ngày (`AUDIT_LOG_TTL_DAYS`).
 
-### 5.10 Allowlist (admin, M3 — ADR-0009)
+### 5.11 Allowlist (admin, M3 — ADR-0009)
 
 Quản lý allowlist "ai được nhắn cho ai" (specification §3.2 FR-A3).
 Tất cả endpoint cần token `scope = admin`. Mọi thay đổi ghi audit

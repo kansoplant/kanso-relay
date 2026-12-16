@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KANSO Relay — daily production backup (pg_dump + rotation).
+# KANSO Relay — daily production backup (pg_dump + asset archive + rotation).
 #
 # Takes one logical dump of the relay PostgreSQL database into a dated
 # file, then prunes backups older than the retention window with
@@ -13,8 +13,12 @@
 # do not wire it into the relay service itself.
 #
 # Usage:
-#   scripts/backup-daily.sh [--dir DIR] [--force] [--dry-run]
+#   scripts/backup-daily.sh [--dir DIR] [--asset-dir DIR] [--force] [--dry-run]
 #     --dir DIR   backup directory (default: /var/backups/kanso-relay)
+#     --asset-dir DIR
+#                 encrypted asset storage directory (or ASSET_STORAGE_DIR).
+#                 Required after M7; stop API writes first
+#                 so DB and asset archive describe the same point in time.
 #     --force     overwrite today's dump file if it already exists
 #     --dry-run   print what would happen; write/delete nothing
 #
@@ -30,14 +34,17 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROTATE_SCRIPT="$SCRIPT_DIR/backup-rotate.sh"
+ASSETS_SCRIPT="$SCRIPT_DIR/backup-assets.sh"
 
 DIR="/var/backups/kanso-relay"
+ASSET_DIR="${ASSET_STORAGE_DIR:-}"
 FORCE=0
 DRY_RUN=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dir) DIR="$2"; shift 2 ;;
+    --asset-dir) ASSET_DIR="$2"; shift 2 ;;
     --force) FORCE=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     *) echo "backup-daily: unknown argument: $1" >&2; exit 2 ;;
@@ -54,6 +61,11 @@ if [ ! -d "$DIR" ]; then
   exit 2
 fi
 
+if [ -z "$ASSET_DIR" ]; then
+  echo "backup-daily: --asset-dir DIR (or ASSET_STORAGE_DIR) is required after M7; refusing DB-only backup" >&2
+  exit 2
+fi
+
 PGHOST="${PGHOST:-localhost}"
 PGPORT="${PGPORT:-5432}"
 PGUSER="${PGUSER:-kanso_relay}"
@@ -61,6 +73,20 @@ PGDATABASE="${PGDATABASE:-kanso_relay}"
 
 TODAY="$(date +%F)"
 FILE="$DIR/backup-$TODAY.sql"
+ASSET_FILE="$DIR/backup-$TODAY-assets.tar.gz"
+MANIFEST_FILE="$DIR/backup-$TODAY-manifest.sha256"
+if [ -n "$ASSET_DIR" ]; then
+  if [ "$ASSET_DIR" = "/" ] || [ ! -d "$ASSET_DIR" ]; then
+    echo "backup-daily: asset directory does not exist or is unsafe: $ASSET_DIR" >&2
+    exit 2
+  fi
+  for output in "$ASSET_FILE" "$MANIFEST_FILE"; do
+    if [ -e "$output" ] && [ "$FORCE" -eq 0 ]; then
+      echo "backup-daily: $output already exists (use --force to overwrite)" >&2
+      exit 2
+    fi
+  done
+fi
 
 if [ -e "$FILE" ] && [ "$FORCE" -eq 0 ]; then
   echo "backup-daily: $FILE already exists (use --force to overwrite)" >&2
@@ -70,6 +96,10 @@ fi
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "backup-daily: dry-run — would write $FILE"
   echo "backup-daily: dry-run — pg_dump -h $PGHOST -p $PGPORT -U $PGUSER -d $PGDATABASE"
+  if [ -n "$ASSET_DIR" ]; then
+    echo "backup-daily: dry-run — would write $ASSET_FILE from $ASSET_DIR"
+    echo "backup-daily: dry-run — would write $MANIFEST_FILE"
+  fi
   bash "$ROTATE_SCRIPT" --dir "$DIR" --dry-run
   exit 0
 fi
@@ -98,6 +128,23 @@ chmod 600 "$FILE"
 trap - EXIT
 SHA="$(sha256sum "$FILE" | awk '{print $1}')"
 echo "backup-daily: wrote $FILE ($SIZE bytes, sha256 $SHA)"
+if [ -n "$ASSET_DIR" ]; then
+  if [ "$FORCE" -eq 1 ]; then
+    bash "$ASSETS_SCRIPT" --asset-dir "$ASSET_DIR" --output "$ASSET_FILE" --force
+  else
+    bash "$ASSETS_SCRIPT" --asset-dir "$ASSET_DIR" --output "$ASSET_FILE"
+  fi
+  MANIFEST_TMP="$(mktemp "$DIR/.backup-manifest-tmp-XXXXXX")"
+  trap 'rm -f "$MANIFEST_TMP"' EXIT
+  (
+    cd "$DIR"
+    sha256sum "$(basename "$FILE")" "$(basename "$ASSET_FILE")"
+  ) > "$MANIFEST_TMP"
+  mv "$MANIFEST_TMP" "$MANIFEST_FILE"
+  chmod 600 "$MANIFEST_FILE"
+  trap - EXIT
+  echo "backup-daily: wrote $MANIFEST_FILE"
+fi
 
 # Rotation: dry-run first (lists what would go), then the real run.
 bash "$ROTATE_SCRIPT" --dir "$DIR" --dry-run

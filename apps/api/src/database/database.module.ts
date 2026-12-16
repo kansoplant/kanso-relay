@@ -3,6 +3,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import {
   Agent,
   AgentToken,
+  Asset,
+  MessageAsset,
   AllowlistEntry,
   AuditLog,
   Message,
@@ -54,6 +56,8 @@ import {
           entities: [
             Agent,
             AgentToken,
+            Asset,
+            MessageAsset,
             AllowlistEntry,
             Thread,
             ThreadMember,
@@ -71,6 +75,8 @@ import {
     TypeOrmModule.forFeature([
       Agent,
       AgentToken,
+      Asset,
+      MessageAsset,
       AllowlistEntry,
       Thread,
       ThreadMember,
