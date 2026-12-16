@@ -9,7 +9,7 @@ describe('ViewerService content authorization', () => {
   const thread = { id: 'thread-id', kind: 'dm', members: [] } as never;
   let service: ViewerService;
   let members: { findOne: jest.Mock };
-  let grants: { findOne: jest.Mock };
+  let grants: { findOne: jest.Mock; createQueryBuilder: jest.Mock };
   let messaging: { getThread: jest.Mock; getThreadAsAdmin: jest.Mock; listThreads: jest.Mock };
   let content: { readThread: jest.Mock };
   let assets: { linkedThreadIds: jest.Mock; download: jest.Mock };
@@ -17,7 +17,10 @@ describe('ViewerService content authorization', () => {
 
   beforeEach(() => {
     members = { findOne: jest.fn().mockResolvedValue(null) };
-    grants = { findOne: jest.fn().mockResolvedValue({ id: 'grant-id' }) };
+    grants = {
+      findOne: jest.fn().mockResolvedValue({ id: 'grant-id' }),
+      createQueryBuilder: jest.fn(),
+    };
     messaging = {
       getThread: jest.fn().mockResolvedValue(thread),
       getThreadAsAdmin: jest.fn().mockResolvedValue(thread),
@@ -30,6 +33,29 @@ describe('ViewerService content authorization', () => {
       grants as never, {} as never, members as never, messaging as never,
       content as never, assets as never, audit as never,
     );
+  });
+
+  it('lists Monitor threads without the reserved PostgreSQL grant alias', async () => {
+    const conditions: string[] = [];
+    const qb: Record<string, jest.Mock> = {};
+    for (const method of ['innerJoin', 'where', 'andWhere', 'orderBy', 'addOrderBy', 'skip', 'take']) {
+      qb[method] = jest.fn((...args: unknown[]) => {
+        if (typeof args[0] === 'string') conditions.push(args[0]);
+        if (typeof args[2] === 'string') conditions.push(args[2]);
+        return qb;
+      });
+    }
+    qb.getCount = jest.fn().mockResolvedValue(1);
+    qb.getMany = jest.fn().mockResolvedValue([{ threadId: 'thread-id' }]);
+    grants.createQueryBuilder.mockReturnValue(qb);
+
+    const result = await service.listMonitorThreads(viewer, { limit: '1', offset: '0' });
+
+    expect(grants.createQueryBuilder).toHaveBeenCalledWith('viewerGrant');
+    expect(conditions.join('\n')).not.toMatch(/\bgrant\./);
+    expect(conditions.join('\n')).toContain('viewerGrant.viewer_token_id');
+    expect(messaging.getThreadAsAdmin).toHaveBeenCalledWith('thread-id');
+    expect(result).toEqual({ data: [thread], total: 1, limit: 1, offset: 0 });
   });
 
   it('returns Monitor content only for a non-member with this token’s active grant', async () => {

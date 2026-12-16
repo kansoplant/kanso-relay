@@ -55,11 +55,11 @@ export class ViewerService {
     const { limit, offset } = normalizePagination(query);
     const kind = parseThreadKind(query.kind);
     const now = new Date();
-    const qb = this.grants.createQueryBuilder('grant')
-      .innerJoin('threads', 'thread', 'thread.id = grant.thread_id')
-      .where('grant.viewer_token_id = :tokenId', { tokenId: viewer.tokenId })
-      .andWhere('grant.revoked_at IS NULL')
-      .andWhere('(grant.expires_at IS NULL OR grant.expires_at > :now)', { now })
+    const qb = this.grants.createQueryBuilder('viewerGrant')
+      .innerJoin('threads', 'thread', 'thread.id = viewerGrant.thread_id')
+      .where('viewerGrant.viewer_token_id = :tokenId', { tokenId: viewer.tokenId })
+      .andWhere('viewerGrant.revoked_at IS NULL')
+      .andWhere('(viewerGrant.expires_at IS NULL OR viewerGrant.expires_at > :now)', { now })
       .andWhere(`NOT EXISTS (
         SELECT 1 FROM thread_members member
         WHERE member.thread_id = thread.id AND member.agent_id = :agentId
