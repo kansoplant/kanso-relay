@@ -45,10 +45,11 @@ export class ViewerService {
   ) {}
 
   listParticipantThreads(viewer: AuthenticatedAgent, query: Record<string, unknown>) {
+    // Participant projection: friendly display names included (M8.6 PR2).
     return this.messaging.listThreads(viewer.agentId, {
       ...normalizePagination(query),
       kind: parseThreadKind(query.kind),
-    });
+    }, { includeDisplayNames: true });
   }
 
   async listMonitorThreads(viewer: AuthenticatedAgent, query: Record<string, unknown>) {
@@ -73,8 +74,10 @@ export class ViewerService {
       .skip(offset)
       .take(limit)
       .getMany();
+    // Rows are this token's active grants only, so the granted-viewer
+    // projection (with display names) is authorised per thread.
     const data = await Promise.all(rows.map((grant) =>
-      this.messaging.getThreadAsAdmin(grant.threadId),
+      this.messaging.getGrantedThread(grant.threadId),
     ));
     return { data, total, limit, offset };
   }
@@ -87,12 +90,12 @@ export class ViewerService {
   ): Promise<ViewerConversationDto> {
     let thread;
     if (mode === 'messages') {
-      thread = await this.messaging.getThread(viewer.agentId, threadId);
+      thread = await this.messaging.getThread(viewer.agentId, threadId, { includeDisplayNames: true });
     } else {
       const member = await this.members.findOne({ where: { threadId, agentId: viewer.agentId } });
       const grant = await this.activeGrant(viewer.tokenId, threadId);
       if (member || !grant) throw new NotFoundError('Thread not found');
-      thread = await this.messaging.getThreadAsAdmin(threadId);
+      thread = await this.messaging.getGrantedThread(threadId);
     }
     await this.audit.record({
       actor: viewer.handle,

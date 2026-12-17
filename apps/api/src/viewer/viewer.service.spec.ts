@@ -10,7 +10,7 @@ describe('ViewerService content authorization', () => {
   let service: ViewerService;
   let members: { findOne: jest.Mock };
   let grants: { findOne: jest.Mock; createQueryBuilder: jest.Mock };
-  let messaging: { getThread: jest.Mock; getThreadAsAdmin: jest.Mock; listThreads: jest.Mock };
+  let messaging: { getThread: jest.Mock; getThreadAsAdmin: jest.Mock; getGrantedThread: jest.Mock; listThreads: jest.Mock };
   let content: { readThread: jest.Mock };
   let assets: { linkedThreadIds: jest.Mock; download: jest.Mock };
   let audit: { record: jest.Mock };
@@ -24,7 +24,8 @@ describe('ViewerService content authorization', () => {
     messaging = {
       getThread: jest.fn().mockResolvedValue(thread),
       getThreadAsAdmin: jest.fn().mockResolvedValue(thread),
-      listThreads: jest.fn(),
+      getGrantedThread: jest.fn().mockResolvedValue(thread),
+      listThreads: jest.fn().mockResolvedValue({ data: [thread], total: 1, limit: 50, offset: 0 }),
     };
     content = { readThread: jest.fn().mockResolvedValue({ data: [], total: 0, limit: 50, offset: 0 }) };
     assets = { linkedThreadIds: jest.fn().mockResolvedValue(['thread-id']), download: jest.fn().mockResolvedValue({}) };
@@ -55,7 +56,9 @@ describe('ViewerService content authorization', () => {
     expect(conditions).toContain('viewerGrant.thread');
     expect(conditions.join('\n')).toContain('MAX(m.created_at)'); // latest activity first
     expect(conditions.join('\n')).toContain('viewerGrant.viewer_token_id');
-    expect(messaging.getThreadAsAdmin).toHaveBeenCalledWith('thread-id');
+    // Granted-viewer projection carries display names; admin path is not used.
+    expect(messaging.getGrantedThread).toHaveBeenCalledWith('thread-id');
+    expect(messaging.getThreadAsAdmin).not.toHaveBeenCalled();
     expect(result).toEqual({ data: [thread], total: 1, limit: 1, offset: 0 });
   });
 
@@ -66,7 +69,8 @@ describe('ViewerService content authorization', () => {
         expect.objectContaining({ viewerTokenId: 'viewer-token-id', threadId: 'thread-id' }),
       ]),
     }));
-    expect(messaging.getThreadAsAdmin).toHaveBeenCalledWith('thread-id');
+    expect(messaging.getGrantedThread).toHaveBeenCalledWith('thread-id');
+    expect(messaging.getThreadAsAdmin).not.toHaveBeenCalled();
     expect(content.readThread).toHaveBeenCalledWith('thread-id', { limit: 50, offset: 0 });
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'viewer.thread.monitor_read' }));
     expect(result.mode).toBe('monitor');
@@ -87,10 +91,19 @@ describe('ViewerService content authorization', () => {
 
   it('uses membership authorization for Messages and audits before content read', async () => {
     await service.getConversation(viewer, 'messages', 'thread-id', {});
-    expect(messaging.getThread).toHaveBeenCalledWith(viewer.agentId, 'thread-id');
+    expect(messaging.getThread).toHaveBeenCalledWith(viewer.agentId, 'thread-id', { includeDisplayNames: true });
     expect(grants.findOne).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'viewer.thread.read' }));
     expect(audit.record.mock.invocationCallOrder[0]).toBeLessThan(content.readThread.mock.invocationCallOrder[0]);
+  });
+
+  it('projects display names for participant thread lists', async () => {
+    await service.listParticipantThreads(viewer, {});
+    expect(messaging.listThreads).toHaveBeenCalledWith(
+      viewer.agentId,
+      { limit: 50, offset: 0, kind: undefined },
+      { includeDisplayNames: true },
+    );
   });
 
   it('audits an authorized asset read and denies unlinked/ungranted assets', async () => {

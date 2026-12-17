@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { ActivityEvent, ActivityEventType, MessagePart, ThreadDto } from '@kanso-relay/shared';
 import { Avatar, GroupAvatar } from './avatar';
-import { AssetLink } from './asset-link';
+import { AttachmentCard } from './attachment-card';
+import { memberLabelList, memberLabels } from '@/lib/display-name';
 import { ActivityRow, EmptyState, type RailTab } from './right-rail';
 import { cn } from '@/lib/utils';
 
@@ -27,7 +28,10 @@ const URL_RE = /https?:\/\/[^\s<>"')\]]+/g;
 
 /** Extract documents from authorised viewer messages (newest first). */
 export function documentsFromMessages(
-  messages: { id: string; senderHandle: string; createdAt: string; parts: MessagePart[] }[],
+  messages: {
+    id: string; senderHandle: string; senderLabel?: string;
+    createdAt: string; parts: MessagePart[];
+  }[],
 ): RailDocument[] {
   const docs: RailDocument[] = [];
   for (const message of messages) {
@@ -37,13 +41,15 @@ export function documentsFromMessages(
           : part.mimeType.startsWith('video/') ? 'video' : 'file';
         docs.push({
           key: `${message.id}:${index}:${part.assetId}`, kind,
-          sender: message.senderHandle, createdAt: message.createdAt, part,
+          sender: message.senderLabel ?? `@${message.senderHandle}`,
+          createdAt: message.createdAt, part,
         });
       } else if (part.type === 'text') {
         for (const url of part.text.match(URL_RE) ?? []) {
           docs.push({
             key: `${message.id}:${index}:${url}`, kind: 'link',
-            sender: message.senderHandle, createdAt: message.createdAt, url,
+            sender: message.senderLabel ?? `@${message.senderHandle}`,
+            createdAt: message.createdAt, url,
           });
         }
       }
@@ -131,6 +137,9 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
     const shown = documents.filter((d) => filter === 'all' || d.kind === filter);
     return (
       <div className="flex flex-col gap-[var(--space-3)]">
+        <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
+          Tài liệu trong 50 tin gần nhất
+        </p>
         <div role="tablist" aria-label="Lọc tài liệu" className="flex flex-wrap gap-[var(--space-1)]">
           {FILTERS.map((f) => (
             <button key={f.value} type="button" role="tab" aria-selected={filter === f.value}
@@ -148,7 +157,7 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
               {shown.map((doc) => (
                 <li key={doc.key} className="border-b border-[var(--bg-subtle)] py-[var(--space-2)]">
                   {doc.part && onDownload
-                    ? <AssetLink part={doc.part} onDownload={onDownload} />
+                    ? <AttachmentCard key={`${thread.id}:${doc.key}`} part={doc.part} onDownload={onDownload} />
                     : doc.url
                       ? <a href={doc.url} target="_blank" rel="noreferrer"
                           className="block min-h-11 break-all font-medium text-[var(--primary-900)] underline">{doc.url}</a>
@@ -164,7 +173,8 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
     );
   }
 
-  const names = thread.members.map((m) => m.agentHandle);
+  const names = memberLabelList(thread.members);
+  const labels = memberLabels(thread.members);
   return (
     <div className="flex flex-col gap-[var(--space-4)]">
       <div className="flex items-center gap-[var(--space-3)]">
@@ -186,10 +196,12 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
       <ul aria-label="Thành viên" className="flex flex-col gap-[var(--space-3)]">
         {thread.members.map((member) => (
           <li key={member.id} className="flex items-center gap-[var(--space-3)]">
-            <Avatar name={member.agentHandle} size="sm" />
+            <Avatar name={labels.get(member.agentId) ?? member.agentHandle} size="sm" />
             <span className="min-w-0">
-              <strong className="block truncate">{member.agentHandle}</strong>
-              <small className="text-[var(--text-muted)]">Agent · tham gia {formatTime(member.joinedAt)}</small>
+              <strong className="block truncate">{labels.get(member.agentId) ?? member.agentHandle}</strong>
+              <small className="text-[var(--text-muted)]">
+                {member.agentDisplayName ? `@${member.agentHandle} · ` : ''}Agent · tham gia {formatTime(member.joinedAt)}
+              </small>
             </span>
           </li>
         ))}

@@ -8,7 +8,8 @@ import { SearchPanel } from '@/components/shared/search-panel';
 import { useThreadActivity } from '@/lib/use-thread-activity';
 import { Avatar, ConversationListItem, ConversationRailContent, documentsFromMessages, EmptyState, FilterTabs, MessageBubble, RightRail, type RailTab } from '@/components/shared';
 import { NavIcon } from '@/components/shared/nav-icons';
-import { AssetLink } from '@/components/shared/asset-link';
+import { AttachmentCard } from '@/components/shared/attachment-card';
+import { memberLabelList, personLabel, senderLabel } from '@/lib/display-name';
 import { NAV_ITEMS, type Route } from '@/lib/routes';
 import { cn } from '@/lib/utils';
 
@@ -16,7 +17,7 @@ type Kind = 'all' | 'dm' | 'group';
 interface ModeState { threads: ThreadDto[]; selected: string | null; pinned: string | null; kind: Kind; loaded: boolean }
 const emptyMode = (): ModeState => ({ threads: [], selected: null, pinned: null, kind: 'all', loaded: false });
 
-export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string; handle: string; onLogout: () => void }) {
+export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: { agentId: string; handle: string; displayName?: string | null; onLogout: () => void }) {
   const api = useApi();
   const [route, setRoute] = useState<Route>('monitor'); // viewer login lands on Monitor
   const mode: ViewerMode = route === 'monitor' ? 'monitor' : 'messages';
@@ -78,15 +79,15 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
   const thread = state.threads.find((t) => t.id === state.selected);
   const activeConversation = conversation?.thread.id === state.selected ? conversation : null;
   const members = thread?.members ?? activeConversation?.thread.members ?? [];
-  const documents = activeConversation ? documentsFromMessages(activeConversation.messages.data) : [];
+  const documents = activeConversation ? documentsFromMessages(
+    activeConversation.messages.data.map((m) => ({ ...m, senderLabel: senderLabel(m, members) }))) : [];
   const directLabel = mode === 'monitor' ? 'Trực tiếp' : 'Cá nhân';
   const conversationRoute = route === 'messages' || route === 'monitor';
 
   return (
     <main aria-label="KANSO Relay conversations"
       className="grid h-dvh grid-cols-1 grid-rows-[minmax(0,1fr)_auto] md:grid-rows-[minmax(0,1fr)] bg-[var(--bg-canvas)] text-[var(--text-primary)] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]">
-      <aside aria-label="Main navigation"
-        className="hidden flex-col items-center border-r border-[var(--border-default)] bg-[var(--bg-surface)] py-4 md:flex">
+      <aside aria-label="Main navigation" className="hidden flex-col items-center border-r border-[var(--border-default)] bg-[var(--bg-surface)] py-4 md:flex">
         <div aria-hidden className="mb-6 grid size-10 place-items-center rounded-[var(--radius-lg)] bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]">K</div>
         <nav className="flex flex-col gap-1">
           {NAV_ITEMS.map((item) => (
@@ -148,7 +149,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
                 <EmptyState title={mode === 'messages' ? 'No conversations yet.' : 'No conversations are shared with you.'} />
               )}
               {state.threads.map((item) => {
-                const names = item.members.map((m) => m.agentHandle);
+                const names = memberLabelList(item.members);
                 return (
                   <ConversationListItem key={item.id}
                     title={names.join(', ') || (item.kind === 'dm' ? 'Direct conversation' : 'Group conversation')}
@@ -169,7 +170,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
                   <button type="button" aria-label="Back to conversations" className="min-h-11 lg:hidden"
                     onClick={() => patch(mode, { selected: null, pinned: null })}>‹</button>
                   <div className="min-w-0 flex-1">
-                    <h2 className="truncate font-semibold">{members.map((m) => m.agentHandle).join(', ') || 'Conversation'}</h2>
+                    <h2 className="truncate font-semibold">{memberLabelList(members).join(', ') || 'Conversation'}</h2>
                     <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
                       {mode === 'monitor' ? 'Monitor · Chỉ xem' : 'Messages'} · {members.length} participants
                     </p>
@@ -186,7 +187,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
                         ? 'group'
                         : message.senderAgentId === activeConversation?.thread.createdByAgentId ? 'left' : 'right';
                     return (
-                      <MessageBubble key={message.id} sender={message.senderHandle}
+                      <MessageBubble key={message.id} sender={senderLabel(message, members)}
                         time={new Date(message.createdAt).toLocaleString()} side={side}>
                         {message.contentError
                           ? <span>Message content unavailable.</span>
@@ -194,7 +195,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
                             ? <p key={index}>{part.text}</p>
                             : part.type === 'data'
                               ? <pre key={index}>{JSON.stringify(part.data, null, 2)}</pre>
-                              : <AssetLink key={index} part={part} onDownload={(id) => downloadViewerAsset(api, id)} />)}
+                              : <AttachmentCard key={`${state.selected}:${message.id}:${index}`} part={part} onDownload={(id) => downloadViewerAsset(api, id)} />)}
                       </MessageBubble>
                     );
                   })}
@@ -211,9 +212,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
             )}
           </section>
 
-          <div className={railOpen
-            ? 'fixed inset-y-0 right-0 z-40 flex shadow-[var(--shadow-lg)] xl:static xl:shadow-none'
-            : 'hidden xl:flex'}>
+          <div className={railOpen ? 'fixed inset-y-0 right-0 z-40 flex shadow-[var(--shadow-lg)] xl:static xl:shadow-none' : 'hidden xl:flex'}>
             <RightRail tab={railTab} onTabChange={setRailTab}>
               {railOpen && <button type="button" className="mb-2 min-h-11 xl:hidden" onClick={() => setRailOpen(false)}>Đóng</button>}
               <ConversationRailContent tab={railTab}
@@ -223,8 +222,8 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
                 activity={activity} activityState={activityState} activityError={activityError}
                 onDownload={(id) => downloadViewerAsset(api, id)} />
               <div className="mt-6 flex items-center gap-3 border-t border-[var(--border-default)] pt-4">
-                <Avatar name={handle} size="sm" />
-                <span><strong className="block">{handle}</strong>
+                <Avatar name={personLabel({ handle, displayName })} size="sm" />
+                <span><strong className="block">{personLabel({ handle, displayName })}</strong>
                   <small className="text-[var(--text-muted)]">Viewer</small></span>
               </div>
             </RightRail>

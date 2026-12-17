@@ -11,6 +11,8 @@ import { projectStoredMessageContent } from './message-content';
 export interface ViewerMessage extends MessageDto {
   parts: MessagePart[];
   contentError?: { code: string };
+  /** Viewer-scope only (M8.6 PR2); null when the sender has none. */
+  senderDisplayName: string | null;
 }
 
 /** Reads/decrypts content only after ViewerService has authorized a thread. */
@@ -34,17 +36,23 @@ export class ViewerContentReader {
       skip: offset,
       take: limit,
     });
-    const handles = await this.agents.findByIds(rows.map((row) => row.senderAgentId));
+    const senders = await this.agents.findByIds(rows.map((row) => row.senderAgentId));
     return {
-      data: [...rows].reverse().map((row) => this.project(row, handles.get(row.senderAgentId)?.handle)),
+      data: [...rows].reverse().map((row) => this.project(row, senders.get(row.senderAgentId))),
       total,
       limit,
       offset,
     };
   }
 
-  private project(message: Message, handle?: string): ViewerMessage {
-    const metadata = toMessageDto(message, handle);
+  private project(
+    message: Message,
+    sender?: { handle: string; displayName: string | null },
+  ): ViewerMessage {
+    const metadata = {
+      ...toMessageDto(message, sender?.handle),
+      senderDisplayName: sender?.displayName ?? null,
+    };
     try {
       const plaintext = this.crypto.decrypt(
         message.contentCiphertext,
