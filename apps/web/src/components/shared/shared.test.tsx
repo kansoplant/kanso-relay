@@ -17,6 +17,8 @@ describe('shared UI components (M8.5 Slice 1)', () => {
     const onChange = vi.fn();
     render(<FilterTabs label="Monitor" value="direct" onChange={onChange}
       tabs={[{ value: 'all', label: 'Tất cả' }, { value: 'direct', label: 'Trực tiếp' }, { value: 'group', label: 'Nhóm' }]} />);
+    expect(screen.getByRole('tab', { name: 'Trực tiếp' }).className)
+      .toContain('[transition:var(--transition-interactive)]');
     fireEvent.click(screen.getByRole('tab', { name: 'Nhóm' }));
     expect(onChange).toHaveBeenCalledWith('group');
   });
@@ -29,6 +31,8 @@ describe('shared UI components (M8.5 Slice 1)', () => {
     render(<ConversationListItem title="Peter" preview="Komorebi sẵn sàng" time="21:32" unread={2} selected />);
     expect(screen.getByText('Komorebi sẵn sàng')).toBeTruthy();
     expect(screen.getByLabelText('2 unread')).toBeTruthy();
+    expect(screen.getByRole('button').className)
+      .toContain('[transition:var(--transition-interactive)]');
   });
   it('message bubble renders sender and content on the right side', () => {
     render(<MessageBubble sender="Peter" role="Content" time="21:47" side="right">Đã kiểm tra</MessageBubble>);

@@ -9,7 +9,7 @@ export function FilterTabs<T extends string>({ tabs, value, onChange, label }: {
     <div role="tablist" aria-label={label} className="flex gap-4 border-b border-[var(--border-default)] px-4">
       {tabs.map((t) => (
         <button key={t.value} role="tab" aria-selected={value === t.value} onClick={() => onChange(t.value)}
-          className={cn('min-h-11 border-b-2 border-transparent text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)] transition-[var(--transition-interactive)]',
+          className={cn('min-h-11 border-b-2 border-transparent text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)] [transition:var(--transition-interactive)]',
             value === t.value && 'border-[var(--action-primary)] font-semibold text-[var(--primary-900)]')}>
           {t.label}
         </button>
@@ -27,7 +27,7 @@ export function ConversationListItem({ title, preview, time, unread, selected, g
 }) {
   return (
     <button onClick={onSelect} aria-current={selected || undefined}
-      className={cn('flex w-full items-center gap-3 border-b border-[var(--bg-subtle)] px-4 py-3 text-left transition-[var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
+      className={cn('flex w-full items-center gap-3 border-b border-[var(--bg-subtle)] px-4 py-3 text-left [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
         selected && 'bg-[var(--bg-selected)]')}>
       {group ? <GroupAvatar members={members ?? [title]} memberCount={memberCount ?? members?.length ?? 0} /> : <Avatar name={title} />}
       <span className="min-w-0 flex-1">
