@@ -47,6 +47,8 @@ describe('ProfileSearchService', () => {
     });
     const page = await s.search(user, 'peter');
     expect(page.data.map((r) => r.kind).sort()).toEqual(['document', 'thread']);
+    // Participant thread/document open in Messages, never Monitor.
+    expect(page.data.map((r) => r.mode)).toEqual(['messages', 'messages']);
     expect(JSON.stringify(page)).not.toMatch(/content|preview|snippet/);
     // Message query must project metadata only.
     expect(messages.find).toHaveBeenCalledWith(expect.objectContaining(
@@ -60,5 +62,25 @@ describe('ProfileSearchService', () => {
     const viewer = { agentId: 'v', handle: 'v', scope: 'viewer', tokenId: 'vt' } as never;
     await expect(s.search(viewer, 'peter')).resolves.toMatchObject({ data: [], total: 0 });
     expect(directory.list).not.toHaveBeenCalled();
+  });
+  it('search tags Monitor-grant threads/documents with monitor mode', async () => {
+    const members = { find: jest.fn(async ({ where }: { where: Record<string, unknown> }) =>
+      where.agentId ? [{ threadId: 't3', agentId: 'v' }]
+        : [{ threadId: 't2', agentId: 'peter' }, { threadId: 't3', agentId: 'peter' }]) };
+    const s = svc({ members,
+      grants: repo([{ threadId: 't2', revokedAt: null, expiresAt: null }]),
+      threads: repo([
+        { id: 't2', kind: 'dm', createdAt: new Date(), updatedAt: new Date() },
+        { id: 't3', kind: 'dm', createdAt: new Date(), updatedAt: new Date() }]),
+      agents: repo([{ id: 'peter', handle: 'peter', displayName: 'Peter' }]),
+      messages: repo([{ id: 'm2', threadId: 't2' }]),
+      messageAssets: repo([{ messageId: 'm2', assetId: 'a2' }]),
+      assets: repo([{ id: 'a2', filename: 'peter-note.pdf', detectedMimeType: 'application/pdf',
+        declaredMimeType: 'application/pdf', sizeBytes: '10', updatedAt: new Date() }]),
+    });
+    const viewer = { agentId: 'v', handle: 'v', scope: 'viewer', tokenId: 'vt' } as never;
+    const page = await s.search(viewer, 'peter');
+    const byId = Object.fromEntries(page.data.map((r) => [r.id, r.mode]));
+    expect(byId).toEqual({ t2: 'monitor', t3: 'messages', a2: 'monitor' });
   });
 });

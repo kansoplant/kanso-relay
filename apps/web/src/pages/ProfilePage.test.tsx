@@ -33,4 +33,22 @@ describe('ProfilePage + SearchPanel', () => {
     expect(await screen.findByText('peter-report.pdf')).toBeTruthy();
     expect(screen.getByText(/không tìm nội dung tin nhắn/)).toBeTruthy();
   });
+  it('search results are actionable in their own mode', async () => {
+    sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, 'kr_admin');
+    installFetchMock((url) => url.endsWith('/me') ? { status: 200, body: adminMe() }
+      : url.includes('/search') ? { status: 200, body: { total: 3, limit: 50, data: [
+        { kind: 'directory', id: 'agent-peter', title: 'Peter', subtitle: 'agent · muse-peter' },
+        { kind: 'thread', id: 't-msg', title: 'Hanah, Peter', subtitle: 'Messages · Cá nhân', threadId: 't-msg', mode: 'messages' },
+        { kind: 'document', id: 'a-mon', title: 'monitor-note.pdf', subtitle: 'Tài liệu', threadId: 't-mon', mode: 'monitor' }] } } : null);
+    const onOpenThread = vi.fn(); const onOpenDirectory = vi.fn();
+    render(<AuthProvider><SearchPanel onOpenThread={onOpenThread} onOpenDirectory={onOpenDirectory} /></AuthProvider>);
+    fireEvent.change(screen.getByLabelText('Tìm metadata'), { target: { value: 'peter' } });
+    fireEvent.click(screen.getByText('Tìm'));
+    fireEvent.click(await screen.findByText('Peter'));
+    expect(onOpenDirectory).toHaveBeenCalledWith('agent-peter');
+    fireEvent.click(screen.getByText('Hanah, Peter'));
+    expect(onOpenThread).toHaveBeenCalledWith('t-msg', 'messages');
+    fireEvent.click(screen.getByText('monitor-note.pdf'));
+    expect(onOpenThread).toHaveBeenCalledWith('t-mon', 'monitor');
+  });
 });

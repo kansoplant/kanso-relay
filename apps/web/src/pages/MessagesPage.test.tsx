@@ -169,6 +169,23 @@ describe('MessagesPage', () => {
     expect(await screen.findByText('Showing 51–51 of 51')).toBeInTheDocument();
   });
 
+  it('opens a requested thread from search, paging to find it', async () => {
+    const many = Array.from({ length: 51 }, (_, i) =>
+      thread(`thread-${i}`, 'dm', ['muse-hanah', `agent-${i}`]),
+    );
+    const api = mockApi({
+      listAdminThreads: vi.fn((query?: { offset?: number }) =>
+        Promise.resolve({
+          data: many.slice(query?.offset ?? 0, (query?.offset ?? 0) + 50),
+          total: 51, limit: 50, offset: query?.offset ?? 0,
+        }),
+      ),
+    });
+    render(<MessagesPage api={api} openThreadRequest={{ threadId: 'thread-50', nonce: 1 }} />);
+    expect(await screen.findByText('Showing 51–51 of 51')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'muse-hanah, agent-50' })).toBeInTheDocument();
+  });
+
   it('keeps existing rows when a reload fails (no flash to empty)', async () => {
     const api = mockApi();
     render(<MessagesPage api={api} />);

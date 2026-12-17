@@ -12,7 +12,7 @@ const label=(e:DirectoryEntry)=>e.kind==='department'
  ? `${e.memberCount} thành viên · Cơ cấu ${e.structureState==='approved'?'đã duyệt':'chưa duyệt'} · ${e.activationState==='activated'?'Đã kích hoạt':'Chưa kích hoạt'}`
  : `${e.role??e.kind}${e.department?` · ${e.department.code} · ${membershipLabel(e.department.membershipState)} · ${e.department.appointmentState==='appointed'?'Đã bổ nhiệm':'Chưa bổ nhiệm'}`:''}`;
 /** M8.5 Slice 4 Directory: real humans/agents/departments, read-only. Grants stay in Settings. */
-export function DirectoryPage(){
+export function DirectoryPage({onOpenThread}:{onOpenThread?:(threadId:string,mode:'messages'|'monitor')=>void}={}){
  const api=useApi(); const [kind,setKind]=useState<Kind>('agent'); const [search,setSearch]=useState('');
  const [status,setStatus]=useState<'all'|'active'|'inactive'>('all'); const [rows,setRows]=useState<DirectoryEntry[]>([]);
  const [selectedId,setSelectedId]=useState<string|null>(null); const [error,setError]=useState<string|null>(null); const [loading,setLoading]=useState(true); const [presence,setPresence]=useState<Record<string,PresenceStatus>>({});
@@ -28,7 +28,8 @@ export function DirectoryPage(){
    <p className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">Danh bạ con người, agent và phòng ban. Cấp quyền Monitor thực hiện ở Settings.</p>
    <input aria-label="Tìm Directory" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Tìm tên, vai trò, phòng ban"
     className="mt-[var(--space-3)] w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]"/>
-   <div className="mt-[var(--space-3)]"><SearchPanel/></div>
+   <div className="mt-[var(--space-3)]"><SearchPanel onOpenThread={onOpenThread}
+    onOpenDirectory={id=>{const e=rows.find(r=>r.id===id); if(e){setKind(e.kind); setStatus('all'); setSearch(''); setSelectedId(e.id);}}}/></div>
    <select aria-label="Lọc trạng thái" value={status} onChange={e=>setStatus(e.target.value as typeof status)}
     className="mt-[var(--space-2)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]">
     <option value="all">Tất cả trạng thái</option><option value="active">Đang hoạt động</option><option value="inactive">Chưa hoạt động</option></select></header>

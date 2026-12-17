@@ -124,7 +124,8 @@ export class ProfileSearchService {
       const title = names.join(', ') || t.id;
       const subtitle = `${monitor.has(t.id) ? 'Monitor' : 'Messages'} · ${t.kind === 'group' ? 'Nhóm' : 'Cá nhân'} · ${names.length} thành viên`;
       if ([title, subtitle, t.id].join(' ').toLowerCase().includes(q))
-        out.push({ kind: 'thread', id: t.id, title, subtitle, threadId: t.id, updatedAt: t.updatedAt.toISOString() });
+        out.push({ kind: 'thread', id: t.id, title, subtitle, threadId: t.id,
+          mode: monitor.has(t.id) ? 'monitor' : 'messages', updatedAt: t.updatedAt.toISOString() });
     }
     if (visible.length) {
       // Document metadata only, inside threads already visible above.
@@ -141,7 +142,8 @@ export class ProfileSearchService {
         const mime = asset.detectedMimeType ?? asset.declaredMimeType;
         if (threadId && [asset.filename, mime].join(' ').toLowerCase().includes(q))
           out.push({ kind: 'document', id: asset.id, title: asset.filename,
-            subtitle: `Tài liệu · ${mime} · ${asset.sizeBytes} bytes`, threadId, updatedAt: asset.updatedAt.toISOString() });
+            subtitle: `Tài liệu · ${mime} · ${asset.sizeBytes} bytes`, threadId,
+            mode: monitor.has(threadId) ? 'monitor' : 'messages', updatedAt: asset.updatedAt.toISOString() });
       }
     }
     return { data: out.slice(0, limit), total: out.length, limit };

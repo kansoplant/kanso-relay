@@ -17,6 +17,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   an active Monitor grant for, and document metadata inside those
   threads — permission-filtered before return, message
   text/preview/snippet never selected or indexed.
+- Search results are actionable in their own mode: thread/document
+  results carry `mode` (`messages` for participant threads, `monitor`
+  for Monitor-grant threads) and open that screen with the thread
+  selected; Directory results select the Directory entry.
 - Operational Presence (`GET /presence`, shown in Directory):
   `processing` from an unexpired queue claim, `active` from recent
   token use within TTL, stale observation `offline`, no observation

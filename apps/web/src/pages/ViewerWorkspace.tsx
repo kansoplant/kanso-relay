@@ -119,7 +119,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
             <ProfilePage handle={handle} role="Viewer / Monitor" />
           ) : route === 'directory' ? (
             <div className="mx-auto max-w-xl"><p className="mb-[var(--space-3)] text-[var(--text-secondary)]">Danh bạ không mở cho Monitor-only viewer; tìm metadata hội thoại/tài liệu bạn được cấp quyền:</p>
-              <SearchPanel onOpenThread={(threadId) => { patch('monitor', { selected: threadId }); setRoute('monitor'); }} /></div>
+              <SearchPanel onOpenThread={(threadId, mode) => { patch(mode, { selected: threadId }); setRoute(mode); }} /></div>
           ) : (
             <EmptyState title="Chưa sẵn sàng"
               hint="Mục này thuộc lát M8.5 tiếp theo; chưa hiện dữ liệu giả." />

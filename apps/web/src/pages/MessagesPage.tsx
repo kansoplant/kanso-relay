@@ -34,9 +34,11 @@ export interface MessagesPageProps {
   api?: RelayApiClient;
   mode?: ConversationMode;
   currentHandle?: string;
+  /** Search/navigation request: open this thread (nonce re-triggers). */
+  openThreadRequest?: { threadId: string; nonce: number } | null;
 }
 
-export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandle }: MessagesPageProps) {
+export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandle, openThreadRequest }: MessagesPageProps) {
   const sessionApi = useApiOptional();
   const api = injectedApi ?? sessionApi;
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
@@ -96,6 +98,32 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
   useEffect(() => {
     if (mode !== 'monitor') void loadThreads(threadsOffset, kindFilter);
   }, [loadThreads, threadsOffset, kindFilter, mode]);
+  const handledRequest = useRef(0);
+  useEffect(() => {
+    if (!api || mode === 'monitor' || !openThreadRequest) return;
+    if (handledRequest.current === openThreadRequest.nonce) return;
+    handledRequest.current = openThreadRequest.nonce;
+    const { threadId } = openThreadRequest;
+    setKindFilter('all');
+    // Page through the list until the requested thread is on screen,
+    // so search navigation selects it instead of landing unselected.
+    void (async () => {
+      let seq = ++threadSeq.current;
+      for (let offset = 0; offset <= 20 * PAGE_SIZE; offset += PAGE_SIZE) {
+        const page = await api.listAdminThreads({ limit: PAGE_SIZE, offset }).catch(() => null);
+        if (!page) return;
+        // A filter/offset reload may have bumped the sequence; the
+        // explicit open request wins and takes the sequence back.
+        if (seq !== threadSeq.current) seq = ++threadSeq.current;
+        if (page.data.some((t) => t.id === threadId) || offset + PAGE_SIZE >= page.total) {
+          setThreads(page.data); setThreadsTotal(page.total);
+          setThreadsOffset(offset); setThreadsState('ok');
+          if (page.data.some((t) => t.id === threadId)) setSelectedId(threadId);
+          return;
+        }
+      }
+    })();
+  }, [api, mode, openThreadRequest]);
   useEffect(() => {
     setMessages([]);
     if (mode !== 'monitor' && selectedId) void loadMessages(selectedId);

@@ -22,6 +22,7 @@ function Dashboard() {
   const api = useApi();
   const [route, setRoute] = useState<Route>('messages');
   const [notificationUnread, setNotificationUnread] = useState(0);
+  const [threadRequest, setThreadRequest] = useState<{ threadId: string; nonce: number } | null>(null);
   useEffect(() => { if (isAuthenticated && me?.scope !== 'viewer') listNotifications(api, 'unread', 1).then((p) => setNotificationUnread(p.unreadCount)).catch(() => undefined); }, [api, isAuthenticated, me?.scope, route]);
 
   if (initializing) {
@@ -46,13 +47,16 @@ function Dashboard() {
   return (
     <AppShell route={route} onNavigate={setRoute} notificationUnread={notificationUnread}>
       <div className={route === 'messages' ? 'h-full' : 'hidden'}>
-        <MessagesPage mode="messages" currentHandle={me?.handle} />
+        <MessagesPage mode="messages" currentHandle={me?.handle} openThreadRequest={threadRequest} />
       </div>
       <div className={route === 'monitor' ? 'h-full' : 'hidden'}>
         <MessagesPage mode="monitor" currentHandle={me?.handle} />
       </div>
       {route === 'directory' && (
-        <DirectoryPage />
+        <DirectoryPage onOpenThread={(threadId, mode) => {
+          if (mode === 'messages') setThreadRequest({ threadId, nonce: Date.now() });
+          setRoute(mode);
+        }} />
       )}
       {route === 'notifications' && <NotificationsPage onUnreadChange={setNotificationUnread} onOpen={(n) => setRoute(n.category === 'monitor' ? 'monitor' : 'messages')} />}
       {route === 'settings' && (

@@ -90,6 +90,9 @@ export interface SearchResult {
   title: string;
   subtitle: string;
   threadId?: string;
+  /** Screen that opens threadId: participant threads in Messages,
+   *  Monitor-grant threads in Monitor. Absent for directory results. */
+  mode?: 'messages' | 'monitor';
   updatedAt?: string;
 }
 export interface SearchPage { data: SearchResult[]; total: number; limit: number }
