@@ -11,7 +11,7 @@ export interface MonitorGrantsPageProps {
 const active = (x: { revokedAt: string | null; expiresAt: string | null }) =>
   !x.revokedAt && (!x.expiresAt || new Date(x.expiresAt) > new Date());
 const labelCls = 'text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]';
-const inputCls = 'mt-1 w-full rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]';
+const inputCls = 'mt-[var(--space-1)] w-full rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-2)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]';
 const label = (t: ThreadDto) => `${t.kind === 'group' ? 'Nhóm' : 'Trực tiếp'}: ${t.members.map((m) => m.agentHandle).join(', ') || t.id}`;
 
 /** Settings — Owner-only Monitor grants (M8.5 slice 6a, existing backend).
@@ -62,14 +62,14 @@ export function MonitorGrantsPage({ client }: MonitorGrantsPageProps) {
   const tokenActive = !!selectedToken && active(selectedToken);
 
   return (
-    <section className="space-y-4">
+    <section className="space-y-[var(--space-4)]">
       <header>
         <h2 className="text-[length:var(--text-title3)] leading-[var(--leading-title3)] font-semibold text-[var(--text-primary)]">Quyền giám sát Monitor</h2>
         <p className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">Chỉ Owner cấp/thu hồi token xem và quyền từng hội thoại. Admin chưa được ủy quyền.</p>
       </header>
-      {error && <p role="alert" className="rounded-[var(--radius-md)] border border-[var(--status-error)] bg-[var(--status-error-bg)] p-3 text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--status-error)]">{error}</p>}
+      {error && <p role="alert" className="rounded-[var(--radius-md)] border border-[var(--status-error)] bg-[var(--status-error-bg)] p-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--status-error)]">{error}</p>}
       {oneTime && <OneTimeTokenBanner token={oneTime.token} tokenPrefix={oneTime.tokenPrefix} scope="viewer" onDismiss={() => setOneTime(null)} />}
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-[var(--space-3)] md:grid-cols-2">
         <label className={labelCls}>Danh tính xem
           <select aria-label="Danh tính xem" className={inputCls} value={agentId}
             onChange={(e) => { setAgentId(e.target.value); void run(() => loadTokens(e.target.value)); }}>
@@ -84,7 +84,7 @@ export function MonitorGrantsPage({ client }: MonitorGrantsPageProps) {
           </select>
         </label>
       </div>
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-[var(--space-2)]">
         <Button disabled={busy || !agentId} onClick={() => void run(async () => {
           const issued = await api.issueViewerToken(agentId, expiresAt ? new Date(expiresAt).toISOString() : undefined);
           setOneTime(issued); await loadTokens(agentId);
@@ -93,7 +93,7 @@ export function MonitorGrantsPage({ client }: MonitorGrantsPageProps) {
           await api.revokeViewerToken(tokenId); await loadTokens(agentId);
         })}>Thu hồi token</Button>
       </div>
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid gap-[var(--space-3)] md:grid-cols-2">
         <label className={labelCls}>Hội thoại
           <select aria-label="Hội thoại" className={inputCls} value={threadId} onChange={(e) => setThreadId(e.target.value)}>
             {threads.map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
@@ -110,9 +110,9 @@ export function MonitorGrantsPage({ client }: MonitorGrantsPageProps) {
         await api.grantViewerThread(tokenId, { threadId, reason: reason.trim(), expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined });
         await loadGrants(tokenId);
       })}>Cấp quyền hội thoại</Button>
-      <ul className="space-y-2">
+      <ul className="space-y-[var(--space-2)]">
         {grants.map((g) => (
-          <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]">
+          <li key={g.id} className="flex flex-wrap items-center justify-between gap-[var(--space-2)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]">
             <span>{label(threads.find((t) => t.id === g.threadId) ?? ({ id: g.threadId, kind: 'dm', members: [] } as unknown as ThreadDto))} · {active(g) ? 'đang hoạt động' : 'đã thu hồi/hết hạn'} · {g.reason}</span>
             {active(g) && <Button size="sm" variant="outline" disabled={busy || !reasonOk} onClick={() => void run(async () => {
               await api.revokeViewerGrant(tokenId, g.threadId, reason.trim()); await loadGrants(tokenId);
