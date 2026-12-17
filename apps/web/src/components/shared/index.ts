@@ -1,3 +1,4 @@
 export { Avatar, GroupAvatar, initials, type AvatarTone, type Presence } from './avatar';
 export { ConversationListItem, FilterTabs, MessageBubble, type BubbleSide } from './conversation';
 export { ActivityRow, EmptyState, RightRail, type RailTab } from './right-rail';
+export { ConversationRailContent, documentsFromMessages, type RailDocument } from './conversation-rail';

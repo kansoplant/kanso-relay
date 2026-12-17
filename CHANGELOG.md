@@ -6,6 +6,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M8.5 Slice 3 right rail info/documents)
+
+- Right rail Thông tin shows the real thread: kind, viewer
+  permission, members with joined time, created/updated.
+- Tài liệu lists file/image/video parts and links from the
+  authorised viewer messages already loaded, newest first, with
+  Tất cả/Hình/Video/File/Liên kết filters, sender and time, and
+  authorised download. The admin metadata view shows an explicit
+  no-content-authority state instead of documents. Hoạt động stays
+  an explicit empty state until a real Relay event source exists.
+
 ### Added (M8.5 Slice 6a Owner Monitor grant UI)
 
 - Settings gains Monitor grants: Owner issues/revokes viewer tokens
