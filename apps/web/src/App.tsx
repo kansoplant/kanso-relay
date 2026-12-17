@@ -41,7 +41,7 @@ function Dashboard() {
   }
 
   if (me?.scope === 'viewer') {
-    return <ViewerWorkspace agentId={me.agentId} handle={me.handle} onLogout={logout} />;
+    return <ViewerWorkspace agentId={me.agentId} handle={me.handle} displayName={me.displayName} onLogout={logout} />;
   }
 
   return (

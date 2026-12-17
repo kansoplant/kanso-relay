@@ -36,6 +36,25 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   the child env case-insensitively; deploy CLI tests also run on
   `windows-latest` in CI.
 
+### Added (M8.6 PR2 display names + compact preview cards)
+
+- Viewer/participant projections now carry friendly display names
+  (`agentDisplayName` on thread members, `senderDisplayName` on
+  viewer messages) so chat shows Hanah/Peter/Codex instead of
+  `muse-hanah`-style handles; missing or duplicate names fall back
+  to `@handle`. Admin metadata-only responses omit the fields.
+- Attachments render as compact cards in the timeline and the
+  Documents tab (labelled "trong 50 tin gần nhất"). Markdown/text
+  (≤1 MiB) previews with excerpt plus Xem trước/Mã nguồn dialog
+  (safe Markdown subset, no raw HTML); raster images (≤10 MiB)
+  render inline, lazily, and enlarge on click. Content is fetched
+  through the existing grant-checked download endpoint with the
+  auth header and held in browser memory only (object URLs revoked
+  on conversation switch/logout, and a fetch resolving after unmount
+  creates no object URL). SVG, video/audio, PDF, Office,
+  ZIP and oversize files stay download-only. No signed URLs, no
+  server thumbnails, no DB migration.
+
 ### Fixed (M8.5 final QC)
 
 - Chat UX: timeline scrolls inside its bounded box and opens at the

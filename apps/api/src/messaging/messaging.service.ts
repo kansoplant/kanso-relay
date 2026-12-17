@@ -21,6 +21,7 @@ import {
   Paginated,
   SendMessageResponse,
   ThreadDto,
+  ThreadDtoOptions,
   ThreadMemberDto,
 } from './messaging.types';
 import { ThreadLookup } from './thread-lookup';
@@ -87,15 +88,25 @@ export class MessagingService {
     return this.threads.createThread(creatorAgentId, kind, memberHandles);
   }
 
-  getThread(agentId: string, threadId: string): Promise<ThreadDto> {
-    return this.threads.getThread(agentId, threadId);
+  getThread(
+    agentId: string,
+    threadId: string,
+    options: ThreadDtoOptions = {},
+  ): Promise<ThreadDto> {
+    return this.threads.getThread(agentId, threadId, options);
+  }
+
+  /** Granted-viewer read; caller must have verified the Monitor grant. */
+  getGrantedThread(threadId: string): Promise<ThreadDto> {
+    return this.threads.getGrantedThread(threadId);
   }
 
   listThreads(
     agentId: string,
     query: ListQuery & { kind?: ThreadKind },
+    options: ThreadDtoOptions = {},
   ): Promise<Paginated<ThreadDto>> {
-    return this.threads.listThreads(agentId, query);
+    return this.threads.listThreads(agentId, query, options);
   }
 
   listAllThreads(

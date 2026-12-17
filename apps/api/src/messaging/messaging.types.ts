@@ -8,7 +8,14 @@ export interface ThreadMemberDto {
   threadId: string;
   agentId: string;
   agentHandle: string;
+  /** Viewer/participant projection only (M8.6 PR2); omitted for admin. */
+  agentDisplayName?: string | null;
   joinedAt: string;
+}
+
+/** Opt-in display-name projection; default off keeps admin metadata-only. */
+export interface ThreadDtoOptions {
+  includeDisplayNames?: boolean;
 }
 
 /** Mirrors `ThreadDto` in `@kanso-relay/shared`. */
