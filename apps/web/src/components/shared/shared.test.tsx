@@ -9,9 +9,9 @@ describe('shared UI components (M8.5 Slice 1)', () => {
     expect(screen.getByText('4')).toBeTruthy();
   });
   it('avatar shows initials and presence', () => {
-    render(<Avatar name="Hanah Tran" presence="online" />);
+    render(<Avatar name="Hanah Tran" presence="active" />);
     expect(screen.getByText('HT')).toBeTruthy();
-    expect(screen.getByLabelText('presence online')).toBeTruthy();
+    expect(screen.getByLabelText('presence active')).toBeTruthy();
   });
   it('filter tabs use Cá nhân / Trực tiếp labels and switch', () => {
     const onChange = vi.fn();
@@ -19,6 +19,11 @@ describe('shared UI components (M8.5 Slice 1)', () => {
       tabs={[{ value: 'all', label: 'Tất cả' }, { value: 'direct', label: 'Trực tiếp' }, { value: 'group', label: 'Nhóm' }]} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Nhóm' }));
     expect(onChange).toHaveBeenCalledWith('group');
+  });
+  it('group conversation badge uses memberCount independent of shown members', () => {
+    render(<ConversationListItem title="Nhóm" group members={['Hanah', 'Peter']} memberCount={12} />);
+    expect(screen.getByRole('img', { name: 'Group of 12 members' })).toBeTruthy();
+    expect(screen.getByText('12')).toBeTruthy();
   });
   it('conversation item shows preview, time and unread', () => {
     render(<ConversationListItem title="Peter" preview="Komorebi sẵn sàng" time="21:32" unread={2} selected />);

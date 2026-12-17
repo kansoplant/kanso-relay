@@ -17,7 +17,7 @@ export function RightRail({ tab, onTabChange, children }: {
       <div role="tablist" aria-label="Cột phải" className="flex border-b border-[var(--border-default)] px-2">
         {tabs.map((t) => (
           <button key={t.value} role="tab" aria-selected={tab === t.value} onClick={() => onTabChange(t.value)}
-            className={cn('min-h-11 flex-1 border-b-2 border-transparent text-[13px] text-[var(--text-secondary)]',
+            className={cn('min-h-11 flex-1 border-b-2 border-transparent text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]',
               tab === t.value && 'border-[var(--action-primary)] font-semibold text-[var(--primary-900)]')}>
             {t.label}
           </button>
@@ -36,8 +36,8 @@ export function ActivityRow({ event, actor, time }: { event: string; actor: stri
         <svg viewBox="0 0 24 24" className="size-[var(--activity-icon-size)]" fill="none" stroke="currentColor" strokeWidth="1.75"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] leading-4 text-[var(--text-primary)]">{event} · {actor}</span>
-        {time ? <time className="block text-[11px] leading-[14px] text-[var(--text-muted)]">{time}</time> : null}
+        <span className="block truncate text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] leading-[var(--leading-caption1)] text-[var(--text-primary)]">{event} · {actor}</span>
+        {time ? <time className="block text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] leading-[var(--leading-caption2)] text-[var(--text-muted)]">{time}</time> : null}
       </span>
     </div>
   );
@@ -47,8 +47,8 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
   return (
     <div className="grid place-items-center gap-2 p-8 text-center">
       <svg aria-hidden viewBox="0 0 24 24" className="size-7 text-[var(--icon-color)]" fill="none" stroke="currentColor" strokeWidth="1.75"><path d="M4 5h16v11H9l-5 4z" /></svg>
-      <strong className="text-[15px] text-[var(--text-primary)]">{title}</strong>
-      {hint ? <span className="text-[13px] text-[var(--text-secondary)]">{hint}</span> : null}
+      <strong className="text-[length:var(--text-subheadline)] leading-[var(--leading-subheadline)] text-[var(--text-primary)]">{title}</strong>
+      {hint ? <span className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">{hint}</span> : null}
     </div>
   );
 }
