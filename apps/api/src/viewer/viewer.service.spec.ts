@@ -53,7 +53,7 @@ describe('ViewerService content authorization', () => {
 
     expect(grants.createQueryBuilder).toHaveBeenCalledWith('viewerGrant');
     expect(conditions).toContain('viewerGrant.thread');
-    expect(conditions).toContain('thread.createdAt');
+    expect(conditions.join('\n')).toContain('MAX(m.created_at)'); // latest activity first
     expect(conditions.join('\n')).toContain('viewerGrant.viewer_token_id');
     expect(messaging.getThreadAsAdmin).toHaveBeenCalledWith('thread-id');
     expect(result).toEqual({ data: [thread], total: 1, limit: 1, offset: 0 });

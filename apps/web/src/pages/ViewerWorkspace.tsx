@@ -20,9 +20,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
   const api = useApi();
   const [route, setRoute] = useState<Route>('messages');
   const mode: ViewerMode = route === 'monitor' ? 'monitor' : 'messages';
-  const [byMode, setByMode] = useState<Record<ViewerMode, ModeState>>({
-    messages: emptyMode(), monitor: emptyMode(),
-  });
+  const [byMode, setByMode] = useState<Record<ViewerMode, ModeState>>({ messages: emptyMode(), monitor: emptyMode() });
   const state = byMode[mode];
   const [conversation, setConversation] = useState<ViewerConversationDto | null>(null);
   const [loading, setLoading] = useState(false);
@@ -30,11 +28,12 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
   const [railTab, setRailTab] = useState<RailTab>('info');
   const [railOpen, setRailOpen] = useState(false);
   const [notificationUnread, setNotificationUnread] = useState(0);
-  useEffect(() => { listNotifications(api, 'unread', 1).then((p) => setNotificationUnread(p.unreadCount)).catch(() => undefined); }, [api, route]);
+  const [unreadByThread, setUnreadByThread] = useState<Record<string, number>>({});
+  const timelineRef = useRef<HTMLDivElement>(null); // bounded chat box, opens at newest
+  useEffect(() => { listNotifications(api, 'unread', 200).then((p) => { setNotificationUnread(p.unreadCount); const counts: Record<string, number> = {}; for (const n of p.data) if (n.threadId && !n.readAt) counts[n.threadId] = (counts[n.threadId] ?? 0) + 1; setUnreadByThread(counts); }).catch(() => undefined); }, [api, route]);
   const listSeq = useRef(0);
 
-  const patch = (m: ViewerMode, part: Partial<ModeState>) =>
-    setByMode((prev) => ({ ...prev, [m]: { ...prev[m], ...part } }));
+  const patch = (m: ViewerMode, part: Partial<ModeState>) => setByMode((prev) => ({ ...prev, [m]: { ...prev[m], ...part } }));
 
   useEffect(() => {
     if (route !== 'messages' && route !== 'monitor') return;
@@ -74,6 +73,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
   }, [api, mode, state.selected]);
 
   const { activity, activityState, activityError } = useThreadActivity(api, state.selected, railTab === 'activity', mode);
+  useEffect(() => { const el = timelineRef.current; if (el) el.scrollTop = el.scrollHeight; }, [conversation, state.selected, mode]);
 
   const thread = state.threads.find((t) => t.id === state.selected);
   const activeConversation = conversation?.thread.id === state.selected ? conversation : null;
@@ -84,7 +84,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
 
   return (
     <main aria-label="KANSO Relay conversations"
-      className="grid h-dvh grid-cols-1 bg-[var(--bg-canvas)] text-[var(--text-primary)] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]">
+      className="grid h-dvh grid-cols-1 grid-rows-[minmax(0,1fr)_auto] md:grid-rows-[minmax(0,1fr)] bg-[var(--bg-canvas)] text-[var(--text-primary)] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]">
       <aside aria-label="Main navigation"
         className="hidden flex-col items-center border-r border-[var(--border-default)] bg-[var(--bg-surface)] py-4 md:flex">
         <div aria-hidden className="mb-6 grid size-10 place-items-center rounded-[var(--radius-lg)] bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]">K</div>
@@ -154,7 +154,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
                     title={names.join(', ') || (item.kind === 'dm' ? 'Direct conversation' : 'Group conversation')}
                     preview={item.kind === 'dm' ? directLabel : `Nhóm · ${item.members.length} thành viên`}
                     group={item.kind === 'group'} members={names} memberCount={item.members.length}
-                    selected={state.selected === item.id}
+                    time={new Date(item.updatedAt).toLocaleString()} unread={unreadByThread[item.id] ?? 0} selected={state.selected === item.id}
                     onSelect={() => patch(mode, { selected: item.id, pinned: null })} />
                 );
               })}
@@ -177,7 +177,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
                   <button type="button" aria-expanded={railOpen} aria-label="Conversation information"
                     className="min-h-11 xl:hidden" onClick={() => setRailOpen(true)}>Thông tin</button>
                 </header>
-                <div aria-live="polite" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+                <div ref={timelineRef} aria-live="polite" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
                   {!activeConversation && !error && <p role="status">Loading messages…</p>}
                   {activeConversation?.messages.data.map((message) => {
                     const side = mode === 'messages'

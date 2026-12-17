@@ -2,6 +2,7 @@ import { NotFoundException, UnprocessableEntityException } from '@nestjs/common'
 import { DataSource } from 'typeorm';
 import { Thread, ThreadKind } from '../database/entities/thread.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
+import { Message } from '../database/entities/message.entity';
 import { IAgentResolver } from '../ports/policy-audit.port';
 import { ThreadDto, toIso } from './messaging.types';
 
@@ -82,6 +83,11 @@ export class ThreadLookup {
       .getRepository(ThreadMember)
       .find({ where: { threadId } });
     const agents = await this.agents.findByIds(members.map((m) => m.agentId));
+    // Latest activity = newest message (chat list order/time), not thread edit time.
+    const latest = await this.dataSource.getRepository(Message)
+      .createQueryBuilder('m').select('MAX(m.created_at)', 'max')
+      .where('m.thread_id = :threadId', { threadId }).getRawOne<{ max: Date | string | null }>();
+    const latestAt = latest?.max ? new Date(latest.max) : null;
     return {
       id: thread.id,
       kind: thread.kind,
@@ -94,7 +100,7 @@ export class ThreadLookup {
         joinedAt: toIso(m.joinedAt),
       })),
       createdAt: toIso(thread.createdAt),
-      updatedAt: toIso(thread.updatedAt),
+      updatedAt: toIso(latestAt && latestAt > thread.updatedAt ? latestAt : thread.updatedAt),
     };
   }
 

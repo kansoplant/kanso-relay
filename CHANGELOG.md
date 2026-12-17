@@ -8,6 +8,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Fixed (M8.5 final QC)
 
+- Chat UX: timeline scrolls inside its bounded box and opens at the
+  newest message (older above); message pages fetch the latest page
+  first. Conversation lists (Messages/Monitor/admin) sort by latest
+  message activity, show that time, and viewer rows carry per-thread
+  unread badges from unread Relay notifications.
+
 - Browser QC of the six screens (admin + viewer, desktop/mobile)
   found the sidebar line icons invisible: `NavIcon` sized itself
   with the undefined `--icon-size-md` token; now `--icon-md`.

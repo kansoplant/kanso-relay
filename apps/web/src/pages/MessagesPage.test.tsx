@@ -78,6 +78,16 @@ beforeEach(() => {
 });
 
 describe('MessagesPage', () => {
+  it('opens timeline scrolled to newest message inside bounded box', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get: () => 999 });
+    render(<MessagesPage api={mockApi()} />);
+    fireEvent.click(await screen.findByText('muse-hanah, muse-peter'));
+    await screen.findByText(/acked · 128 B/);
+    const box = screen.getByText(/acked · 128 B/).closest('article')!.parentElement!;
+    await waitFor(() => expect(box.scrollTop).toBe(999));
+    expect(box.className).toContain('overflow-y-auto');
+  });
+
   it('lists threads and shows metadata (no content) for a selected thread', async () => {
     const api = mockApi();
     render(<MessagesPage api={api} />);

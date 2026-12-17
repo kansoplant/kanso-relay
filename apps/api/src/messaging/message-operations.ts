@@ -260,13 +260,13 @@ export class MessageOperations {
     const repo = this.dataSource.getRepository(Message);
     const [rows, total] = await repo.findAndCount({
       where,
-      order: { createdAt: 'ASC' },
+      order: { createdAt: 'DESC', id: 'DESC' },
       skip: offset,
       take: limit,
     });
     const handles = await this.lookup.loadHandles(rows.map((r) => r.senderAgentId));
     return {
-      data: rows.map((r) => toMessageDto(r, handles.get(r.senderAgentId))),
+      data: [...rows].reverse().map((r) => toMessageDto(r, handles.get(r.senderAgentId))),
       total,
       limit,
       offset,

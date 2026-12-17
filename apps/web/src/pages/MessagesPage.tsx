@@ -60,6 +60,8 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
   const [railOpen, setRailOpen] = useState(false);
   const threadSeq = useRef(0);
   const messageSeq = useRef(0);
+  const timelineRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = timelineRef.current; if (el) el.scrollTop = el.scrollHeight; }, [messages, selectedId]);
 
   const loadThreads = useCallback(async (offset: number, kind: KindFilter) => {
     if (!api) return;
@@ -193,7 +195,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
               </div>
               <button type="button" className="min-h-11 xl:hidden" onClick={() => setRailOpen(true)}>Thông tin</button>
             </header>
-            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+            <div ref={timelineRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
               {messagesState === 'loading' && messages.length === 0 && <p>Loading messages…</p>}
               {messagesState === 'error' && <p role="alert" className="text-[var(--status-error)]">Could not load messages — {messagesError}</p>}
               {messagesState === 'ok' && messages.length === 0 && <EmptyState title="No messages in this thread." />}
