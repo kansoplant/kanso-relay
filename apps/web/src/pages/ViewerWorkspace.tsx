@@ -231,14 +231,14 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
       )}
 
       <nav aria-label="Chính" className="flex border-t border-[var(--border-default)] bg-[var(--bg-surface)] md:hidden">
-        {(['messages', 'monitor', 'directory', 'notifications', 'profile'] as Route[]).map((r) => (
-          <button key={r} type="button" aria-label={NAV_ITEMS.find((n) => n.route === r)?.label}
-            aria-current={route === r ? 'page' : undefined} onClick={() => setRoute(r)}
-            className={cn('flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[var(--text-secondary)]',
-              route === r && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]')}>
-            <NavIcon route={r} />
-            <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]">
-              {NAV_ITEMS.find((n) => n.route === r)?.label}
+        {NAV_ITEMS.map((item) => (
+          <button key={item.route} type="button" aria-label={item.label}
+            aria-current={route === item.route ? 'page' : undefined} onClick={() => setRoute(item.route)}
+            className={cn('flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-0.5 text-[var(--text-secondary)]',
+              route === item.route && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]')}>
+            <NavIcon route={item.route} />
+            <span className="max-w-full truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]">
+              {item.label}
             </span>
           </button>
         ))}

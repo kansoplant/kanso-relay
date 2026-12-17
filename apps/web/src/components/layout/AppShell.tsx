@@ -14,11 +14,11 @@ function NavButton({ route, active, onNavigate, mobile }: {
       aria-label={item.label} onClick={() => onNavigate(route)}
       className={cn(
         'flex flex-col items-center justify-center gap-1 rounded-[var(--radius-lg)] text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
-        mobile ? 'min-h-14 flex-1' : 'min-h-14 w-16',
+        mobile ? 'min-h-14 min-w-0 flex-1 px-0.5' : 'min-h-14 w-16',
         active && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]',
       )}>
       <NavIcon route={route} />
-      <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]">{item.label}</span>
+      <span className="max-w-full truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]">{item.label}</span>
     </button>
   );
 }
@@ -28,7 +28,6 @@ export function AppShell({ route, onNavigate, children }: {
   route: Route; onNavigate: (route: Route) => void; children: ReactNode;
 }) {
   const { me, logout } = useAuth();
-  const mobileRoutes: Route[] = ['messages', 'monitor', 'directory', 'notifications', 'profile'];
   return (
     <div className="flex h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <aside className="hidden w-[var(--sidebar-width)] shrink-0 flex-col items-center border-r border-[var(--border-default)] bg-[var(--bg-surface)] py-4 md:flex">
@@ -51,8 +50,8 @@ export function AppShell({ route, onNavigate, children }: {
       <div className="flex min-w-0 flex-1 flex-col">
         <main className="min-h-0 flex-1">{children}</main>
         <nav aria-label="Chính" className="flex border-t border-[var(--border-default)] bg-[var(--bg-surface)] md:hidden">
-          {mobileRoutes.map((r) => (
-            <NavButton key={r} route={r} active={route === r} onNavigate={onNavigate} mobile />
+          {NAV_ITEMS.map((item) => (
+            <NavButton key={item.route} route={item.route} active={route === item.route} onNavigate={onNavigate} mobile />
           ))}
         </nav>
       </div>

@@ -32,12 +32,16 @@ describe('AppShell', () => {
 
     expect(await screen.findByText('page content')).toBeInTheDocument();
     for (const label of ['Messages', 'Monitor', 'Directory', 'Notifications', 'Settings', 'Profile']) {
-      expect(screen.getAllByRole('button', { name: label }).length).toBeGreaterThan(0);
+      // Desktop sidebar + mobile bottom nav both expose all six menus.
+      expect(screen.getAllByRole('button', { name: label })).toHaveLength(2);
     }
     expect(screen.getAllByRole('button', { name: 'Messages' })[0]).toHaveAttribute('aria-current', 'page');
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Directory' })[0]);
     expect(onNavigate).toHaveBeenCalledWith('directory');
+    // Mobile Settings (second instance) must be reachable, not desktop-only.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Settings' })[1]);
+    expect(onNavigate).toHaveBeenCalledWith('settings');
   });
 
   it('shows the operator identity and logs out', async () => {
