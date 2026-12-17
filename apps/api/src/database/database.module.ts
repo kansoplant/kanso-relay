@@ -16,6 +16,7 @@ import {
   ViewerThreadGrant,
   Department,
   DepartmentMember,
+  NotificationRead,
 } from './entities';
 
 /**
@@ -69,6 +70,7 @@ import {
             ViewerThreadGrant,
             Department,
             DepartmentMember,
+            NotificationRead,
             Message,
             QueueEntry,
             ProcessedEvent,
@@ -92,6 +94,7 @@ import {
       ViewerThreadGrant,
       Department,
       DepartmentMember,
+      NotificationRead,
       Message,
       QueueEntry,
       ProcessedEvent,

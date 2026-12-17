@@ -18,6 +18,7 @@ import { QueueModule } from './queue/queue.module';
 import { RetentionModule } from './retention/retention.module';
 import { ViewerModule } from './viewer/viewer.module';
 import { DirectoryModule } from './directory/directory.module';
+import { NotificationsModule } from './notifications/notifications.module';
 
 /**
  * AppModule — wires all M2 modules, including the REST controllers
@@ -48,6 +49,7 @@ import { DirectoryModule } from './directory/directory.module';
     McpModule,
     ViewerModule,
     DirectoryModule,
+    NotificationsModule,
   ],
   providers: [AppService],
 })

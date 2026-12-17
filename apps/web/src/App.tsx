@@ -1,12 +1,13 @@
-import { useState } from 'react';
-import { AuthProvider, useAuth } from '@/lib/auth';
+import { useEffect, useState } from 'react';
+import { AuthProvider, useApi, useAuth } from '@/lib/auth';
 import type { Route } from '@/lib/routes';
 import { AppShell } from '@/components/layout/AppShell';
 import { LoginForm } from '@/components/LoginForm';
 import { MessagesPage } from '@/pages/MessagesPage';
 import { DirectoryPage } from '@/pages/DirectoryPage';
+import { NotificationsPage } from '@/pages/NotificationsPage';
+import { listNotifications } from '@/lib/viewer-api';
 import { SecurityPage } from '@/pages/security/SecurityPage';
-import { EmptyState } from '@/components/shared';
 import { ViewerWorkspace } from '@/pages/ViewerWorkspace';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -17,7 +18,10 @@ import { Skeleton } from '@/components/ui/skeleton';
  */
 function Dashboard() {
   const { isAuthenticated, initializing, me, logout } = useAuth();
+  const api = useApi();
   const [route, setRoute] = useState<Route>('messages');
+  const [notificationUnread, setNotificationUnread] = useState(0);
+  useEffect(() => { if (isAuthenticated && me?.scope !== 'viewer') listNotifications(api, 'unread', 1).then((p) => setNotificationUnread(p.unreadCount)).catch(() => undefined); }, [api, isAuthenticated, me?.scope, route]);
 
   if (initializing) {
     return (
@@ -39,7 +43,7 @@ function Dashboard() {
   }
 
   return (
-    <AppShell route={route} onNavigate={setRoute}>
+    <AppShell route={route} onNavigate={setRoute} notificationUnread={notificationUnread}>
       <div className={route === 'messages' ? 'h-full' : 'hidden'}>
         <MessagesPage mode="messages" currentHandle={me?.handle} />
       </div>
@@ -49,9 +53,7 @@ function Dashboard() {
       {route === 'directory' && (
         <DirectoryPage />
       )}
-      {route === 'notifications' && (
-        <EmptyState title="Chưa có thông báo" hint="Thông báo sự kiện Relay thuộc lát Notifications; chưa hiện dữ liệu giả." />
-      )}
+      {route === 'notifications' && <NotificationsPage onUnreadChange={setNotificationUnread} onOpen={(n) => setRoute(n.category === 'monitor' ? 'monitor' : 'messages')} />}
       {route === 'settings' && (
         <div className="h-full overflow-y-auto p-4 sm:p-6"><SecurityPage /></div>
       )}
