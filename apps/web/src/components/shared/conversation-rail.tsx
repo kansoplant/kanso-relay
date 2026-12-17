@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import type { MessagePart, ThreadDto } from '@kanso-relay/shared';
+import type { ActivityEvent, ActivityEventType, MessagePart, ThreadDto } from '@kanso-relay/shared';
 import { Avatar, GroupAvatar } from './avatar';
 import { AssetLink } from './asset-link';
-import { EmptyState, type RailTab } from './right-rail';
+import { ActivityRow, EmptyState, type RailTab } from './right-rail';
 import { cn } from '@/lib/utils';
 
 /**
@@ -11,8 +11,8 @@ import { cn } from '@/lib/utils';
  * Documents: file/image parts + links from the authorised messages
  * already loaded for the timeline (content authority stays with the
  * viewer endpoint; admin metadata view passes documents=null).
- * Activity stays an explicit empty state until a real Relay event
- * source exists — never synthesised from message status.
+ * Activity rows come from GET /threads/:id/activity (recorded Relay
+ * events only) — never synthesised from message status.
  */
 export interface RailDocument {
   key: string;
@@ -65,7 +65,27 @@ function formatTime(iso: string): string {
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 }
 
-export function ConversationRailContent({ tab, thread, permission, documents, onDownload }: {
+/** Pure Relay event labels; ACK/claim are transport only. */
+export const ACTIVITY_LABEL: Record<ActivityEventType, string> = {
+  'message.queued': 'Message queued',
+  'message.claimed': 'Message claimed',
+  'message.acked': 'Message acked',
+  'message.dead_letter': 'Message dead-letter',
+  'asset.uploaded': 'Asset uploaded',
+  'asset.attached': 'Asset attached',
+  'asset.downloaded': 'Asset downloaded',
+  'grant.issued': 'Monitor grant issued',
+  'grant.revoked': 'Monitor grant revoked',
+  'grant.expired': 'Monitor grant expired',
+  'viewer.opened': 'Viewer access audited',
+  'thread.created': 'Thread created',
+  'thread.member_added': 'Member added',
+  'thread.member_removed': 'Member removed',
+  'token.issued': 'Token issued',
+  'token.revoked': 'Token revoked',
+};
+
+export function ConversationRailContent({ tab, thread, permission, documents, onDownload, activity, activityState = 'ok', activityError }: {
   tab: RailTab;
   thread: ThreadDto | null;
   /** e.g. 'Tham gia' | 'Chỉ xem · Được cấp Monitor' | 'Metadata only' */
@@ -73,13 +93,34 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
   /** null = caller has no content authority (admin metadata view). */
   documents: RailDocument[] | null;
   onDownload?: (assetId: string) => Promise<Blob>;
+  /** Recorded Relay events for this thread; null/undefined = not loaded. */
+  activity?: ActivityEvent[] | null;
+  activityState?: 'loading' | 'error' | 'ok';
+  activityError?: string;
 }) {
   const [filter, setFilter] = useState<DocFilter>('all');
   if (!thread) return <EmptyState title="Chưa chọn hội thoại" />;
 
   if (tab === 'activity') {
-    return <EmptyState title="Chưa có nguồn sự kiện Hoạt động"
-      hint="Chỉ hiện sự kiện Relay thật; không suy diễn từ tin nhắn." />;
+    if (activityState === 'loading' && !activity?.length) {
+      return <p role="status" className="p-[var(--space-4)] text-[var(--text-secondary)]">Đang tải hoạt động…</p>;
+    }
+    if (activityState === 'error') {
+      return <p role="alert" className="p-[var(--space-4)] text-[var(--status-error)]">
+        Không tải được hoạt động{activityError ? ` — ${activityError}` : ''}</p>;
+    }
+    if (!activity?.length) {
+      return <EmptyState title="Chưa có hoạt động"
+        hint="Chỉ hiện sự kiện Relay thật; không suy diễn từ tin nhắn." />;
+    }
+    return (
+      <div aria-label="Hoạt động hội thoại">
+        {activity.map((e) => (
+          <ActivityRow key={`${e.eventType}:${e.objectId ?? ''}:${e.actorId}:${e.occurredAt}`}
+            event={ACTIVITY_LABEL[e.eventType]} actor={e.actorName} time={formatTime(e.occurredAt)} />
+        ))}
+      </div>
+    );
   }
 
   if (tab === 'documents') {

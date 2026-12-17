@@ -19,6 +19,7 @@ import { RetentionModule } from './retention/retention.module';
 import { ViewerModule } from './viewer/viewer.module';
 import { DirectoryModule } from './directory/directory.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { ActivityModule } from './activity/activity.module';
 
 /**
  * AppModule — wires all M2 modules, including the REST controllers
@@ -50,6 +51,7 @@ import { NotificationsModule } from './notifications/notifications.module';
     ViewerModule,
     DirectoryModule,
     NotificationsModule,
+    ActivityModule,
   ],
   providers: [AppService],
 })

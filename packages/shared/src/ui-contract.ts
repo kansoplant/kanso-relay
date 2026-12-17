@@ -38,6 +38,10 @@ export interface ActivityEvent {
   occurredAt: string;
 }
 
+export interface ActivityPage {
+  data: ActivityEvent[]; total: number; limit: number; offset: number;
+}
+
 export type NotificationCategory = 'messages' | 'monitor' | 'system';
 export type NotificationFilter = 'all' | 'unread' | 'monitor' | 'system';
 /** In-app notification derived from a recorded Relay event only. No content/preview. */

@@ -1,0 +1,129 @@
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import type { ActivityEvent, ActivityPage } from '@kanso-relay/shared';
+import type { AuthenticatedAgent } from '../auth/authenticated-agent';
+import { NotFoundError } from '../common/errors';
+import { Agent } from '../database/entities/agent.entity';
+import { Message } from '../database/entities/message.entity';
+import { QueueEntry, QueueEntryStatus } from '../database/entities/queue-entry.entity';
+import { Thread } from '../database/entities/thread.entity';
+import { ThreadMember } from '../database/entities/thread-member.entity';
+import { ViewerThreadGrant } from '../database/entities/viewer-thread-grant.entity';
+
+const MAX_ROWS = 200;
+const activeGrant = (g: ViewerThreadGrant, now: Date) =>
+  !g.revokedAt && (!g.expiresAt || g.expiresAt > now);
+
+/**
+ * M8.5 Activity: per-thread rows derived only from recorded Relay
+ * metadata (thread/member/message/queue/grant timestamps). Message
+ * content columns are never selected. ACK/claim are transport events
+ * only and never imply work acceptance or completion.
+ *
+ * Access: participant, viewer with an active grant for this thread,
+ * or admin metadata scope. Everyone else gets 404 so thread existence
+ * is not leaked. A viewer sees only their own grant lifecycle rows.
+ */
+@Injectable()
+export class ActivityService {
+  constructor(
+    @InjectRepository(Agent) private readonly agents: Repository<Agent>,
+    @InjectRepository(Thread) private readonly threads: Repository<Thread>,
+    @InjectRepository(ThreadMember) private readonly members: Repository<ThreadMember>,
+    @InjectRepository(Message) private readonly messages: Repository<Message>,
+    @InjectRepository(QueueEntry) private readonly queue: Repository<QueueEntry>,
+    @InjectRepository(ViewerThreadGrant) private readonly grants: Repository<ViewerThreadGrant>,
+  ) {}
+
+  async list(user: AuthenticatedAgent, threadId: string, limit = 50, offset = 0): Promise<ActivityPage> {
+    const now = new Date();
+    const [thread, members, grants] = await Promise.all([
+      this.threads.findOne({
+        where: { id: threadId },
+        select: { id: true, createdByAgentId: true, createdAt: true },
+      }),
+      this.members.find({
+        where: { threadId },
+        select: { id: true, threadId: true, agentId: true, joinedAt: true },
+      }),
+      this.grants.find({
+        where: user.scope === 'viewer'
+          ? { threadId, viewerTokenId: user.tokenId }
+          : { threadId },
+        select: {
+          id: true, threadId: true, grantedByAgentId: true,
+          expiresAt: true, revokedAt: true, createdAt: true,
+        },
+      }),
+    ]);
+    const participant = members.some((m) => m.agentId === user.agentId);
+    const granted = user.scope === 'viewer' && grants.some((g) => activeGrant(g, now));
+    if (!thread || !(participant || granted || user.scope === 'admin')) {
+      throw new NotFoundError('Thread not found');
+    }
+
+    const [messages, queue, agents] = await Promise.all([
+      this.messages.find({
+        where: { threadId }, order: { createdAt: 'DESC' }, take: MAX_ROWS,
+        select: { id: true, threadId: true, senderAgentId: true, createdAt: true },
+      }),
+      this.queue.find({
+        where: { message: { threadId } }, relations: { message: true },
+        order: { updatedAt: 'DESC' }, take: MAX_ROWS,
+        select: {
+          id: true, messageId: true, recipientAgentId: true, status: true,
+          claimedBy: true, claimedAt: true, ackedAt: true, updatedAt: true,
+          message: { id: true, threadId: true },
+        },
+      }),
+      this.agents.find({ select: { id: true, handle: true, displayName: true } }),
+    ]);
+    const name = new Map(agents.map((a) => [a.id, a.displayName ?? a.handle]));
+    const actor = (id: string | null | undefined, fallback = 'Relay') => ({
+      actorId: id ?? 'system',
+      actorName: id ? (name.get(id) ?? id) : fallback,
+    });
+    const out: ActivityEvent[] = [];
+    out.push({
+      eventType: 'thread.created', ...actor(thread.createdByAgentId),
+      threadId, objectId: thread.id, occurredAt: thread.createdAt.toISOString(),
+    });
+    for (const m of members) {
+      out.push({
+        eventType: 'thread.member_added', ...actor(m.agentId),
+        threadId, objectId: m.id, occurredAt: m.joinedAt.toISOString(),
+      });
+    }
+    for (const m of messages) {
+      out.push({
+        eventType: 'message.queued', ...actor(m.senderAgentId),
+        threadId, objectId: m.id, occurredAt: m.createdAt.toISOString(),
+      });
+    }
+    for (const q of queue) {
+      if (q.claimedAt) out.push({
+        eventType: 'message.claimed', ...actor(q.claimedBy ?? q.recipientAgentId),
+        threadId, objectId: q.messageId, occurredAt: q.claimedAt.toISOString(),
+      });
+      if (q.ackedAt) out.push({
+        eventType: 'message.acked', ...actor(q.recipientAgentId),
+        threadId, objectId: q.messageId, occurredAt: q.ackedAt.toISOString(),
+      });
+      if (q.status === QueueEntryStatus.DeadLetter) out.push({
+        eventType: 'message.dead_letter', ...actor(q.recipientAgentId),
+        threadId, objectId: q.messageId, occurredAt: q.updatedAt.toISOString(),
+      });
+    }
+    for (const g of grants) {
+      const base = { ...actor(g.grantedByAgentId, 'Owner'), threadId, objectId: g.id };
+      out.push({ ...base, eventType: 'grant.issued', occurredAt: g.createdAt.toISOString() });
+      if (g.revokedAt) out.push({ ...base, eventType: 'grant.revoked', occurredAt: g.revokedAt.toISOString() });
+      else if (g.expiresAt && g.expiresAt <= now) {
+        out.push({ ...base, eventType: 'grant.expired', occurredAt: g.expiresAt.toISOString() });
+      }
+    }
+    const sorted = out.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+    return { data: sorted.slice(offset, offset + limit), total: sorted.length, limit, offset };
+  }
+}

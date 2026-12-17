@@ -6,6 +6,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M8.5 Slice 3b Activity real Relay events)
+
+- Right-rail Hoạt động now loads `GET /threads/:id/activity`:
+  recorded Relay events only (thread created, member added,
+  message queued/claimed/acked/dead-letter, Monitor grant
+  issued/revoked/expired) as compact `event · actor` rows.
+  Metadata projections only — message content columns are never
+  selected; ACK/claim stay transport-only, never work status.
+  Access is participant, active Monitor grant viewer (own grant
+  rows only), or admin metadata scope; others get 404.
+
 ### Added (M8.5 Slice 5 Notifications/unread)
 
 - In-app Notifications derived only from recorded Relay events
