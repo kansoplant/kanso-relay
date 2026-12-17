@@ -6,6 +6,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M8.5 Slice 1 global tokens + shared components)
+
+- `apps/web/src/styles/tokens.css` — KANSO Soft Neutral colors plus
+  iOS typography, 4pt spacing, radius, shadow, icon, layout, motion
+  and state tokens; `index.css` imports it and maps shadcn variables
+  to KANSO values. Components consume tokens only.
+- `apps/web/src/components/shared/` — Avatar/GroupAvatar (stacked +
+  count), FilterTabs, ConversationListItem, MessageBubble,
+  RightRail (Thông tin/Tài liệu/Hoạt động), compact ActivityRow and
+  EmptyState, with tests. Button variants now use token colors.
+
 ### Added (M8.5 Slice 0 contract foundation)
 
 - `docs/design/m85-slice0-contract.md` — phase matrix, permission matrix,

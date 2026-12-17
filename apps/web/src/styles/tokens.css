@@ -1,0 +1,201 @@
+/* KANSO Relay global design tokens (M8.5 Slice 1). Components consume tokens only; no inline/raw values. shadcn/ui base, UI/UX Pro Max review. */
+/* KANSO Soft Neutral v1.0 */
+/* Light Theme — Color Tokens */
+
+:root {
+  color-scheme: light;
+
+  /* Brand */
+  --primary-900: #193B32;
+  --primary-700: #285446;
+  --primary-600: #326653;
+  --primary-200: #C9DED2;
+  --primary-100: #E4EEE7;
+
+  /* Background & Surface */
+  --bg-canvas: #F7F8F7;
+  --bg-surface: #FFFFFF;
+  --bg-sidebar: #F0F3F2;
+  --bg-subtle: #EDF0EE;
+  --bg-hover: #E9EEEB;
+  --bg-selected: #DFEAE3;
+
+  /* Text */
+  --text-primary: #24332D;
+  --text-secondary: #53645C;
+  --text-muted: #5F6F66; /* AA on white/incoming; not on outgoing */
+  --message-outgoing-meta: #53645C;
+  --text-inverse: #FFFFFF;
+
+  /* Border & Divider */
+  --border-default: #DDE4DF;
+  --border-strong: #CCD6D0;
+  --border-focus: #326653;
+
+  /* Interactive */
+  --action-primary: #285446;
+  --action-primary-hover: #193B32;
+  --action-secondary: #E4EEE7;
+  --action-secondary-hover: #C9DED2;
+  --action-disabled: #E4E7E5;
+
+  /* Semantic Foreground */
+  --status-success: #32815C;
+  --status-warning: #B48A3D;
+  --status-error: #B95353;
+  --status-info: #527C98;
+  --status-offline: #9AA39E;
+
+  /* Semantic Background */
+  --status-success-bg: #E5F1E9;
+  --status-warning-bg: #F6EFDF;
+  --status-error-bg: #F7E8E8;
+  --status-info-bg: #E6EEF4;
+  --status-offline-bg: #EDF0EE;
+
+  /* Chat */
+  --message-incoming: #EEF1EF;
+  --message-outgoing: #E0EBE3;
+  --message-observer-left: #EEF1EF;
+  --message-observer-right: #E0EBE3;
+  --message-group: #EEF1EF;
+  --message-system: #F0F3F2;
+
+  /* Avatar */
+  --avatar-sage: #D5E3D8;
+  --avatar-blue: #DCE5EB;
+  --avatar-sand: #EAE1D5;
+  --avatar-lavender: #E5DFEB;
+  --avatar-neutral: #E4E7E5;
+
+  /* Overlay */
+  --overlay-backdrop: rgba(25, 59, 50, 0.28);
+}
+
+/* KANSO Relay — Global Design Tokens v1.0
+   Base: KANSO Soft Neutral color tokens + iOS/macOS + Scandinavian Minimalism.
+   Rule: components consume tokens only. No inline style values for color,
+   typography, spacing, radius, shadow, icon, motion, layout or states.
+   shadcn/ui is the component base; UI/UX Pro Max is the review skill. */
+
+
+:root {
+  /* Typography — iOS system stack */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --text-badge: 10px;     --leading-badge: 12px;
+  --text-caption2: 11px;  --leading-caption2: 13px;
+  --text-caption1: 12px;  --leading-caption1: 16px;
+  --text-footnote: 13px;  --leading-footnote: 18px;
+  --text-subheadline: 15px; --leading-subheadline: 20px;
+  --text-body: 17px;      --leading-body: 22px;
+  --text-callout: 16px;   --leading-callout: 21px;
+  --text-headline: 17px;  --leading-headline: 22px;
+  --text-title3: 20px;    --leading-title3: 25px;
+  --text-title2: 22px;    --leading-title2: 28px;
+  --text-title1: 28px;    --leading-title1: 34px;
+  --text-large-title: 34px; --leading-large-title: 41px;
+  --weight-regular: 400; --weight-medium: 500;
+  --weight-semibold: 600; --weight-bold: 700;
+  --tracking-tight: -0.02em; --tracking-normal: 0; --tracking-wide: 0.08em;
+
+  /* Spacing — 4pt grid */
+  --space-0: 0; --space-1: 4px; --space-2: 8px; --space-3: 12px;
+  --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px;
+  --space-10: 40px; --space-12: 48px; --space-16: 64px;
+
+  /* Radius — soft iOS corners */
+  --radius-xs: 6px; --radius-sm: 8px; --radius-md: 12px;
+  --radius-lg: 16px; --radius-xl: 20px; --radius-2xl: 24px;
+  --radius-bubble: 18px; --radius-pill: 999px; --radius-circle: 50%;
+
+  /* Border */
+  --border-width-hairline: 0.5px; --border-width-default: 1px;
+  --border-width-strong: 1.5px; --focus-ring-width: 3px;
+  --focus-ring: 0 0 0 var(--focus-ring-width) var(--primary-200);
+
+  /* Shadow — very light, Scandinavian */
+  --shadow-none: none;
+  --shadow-xs: 0 1px 2px rgba(25, 59, 50, 0.04);
+  --shadow-sm: 0 2px 8px rgba(25, 59, 50, 0.06);
+  --shadow-md: 0 8px 24px rgba(25, 59, 50, 0.08);
+  --shadow-lg: 0 16px 40px rgba(25, 59, 50, 0.12);
+
+  /* Icons — one line-icon system, no emoji */
+  --icon-xs: 14px; --icon-sm: 16px; --icon-md: 20px;
+  --icon-lg: 24px; --icon-xl: 28px;
+  --icon-stroke: 1.75; --icon-stroke-emphasis: 2;
+  --icon-color: var(--text-secondary);
+  --icon-color-selected: var(--primary-700);
+  --icon-color-disabled: var(--status-offline);
+
+  /* Avatar */
+  --avatar-xs: 24px; --avatar-sm: 32px; --avatar-md: 40px;
+  --avatar-lg: 48px; --avatar-xl: 64px;
+  --presence-dot: 10px; --presence-ring: 2px;
+
+  /* Controls */
+  --control-height-sm: 32px; --control-height-md: 40px;
+  --control-height-lg: 48px; --touch-target-min: 44px;
+  --button-padding-x: var(--space-4); --input-padding-x: var(--space-3);
+
+  /* Layout columns */
+  --sidebar-width: 76px; --sidebar-expanded-width: 232px;
+  --conversation-list-width: 340px; --conversation-list-min: 300px;
+  --timeline-min-width: 420px; --timeline-max-width: 880px;
+  --right-rail-width: 320px; --right-rail-min: 280px;
+  --bubble-max-width: 72%; --bubble-padding-x: var(--space-3);
+  --bubble-padding-y: var(--space-2); --header-height: 56px;
+  --composer-min-height: 52px; --content-padding: var(--space-5);
+
+  /* Activity feed — compact SaaS rows, not cards */
+  --activity-row-min-height: 40px;
+  --activity-row-padding-y: 6px;
+  --activity-row-padding-x: var(--space-2);
+  --activity-row-gap: var(--space-2);
+  --activity-icon-size: var(--icon-xs);
+  --activity-icon-box: 20px;
+  --activity-title-size: var(--text-footnote);
+  --activity-title-leading: 16px;
+  --activity-meta-size: var(--text-caption2);
+  --activity-meta-leading: 14px;
+
+  /* Motion — short, calm */
+  --motion-instant: 80ms; --motion-fast: 140ms;
+  --motion-normal: 220ms; --motion-slow: 320ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-emphasized: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --transition-interactive: background-color var(--motion-fast) var(--ease-standard),
+    color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard),
+    opacity var(--motion-fast) var(--ease-standard);
+
+  /* States */
+  --state-hover-bg: var(--bg-hover);
+  --state-selected-bg: var(--bg-selected);
+  --state-active-bg: var(--primary-100);
+  --state-disabled-bg: var(--action-disabled);
+  --state-disabled-text: var(--text-muted);
+  --state-focus-border: var(--border-focus);
+  --state-error-border: var(--status-error);
+  --state-error-bg: var(--status-error-bg);
+  --opacity-disabled: 0.5; --opacity-muted: 0.72;
+  --z-sidebar: 30; --z-header: 20; --z-panel: 40;
+  --z-popover: 60; --z-modal: 80; --z-toast: 100;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-instant: 0ms; --motion-fast: 0ms;
+    --motion-normal: 0ms; --motion-slow: 0ms;
+  }
+}
+
+:root{
+ --breakpoint-sm:640px;--breakpoint-md:900px;--breakpoint-lg:1200px;--breakpoint-xl:1440px;
+ --sidebar-width:76px;--conversation-list-width:340px;--right-rail-width:320px;
+ --conversation-list-width-compact:300px;--right-rail-width-compact:288px;
+}
+@media (max-width:1199px){:root{--conversation-list-width:var(--conversation-list-width-compact);--right-rail-width:var(--right-rail-width-compact)}}
+@media (max-width:899px){:root{--sidebar-width:64px}}

@@ -4,7 +4,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva(
-  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-neutral-950 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0',
   {
     defaultVariants: {
       size: 'default',
@@ -18,13 +18,13 @@ const buttonVariants = cva(
         sm: 'h-8 rounded-md px-3 text-xs',
       },
       variant: {
-        default: 'bg-neutral-900 text-neutral-50 shadow hover:bg-neutral-900/90',
-        destructive: 'bg-red-500 text-neutral-50 shadow-sm hover:bg-red-500/90',
-        ghost: 'hover:bg-neutral-100 hover:text-neutral-900',
-        link: 'text-neutral-900 underline-offset-4 hover:underline',
+        default: 'bg-primary text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-primary-hover',
+        destructive: 'bg-destructive text-primary-foreground shadow-[var(--shadow-xs)] hover:bg-destructive/90',
+        ghost: 'hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+        link: 'text-[var(--action-primary)] underline-offset-4 hover:underline',
         outline:
-          'border border-neutral-200 bg-white shadow-sm hover:bg-neutral-100 hover:text-neutral-900',
-        secondary: 'bg-neutral-100 text-neutral-900 shadow-sm hover:bg-neutral-100/80',
+          'border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-[var(--shadow-xs)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+        secondary: 'bg-secondary text-secondary-foreground shadow-[var(--shadow-xs)] hover:bg-[var(--action-secondary-hover)]',
       },
     },
   },

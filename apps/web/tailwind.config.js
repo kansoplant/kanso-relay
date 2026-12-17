@@ -5,6 +5,7 @@ export default {
   plugins: [],
   theme: {
     extend: {
+      boxShadow: { xs: 'var(--shadow-xs)', sm: 'var(--shadow-sm)', md: 'var(--shadow-md)', lg: 'var(--shadow-lg)' },
       borderRadius: {
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',
@@ -48,16 +49,8 @@ export default {
         },
       },
       fontFamily: {
-        sans: [
-          'ui-sans-serif',
-          'system-ui',
-          '-apple-system',
-          "'Segoe UI'",
-          'Roboto',
-          "'Helvetica Neue'",
-          'Arial',
-          'sans-serif',
-        ],
+        sans: ['-apple-system', 'BlinkMacSystemFont', "'SF Pro Text'", "'Segoe UI'", 'Roboto', 'sans-serif'],
+        mono: ['ui-monospace', "'SF Mono'", 'Menlo', 'monospace'],
       },
     },
   },
