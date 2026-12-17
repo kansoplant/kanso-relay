@@ -38,7 +38,7 @@ describe('ViewerService content authorization', () => {
   it('lists Monitor threads through the thread relation for paginated ordering', async () => {
     const conditions: string[] = [];
     const qb: Record<string, jest.Mock> = {};
-    for (const method of ['innerJoinAndSelect', 'where', 'andWhere', 'orderBy', 'addOrderBy', 'skip', 'take']) {
+    for (const method of ['innerJoinAndSelect', 'where', 'andWhere', 'addSelect', 'orderBy', 'addOrderBy', 'skip', 'take']) {
       qb[method] = jest.fn((...args: unknown[]) => {
         if (typeof args[0] === 'string') conditions.push(args[0]);
         if (typeof args[2] === 'string') conditions.push(args[2]);
