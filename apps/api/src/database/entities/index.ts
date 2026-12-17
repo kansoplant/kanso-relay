@@ -17,3 +17,4 @@ export { ViewerToken } from './viewer-token.entity';
 export { ViewerThreadGrant } from './viewer-thread-grant.entity';
 export { Department, DepartmentStructureState, DepartmentActivationState } from './department.entity';
 export { DepartmentMember, DepartmentMembershipState, DepartmentAppointmentState } from './department-member.entity';
+export { NotificationRead } from './notification-read.entity';

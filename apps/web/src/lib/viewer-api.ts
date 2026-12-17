@@ -1,4 +1,4 @@
-import type { DirectoryEntry, ViewerConversationDto, ViewerMode, ThreadDto, PaginatedResponse } from '@kanso-relay/shared';
+import type { DirectoryEntry, NotificationFilter, NotificationPage, ViewerConversationDto, ViewerMode, ThreadDto, PaginatedResponse } from '@kanso-relay/shared';
 import { RelayApiClient, type RelayApiClientOptions, type ThreadListQuery } from './api';
 
 export interface ViewerTokenDto { id:string; agentId:string; handle:string; tokenPrefix:string; revokedAt:string|null; expiresAt:string|null; lastUsedAt:string|null; createdAt:string }
@@ -49,3 +49,14 @@ export function downloadViewerAsset(api: ViewerRelayApiClient, assetId: string):
 
 /** GET /directory — humans/agents/departments read model (M8.5 Slice 4). */
 export function listDirectory(api: RelayApiClient): Promise<DirectoryEntry[]> { return api.request('/directory'); }
+
+/** GET /notifications — Relay events only, permission-filtered, no content. */
+export function listNotifications(api: RelayApiClient, filter: NotificationFilter = 'all', limit = 50): Promise<NotificationPage> {
+  return api.request(`/notifications${query({ filter, limit })}`);
+}
+export function markNotificationRead(api: RelayApiClient, id: string): Promise<{ id: string; readAt: string }> {
+  return api.request(`/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' });
+}
+export function markAllNotificationsRead(api: RelayApiClient): Promise<{ marked: number; unreadCount: number }> {
+  return api.request('/notifications/read-all', { method: 'POST' });
+}

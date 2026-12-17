@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ThreadDto, ViewerConversationDto, ViewerMode } from '@kanso-relay/shared';
 import { useApi } from '@/lib/auth';
-import { downloadViewerAsset, getViewerConversation, listViewerThreads } from '@/lib/viewer-api';
+import { downloadViewerAsset, getViewerConversation, listNotifications, listViewerThreads } from '@/lib/viewer-api';
+import { NotificationsPage } from './NotificationsPage';
 import { Avatar, ConversationListItem, ConversationRailContent, documentsFromMessages, EmptyState, FilterTabs, MessageBubble, RightRail, type RailTab } from '@/components/shared';
 import { NavIcon } from '@/components/shared/nav-icons';
 import { AssetLink } from '@/components/shared/asset-link';
@@ -25,6 +26,8 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
   const [error, setError] = useState<string | null>(null);
   const [railTab, setRailTab] = useState<RailTab>('info');
   const [railOpen, setRailOpen] = useState(false);
+  const [notificationUnread, setNotificationUnread] = useState(0);
+  useEffect(() => { listNotifications(api, 'unread', 1).then((p) => setNotificationUnread(p.unreadCount)).catch(() => undefined); }, [api, route]);
   const listSeq = useRef(0);
 
   const patch = (m: ViewerMode, part: Partial<ModeState>) =>
@@ -87,7 +90,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
               onClick={() => setRoute(item.route)}
               className={cn('flex min-h-14 w-16 flex-col items-center justify-center gap-1 rounded-[var(--radius-lg)] text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
                 route === item.route && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]')}>
-              <NavIcon route={item.route} />
+              <span className="relative"><NavIcon route={item.route} />{item.route === 'notifications' && notificationUnread ? <span aria-label={`${notificationUnread} thông báo chưa đọc`} className="absolute -right-2 -top-2 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold text-[var(--text-inverse)]">{notificationUnread}</span> : null}</span>
               <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]">{item.label}</span>
             </button>
           ))}
@@ -100,8 +103,14 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
 
       {!conversationRoute ? (
         <section className="min-h-0 overflow-y-auto p-6">
-          <h1 className="font-semibold">{NAV_ITEMS.find((n) => n.route === route)?.label}</h1>
-          {route === 'profile' ? (
+          {route !== 'notifications' && <h1 className="font-semibold">{NAV_ITEMS.find((n) => n.route === route)?.label}</h1>}
+          {route === 'notifications' ? (
+            <NotificationsPage onUnreadChange={setNotificationUnread} onOpen={(n) => {
+              const target: ViewerMode = n.category === 'monitor' ? 'monitor' : 'messages';
+              if (n.threadId) patch(target, { selected: n.threadId });
+              setRoute(target);
+            }} />
+          ) : route === 'profile' ? (
             <p className="mt-2">{handle} · Viewer · Bảo mật đăng nhập thuộc M9.</p>
           ) : (
             <EmptyState title="Chưa sẵn sàng"
@@ -220,7 +229,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
             aria-current={route === item.route ? 'page' : undefined} onClick={() => setRoute(item.route)}
             className={cn('flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-0.5 text-[var(--text-secondary)]',
               route === item.route && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]')}>
-            <NavIcon route={item.route} />
+            <span className="relative"><NavIcon route={item.route} />{item.route === 'notifications' && notificationUnread ? <span aria-label={`${notificationUnread} thông báo chưa đọc`} className="absolute -right-2 -top-2 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold text-[var(--text-inverse)]">{notificationUnread}</span> : null}</span>
             <span className="max-w-full truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]">
               {item.label}
             </span>

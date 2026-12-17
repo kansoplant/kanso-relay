@@ -6,6 +6,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M8.5 Slice 5 Notifications/unread)
+
+- In-app Notifications derived only from recorded Relay events
+  (participant/Monitor `message.queued`, Monitor grant
+  issued/revoked/expired, dead-letter), permission-filtered at read
+  and open time with no message content/preview. Revoked/expired
+  grants hide Monitor thread events immediately. Per-identity read
+  markers (separate from delivery ACK) drive unread filters, mark
+  one/all read, and sidebar badges for admin and viewer workspaces.
+  No push/realtime.
+
 ### Added (M8.5 Slice 4 Directory)
 
 - Directory Humans/Agents/Departments on real data: viewer-only

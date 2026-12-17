@@ -5,8 +5,8 @@ import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
 
 
-function NavButton({ route, active, onNavigate, mobile }: {
-  route: Route; active: boolean; onNavigate: (r: Route) => void; mobile?: boolean;
+function NavButton({ route, active, onNavigate, mobile, badge }: {
+  route: Route; active: boolean; onNavigate: (r: Route) => void; mobile?: boolean; badge?: number;
 }) {
   const item = NAV_ITEMS.find((n) => n.route === route)!;
   return (
@@ -17,15 +17,15 @@ function NavButton({ route, active, onNavigate, mobile }: {
         mobile ? 'min-h-14 min-w-0 flex-1 px-0.5' : 'min-h-14 w-16',
         active && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]',
       )}>
-      <NavIcon route={route} />
+      <span className="relative"><NavIcon route={route} />{badge ? <span aria-label={`${badge} thông báo chưa đọc`} className="absolute -right-2 -top-2 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold text-[var(--text-inverse)]">{badge}</span> : null}</span>
       <span className="max-w-full truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]">{item.label}</span>
     </button>
   );
 }
 
 /** M8.5 app shell: 6-menu icon sidebar (desktop), bottom nav (mobile). */
-export function AppShell({ route, onNavigate, children }: {
-  route: Route; onNavigate: (route: Route) => void; children: ReactNode;
+export function AppShell({ route, onNavigate, children, notificationUnread = 0 }: {
+  route: Route; onNavigate: (route: Route) => void; children: ReactNode; notificationUnread?: number;
 }) {
   const { me, logout } = useAuth();
   return (
@@ -34,7 +34,7 @@ export function AppShell({ route, onNavigate, children }: {
         <div aria-hidden className="mb-6 grid size-10 place-items-center rounded-[var(--radius-lg)] bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]">K</div>
         <nav aria-label="Chính" className="flex flex-col gap-1">
           {NAV_ITEMS.map((item) => (
-            <NavButton key={item.route} route={item.route} active={route === item.route} onNavigate={onNavigate} />
+            <NavButton key={item.route} route={item.route} active={route === item.route} onNavigate={onNavigate} badge={item.route === 'notifications' ? notificationUnread : undefined} />
           ))}
         </nav>
         <div className="mt-auto flex flex-col items-center gap-2 px-1 text-center">
@@ -51,7 +51,7 @@ export function AppShell({ route, onNavigate, children }: {
         <main className="min-h-0 flex-1">{children}</main>
         <nav aria-label="Chính" className="flex border-t border-[var(--border-default)] bg-[var(--bg-surface)] md:hidden">
           {NAV_ITEMS.map((item) => (
-            <NavButton key={item.route} route={item.route} active={route === item.route} onNavigate={onNavigate} mobile />
+            <NavButton key={item.route} route={item.route} active={route === item.route} onNavigate={onNavigate} mobile badge={item.route === 'notifications' ? notificationUnread : undefined} />
           ))}
         </nav>
       </div>
