@@ -14,7 +14,7 @@ function NavButton({ route, active, onNavigate, mobile, badge }: {
       aria-label={item.label} onClick={() => onNavigate(route)}
       className={cn(
         'flex flex-col items-center justify-center gap-1 rounded-[var(--radius-lg)] text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
-        mobile ? 'min-h-14 min-w-0 flex-1 px-0.5' : 'min-h-14 w-16',
+        mobile ? 'min-h-14 min-w-0 flex-1 px-0.5' : 'min-h-14 w-[68px] px-0',
         active && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]',
       )}>
       <span className="relative"><NavIcon route={route} />{badge ? <span aria-label={`${badge} thông báo chưa đọc`} className="absolute -right-2 -top-2 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold text-[var(--text-inverse)]">{badge}</span> : null}</span>

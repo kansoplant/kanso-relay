@@ -13,7 +13,7 @@ export const NAV_ICONS: Record<Route, ReactNode> = {
 
 export function NavIcon({ route }: { route: Route }) {
   return (
-    <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-size-md)]"
+    <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-md)]"
       fill="none" stroke="currentColor" strokeWidth="1.75">
       {NAV_ICONS[route]}
     </svg>

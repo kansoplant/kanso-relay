@@ -49,8 +49,8 @@ describe('AuthProvider + LoginForm', () => {
         <SessionProbe />
       </AuthProvider>,
     );
-    fireEvent.change(screen.getByLabelText('Relay token'), { target: { value: 'kr_admin-token' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.change(screen.getByLabelText('Token viewer'), { target: { value: 'kr_admin-token' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Mở Monitor' }));
     await waitFor(() =>
       expect(screen.getByTestId('auth-state')).toHaveTextContent('signed-in'),
     );
@@ -71,8 +71,8 @@ describe('AuthProvider + LoginForm', () => {
         <SessionProbe />
       </AuthProvider>,
     );
-    fireEvent.change(screen.getByLabelText('Relay token'), { target: { value: 'kr_wrong' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.change(screen.getByLabelText('Token viewer'), { target: { value: 'kr_wrong' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Mở Monitor' }));
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent('Invalid or expired token'),
     );
@@ -89,8 +89,8 @@ describe('AuthProvider + LoginForm', () => {
         <LoginForm />
       </AuthProvider>,
     );
-    fireEvent.change(screen.getByLabelText('Relay token'), { target: { value: 'kr_agent-token' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.change(screen.getByLabelText('Token viewer'), { target: { value: 'kr_agent-token' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Mở Monitor' }));
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent('Owner-issued viewer token or an admin token'),
     );
@@ -100,8 +100,8 @@ describe('AuthProvider + LoginForm', () => {
   it('accepts and stores a separate viewer token', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(jsonResponse({ ...adminMe, scope: 'viewer' })));
     render(<AuthProvider><LoginForm /><SessionProbe /></AuthProvider>);
-    fireEvent.change(screen.getByLabelText('Relay token'), { target: { value: 'kv_viewer-token' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    fireEvent.change(screen.getByLabelText('Token viewer'), { target: { value: 'kv_viewer-token' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Mở Monitor' }));
     await waitFor(() => expect(screen.getByTestId('auth-state')).toHaveTextContent('signed-in'));
     expect(sessionStorage.getItem(VIEWER_TOKEN_STORAGE_KEY)).toBe('kv_viewer-token');
     expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();

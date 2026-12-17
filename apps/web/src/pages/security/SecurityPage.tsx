@@ -38,12 +38,12 @@ export function SecurityPage({ client }: SecurityPageProps) {
   const [tab, setTab] = useState<SecurityTab>('tokens');
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-neutral-900 lg:flex-row">
+    <div className="flex min-h-screen flex-col bg-[var(--bg-surface)] text-[var(--text-primary)] lg:flex-row">
       <nav
         aria-label="Security sections"
-        className="flex gap-1 overflow-x-auto border-b border-neutral-200 p-2 lg:w-56 lg:shrink-0 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:p-4"
+        className="flex gap-1 overflow-x-auto border-b border-[var(--border-default)] p-2 lg:w-56 lg:shrink-0 lg:flex-col lg:overflow-visible lg:border-b-0 lg:border-r lg:p-4"
       >
-        <p className="hidden px-2 pb-2 text-xs font-semibold uppercase tracking-wide text-neutral-400 lg:block">
+        <p className="hidden px-2 pb-2 text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)] lg:block">
           Security
         </p>
         {TABS.map((item) => (
@@ -55,8 +55,8 @@ export function SecurityPage({ client }: SecurityPageProps) {
             onClick={() => setTab(item.id)}
             className={
               tab === item.id
-                ? 'shrink-0 rounded-md bg-neutral-900 px-3 py-2 text-left text-sm font-medium text-white'
-                : 'shrink-0 rounded-md px-3 py-2 text-left text-sm text-neutral-700 hover:bg-neutral-100'
+                ? 'shrink-0 rounded-[var(--radius-md)] bg-[var(--bg-selected)] px-3 py-2 text-left text-sm font-semibold text-[var(--primary-900)]'
+                : 'shrink-0 rounded-[var(--radius-md)] px-3 py-2 text-left text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
             }
           >
             {item.label}

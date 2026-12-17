@@ -21,7 +21,7 @@ export function Pagination({ total, offset, limit = PAGE_SIZE, onPage }: Paginat
   const start = total === 0 ? 0 : offset + 1;
   const end = Math.min(offset + limit, total);
   return (
-    <div className="flex items-center justify-between gap-3 text-sm text-neutral-600">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
       <span aria-live="polite">
         {total === 0 ? 'No items' : `Showing ${start}–${end} of ${total}`}
       </span>

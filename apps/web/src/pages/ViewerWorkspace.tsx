@@ -93,7 +93,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
             <button key={item.route} type="button" aria-label={item.label}
               aria-current={route === item.route ? 'page' : undefined}
               onClick={() => setRoute(item.route)}
-              className={cn('flex min-h-14 w-16 flex-col items-center justify-center gap-1 rounded-[var(--radius-lg)] text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
+              className={cn('flex min-h-14 w-[68px] px-0 flex-col items-center justify-center gap-1 rounded-[var(--radius-lg)] text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
                 route === item.route && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]')}>
               <span className="relative"><NavIcon route={item.route} />{item.route === 'notifications' && notificationUnread ? <span aria-label={`${notificationUnread} thông báo chưa đọc`} className="absolute -right-2 -top-2 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold text-[var(--text-inverse)]">{notificationUnread}</span> : null}</span>
               <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]">{item.label}</span>
@@ -121,8 +121,8 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
             <div className="mx-auto max-w-xl"><p className="mb-[var(--space-3)] text-[var(--text-secondary)]">Danh bạ không mở cho Monitor-only viewer; tìm metadata hội thoại/tài liệu bạn được cấp quyền:</p>
               <SearchPanel onOpenThread={(threadId, mode) => { patch(mode, { selected: threadId, pinned: threadId, kind: 'all' }); setRoute(mode); }} /></div>
           ) : (
-            <EmptyState title="Chưa sẵn sàng"
-              hint="Mục này thuộc lát M8.5 tiếp theo; chưa hiện dữ liệu giả." />
+            <EmptyState title="Viewer không có Cài đặt"
+              hint="Quyền xem Monitor do Owner cấp và quản lý ở phía quản trị; viewer chỉ xem các hội thoại được cấp quyền." />
           )}
         </section>
       ) : (

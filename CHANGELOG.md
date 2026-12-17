@@ -6,6 +6,20 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M8.5 final QC)
+
+- Browser QC of the six screens (admin + viewer, desktop/mobile)
+  found the sidebar line icons invisible: `NavIcon` sized itself
+  with the undefined `--icon-size-md` token; now `--icon-md`.
+- Login follows the chốt screen spec: K logo, Vietnamese copy,
+  show/hide token line icon, “Mở Monitor” primary button, token
+  styles instead of raw neutral palette.
+- Viewer Settings no longer claims a later M8.5 slice; it states
+  the viewer has no Settings and grants are Owner-managed.
+- Sidebar labels no longer truncate (“Notifications”), Security
+  tabs use KANSO selected tokens instead of black, avatar initials
+  skip punctuation words, and pagination wraps on mobile.
+
 ### Added (M8.5 Slice 7-8 Profile preferences, metadata Search, Presence)
 
 - Profile shows the real identity with persisted per-identity

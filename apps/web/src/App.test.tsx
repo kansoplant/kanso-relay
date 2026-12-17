@@ -18,8 +18,8 @@ describe('App', () => {
     installFetchMock(() => null);
     render(<App />);
 
-    expect(await screen.findByLabelText('Relay token')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Token viewer')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mở Monitor' })).toBeInTheDocument();
   });
 
   it('opens the dashboard when a stored admin token is still valid', async () => {
@@ -69,7 +69,7 @@ describe('App', () => {
     });
     render(<App />);
 
-    expect(await screen.findByLabelText('Relay token')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Token viewer')).toBeInTheDocument();
     expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
   });
 
