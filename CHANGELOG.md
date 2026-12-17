@@ -20,7 +20,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   render inline, lazily, and enlarge on click. Content is fetched
   through the existing grant-checked download endpoint with the
   auth header and held in browser memory only (object URLs revoked
-  on conversation switch/logout). SVG, video/audio, PDF, Office,
+  on conversation switch/logout, and a fetch resolving after unmount
+  creates no object URL). SVG, video/audio, PDF, Office,
   ZIP and oversize files stay download-only. No signed URLs, no
   server thumbnails, no DB migration.
 

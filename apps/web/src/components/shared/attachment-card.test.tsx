@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AttachmentCard } from './attachment-card';
 import { MarkdownPreview } from './markdown-preview';
@@ -10,7 +10,28 @@ const mdPart: AttachmentPart = {
 };
 const MD = '# Kế hoạch\n\n- Việc **một**\n- Việc hai\n\n<script>alert(1)</script>';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+const imagePart = (assetId: string, filename: string): AttachmentPart => ({
+  type: 'image', assetId, filename,
+  mimeType: 'image/png', sizeBytes: 2048, sha256: assetId,
+});
+const png = () => new Blob(['png'], { type: 'image/png' });
+
+function stubObjectUrls() {
+  let seq = 0;
+  const create = vi.fn(() => `blob:mock-${++seq}`);
+  const revoke = vi.fn();
+  vi.stubGlobal('URL', { ...URL, createObjectURL: create, revokeObjectURL: revoke });
+  return { create, revoke };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
 
 describe('AttachmentCard (M8.6 PR2)', () => {
   it('shows a compact markdown card with excerpt and preview/source dialog', async () => {
@@ -47,6 +68,74 @@ describe('AttachmentCard (M8.6 PR2)', () => {
     expect(img.getAttribute('loading')).toBe('lazy');
     unmount();
     expect(revoke).toHaveBeenCalledWith('blob:mock-image');
+  });
+
+  it('creates no object URL when the image fetch resolves after unmount', async () => {
+    const { create, revoke } = stubObjectUrls();
+    const pending = deferred<Blob>();
+    const { unmount } = render(
+      <AttachmentCard part={imagePart('a5', 'late.png')} onDownload={() => pending.promise} />,
+    );
+    unmount(); // thread switch / logout while the fetch is in flight
+    await act(async () => { pending.resolve(png()); });
+    expect(create).not.toHaveBeenCalled();
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it('ignores a stale fetch after a thread switch (key change)', async () => {
+    const { create, revoke } = stubObjectUrls();
+    const stale = deferred<Blob>();
+    const { rerender } = render(
+      <AttachmentCard key="thread-1" part={imagePart('a6', 'old.png')}
+        onDownload={() => stale.promise} />,
+    );
+    rerender(
+      <AttachmentCard key="thread-2" part={imagePart('a7', 'new.png')}
+        onDownload={async () => png()} />,
+    );
+    const img = await screen.findByRole('img', { name: 'new.png' });
+    expect(img.getAttribute('src')).toBe('blob:mock-1');
+    await act(async () => { stale.resolve(png()); });
+    // The previous thread's late fetch created (and leaked) nothing.
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(revoke).not.toHaveBeenCalled();
+    expect(screen.getByRole('img', { name: 'new.png' }).getAttribute('src'))
+      .toBe('blob:mock-1');
+  });
+
+  it('revokes the old URL when the card is reused for another asset', async () => {
+    const { create, revoke } = stubObjectUrls();
+    const onDownload = vi.fn(async () => png());
+    const { rerender, unmount } = render(
+      <AttachmentCard part={imagePart('a8', 'one.png')} onDownload={onDownload} />,
+    );
+    expect((await screen.findByRole('img', { name: 'one.png' }))
+      .getAttribute('src')).toBe('blob:mock-1');
+    // Same position, no key change by the caller: asset change alone
+    // must drop the previous preview instead of keeping its URL alive.
+    rerender(<AttachmentCard part={imagePart('a9', 'two.png')} onDownload={onDownload} />);
+    expect(revoke).toHaveBeenCalledWith('blob:mock-1');
+    expect((await screen.findByRole('img', { name: 'two.png' }))
+      .getAttribute('src')).toBe('blob:mock-2');
+    expect(create).toHaveBeenCalledTimes(2);
+    unmount();
+    expect(revoke).toHaveBeenCalledWith('blob:mock-2');
+  });
+
+  it('does not download when the fetch resolves after unmount', async () => {
+    const { create } = stubObjectUrls();
+    const pending = deferred<Blob>();
+    const part: AttachmentPart = {
+      type: 'file', assetId: 'a10', filename: 'report.pdf',
+      mimeType: 'application/pdf', sizeBytes: 4096, sha256: 'p',
+    };
+    const { unmount } = render(
+      <AttachmentCard part={part} onDownload={() => pending.promise} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Tải xuống' }));
+    unmount(); // logout before the download fetch resolves
+    await act(async () => { pending.resolve(new Blob(['pdf'])); });
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('keeps SVG and oversize files download-only without fetching', () => {

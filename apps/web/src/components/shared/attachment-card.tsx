@@ -1,23 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatBytes } from '@/lib/format';
 import {
   attachmentTypeLabel, previewBlockedBySize, previewKind,
-  IMAGE_PREVIEW_MAX_BYTES, TEXT_PREVIEW_MAX_BYTES, type AttachmentPart,
+  type AttachmentPart,
 } from '@/lib/attachment-preview';
+import { useAttachmentPreview } from '@/lib/use-attachment-preview';
 import { MarkdownPreview, markdownExcerpt } from './markdown-preview';
 import { cn } from '@/lib/utils';
 
 /**
- * Compact attachment card with bounded preview (M8.6 PR2).
- * Content is fetched lazily (when scrolled into view) through the
- * authorised download endpoint with the auth header, held only in
- * browser memory, and object URLs are revoked on unmount — which the
- * caller triggers on conversation switch / logout via `key`. A
- * revoked grant therefore blocks the very next fetch. Types/sizes
+ * Compact attachment card with bounded preview (M8.6 PR2). Content
+ * loading, object-URL lifetime and the unmount guard live in
+ * `useAttachmentPreview`; this component only displays. Types/sizes
  * outside the preview policy render download-only.
  */
-type LoadState = 'idle' | 'loading' | 'ready' | 'error';
-
 function FileIcon({ image }: { image: boolean }) {
   return (
     <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none"
@@ -29,76 +25,25 @@ function FileIcon({ image }: { image: boolean }) {
   );
 }
 
-export function AttachmentCard({ part, onDownload }: {
+interface AttachmentCardProps {
   part: AttachmentPart;
   onDownload: (id: string) => Promise<Blob>;
-}) {
+}
+
+export function AttachmentCard(props: AttachmentCardProps) {
+  // Keyed by asset: reusing this position for another asset (thread
+  // switch, list reorder) unmounts the old card, revoking its object
+  // URL and invalidating any fetch still in flight for it.
+  return <AttachmentCardInner key={props.part.assetId} {...props} />;
+}
+
+function AttachmentCardInner({ part, onDownload }: AttachmentCardProps) {
   const kind = previewKind(part);
   const previewable = kind !== 'download';
-  const [state, setState] = useState<LoadState>('idle');
-  const [text, setText] = useState<string | null>(null);
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const { state, text, imageUrl, rootRef, download } =
+    useAttachmentPreview(part, kind, onDownload);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'preview' | 'source'>('preview');
-  const blobRef = useRef<Blob | null>(null);
-  const urlRef = useRef<string | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const startedRef = useRef(false);
-
-  const load = useCallback(async () => {
-    if (startedRef.current) return;
-    startedRef.current = true;
-    setState('loading');
-    try {
-      const blob = await onDownload(part.assetId);
-      blobRef.current = blob;
-      const limit = kind === 'image' ? IMAGE_PREVIEW_MAX_BYTES : TEXT_PREVIEW_MAX_BYTES;
-      if (blob.size > limit) throw new Error('oversize');
-      if (kind === 'image') {
-        if (blob.type && (!blob.type.startsWith('image/') || blob.type.includes('svg'))) {
-          throw new Error('not-image');
-        }
-        const url = URL.createObjectURL(blob);
-        urlRef.current = url;
-        setImageUrl(url);
-      } else {
-        const content = typeof blob.text === 'function'
-          ? await blob.text()
-          : await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result ?? ''));
-            reader.onerror = () => reject(reader.error);
-            reader.readAsText(blob);
-          });
-        if (content.includes('\0')) throw new Error('binary');
-        setText(content);
-      }
-      setState('ready');
-    } catch {
-      setState('error');
-    }
-  }, [kind, onDownload, part.assetId]);
-
-  // Lazy: fetch only when the card scrolls into view (images/text).
-  useEffect(() => {
-    if (!previewable) return;
-    const el = rootRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') { void load(); return; }
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        observer.disconnect();
-        void load();
-      }
-    }, { rootMargin: '200px' });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [load, previewable]);
-
-  // Revoke the in-memory object URL on unmount (thread switch/logout).
-  useEffect(() => () => {
-    if (urlRef.current) URL.revokeObjectURL(urlRef.current);
-    blobRef.current = null;
-  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -106,16 +51,6 @@ export function AttachmentCard({ part, onDownload }: {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
-
-  async function download() {
-    try {
-      const blob = blobRef.current ?? await onDownload(part.assetId);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url; link.download = part.filename; link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch { setState('error'); }
-  }
 
   const meta = `${attachmentTypeLabel(part)} · ${formatBytes(part.sizeBytes)}`;
   const excerpt = text !== null
