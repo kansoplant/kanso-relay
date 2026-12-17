@@ -37,10 +37,6 @@
             "path": "apps/web/src/pages/ConnectionsPage.tsx"
         },
         {
-            "maxLines": 287,
-            "path": "apps/web/src/pages/MessagesPage.tsx"
-        },
-        {
             "maxLines": 276,
             "path": "apps/web/src/pages/OverviewPage.tsx"
         },
