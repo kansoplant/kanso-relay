@@ -10,7 +10,7 @@ import { describeApiError, type RelayApiClient } from '@/lib/api';
 import { useApiOptional } from '@/lib/auth';
 import { Pagination, PAGE_SIZE } from '@/components/Pagination';
 import {
-  ConversationListItem, EmptyState, FilterTabs,
+  ConversationListItem, ConversationRailContent, EmptyState, FilterTabs,
   MessageBubble, RightRail, type RailTab,
 } from '@/components/shared';
 import type { MessageDto, ThreadDto, ThreadKind } from '@kanso-relay/shared';
@@ -192,21 +192,8 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
           {railOpen && (
             <button type="button" className="mb-2 min-h-11 xl:hidden" onClick={() => setRailOpen(false)}>Đóng</button>
           )}
-          {!selected && <EmptyState title="Chưa chọn hội thoại" />}
-          {selected && railTab === 'info' && (
-            <ul className="flex flex-col gap-3">
-              {selected.members.map((m) => (
-                <li key={m.id} className="font-medium">{m.agentHandle}</li>
-              ))}
-            </ul>
-          )}
-          {selected && railTab === 'documents' && (
-            <EmptyState title="Chưa có tài liệu" hint="Tài liệu theo hội thoại thuộc lát tiếp theo." />
-          )}
-          {selected && railTab === 'activity' && (
-            <EmptyState title="Chưa có nguồn sự kiện Hoạt động"
-              hint="Chỉ hiện sự kiện Relay thật khi backend Activity sẵn sàng; không suy diễn từ trạng thái tin nhắn." />
-          )}
+          <ConversationRailContent tab={railTab} thread={selected}
+            permission="Xem metadata — không xem nội dung" documents={null} />
         </RightRail>
       </div>
     </section>

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import type { MessagePart, ThreadDto, ViewerConversationDto, ViewerMode } from '@kanso-relay/shared';
+import type { ThreadDto, ViewerConversationDto, ViewerMode } from '@kanso-relay/shared';
 import { useApi } from '@/lib/auth';
 import { downloadViewerAsset, getViewerConversation, listViewerThreads } from '@/lib/viewer-api';
-import { Avatar, ConversationListItem, EmptyState, FilterTabs, MessageBubble, RightRail, type RailTab } from '@/components/shared';
+import { Avatar, ConversationListItem, ConversationRailContent, documentsFromMessages, EmptyState, FilterTabs, MessageBubble, RightRail, type RailTab } from '@/components/shared';
 import { NavIcon } from '@/components/shared/nav-icons';
 import { AssetLink } from '@/components/shared/asset-link';
 import { NAV_ITEMS, type Route } from '@/lib/routes';
@@ -70,9 +70,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
   const thread = state.threads.find((t) => t.id === state.selected);
   const activeConversation = conversation?.thread.id === state.selected ? conversation : null;
   const members = thread?.members ?? activeConversation?.thread.members ?? [];
-  const attachments = activeConversation?.messages.data.flatMap((m) =>
-    m.parts.filter((p): p is Extract<MessagePart, { type: 'file' | 'image' }> =>
-      p.type === 'file' || p.type === 'image')) ?? [];
+  const documents = activeConversation ? documentsFromMessages(activeConversation.messages.data) : [];
   const directLabel = mode === 'monitor' ? 'Trực tiếp' : 'Cá nhân';
   const conversationRoute = route === 'messages' || route === 'monitor';
 
@@ -201,25 +199,11 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
             : 'hidden xl:flex'}>
             <RightRail tab={railTab} onTabChange={setRailTab}>
               {railOpen && <button type="button" className="mb-2 min-h-11 xl:hidden" onClick={() => setRailOpen(false)}>Đóng</button>}
-              {railTab === 'info' && (
-                <ul className="flex flex-col gap-3">
-                  {members.map((member) => (
-                    <li key={member.agentId} className="flex items-center gap-3">
-                      <Avatar name={member.agentHandle} size="sm" />
-                      <span><strong className="block">{member.agentHandle}</strong>
-                        <small className="text-[var(--text-muted)]">Agent</small></span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {railTab === 'documents' && (
-                attachments.length
-                  ? attachments.map((part) => (
-                    <AssetLink key={part.assetId} part={part} onDownload={(id) => downloadViewerAsset(api, id)} />))
-                  : <EmptyState title="No files in this conversation." />
-              )}
-              {railTab === 'activity' && <EmptyState title="Chưa có nguồn sự kiện Hoạt động"
-                hint="Chỉ hiện sự kiện Relay thật; không suy diễn từ tin nhắn." />}
+              <ConversationRailContent tab={railTab}
+                thread={activeConversation?.thread ?? thread ?? null}
+                permission={mode === 'monitor' ? 'Chỉ xem · Được cấp Monitor' : 'Tham gia · Chỉ xem'}
+                documents={documents}
+                onDownload={(id) => downloadViewerAsset(api, id)} />
               <div className="mt-6 flex items-center gap-3 border-t border-[var(--border-default)] pt-4">
                 <Avatar name={handle} size="sm" />
                 <span><strong className="block">{handle}</strong>

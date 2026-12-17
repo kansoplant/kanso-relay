@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { ActivityRow, Avatar, ConversationListItem, FilterTabs, GroupAvatar, MessageBubble, RightRail } from './index';
+import { ActivityRow, Avatar, ConversationListItem, ConversationRailContent, documentsFromMessages, FilterTabs, GroupAvatar, MessageBubble, RightRail } from './index';
 
 describe('shared UI components (M8.5 Slice 1)', () => {
   it('group avatar stacks members with count badge', () => {
@@ -44,5 +44,46 @@ describe('shared UI components (M8.5 Slice 1)', () => {
     expect(screen.getByRole('tab', { name: 'Hoạt động' })).toBeTruthy();
     expect(screen.getByText('Message acked · Peter').className).toContain('leading-[var(--activity-title-leading)]');
     expect(screen.getByText('21:47').className).toContain('leading-[var(--activity-meta-leading)]');
+  });
+
+  it('right rail info shows real thread, permission and members', () => {
+    const thread = { id: 't1', kind: 'group' as const, createdByAgentId: 'a1',
+      createdAt: '2026-12-17T01:00:00Z', updatedAt: '2026-12-17T02:00:00Z',
+      members: [
+        { id: 'm1', threadId: 't1', agentId: 'a1', agentHandle: 'Hanah', joinedAt: '2026-12-17T01:00:00Z' },
+        { id: 'm2', threadId: 't1', agentId: 'a2', agentHandle: 'Peter', joinedAt: '2026-12-17T01:05:00Z' },
+      ] };
+    render(<ConversationRailContent tab="info" thread={thread}
+      permission="Chỉ xem · Được cấp Monitor" documents={[]} />);
+    expect(screen.getByText('Chỉ xem · Được cấp Monitor')).toBeTruthy();
+    expect(screen.getByText(/Nhóm · 2 thành viên/)).toBeTruthy();
+    expect(screen.getAllByText('Peter').length).toBeGreaterThan(0);
+  });
+  it('documents extract image/video/file/link with sender and filter', () => {
+    const docs = documentsFromMessages([
+      { id: '1', senderHandle: 'Peter', createdAt: '2026-12-17T01:00:00Z', parts: [
+        { type: 'image', assetId: 'a', filename: 'moss.png', mimeType: 'image/png', sizeBytes: 10, sha256: 'x' },
+        { type: 'text', text: 'xem https://example.com/ke-hoach nhé' },
+      ] },
+      { id: '2', senderHandle: 'Hanah', createdAt: '2026-12-17T02:00:00Z', parts: [
+        { type: 'file', assetId: 'b', filename: 'reel.mp4', mimeType: 'video/mp4', sizeBytes: 20, sha256: 'y' },
+      ] },
+    ]);
+    expect(docs.map((d) => d.kind)).toEqual(['video', 'image', 'link']);
+    const thread = { id: 't1', kind: 'dm' as const, createdByAgentId: null,
+      createdAt: '2026-12-17T01:00:00Z', updatedAt: '2026-12-17T02:00:00Z', members: [] };
+    render(<ConversationRailContent tab="documents" thread={thread} permission="Tham gia"
+      documents={docs} onDownload={async () => new Blob()} />);
+    expect(screen.getByText('moss.png')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Liên kết' }));
+    expect(screen.getByText('https://example.com/ke-hoach')).toBeTruthy();
+    expect(screen.queryByText('moss.png')).toBeNull();
+  });
+  it('admin metadata view never lists documents', () => {
+    const thread = { id: 't1', kind: 'dm' as const, createdByAgentId: null,
+      createdAt: '2026-12-17T01:00:00Z', updatedAt: '2026-12-17T02:00:00Z', members: [] };
+    render(<ConversationRailContent tab="documents" thread={thread}
+      permission="Metadata only" documents={null} />);
+    expect(screen.getByText('Tài liệu cần quyền xem nội dung')).toBeTruthy();
   });
 });
