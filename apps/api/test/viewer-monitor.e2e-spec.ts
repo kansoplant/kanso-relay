@@ -51,7 +51,7 @@ describe('M8 Monitor thread listing (integration, real PostgreSQL)', () => {
       revokedAt: null,
     }));
     const messaging = {
-      getThreadAsAdmin: jest.fn(async (threadId: string) => ({ id: threadId })),
+      getGrantedThread: jest.fn(async (threadId: string) => ({ id: threadId })),
     };
     const service = new ViewerService(
       grants,
@@ -81,6 +81,6 @@ describe('M8 Monitor thread listing (integration, real PostgreSQL)', () => {
       limit: 1,
       offset: 0,
     });
-    expect(messaging.getThreadAsAdmin).toHaveBeenCalledWith(thread.id);
+    expect(messaging.getGrantedThread).toHaveBeenCalledWith(thread.id);
   });
 });
