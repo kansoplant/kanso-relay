@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest';
+import { memberLabelList, memberLabels, personLabel, senderLabel } from './display-name';
+
+const member = (agentId: string, agentHandle: string, agentDisplayName?: string | null) =>
+  ({ agentId, agentHandle, agentDisplayName });
+
+describe('display names (M8.6 PR2)', () => {
+  it('shows the friendly name instead of the handle', () => {
+    expect(memberLabelList([
+      member('a1', 'muse-hanah', 'Hanah'),
+      member('a2', 'muse-peter', 'Peter'),
+    ])).toEqual(['Hanah', 'Peter']);
+  });
+
+  it('falls back to @handle when the display name is missing or blank', () => {
+    expect(memberLabelList([
+      member('a1', 'muse-hanah', null),
+      member('a2', 'muse-peter', '  '),
+      member('a3', 'codex-coordinator-ks-relay'),
+    ])).toEqual(['@muse-hanah', '@muse-peter', '@codex-coordinator-ks-relay']);
+  });
+
+  it('falls back to @handle for every member sharing a display name', () => {
+    const labels = memberLabels([
+      member('a1', 'muse-hanah', 'Hanah'),
+      member('a2', 'hanah-backup', 'hanah'),
+      member('a3', 'muse-peter', 'Peter'),
+    ]);
+    expect(labels.get('a1')).toBe('@muse-hanah');
+    expect(labels.get('a2')).toBe('@hanah-backup');
+    expect(labels.get('a3')).toBe('Peter');
+  });
+
+  it('labels a sender who is no longer a member', () => {
+    const members = [member('a1', 'muse-hanah', 'Hanah')];
+    expect(senderLabel(
+      { senderAgentId: 'a9', senderHandle: 'muse-ethan', senderDisplayName: 'Ethan' },
+      members,
+    )).toBe('Ethan');
+    expect(senderLabel(
+      { senderAgentId: 'a9', senderHandle: 'hanah-2', senderDisplayName: 'Hanah' },
+      members,
+    )).toBe('@hanah-2');
+    expect(senderLabel(
+      { senderAgentId: 'a1', senderHandle: 'muse-hanah', senderDisplayName: 'Hanah' },
+      members,
+    )).toBe('Hanah');
+  });
+
+  it('keeps plain handles for the admin metadata projection (field absent)', () => {
+    expect(memberLabelList([
+      { agentId: 'a1', agentHandle: 'muse-hanah' },
+      { agentId: 'a2', agentHandle: 'muse-peter' },
+    ])).toEqual(['muse-hanah', 'muse-peter']);
+  });
+
+  it('personLabel trims and handles duplicates', () => {
+    expect(personLabel({ handle: 'muse-hanah', displayName: ' Hanah ' })).toBe('Hanah');
+    expect(personLabel({ handle: 'muse-hanah', displayName: 'Hanah' }, ['hanah']))
+      .toBe('@muse-hanah');
+    expect(personLabel({ handle: 'muse-hanah', displayName: null })).toBe('@muse-hanah');
+  });
+});

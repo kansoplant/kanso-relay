@@ -4,7 +4,7 @@ import { Thread, ThreadKind } from '../database/entities/thread.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
 import { Message } from '../database/entities/message.entity';
 import { IAgentResolver } from '../ports/policy-audit.port';
-import { ThreadDto, toIso } from './messaging.types';
+import { ThreadDto, ThreadDtoOptions, toIso } from './messaging.types';
 
 /** Thread membership, handle resolution and DTO loading. */
 export class ThreadLookup {
@@ -74,7 +74,7 @@ export class ThreadLookup {
     return null;
   }
 
-  async loadThreadDto(threadId: string): Promise<ThreadDto> {
+  async loadThreadDto(threadId: string, options: ThreadDtoOptions = {}): Promise<ThreadDto> {
     const thread = await this.dataSource
       .getRepository(Thread)
       .findOne({ where: { id: threadId } });
@@ -97,6 +97,11 @@ export class ThreadLookup {
         threadId: m.threadId,
         agentId: m.agentId,
         agentHandle: agents.get(m.agentId)?.handle ?? 'unknown',
+        // Only participant/granted-viewer callers opt in; admin
+        // metadata-only responses must not carry display names.
+        ...(options.includeDisplayNames
+          ? { agentDisplayName: agents.get(m.agentId)?.displayName ?? null }
+          : {}),
         joinedAt: toIso(m.joinedAt),
       })),
       createdAt: toIso(thread.createdAt),

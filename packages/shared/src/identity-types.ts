@@ -120,6 +120,12 @@ export interface ThreadMemberDto {
   threadId: string;
   agentId: string;
   agentHandle: string;
+  /**
+   * Friendly display name (M8.6 PR2). Projected ONLY on participant /
+   * granted-viewer responses; admin metadata-only responses omit the
+   * field entirely. `null` when the agent has no display name.
+   */
+  agentDisplayName?: string | null;
   joinedAt: string;
 }
 

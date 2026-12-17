@@ -3,3 +3,5 @@ export { ConversationListItem, FilterTabs, MessageBubble, type BubbleSide } from
 export { ActivityRow, EmptyState, RightRail, type RailTab } from './right-rail';
 export { ConversationRailContent, documentsFromMessages, type RailDocument } from './conversation-rail';
 export { SearchPanel } from './search-panel';
+export { AttachmentCard } from './attachment-card';
+export { MarkdownPreview, markdownExcerpt } from './markdown-preview';

@@ -7,6 +7,11 @@ import type { PaginatedResponse } from './admin-types';
 export interface ViewerMessageDto extends MessageDto {
   parts: MessagePart[];
   contentError?: { code: string };
+  /**
+   * Sender friendly display name (M8.6 PR2), viewer-scope only.
+   * `null` when unset; clients fall back to `@senderHandle`.
+   */
+  senderDisplayName?: string | null;
 }
 
 export type ViewerMode = 'messages' | 'monitor';

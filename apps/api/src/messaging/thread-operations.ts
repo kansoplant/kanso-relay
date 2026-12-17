@@ -19,6 +19,7 @@ import {
   ListQuery,
   Paginated,
   ThreadDto,
+  ThreadDtoOptions,
   ThreadMemberDto,
   normalizePaging,
   toIso,
@@ -140,14 +141,29 @@ export class ThreadOperations {
     return this.lookup.loadThreadDto(created.id);
   }
 
-  async getThread(agentId: string, threadId: string): Promise<ThreadDto> {
+  async getThread(
+    agentId: string,
+    threadId: string,
+    options: ThreadDtoOptions = {},
+  ): Promise<ThreadDto> {
     await this.lookup.requireMember(agentId, threadId);
-    return this.lookup.loadThreadDto(threadId);
+    return this.lookup.loadThreadDto(threadId, options);
+  }
+
+  /**
+   * Granted-viewer thread read (M8.6 PR2) — NO membership check.
+   * The caller (ViewerService) must already have verified an active
+   * Monitor grant for this exact thread; never call for admin/agent
+   * tokens. Display names are projected for the granted viewer.
+   */
+  async getGrantedThread(threadId: string): Promise<ThreadDto> {
+    return this.lookup.loadThreadDto(threadId, { includeDisplayNames: true });
   }
 
   async listThreads(
     agentId: string,
     query: ListQuery & { kind?: ThreadKind },
+    options: ThreadDtoOptions = {},
   ): Promise<Paginated<ThreadDto>> {
     const { limit, offset } = normalizePaging(query);
     if (query.kind && query.kind !== ThreadKind.Direct && query.kind !== ThreadKind.Group) {
@@ -174,7 +190,7 @@ export class ThreadOperations {
       .take(limit)
       .getMany();
     const dtos: ThreadDto[] = [];
-    for (const t of threads) dtos.push(await this.lookup.loadThreadDto(t.id));
+    for (const t of threads) dtos.push(await this.lookup.loadThreadDto(t.id, options));
     return { data: dtos, total, limit, offset };
   }
 
