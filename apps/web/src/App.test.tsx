@@ -38,6 +38,9 @@ describe('App', () => {
           },
         };
       }
+      if (url.includes('/admin/threads')) {
+        return { status: 200, body: { data: [], total: 0, limit: 50, offset: 0 } };
+      }
       if (url.includes('/admin/agents')) {
         return { status: 200, body: { data: [], total: 0, limit: 1, offset: 0 } };
       }
@@ -51,11 +54,8 @@ describe('App', () => {
     });
     render(<App />);
 
-    expect(await screen.findByText('System health')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Overview' })).toHaveAttribute(
-      'aria-current',
-      'page',
-    );
+    expect((await screen.findAllByText('No threads yet.')).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Messages' })[0]).toHaveAttribute('aria-current', 'page');
   });
 
   it('returns to the login screen when the stored token was revoked', async () => {
@@ -72,7 +72,7 @@ describe('App', () => {
     expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
   });
 
-  it('navigates between Overview and Connections', async () => {
+  it('navigates between Messages and Directory and back without losing list', async () => {
     sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, 'kr_admin');
     installFetchMock((url) => {
       if (url.endsWith('/me')) return { status: 200, body: adminMe() };
@@ -88,6 +88,9 @@ describe('App', () => {
           },
         };
       }
+      if (url.includes('/admin/threads')) {
+        return { status: 200, body: { data: [], total: 0, limit: 50, offset: 0 } };
+      }
       if (url.includes('/admin/agents')) {
         return { status: 200, body: { data: [], total: 0, limit: 10, offset: 0 } };
       }
@@ -101,8 +104,11 @@ describe('App', () => {
     });
     render(<App />);
 
-    expect(await screen.findByText('System health')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Connections' }));
+    expect((await screen.findAllByText('No threads yet.')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Monitor' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Messages' })[0]);
+    expect(screen.getAllByText('No threads yet.').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Directory' })[0]);
     expect(await screen.findByText('No agents found')).toBeInTheDocument();
   });
 });

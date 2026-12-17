@@ -1,27 +1,23 @@
 import { useState } from 'react';
 import { AuthProvider, useAuth } from '@/lib/auth';
-import { NAV_ITEMS, type Route } from '@/lib/routes';
+import type { Route } from '@/lib/routes';
 import { AppShell } from '@/components/layout/AppShell';
 import { LoginForm } from '@/components/LoginForm';
-import { OverviewPage } from '@/pages/OverviewPage';
 import { MessagesPage } from '@/pages/MessagesPage';
-import { QueuesPage } from '@/pages/QueuesPage';
 import { ConnectionsPage } from '@/pages/ConnectionsPage';
 import { SecurityPage } from '@/pages/security/SecurityPage';
-import { PlaceholderPage } from '@/pages/PlaceholderPage';
-import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState } from '@/components/shared';
 import { ViewerWorkspace } from '@/pages/ViewerWorkspace';
+import { Skeleton } from '@/components/ui/skeleton';
 
 /**
- * M4 dashboard entry point (Worker A shell + Worker B client/pages).
- * Routing is plain state — no router dependency; the shell owns the nav
- * and each page owns its data fetching (polling, no WebSocket).
- * Messages is member-scoped: the admin only sees threads they belong
- * to (rest.md §5.5) — the shell does not assume admin sees everything.
+ * M8.5 shell: six destinations. Messages and Monitor stay mounted
+ * (hidden) so list/filter/selection state survives switching —
+ * the slice-2 fix for the list flashing to empty after Monitor.
  */
 function Dashboard() {
   const { isAuthenticated, initializing, me, logout } = useAuth();
-  const [route, setRoute] = useState<Route>('overview');
+  const [route, setRoute] = useState<Route>('messages');
 
   if (initializing) {
     return (
@@ -30,10 +26,9 @@ function Dashboard() {
       </main>
     );
   }
-
   if (!isAuthenticated) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-white px-4">
+      <main className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4">
         <LoginForm />
       </main>
     );
@@ -45,18 +40,28 @@ function Dashboard() {
 
   return (
     <AppShell route={route} onNavigate={setRoute}>
-      {route === 'overview' && <OverviewPage />}
-      {route === 'messages' && <MessagesPage />}
-      {route === 'queues' && <QueuesPage />}
-      {route === 'connections' && <ConnectionsPage />}
-      {route === 'security' && <SecurityPage />}
-      {route !== 'overview' &&
-        route !== 'messages' &&
-        route !== 'queues' &&
-        route !== 'connections' &&
-        route !== 'security' && (
-          <PlaceholderPage item={NAV_ITEMS.find((item) => item.route === route) ?? NAV_ITEMS[0]} />
-        )}
+      <div className={route === 'messages' ? 'h-full' : 'hidden'}>
+        <MessagesPage mode="messages" currentHandle={me?.handle} />
+      </div>
+      <div className={route === 'monitor' ? 'h-full' : 'hidden'}>
+        <MessagesPage mode="monitor" currentHandle={me?.handle} />
+      </div>
+      {route === 'directory' && (
+        <div className="h-full overflow-y-auto p-4 sm:p-6"><ConnectionsPage /></div>
+      )}
+      {route === 'notifications' && (
+        <EmptyState title="Chưa có thông báo" hint="Thông báo sự kiện Relay thuộc lát Notifications; chưa hiện dữ liệu giả." />
+      )}
+      {route === 'settings' && (
+        <div className="h-full overflow-y-auto p-4 sm:p-6"><SecurityPage /></div>
+      )}
+      {route === 'profile' && (
+        <div className="p-6">
+          <h1 className="font-semibold">Profile</h1>
+          <p>{me?.displayName ?? me?.handle}</p>
+          <p className="text-[var(--text-secondary)]">{me?.handle} · Bảo mật đăng nhập thuộc M9.</p>
+        </div>
+      )}
     </AppShell>
   );
 }
