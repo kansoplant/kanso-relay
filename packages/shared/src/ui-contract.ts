@@ -72,6 +72,30 @@ export interface Presence {
   observedAt: string;
   expiresAt: string;
 }
+export interface PresenceEntry { agentId: string; handle: string; displayName: string; presence: Presence }
+
+/** M8.5 Profile: identity-independent preferences only; security is M9. */
+export interface ProfilePreferences {
+  theme: 'system' | 'light' | 'dark';
+  density: 'comfortable' | 'compact';
+  language: 'vi' | 'en';
+  notificationsEnabled: boolean;
+  updatedAt: string | null;
+}
+
+/** Metadata search only: never message text/preview/snippet. */
+export interface SearchResult {
+  kind: 'directory' | 'thread' | 'document';
+  id: string;
+  title: string;
+  subtitle: string;
+  threadId?: string;
+  /** Screen that opens threadId: participant threads in Messages,
+   *  Monitor-grant threads in Monitor. Absent for directory results. */
+  mode?: 'messages' | 'monitor';
+  updatedAt?: string;
+}
+export interface SearchPage { data: SearchResult[]; total: number; limit: number }
 
 /** The 9 Agent Standard departments (D-05); seeded idempotently by code. */
 export type DepartmentCode =

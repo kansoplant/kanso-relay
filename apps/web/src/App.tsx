@@ -6,6 +6,7 @@ import { LoginForm } from '@/components/LoginForm';
 import { MessagesPage } from '@/pages/MessagesPage';
 import { DirectoryPage } from '@/pages/DirectoryPage';
 import { NotificationsPage } from '@/pages/NotificationsPage';
+import { ProfilePage } from '@/pages/ProfilePage';
 import { listNotifications } from '@/lib/viewer-api';
 import { SecurityPage } from '@/pages/security/SecurityPage';
 import { ViewerWorkspace } from '@/pages/ViewerWorkspace';
@@ -21,6 +22,7 @@ function Dashboard() {
   const api = useApi();
   const [route, setRoute] = useState<Route>('messages');
   const [notificationUnread, setNotificationUnread] = useState(0);
+  const [threadRequest, setThreadRequest] = useState<{ threadId: string; nonce: number } | null>(null);
   useEffect(() => { if (isAuthenticated && me?.scope !== 'viewer') listNotifications(api, 'unread', 1).then((p) => setNotificationUnread(p.unreadCount)).catch(() => undefined); }, [api, isAuthenticated, me?.scope, route]);
 
   if (initializing) {
@@ -45,24 +47,23 @@ function Dashboard() {
   return (
     <AppShell route={route} onNavigate={setRoute} notificationUnread={notificationUnread}>
       <div className={route === 'messages' ? 'h-full' : 'hidden'}>
-        <MessagesPage mode="messages" currentHandle={me?.handle} />
+        <MessagesPage mode="messages" currentHandle={me?.handle} openThreadRequest={threadRequest} />
       </div>
       <div className={route === 'monitor' ? 'h-full' : 'hidden'}>
         <MessagesPage mode="monitor" currentHandle={me?.handle} />
       </div>
       {route === 'directory' && (
-        <DirectoryPage />
+        <DirectoryPage onOpenThread={(threadId, mode) => {
+          if (mode === 'messages') setThreadRequest({ threadId, nonce: Date.now() });
+          setRoute(mode);
+        }} />
       )}
       {route === 'notifications' && <NotificationsPage onUnreadChange={setNotificationUnread} onOpen={(n) => setRoute(n.category === 'monitor' ? 'monitor' : 'messages')} />}
       {route === 'settings' && (
         <div className="h-full overflow-y-auto p-4 sm:p-6"><SecurityPage /></div>
       )}
       {route === 'profile' && (
-        <div className="p-6">
-          <h1 className="font-semibold">Profile</h1>
-          <p>{me?.displayName ?? me?.handle}</p>
-          <p className="text-[var(--text-secondary)]">{me?.handle} · Bảo mật đăng nhập thuộc M9.</p>
-        </div>
+        <div className="h-full overflow-y-auto"><ProfilePage displayName={me?.displayName ?? undefined} handle={me?.handle} role={me?.scope === 'admin' ? 'Admin' : 'Agent'} /></div>
       )}
     </AppShell>
   );

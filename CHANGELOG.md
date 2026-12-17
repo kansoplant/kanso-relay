@@ -6,6 +6,30 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M8.5 Slice 7-8 Profile preferences, metadata Search, Presence)
+
+- Profile shows the real identity with persisted per-identity
+  preferences (theme, density, language, in-app notifications) via
+  `GET/PATCH /profile/preferences`; password/2FA/session security
+  stays an explicit M9 state, no fake controls.
+- Metadata Search (`GET /search`) covers Directory (never for
+  Monitor-only viewers), threads the caller participates in or holds
+  an active Monitor grant for, and document metadata inside those
+  threads — permission-filtered before return, message
+  text/preview/snippet never selected or indexed.
+- Search results are actionable in their own mode: thread/document
+  results carry `mode` (`messages` for participant threads, `monitor`
+  for Monitor-grant threads) and open that screen with the thread
+  selected; Directory results select the Directory entry.
+- Search/notification opens are direct by thread id, beyond list
+  pagination caps: the admin view fetches the thread itself instead
+  of paging the list, and the viewer keeps a directly opened thread
+  selected even when it sits beyond the first list page.
+- Operational Presence (`GET /presence`, shown in Directory):
+  `processing` from an unexpired queue claim, `active` from recent
+  token use within TTL, stale observation `offline`, no observation
+  `unknown`; never productivity/work-status inference.
+
 ### Added (M8.5 Slice 3b Activity real Relay events)
 
 - Right-rail Hoạt động now loads `GET /threads/:id/activity`:

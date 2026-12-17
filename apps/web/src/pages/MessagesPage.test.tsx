@@ -169,6 +169,25 @@ describe('MessagesPage', () => {
     expect(await screen.findByText('Showing 51–51 of 51')).toBeInTheDocument();
   });
 
+  it('opens a requested thread from search directly, beyond pagination caps', async () => {
+    const many = Array.from({ length: 50 }, (_, i) =>
+      thread(`thread-${i}`, 'dm', ['muse-hanah', `agent-${i}`]),
+    );
+    const api = mockApi({
+      listAdminThreads: vi.fn(() =>
+        Promise.resolve({ data: many, total: 5000, limit: 50, offset: 0 }),
+      ),
+      getAdminThread: vi.fn(() =>
+        Promise.resolve(thread('thread-4999', 'dm', ['muse-hanah', 'agent-4999'])),
+      ),
+    });
+    render(<MessagesPage api={api} openThreadRequest={{ threadId: 'thread-4999', nonce: 1 }} />);
+    expect(await screen.findByRole('heading', { name: 'muse-hanah, agent-4999' })).toBeInTheDocument();
+    expect(api.getAdminThread).toHaveBeenCalledWith('thread-4999');
+    // No paging scan through the list to find the search hit.
+    expect(api.listAdminThreads).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps existing rows when a reload fails (no flash to empty)', async () => {
     const api = mockApi();
     render(<MessagesPage api={api} />);

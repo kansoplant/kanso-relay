@@ -34,9 +34,11 @@ export interface MessagesPageProps {
   api?: RelayApiClient;
   mode?: ConversationMode;
   currentHandle?: string;
+  /** Search/navigation request: open this thread (nonce re-triggers). */
+  openThreadRequest?: { threadId: string; nonce: number } | null;
 }
 
-export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandle }: MessagesPageProps) {
+export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandle, openThreadRequest }: MessagesPageProps) {
   const sessionApi = useApiOptional();
   const api = injectedApi ?? sessionApi;
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
@@ -46,7 +48,11 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
   const [threadsState, setThreadsState] = useState<'loading' | 'error' | 'ok'>('loading');
   const [threadsError, setThreadsError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = threads.find((t) => t.id === selectedId) ?? null;
+  // Thread opened directly from search: may sit beyond any list page,
+  // so it is fetched by id instead of paging the list to find it.
+  const [openedThread, setOpenedThread] = useState<ThreadDto | null>(null);
+  const selected = threads.find((t) => t.id === selectedId)
+    ?? (openedThread?.id === selectedId ? openedThread : null);
   const [messages, setMessages] = useState<MessageDto[]>([]);
   const [messagesState, setMessagesState] = useState<'loading' | 'error' | 'ok'>('loading');
   const [messagesError, setMessagesError] = useState('');
@@ -96,6 +102,23 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
   useEffect(() => {
     if (mode !== 'monitor') void loadThreads(threadsOffset, kindFilter);
   }, [loadThreads, threadsOffset, kindFilter, mode]);
+  const handledRequest = useRef(0);
+  useEffect(() => {
+    if (!api || mode === 'monitor' || !openThreadRequest) return;
+    if (handledRequest.current === openThreadRequest.nonce) return;
+    handledRequest.current = openThreadRequest.nonce;
+    const { threadId } = openThreadRequest;
+    setKindFilter('all');
+    // Direct open by id: search hits must open however deep in the
+    // paginated list they sit — no paging scan, no page cap.
+    let live = true;
+    api.getAdminThread(threadId)
+      .then((thread) => { if (live) { setOpenedThread(thread); setSelectedId(thread.id); } })
+      .catch((err: unknown) => {
+        if (live) { setThreadsError(describeApiError(err)); setThreadsState('error'); }
+      });
+    return () => { live = false; };
+  }, [api, mode, openThreadRequest]);
   useEffect(() => {
     setMessages([]);
     if (mode !== 'monitor' && selectedId) void loadMessages(selectedId);

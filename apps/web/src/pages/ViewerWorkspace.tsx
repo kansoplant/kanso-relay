@@ -3,6 +3,8 @@ import type { ThreadDto, ViewerConversationDto, ViewerMode } from '@kanso-relay/
 import { useApi } from '@/lib/auth';
 import { downloadViewerAsset, getViewerConversation, listNotifications, listViewerThreads } from '@/lib/viewer-api';
 import { NotificationsPage } from './NotificationsPage';
+import { ProfilePage } from './ProfilePage';
+import { SearchPanel } from '@/components/shared/search-panel';
 import { useThreadActivity } from '@/lib/use-thread-activity';
 import { Avatar, ConversationListItem, ConversationRailContent, documentsFromMessages, EmptyState, FilterTabs, MessageBubble, RightRail, type RailTab } from '@/components/shared';
 import { NavIcon } from '@/components/shared/nav-icons';
@@ -11,8 +13,8 @@ import { NAV_ITEMS, type Route } from '@/lib/routes';
 import { cn } from '@/lib/utils';
 
 type Kind = 'all' | 'dm' | 'group';
-interface ModeState { threads: ThreadDto[]; selected: string | null; kind: Kind; loaded: boolean }
-const emptyMode = (): ModeState => ({ threads: [], selected: null, kind: 'all', loaded: false });
+interface ModeState { threads: ThreadDto[]; selected: string | null; pinned: string | null; kind: Kind; loaded: boolean }
+const emptyMode = (): ModeState => ({ threads: [], selected: null, pinned: null, kind: 'all', loaded: false });
 
 export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string; handle: string; onLogout: () => void }) {
   const api = useApi();
@@ -45,8 +47,8 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
           ...prev,
           [mode]: {
             ...prev[mode], threads: page.data, loaded: true,
-            selected: prev[mode].selected && page.data.some((t) => t.id === prev[mode].selected)
-              ? prev[mode].selected : (page.data[0]?.id ?? null),
+            // Pinned = direct open (search/notification): keep beyond page 1.
+            selected: prev[mode].selected && (prev[mode].pinned === prev[mode].selected || page.data.some((t) => t.id === prev[mode].selected)) ? prev[mode].selected : (page.data[0]?.id ?? null),
           },
         }));
         setError(null);
@@ -110,11 +112,14 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
           {route === 'notifications' ? (
             <NotificationsPage onUnreadChange={setNotificationUnread} onOpen={(n) => {
               const target: ViewerMode = n.category === 'monitor' ? 'monitor' : 'messages';
-              if (n.threadId) patch(target, { selected: n.threadId });
+              if (n.threadId) patch(target, { selected: n.threadId, pinned: n.threadId, kind: 'all' });
               setRoute(target);
             }} />
           ) : route === 'profile' ? (
-            <p className="mt-2">{handle} · Viewer · Bảo mật đăng nhập thuộc M9.</p>
+            <ProfilePage handle={handle} role="Viewer / Monitor" />
+          ) : route === 'directory' ? (
+            <div className="mx-auto max-w-xl"><p className="mb-[var(--space-3)] text-[var(--text-secondary)]">Danh bạ không mở cho Monitor-only viewer; tìm metadata hội thoại/tài liệu bạn được cấp quyền:</p>
+              <SearchPanel onOpenThread={(threadId, mode) => { patch(mode, { selected: threadId, pinned: threadId, kind: 'all' }); setRoute(mode); }} /></div>
           ) : (
             <EmptyState title="Chưa sẵn sàng"
               hint="Mục này thuộc lát M8.5 tiếp theo; chưa hiện dữ liệu giả." />
@@ -135,7 +140,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
             </header>
             <FilterTabs label="Conversation type" value={state.kind}
               tabs={[{ value: 'all', label: 'Tất cả' }, { value: 'dm', label: directLabel }, { value: 'group', label: 'Nhóm' }]}
-              onChange={(kind) => patch(mode, { kind })} />
+              onChange={(kind) => patch(mode, { kind, pinned: null })} />
             <div className="min-h-0 flex-1 overflow-y-auto" role="list">
               {loading && !state.loaded && <p role="status" className="p-4">Loading conversations…</p>}
               {error && <p role="alert" className="p-4 text-[var(--status-error)]">{error}</p>}
@@ -150,7 +155,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
                     preview={item.kind === 'dm' ? directLabel : `Nhóm · ${item.members.length} thành viên`}
                     group={item.kind === 'group'} members={names} memberCount={item.members.length}
                     selected={state.selected === item.id}
-                    onSelect={() => patch(mode, { selected: item.id })} />
+                    onSelect={() => patch(mode, { selected: item.id, pinned: null })} />
                 );
               })}
             </div>
@@ -162,7 +167,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
               <>
                 <header className="flex items-center gap-3 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
                   <button type="button" aria-label="Back to conversations" className="min-h-11 lg:hidden"
-                    onClick={() => patch(mode, { selected: null })}>‹</button>
+                    onClick={() => patch(mode, { selected: null, pinned: null })}>‹</button>
                   <div className="min-w-0 flex-1">
                     <h2 className="truncate font-semibold">{members.map((m) => m.agentHandle).join(', ') || 'Conversation'}</h2>
                     <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
