@@ -36,8 +36,8 @@ export function ActivityRow({ event, actor, time }: { event: string; actor: stri
         <svg viewBox="0 0 24 24" className="size-[var(--activity-icon-size)]" fill="none" stroke="currentColor" strokeWidth="1.75"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] leading-[var(--leading-caption1)] text-[var(--text-primary)]">{event} · {actor}</span>
-        {time ? <time className="block text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] leading-[var(--leading-caption2)] text-[var(--text-muted)]">{time}</time> : null}
+        <span className="block truncate text-[length:var(--activity-title-size)] leading-[var(--activity-title-leading)] text-[var(--text-primary)]">{event} · {actor}</span>
+        {time ? <time className="block text-[length:var(--activity-meta-size)] leading-[var(--activity-meta-leading)] text-[var(--text-muted)]">{time}</time> : null}
       </span>
     </div>
   );

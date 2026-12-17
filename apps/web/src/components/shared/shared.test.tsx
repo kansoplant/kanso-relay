@@ -38,6 +38,7 @@ describe('shared UI components (M8.5 Slice 1)', () => {
   it('right rail has Thông tin/Tài liệu/Hoạt động and activity row is event · actor', () => {
     render(<RightRail tab="activity" onTabChange={() => undefined}><ActivityRow event="Message acked" actor="Peter" time="21:47" /></RightRail>);
     expect(screen.getByRole('tab', { name: 'Hoạt động' })).toBeTruthy();
-    expect(screen.getByText('Message acked · Peter')).toBeTruthy();
+    expect(screen.getByText('Message acked · Peter').className).toContain('leading-[var(--activity-title-leading)]');
+    expect(screen.getByText('21:47').className).toContain('leading-[var(--activity-meta-leading)]');
   });
 });
