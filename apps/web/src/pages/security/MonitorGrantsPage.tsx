@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AgentDto, ThreadDto } from '@kanso-relay/shared';
 import { Button } from '@/components/ui/button';
 import { OneTimeTokenBanner } from '@/components/OneTimeTokenBanner';
-import { describeApiError, type IssuedViewerTokenDto, type RelayApiClient, type ViewerGrantDto, type ViewerTokenDto } from '@/lib/api';
+import { describeApiError } from '@/lib/api';
+import type { IssuedViewerTokenDto, ViewerGrantDto, ViewerRelayApiClient, ViewerTokenDto } from '@/lib/viewer-api';
 import { useApi } from '@/lib/auth';
 
 export interface MonitorGrantsPageProps {
-  client?: Pick<RelayApiClient, 'listAgents' | 'listAdminThreads' | 'listViewerTokens' | 'issueViewerToken' | 'revokeViewerToken' | 'listViewerGrants' | 'grantViewerThread' | 'revokeViewerGrant'>;
+  client?: Pick<ViewerRelayApiClient, 'listAgents' | 'listAdminThreads' | 'listViewerTokens' | 'issueViewerToken' | 'revokeViewerToken' | 'listViewerGrants' | 'grantViewerThread' | 'revokeViewerGrant'>;
 }
 const active = (x: { revokedAt: string | null; expiresAt: string | null }) =>
   !x.revokedAt && (!x.expiresAt || new Date(x.expiresAt) > new Date());

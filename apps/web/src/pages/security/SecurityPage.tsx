@@ -3,12 +3,12 @@ import { TokensPage } from './TokensPage';
 import { AllowlistPage } from './AllowlistPage';
 import { AuditLogPage } from './AuditLogPage';
 import { MonitorGrantsPage } from './MonitorGrantsPage';
-import type { RelayApiClient } from '@/lib/api';
+import type { ViewerRelayApiClient } from '@/lib/viewer-api';
 import { useApi } from '@/lib/auth';
 
 export interface SecurityPageProps {
   /** Injected client for tests; defaults to the session client. */
-  client?: Pick<RelayApiClient, 'listAgents' | 'listAgentTokens' | 'issueToken' | 'rotateToken' | 'revokeToken' | 'listAllowlist' | 'addAllowlist' | 'removeAllowlist' | 'listAuditLogs' | 'listAdminThreads' | 'listViewerTokens' | 'issueViewerToken' | 'revokeViewerToken' | 'listViewerGrants' | 'grantViewerThread' | 'revokeViewerGrant'>;
+  client?: Pick<ViewerRelayApiClient, 'listAgents' | 'listAgentTokens' | 'issueToken' | 'rotateToken' | 'revokeToken' | 'listAllowlist' | 'addAllowlist' | 'removeAllowlist' | 'listAuditLogs' | 'listAdminThreads' | 'listViewerTokens' | 'issueViewerToken' | 'revokeViewerToken' | 'listViewerGrants' | 'grantViewerThread' | 'revokeViewerGrant'>;
 }
 
 type SecurityTab = 'tokens' | 'monitor' | 'allowlist' | 'audit';

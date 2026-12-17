@@ -1,8 +1,21 @@
 import type { ViewerConversationDto, ViewerMode, ThreadDto, PaginatedResponse } from '@kanso-relay/shared';
 import { RelayApiClient, type RelayApiClientOptions, type ThreadListQuery } from './api';
 
+export interface ViewerTokenDto { id:string; agentId:string; handle:string; tokenPrefix:string; revokedAt:string|null; expiresAt:string|null; lastUsedAt:string|null; createdAt:string }
+export interface IssuedViewerTokenDto extends ViewerTokenDto { token:string }
+export interface ViewerGrantDto { id:string; viewerTokenId:string; threadId:string; grantedByAgentId:string; reason:string; expiresAt:string|null; revokedAt:string|null; createdAt:string }
+
 export class ViewerRelayApiClient extends RelayApiClient {
   constructor(options: RelayApiClientOptions = {}) { super(options); }
+
+  // Owner-only Monitor viewer tokens/grants (M8.5 slice 6a); backend
+  // OwnerGuard enforces Owner-only, no Admin delegation (6b off).
+  listViewerTokens(agentId:string):Promise<ViewerTokenDto[]>{return this.request(`/admin/viewer-tokens/${encodeURIComponent(agentId)}`)}
+  issueViewerToken(agentId:string,expiresAt?:string):Promise<IssuedViewerTokenDto>{return this.request(`/admin/viewer-tokens/${encodeURIComponent(agentId)}`,{method:'POST',body:JSON.stringify(expiresAt?{expiresAt}:{})})}
+  revokeViewerToken(tokenId:string):Promise<ViewerTokenDto>{return this.request(`/admin/viewer-tokens/${encodeURIComponent(tokenId)}/revoke`,{method:'POST'})}
+  listViewerGrants(tokenId:string):Promise<ViewerGrantDto[]>{return this.request(`/admin/viewer-tokens/${encodeURIComponent(tokenId)}/grants`)}
+  grantViewerThread(tokenId:string,body:{threadId:string;reason:string;expiresAt?:string}):Promise<ViewerGrantDto>{return this.request(`/admin/viewer-tokens/${encodeURIComponent(tokenId)}/grants`,{method:'POST',body:JSON.stringify(body)})}
+  revokeViewerGrant(tokenId:string,threadId:string,reason:string):Promise<ViewerGrantDto>{return this.request(`/admin/viewer-tokens/${encodeURIComponent(tokenId)}/grants/${encodeURIComponent(threadId)}/revoke`,{method:'PATCH',body:JSON.stringify({reason})})}
 
   async downloadViewerAsset(assetId: string): Promise<Blob> {
     const headers = new Headers();

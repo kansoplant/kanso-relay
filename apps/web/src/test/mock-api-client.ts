@@ -22,17 +22,12 @@ import type {
   TokenIssueResponse,
   WhoAmIResponse,
 } from '@kanso-relay/shared';
-import type {
-  AllowlistQuery,
-  AuditLogQuery,
-  RelayApiClient,
-  ViewerGrantDto,
-  ViewerTokenDto,
-} from '@/lib/api';
+import type { AllowlistQuery, AuditLogQuery } from '@/lib/api';
+import type { ViewerGrantDto, ViewerRelayApiClient, ViewerTokenDto } from '@/lib/viewer-api';
 
 /** Narrow client surface the Security pages need (see their Props). */
 export type SecurityApiClient = Pick<
-  RelayApiClient,
+  ViewerRelayApiClient,
   | 'getHealth'
   | 'getMe'
   | 'listAgents'
