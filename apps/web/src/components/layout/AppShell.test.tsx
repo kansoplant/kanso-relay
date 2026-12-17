@@ -24,26 +24,30 @@ describe('AppShell', () => {
     const onNavigate = vi.fn();
     render(
       <AuthProvider>
-        <AppShell route="overview" onNavigate={onNavigate}>
+        <AppShell route="messages" onNavigate={onNavigate}>
           <p>page content</p>
         </AppShell>
       </AuthProvider>,
     );
 
     expect(await screen.findByText('page content')).toBeInTheDocument();
-    for (const label of ['Overview', 'Messages', 'Queues', 'Connections', 'Security']) {
-      expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+    for (const label of ['Messages', 'Monitor', 'Directory', 'Notifications', 'Settings', 'Profile']) {
+      // Desktop sidebar + mobile bottom nav both expose all six menus.
+      expect(screen.getAllByRole('button', { name: label })).toHaveLength(2);
     }
-    expect(screen.getByRole('button', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getAllByRole('button', { name: 'Messages' })[0]).toHaveAttribute('aria-current', 'page');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Connections' }));
-    expect(onNavigate).toHaveBeenCalledWith('connections');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Directory' })[0]);
+    expect(onNavigate).toHaveBeenCalledWith('directory');
+    // Mobile Settings (second instance) must be reachable, not desktop-only.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Settings' })[1]);
+    expect(onNavigate).toHaveBeenCalledWith('settings');
   });
 
   it('shows the operator identity and logs out', async () => {
     render(
       <AuthProvider>
-        <AppShell route="overview" onNavigate={() => undefined}>
+        <AppShell route="messages" onNavigate={() => undefined}>
           <p>page content</p>
         </AppShell>
       </AuthProvider>,

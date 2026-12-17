@@ -6,6 +6,19 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M8.5 Slice 2 app shell)
+
+- Six-menu shell (Messages, Monitor, Directory, Notifications,
+  Settings, Profile) with line icons, desktop icon sidebar and
+  mobile bottom navigation, for both admin and viewer workspaces.
+- Conversation screens use list + timeline + right rail
+  (Thông tin/Tài liệu/Hoạt động) from shared components/tokens;
+  Monitor is read-only, group avatar stacks members with count,
+  filter labels are Tất cả / Cá nhân / Trực tiếp / Nhóm.
+- Messages/Monitor list state is cached per mode and loads never
+  clear existing rows, fixing the list flashing to empty after
+  switching modes.
+
 ### Added (M8.5 Slice 1 global tokens + shared components)
 
 - `apps/web/src/styles/tokens.css` — KANSO Soft Neutral colors plus

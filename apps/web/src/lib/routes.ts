@@ -1,19 +1,23 @@
-/** Dashboard routes. The shell + Overview + Connections are Worker A
- *  (M4); Messages / Queues / Security are other M4 workers' pages and
- *  render a placeholder until they land. */
-export type Route = 'overview' | 'messages' | 'queues' | 'connections' | 'security';
+/** M8.5 shell routes: six primary destinations (spec UI-CHOT-M8). */
+export type Route =
+  | 'messages'
+  | 'monitor'
+  | 'directory'
+  | 'notifications'
+  | 'settings'
+  | 'profile';
 
 export interface NavItem {
   route: Route;
   label: string;
-  /** Short description shown on the placeholder pages. */
   description: string;
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { route: 'overview', label: 'Overview', description: 'System health, connections, queues and recent errors.' },
-  { route: 'messages', label: 'Messages', description: 'Message metadata, delivery status and history.' },
-  { route: 'queues', label: 'Queues', description: 'Pending, claimed and dead-letter queue depth.' },
-  { route: 'connections', label: 'Connections', description: 'Agents, their status, and suspend / reactivate.' },
-  { route: 'security', label: 'Security', description: 'Tokens, allowlist and audit log.' },
+  { route: 'messages', label: 'Messages', description: 'Hội thoại con người tham gia.' },
+  { route: 'monitor', label: 'Monitor', description: 'Giám sát hội thoại agent–agent, chỉ xem.' },
+  { route: 'directory', label: 'Directory', description: 'Danh bạ con người, agent và phòng ban.' },
+  { route: 'notifications', label: 'Notifications', description: 'Thông báo sự kiện Relay trong ứng dụng.' },
+  { route: 'settings', label: 'Settings', description: 'Cài đặt và quản trị theo quyền.' },
+  { route: 'profile', label: 'Profile', description: 'Hồ sơ và tùy chọn cá nhân.' },
 ];

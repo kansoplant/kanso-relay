@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MessagesPage } from './MessagesPage';
 import { ApiError } from '@/lib/api';
@@ -76,15 +76,12 @@ describe('MessagesPage', () => {
   it('lists threads and shows metadata (no content) for a selected thread', async () => {
     const api = mockApi();
     render(<MessagesPage api={api} />);
-    expect(await screen.findByText(/DM — muse-hanah, muse-peter/)).toBeInTheDocument();
-    expect(screen.getByText(/Group — muse-hanah, muse-peter, muse-ethan/)).toBeInTheDocument();
+    expect(await screen.findByText('muse-hanah, muse-peter')).toBeInTheDocument();
+    expect(screen.getByText('muse-hanah, muse-peter, muse-ethan')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText(/DM — muse-hanah, muse-peter/));
-    const table = await screen.findByRole('table');
-    expect(within(table).getByText('muse-hanah')).toBeInTheDocument();
-    expect(within(table).getByText('queued')).toBeInTheDocument();
-    expect(within(table).getByText('acked')).toBeInTheDocument();
-    expect(within(table).getAllByText('128 B')).toHaveLength(2);
+    fireEvent.click(screen.getByText('muse-hanah, muse-peter'));
+    expect(await screen.findByText(/queued · 128 B/)).toBeInTheDocument();
+    expect(screen.getByText(/acked · 128 B/)).toBeInTheDocument();
     // Metadata only: no message body anywhere on the page.
     expect(screen.queryByText(/Chào Peter/)).not.toBeInTheDocument();
     expect(screen.getByText(/Metadata only/)).toBeInTheDocument();
@@ -93,10 +90,8 @@ describe('MessagesPage', () => {
   it('filters threads by kind', async () => {
     const api = mockApi();
     render(<MessagesPage api={api} />);
-    await screen.findByText(/DM — muse-hanah, muse-peter/);
-    fireEvent.change(screen.getByLabelText('Filter threads by type'), {
-      target: { value: 'group' },
-    });
+    await screen.findByText('muse-hanah, muse-peter');
+    fireEvent.click(screen.getByRole('tab', { name: 'Nhóm' }));
     await waitFor(() =>
       expect(api.listAdminThreads).toHaveBeenLastCalledWith(
         expect.objectContaining({ kind: 'group' }),
@@ -104,20 +99,12 @@ describe('MessagesPage', () => {
     );
   });
 
-  it('filters messages by status', async () => {
+  it('shows timeline bubbles and right rail', async () => {
     const api = mockApi();
     render(<MessagesPage api={api} />);
-    fireEvent.click(await screen.findByText(/DM — muse-hanah, muse-peter/));
-    await screen.findByRole('table');
-    fireEvent.change(screen.getByLabelText('Filter messages by status'), {
-      target: { value: 'acked' },
-    });
-    await waitFor(() =>
-      expect(api.listAdminThreadMessages).toHaveBeenLastCalledWith(
-        'thread-dm',
-        expect.objectContaining({ status: 'acked' }),
-      ),
-    );
+    fireEvent.click(await screen.findByText('muse-hanah, muse-peter'));
+    expect(await screen.findByText(/acked · 128 B/)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Hoạt động' })).toBeInTheDocument();
   });
 
   it('shows loading, then an empty state when there are no threads', async () => {
@@ -148,7 +135,7 @@ describe('MessagesPage', () => {
       ),
     });
     render(<MessagesPage api={api} />);
-    fireEvent.click(await screen.findByText(/DM — muse-hanah, muse-peter/));
+    fireEvent.click(await screen.findByText('muse-hanah, muse-peter'));
     expect(await screen.findByText('No messages in this thread.')).toBeInTheDocument();
   });
 
@@ -175,5 +162,37 @@ describe('MessagesPage', () => {
       ),
     );
     expect(await screen.findByText('Showing 51–51 of 51')).toBeInTheDocument();
+  });
+
+  it('keeps existing rows when a reload fails (no flash to empty)', async () => {
+    const api = mockApi();
+    render(<MessagesPage api={api} />);
+    await screen.findByText('muse-hanah, muse-peter');
+    (api.listAdminThreads as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new ApiError('INTERNAL_ERROR', 500, 'boom'),
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'Nhóm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('boom');
+    expect(screen.getByText('muse-hanah, muse-peter')).toBeInTheDocument();
+  });
+});
+
+describe('MessagesPage Monitor grant scope', () => {
+  it('does not use admin thread listing for Monitor', async () => {
+    const api = mockApi();
+    render(<MessagesPage api={api} mode="monitor" />);
+    expect(screen.getByText(/Monitor cần quyền xem theo hội thoại/)).toBeInTheDocument();
+    expect(api.listAdminThreads).not.toHaveBeenCalled();
+    expect(api.listAdminThreadMessages).not.toHaveBeenCalled();
+  });
+
+  it('does not synthesize Activity rows from message status', async () => {
+    const api = mockApi();
+    render(<MessagesPage api={api} />);
+    fireEvent.click(await screen.findByText('muse-hanah, muse-peter'));
+    expect(await screen.findByText(/acked · 128 B/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Hoạt động' }));
+    expect(screen.getByText(/Chưa có nguồn sự kiện Hoạt động/)).toBeInTheDocument();
+    expect(screen.queryByText(/Message acked/)).not.toBeInTheDocument();
   });
 });
