@@ -14,6 +14,7 @@ import {
   MessageBubble, RightRail, type RailTab,
 } from '@/components/shared';
 import type { MessageDto, ThreadDto, ThreadKind } from '@kanso-relay/shared';
+import { useThreadActivity } from '@/lib/use-thread-activity';
 
 export type ConversationMode = 'messages' | 'monitor';
 type KindFilter = 'all' | ThreadKind;
@@ -99,7 +100,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
     setMessages([]);
     if (mode !== 'monitor' && selectedId) void loadMessages(selectedId);
   }, [loadMessages, selectedId, mode]);
-
+  const { activity, activityState, activityError } = useThreadActivity(api, selectedId, mode !== 'monitor' && railTab === 'activity');
   if (!api) return <p className="p-6">Sign in to view messages.</p>;
   if (mode === 'monitor') {
     // Admin metadata authority is not Monitor content authority. Monitor
@@ -193,7 +194,8 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
             <button type="button" className="mb-2 min-h-11 xl:hidden" onClick={() => setRailOpen(false)}>Đóng</button>
           )}
           <ConversationRailContent tab={railTab} thread={selected}
-            permission="Xem metadata — không xem nội dung" documents={null} />
+            permission="Xem metadata — không xem nội dung" documents={null}
+            activity={activity} activityState={activityState} activityError={activityError} />
         </RightRail>
       </div>
     </section>

@@ -79,6 +79,17 @@ describe('shared UI components (M8.5 Slice 1)', () => {
     expect(screen.getByText('https://example.com/ke-hoach')).toBeTruthy();
     expect(screen.queryByText('moss.png')).toBeNull();
   });
+  it('activity tab renders recorded Relay events only', () => {
+    const thread = { id: 't1', kind: 'dm' as const, createdByAgentId: null,
+      createdAt: '2026-12-17T01:00:00Z', updatedAt: '2026-12-17T02:00:00Z', members: [] };
+    render(<ConversationRailContent tab="activity" thread={thread} permission="Tham gia"
+      documents={[]} activity={[
+        { eventType: 'message.acked', actorId: 'peter', actorName: 'Peter', threadId: 't1', objectId: 'm1', occurredAt: '2026-12-17T02:00:00Z' },
+        { eventType: 'grant.issued', actorId: 'owner', actorName: 'Owner', threadId: 't1', objectId: 'g1', occurredAt: '2026-12-17T01:30:00Z' },
+      ]} />);
+    expect(screen.getByText('Message acked · Peter')).toBeTruthy();
+    expect(screen.getByText('Monitor grant issued · Owner')).toBeTruthy();
+  });
   it('admin metadata view never lists documents', () => {
     const thread = { id: 't1', kind: 'dm' as const, createdByAgentId: null,
       createdAt: '2026-12-17T01:00:00Z', updatedAt: '2026-12-17T02:00:00Z', members: [] };

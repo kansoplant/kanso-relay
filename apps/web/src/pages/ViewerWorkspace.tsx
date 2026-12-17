@@ -3,6 +3,7 @@ import type { ThreadDto, ViewerConversationDto, ViewerMode } from '@kanso-relay/
 import { useApi } from '@/lib/auth';
 import { downloadViewerAsset, getViewerConversation, listNotifications, listViewerThreads } from '@/lib/viewer-api';
 import { NotificationsPage } from './NotificationsPage';
+import { useThreadActivity } from '@/lib/use-thread-activity';
 import { Avatar, ConversationListItem, ConversationRailContent, documentsFromMessages, EmptyState, FilterTabs, MessageBubble, RightRail, type RailTab } from '@/components/shared';
 import { NavIcon } from '@/components/shared/nav-icons';
 import { AssetLink } from '@/components/shared/asset-link';
@@ -69,6 +70,8 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
       });
     return () => { live = false; };
   }, [api, mode, state.selected]);
+
+  const { activity, activityState, activityError } = useThreadActivity(api, state.selected, railTab === 'activity', mode);
 
   const thread = state.threads.find((t) => t.id === state.selected);
   const activeConversation = conversation?.thread.id === state.selected ? conversation : null;
@@ -212,6 +215,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
                 thread={activeConversation?.thread ?? thread ?? null}
                 permission={mode === 'monitor' ? 'Chỉ xem · Được cấp Monitor' : 'Tham gia · Chỉ xem'}
                 documents={documents}
+                activity={activity} activityState={activityState} activityError={activityError}
                 onDownload={(id) => downloadViewerAsset(api, id)} />
               <div className="mt-6 flex items-center gap-3 border-t border-[var(--border-default)] pt-4">
                 <Avatar name={handle} size="sm" />

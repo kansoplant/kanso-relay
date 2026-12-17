@@ -64,6 +64,11 @@ function mockApi(overrides: Partial<RelayApiClient> = {}): RelayApiClient {
         offset: 0,
       }),
     ),
+    request: vi.fn(() => Promise.resolve({
+      data: [{ eventType: 'message.queued', actorId: 'agent-muse-peter', actorName: 'muse-peter',
+        threadId: 'thread-dm', objectId: 'msg-2', occurredAt: '2026-12-07T11:00:00.000Z' }],
+      total: 1, limit: 50, offset: 0,
+    })),
     ...overrides,
   } as unknown as RelayApiClient;
 }
@@ -186,13 +191,15 @@ describe('MessagesPage Monitor grant scope', () => {
     expect(api.listAdminThreadMessages).not.toHaveBeenCalled();
   });
 
-  it('does not synthesize Activity rows from message status', async () => {
+  it('loads Activity from recorded Relay events, not message status', async () => {
     const api = mockApi();
     render(<MessagesPage api={api} />);
     fireEvent.click(await screen.findByText('muse-hanah, muse-peter'));
     expect(await screen.findByText(/acked · 128 B/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Hoạt động' }));
-    expect(screen.getByText(/Chưa có nguồn sự kiện Hoạt động/)).toBeInTheDocument();
+    expect(await screen.findByText('Message queued · muse-peter')).toBeInTheDocument();
+    expect(api.request).toHaveBeenCalledWith(expect.stringContaining('/threads/thread-dm/activity'));
+    // The acked status in the timeline must not become an Activity row.
     expect(screen.queryByText(/Message acked/)).not.toBeInTheDocument();
   });
 });
