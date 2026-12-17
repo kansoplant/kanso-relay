@@ -6,6 +6,28 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M8.5 final QC)
+
+- Chat UX: timeline scrolls inside its bounded box and opens at the
+  newest message (older above); message pages fetch the latest page
+  first. Conversation lists (Messages/Monitor/admin) sort by latest
+  message activity, show that time, and viewer rows carry per-thread
+  unread badges from unread Relay notifications.
+
+- Browser QC of the six screens (admin + viewer, desktop/mobile)
+  found the sidebar line icons invisible: `NavIcon` sized itself
+  with the undefined `--icon-size-md` token; now `--icon-md`.
+- Login follows the chốt screen spec: K logo, Vietnamese copy,
+  show/hide token line icon, token styles instead of raw neutral
+  palette. The CTA and landing follow token scope: `kv_` viewer
+  “Mở Monitor” lands on Monitor, `kr_` admin “Mở Messages” lands
+  on Messages.
+- Viewer Settings no longer claims a later M8.5 slice; it states
+  the viewer has no Settings and grants are Owner-managed.
+- Sidebar labels no longer truncate (“Notifications”), Security
+  tabs use KANSO selected tokens instead of black, avatar initials
+  skip punctuation words, and pagination wraps on mobile.
+
 ### Added (M8.6 PR1 — one-command trial deploy)
 
 - `scripts/deploy-trial.mjs` (`pnpm deploy:trial`): deploys the Windows
@@ -35,47 +57,6 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   (`DOCKER_*`/`COMPOSE_*`/`GIT_*`/`WEB_HOST_PORT`) are stripped from
   the child env case-insensitively; deploy CLI tests also run on
   `windows-latest` in CI.
-
-### Added (M8.6 PR2 display names + compact preview cards)
-
-- Viewer/participant projections now carry friendly display names
-  (`agentDisplayName` on thread members, `senderDisplayName` on
-  viewer messages) so chat shows Hanah/Peter/Codex instead of
-  `muse-hanah`-style handles; missing or duplicate names fall back
-  to `@handle`. Admin metadata-only responses omit the fields.
-- Attachments render as compact cards in the timeline and the
-  Documents tab (labelled "trong 50 tin gần nhất"). Markdown/text
-  (≤1 MiB) previews with excerpt plus Xem trước/Mã nguồn dialog
-  (safe Markdown subset, no raw HTML); raster images (≤10 MiB)
-  render inline, lazily, and enlarge on click. Content is fetched
-  through the existing grant-checked download endpoint with the
-  auth header and held in browser memory only (object URLs revoked
-  on conversation switch/logout, and a fetch resolving after unmount
-  creates no object URL). SVG, video/audio, PDF, Office,
-  ZIP and oversize files stay download-only. No signed URLs, no
-  server thumbnails, no DB migration.
-
-### Fixed (M8.5 final QC)
-
-- Chat UX: timeline scrolls inside its bounded box and opens at the
-  newest message (older above); message pages fetch the latest page
-  first. Conversation lists (Messages/Monitor/admin) sort by latest
-  message activity, show that time, and viewer rows carry per-thread
-  unread badges from unread Relay notifications.
-
-- Browser QC of the six screens (admin + viewer, desktop/mobile)
-  found the sidebar line icons invisible: `NavIcon` sized itself
-  with the undefined `--icon-size-md` token; now `--icon-md`.
-- Login follows the chốt screen spec: K logo, Vietnamese copy,
-  show/hide token line icon, token styles instead of raw neutral
-  palette. The CTA and landing follow token scope: `kv_` viewer
-  “Mở Monitor” lands on Monitor, `kr_` admin “Mở Messages” lands
-  on Messages.
-- Viewer Settings no longer claims a later M8.5 slice; it states
-  the viewer has no Settings and grants are Owner-managed.
-- Sidebar labels no longer truncate (“Notifications”), Security
-  tabs use KANSO selected tokens instead of black, avatar initials
-  skip punctuation words, and pagination wraps on mobile.
 
 ### Added (M8.5 Slice 7-8 Profile preferences, metadata Search, Presence)
 
