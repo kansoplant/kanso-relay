@@ -46,11 +46,15 @@ export class NotificationsService {
         where: { threadId: In(threadIds) }, order: { createdAt: 'DESC' }, take: MAX_EVENTS,
         select: { id: true, threadId: true, senderAgentId: true, createdAt: true },
       }) : Promise.resolve([] as Message[]),
-      this.queue.find({
+      // Metadata projection only: never load message content columns
+      // for dead-letter notifications (viewer scope gets none at all).
+      user.scope === 'viewer' ? Promise.resolve([] as QueueEntry[]) : this.queue.find({
         where: { status: QueueEntryStatus.DeadLetter }, relations: { message: true },
+        select: { id: true, messageId: true, recipientAgentId: true, updatedAt: true,
+          message: { id: true, threadId: true, senderAgentId: true } },
         order: { updatedAt: 'DESC' }, take: MAX_EVENTS,
       }),
-      this.agents.find(), this.reads.find({ where: { agentId: user.agentId } }),
+      this.agents.find({ select: { id: true, handle: true, displayName: true } }), this.reads.find({ where: { agentId: user.agentId } }),
     ]);
     const name = new Map(agents.map((a) => [a.id, a.displayName ?? a.handle]));
     const readAt = new Map(readRows.map((r) => [r.notificationKey, r.readAt.toISOString()]));
