@@ -18,6 +18,7 @@
  * captured or logged — validation uses `config --quiet` only.
  */
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import {
   closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync,
@@ -71,9 +72,9 @@ const FORBIDDEN = [
 /** Hard stop if a planned command could touch anything beyond the trial stack. */
 export function assertSafeCommand(argv) {
   const [bin, ...args] = argv;
-  if (bin === 'git') return argv;
+  if (bin === 'git' && ['rev-parse', 'status'].includes(args[0])) return argv;
   if (bin !== 'docker') throw new DeployError(`refusing to run non-docker/git command: ${bin}`);
-  if (args[0] === 'inspect') return argv; // IDs come from trial `compose ps -q`
+  if (args[0] === 'inspect' && args[1] === '--format') return argv; // IDs from trial `compose ps -q`
   const pinned = args[0] === 'compose' && args[1] === '-p' && args[2] === PROJECT
     && args.includes(COMPOSE_FILE) && args.includes(ENV_FILE);
   if (!pinned) throw new DeployError(`refusing unscoped docker command: docker ${args.join(' ')}`);
@@ -123,18 +124,22 @@ function defaultRun(argv, { stdoutFile = null } = {}) {
     const child = spawn(argv[0], argv.slice(1), { shell: false });
     let stdout = '';
     let stderr = '';
-    if (stdoutFile) child.stdout.pipe(createWriteStream(stdoutFile));
+    const out = stdoutFile ? createWriteStream(stdoutFile) : null;
+    if (out) child.stdout.pipe(out);
     else child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stderr.on('data', (chunk) => { stderr += chunk; });
     child.on('error', (err) => resolve({ code: -1, stdout, stderr: String(err) }));
-    child.on('close', (code) => resolve({ code: code ?? -1, stdout, stderr }));
+    child.on('close', (code) => { // backup must be flushed before size/hash checks
+      if (!out) return resolve({ code: code ?? -1, stdout, stderr });
+      out.end(() => resolve({ code: code ?? -1, stdout, stderr }));
+    });
   });
 }
 
 async function mustRun(deps, argv, what, options) {
   const result = await deps.run(argv, options);
   if (result.code !== 0) {
-    const detail = (result.stderr || result.stdout || '').trim().split('\n').slice(-3).join('\n');
+    const detail = (result.stderr || result.stdout || '').replace(/([A-Z][A-Z0-9_]{2,})=\S+/g, '$1=<redacted>').trim().split('\n').slice(-3).join('\n');
     throw new DeployError(`${what} failed (exit ${result.code})${detail ? `: ${detail}` : ''}`);
   }
   return result;
@@ -146,9 +151,12 @@ function acquireLock(deps) {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const fd = openSync(lockPath, 'wx');
-      writeFileSync(fd, JSON.stringify({ pid: process.pid, startedAt: deps.now().toISOString() }));
+      const token = randomUUID();
+      writeFileSync(fd, JSON.stringify({ pid: process.pid, token, startedAt: deps.now().toISOString() }));
       closeSync(fd);
-      return () => { try { unlinkSync(lockPath); } catch { /* already gone */ } };
+      return () => { try {
+        if (JSON.parse(readFileSync(lockPath, 'utf8')).token === token) unlinkSync(lockPath);
+      } catch { /* already gone */ } };
     } catch (err) {
       if (err.code !== 'EEXIST') throw err;
       let holder = null;
@@ -210,8 +218,8 @@ async function waitHealthy(deps, record) {
   while (Date.now() < deadline) {
     try {
       const res = await deps.fetchHealth(url);
-      if (res.ok) { record.health = res.body; return; }
-      last = `HTTP ${res.status}`;
+      if (res.ok && res.body?.database === 'ok') { record.health = res.body; return; }
+      last = `HTTP ${res.status} database=${res.body?.database ?? 'unknown'}`;
     } catch (err) { last = String(err.cause?.code ?? err.message ?? err); }
     await deps.sleep(3000);
   }
@@ -250,7 +258,7 @@ export async function deploy(opts, deps) {
 
     // Ensure the trial database is up so backup + gate read real state.
     // Only the trial project is addressed; api/web keep serving meanwhile.
-    await mustRun(deps, ['docker', ...composeArgs('up', '-d', 'postgres')], 'start trial postgres');
+    await mustRun(deps, ['docker', ...composeArgs('up', '-d', '--no-recreate', 'postgres')], 'start trial postgres');
     const readyDeadline = Date.now() + 60_000;
     for (;;) {
       const probe = await deps.run(['docker', ...composeArgs('exec', '-T', 'postgres',
@@ -262,9 +270,11 @@ export async function deploy(opts, deps) {
 
     const stamp = record.startedAt.replace(/[:.]/g, '-');
     const backupPath = join(deps.backupDir, `${stamp}-${record.headSha.slice(0, 7)}.dump`);
-    await mustRun(deps, ['docker', ...composeArgs('exec', '-T', 'postgres',
-      'pg_dump', '-U', 'kanso_relay', '-d', 'kanso_relay_trial', '-Fc')],
-    'pg_dump backup of the trial database', { stdoutFile: backupPath });
+    try {
+      await mustRun(deps, ['docker', ...composeArgs('exec', '-T', 'postgres',
+        'pg_dump', '-U', 'kanso_relay', '-d', 'kanso_relay_trial', '-Fc')],
+      'pg_dump backup of the trial database', { stdoutFile: backupPath });
+    } catch (err) { try { unlinkSync(backupPath); } catch { /* no partial file */ } throw err; }
     const size = statSync(backupPath).size;
     if (size === 0) throw new DeployError(`pg_dump produced an empty backup at ${backupPath}; stopping before any change`);
     record.backup = {

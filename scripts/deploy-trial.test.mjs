@@ -83,6 +83,8 @@ test('command guard pins docker to the trial project and bans destructive ops', 
     ['docker', 'system', 'prune', '-a'],
     ['docker', 'volume', 'rm', 'kanso-relay-trial-pgdata'],
     ['rm', '-rf', '/'],
+    ['git', 'push', 'origin', 'main'],
+    ['docker', 'inspect', 'finance-db'],
   ]) assert.throws(() => assertSafeCommand(bad), DeployError, bad.join(' '));
 });
 
@@ -126,6 +128,7 @@ test('--allow-migrations deploys, traces SHA/images/backup, releases lock', asyn
   assert.deepEqual(record.images, { api: 'sha256:aaa', web: 'sha256:bbb', postgres: 'sha256:ccc' });
   assert.ok(record.backup.bytes > 0 && record.backup.sha256.length === 64);
   assert.ok(calls.some((c) => c.includes('build api web')));
+  assert.ok(calls.some((c) => c.includes('up -d --no-recreate postgres')), 'postgres never recreated pre-backup');
   assert.ok(!calls.some((c) => /down|prune|volume rm/.test(c)));
   assert.equal(existsSync(join(root, 'backups/trial-deploy/.deploy.lock')), false);
 });
@@ -162,4 +165,11 @@ test('a live deploy lock refuses a concurrent deploy', async (t) => {
   writeFileSync(join(deps.backupDir, '.deploy.lock'),
     JSON.stringify({ pid: process.pid, startedAt: '2026-12-17T11:00:00Z' }));
   await assert.rejects(deploy(parseArgs(['--sha', 'f08345f']), deps), /another deploy is running/);
+});
+
+test('health 200 with database not ok does not pass', async (t) => {
+  const root = fixture(t);
+  const { deps } = fakeDeps(root);
+  deps.fetchHealth = async () => ({ ok: true, status: 200, body: { status: 'ok', database: 'error' } });
+  await assert.rejects(deploy(parseArgs(['--sha', 'f08345f']), deps), /database=error/);
 });
