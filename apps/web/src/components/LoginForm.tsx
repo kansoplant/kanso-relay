@@ -15,6 +15,10 @@ export function LoginForm() {
   const [token, setToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // CTA matches the landing by token scope: kv_ viewer -> Monitor,
+  // kr_ admin -> Messages (admin has no Monitor content grant).
+  const trimmed = token.trim();
+  const cta = trimmed.startsWith('kv_') ? 'Mở Monitor' : trimmed.startsWith('kr_') ? 'Mở Messages' : 'Đăng nhập';
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -41,15 +45,15 @@ export function LoginForm() {
         </p>
       </div>
       <label className="flex flex-col gap-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-primary)]">
-        Token viewer
+        Token đăng nhập
         <span className="flex items-center gap-[var(--space-2)]">
           <input
             type={showToken ? 'text' : 'password'}
             value={token}
             onChange={(e) => setToken(e.target.value)}
-            placeholder="kv_…"
+            placeholder="kv_… hoặc kr_…"
             autoComplete="off"
-            aria-label="Token viewer"
+            aria-label="Token đăng nhập"
             className="min-w-0 flex-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] py-[var(--space-2)] font-normal text-[var(--text-primary)] outline-none focus:border-[var(--action-primary)] focus:ring-1 focus:ring-[var(--action-primary)]"
           />
           <button
@@ -71,7 +75,7 @@ export function LoginForm() {
         </p>
       )}
       <Button type="submit" disabled={submitting || token.trim() === ''}>
-        {submitting ? 'Đang kiểm tra…' : 'Mở Monitor'}
+        {submitting ? 'Đang kiểm tra…' : cta}
       </Button>
       <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
         Token chỉ giữ trong phiên trình duyệt này (session storage),

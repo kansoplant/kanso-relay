@@ -18,7 +18,7 @@ const emptyMode = (): ModeState => ({ threads: [], selected: null, pinned: null,
 
 export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string; handle: string; onLogout: () => void }) {
   const api = useApi();
-  const [route, setRoute] = useState<Route>('messages');
+  const [route, setRoute] = useState<Route>('monitor'); // viewer login lands on Monitor
   const mode: ViewerMode = route === 'monitor' ? 'monitor' : 'messages';
   const [byMode, setByMode] = useState<Record<ViewerMode, ModeState>>({ messages: emptyMode(), monitor: emptyMode() });
   const state = byMode[mode];

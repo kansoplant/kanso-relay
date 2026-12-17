@@ -18,8 +18,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   found the sidebar line icons invisible: `NavIcon` sized itself
   with the undefined `--icon-size-md` token; now `--icon-md`.
 - Login follows the chốt screen spec: K logo, Vietnamese copy,
-  show/hide token line icon, “Mở Monitor” primary button, token
-  styles instead of raw neutral palette.
+  show/hide token line icon, token styles instead of raw neutral
+  palette. The CTA and landing follow token scope: `kv_` viewer
+  “Mở Monitor” lands on Monitor, `kr_` admin “Mở Messages” lands
+  on Messages.
 - Viewer Settings no longer claims a later M8.5 slice; it states
   the viewer has no Settings and grants are Owner-managed.
 - Sidebar labels no longer truncate (“Notifications”), Security
