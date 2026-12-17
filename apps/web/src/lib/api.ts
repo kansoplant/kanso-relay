@@ -190,10 +190,10 @@ function paginationParams(query: ListQuery = {}): Record<string, number> {
 }
 
 export class RelayApiClient {
-  private readonly baseUrl: string;
-  private readonly onUnauthorized?: () => void;
-  private readonly fetchImpl: typeof fetch;
-  private token: string | null = null;
+  protected readonly baseUrl: string;
+  protected readonly onUnauthorized?: () => void;
+  protected readonly fetchImpl: typeof fetch;
+  protected token: string | null = null;
 
   constructor(options: RelayApiClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? readViteApiUrl()).replace(/\/$/, '');
@@ -210,7 +210,7 @@ export class RelayApiClient {
     return this.token !== null && this.token !== '';
   }
 
-  private async request<T>(
+  async request<T>(
     path: string,
     init: RequestInit = {},
   ): Promise<T> {
@@ -247,7 +247,7 @@ export class RelayApiClient {
     return JSON.parse(text) as T;
   }
 
-  private async toApiError(res: Response): Promise<ApiError> {
+  protected async toApiError(res: Response): Promise<ApiError> {
     let body: ApiErrorBody | null = null;
     try {
       const parsed: unknown = JSON.parse(await res.text());

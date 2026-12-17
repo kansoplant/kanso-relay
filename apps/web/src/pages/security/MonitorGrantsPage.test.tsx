@@ -15,5 +15,14 @@ describe('MonitorGrantsPage',()=>{
   fireEvent.click(screen.getByRole('button',{name:'Cấp quyền hội thoại'}));
   await waitFor(()=>expect(c.grantViewerThread).toHaveBeenCalledWith('vt1',{threadId:'t1',reason:'Owner monitoring',expiresAt:undefined}));
  });
+ it('cannot grant on an inactive token',async()=>{
+  const c=client(); c.listViewerTokens=vi.fn(async()=>[{...token,revokedAt:'2026-12-17'}]);
+  render(<MonitorGrantsPage client={c as never}/>);
+  await screen.findByText(/đã thu hồi/);
+  fireEvent.change(screen.getByLabelText('Token xem'),{target:{value:'vt1'}});
+  fireEvent.change(screen.getByLabelText(/Lý do/),{target:{value:'Owner monitoring'}});
+  expect((screen.getByRole('button',{name:'Cấp quyền hội thoại'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(c.grantViewerThread).not.toHaveBeenCalled();
+ });
  it('states Admin delegation is off',async()=>{render(<MonitorGrantsPage client={client() as never}/>);expect(await screen.findByText(/Admin chưa được ủy quyền/)).toBeTruthy();});
 });

@@ -10,6 +10,8 @@ export interface MonitorGrantsPageProps {
 }
 const active = (x: { revokedAt: string | null; expiresAt: string | null }) =>
   !x.revokedAt && (!x.expiresAt || new Date(x.expiresAt) > new Date());
+const labelCls = 'text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]';
+const inputCls = 'mt-1 w-full rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-2 text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]';
 const label = (t: ThreadDto) => `${t.kind === 'group' ? 'Nhóm' : 'Trực tiếp'}: ${t.members.map((m) => m.agentHandle).join(', ') || t.id}`;
 
 /** Settings — Owner-only Monitor grants (M8.5 slice 6a, existing backend).
@@ -56,24 +58,26 @@ export function MonitorGrantsPage({ client }: MonitorGrantsPageProps) {
     try { await fn(); } catch (e) { setError(describeApiError(e)); } finally { setBusy(false); }
   };
   const reasonOk = reason.trim().length >= 8;
+  const selectedToken = tokens.find((t) => t.id === tokenId);
+  const tokenActive = !!selectedToken && active(selectedToken);
 
   return (
     <section className="space-y-4">
       <header>
-        <h2 className="text-lg font-semibold">Quyền giám sát Monitor</h2>
-        <p className="text-sm text-neutral-600">Chỉ Owner cấp/thu hồi token xem và quyền từng hội thoại. Admin chưa được ủy quyền.</p>
+        <h2 className="text-[length:var(--text-title3)] leading-[var(--leading-title3)] font-semibold text-[var(--text-primary)]">Quyền giám sát Monitor</h2>
+        <p className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">Chỉ Owner cấp/thu hồi token xem và quyền từng hội thoại. Admin chưa được ủy quyền.</p>
       </header>
-      {error && <p role="alert" className="rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+      {error && <p role="alert" className="rounded-[var(--radius-md)] border border-[var(--status-error)] bg-[var(--status-error-bg)] p-3 text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--status-error)]">{error}</p>}
       {oneTime && <OneTimeTokenBanner token={oneTime.token} tokenPrefix={oneTime.tokenPrefix} scope="viewer" onDismiss={() => setOneTime(null)} />}
       <div className="grid gap-3 md:grid-cols-2">
-        <label className="text-sm">Danh tính xem
-          <select aria-label="Danh tính xem" className="mt-1 w-full rounded border p-2" value={agentId}
+        <label className={labelCls}>Danh tính xem
+          <select aria-label="Danh tính xem" className={inputCls} value={agentId}
             onChange={(e) => { setAgentId(e.target.value); void run(() => loadTokens(e.target.value)); }}>
             {agents.map((a) => <option key={a.id} value={a.id}>{a.displayName} ({a.handle})</option>)}
           </select>
         </label>
-        <label className="text-sm">Token xem
-          <select aria-label="Token xem" className="mt-1 w-full rounded border p-2" value={tokenId}
+        <label className={labelCls}>Token xem
+          <select aria-label="Token xem" className={inputCls} value={tokenId}
             onChange={(e) => { setTokenId(e.target.value); void run(() => loadGrants(e.target.value)); }}>
             <option value="">Chưa có token đang hoạt động</option>
             {tokens.map((t) => <option key={t.id} value={t.id}>{t.tokenPrefix} · {active(t) ? 'đang hoạt động' : 'đã thu hồi/hết hạn'}</option>)}
@@ -85,37 +89,37 @@ export function MonitorGrantsPage({ client }: MonitorGrantsPageProps) {
           const issued = await api.issueViewerToken(agentId, expiresAt ? new Date(expiresAt).toISOString() : undefined);
           setOneTime(issued); await loadTokens(agentId);
         })}>Cấp token xem mới</Button>
-        <Button variant="outline" disabled={busy || !tokenId} onClick={() => void run(async () => {
+        <Button variant="outline" disabled={busy || !tokenActive} onClick={() => void run(async () => {
           await api.revokeViewerToken(tokenId); await loadTokens(agentId);
         })}>Thu hồi token</Button>
       </div>
       <div className="grid gap-3 md:grid-cols-2">
-        <label className="text-sm">Hội thoại
-          <select aria-label="Hội thoại" className="mt-1 w-full rounded border p-2" value={threadId} onChange={(e) => setThreadId(e.target.value)}>
+        <label className={labelCls}>Hội thoại
+          <select aria-label="Hội thoại" className={inputCls} value={threadId} onChange={(e) => setThreadId(e.target.value)}>
             {threads.map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
           </select>
         </label>
-        <label className="text-sm">Hết hạn (tuỳ chọn)
-          <input aria-label="Hết hạn" type="datetime-local" className="mt-1 w-full rounded border p-2" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
+        <label className={labelCls}>Hết hạn (tuỳ chọn)
+          <input aria-label="Hết hạn" type="datetime-local" className={inputCls} value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
         </label>
       </div>
-      <label className="block text-sm">Lý do cấp/thu hồi (ít nhất 8 ký tự, ghi audit)
-        <input aria-label="Lý do" className="mt-1 w-full rounded border p-2" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <label className={`block ${labelCls}`}>Lý do cấp/thu hồi (ít nhất 8 ký tự, ghi audit)
+        <input aria-label="Lý do" className={inputCls} value={reason} onChange={(e) => setReason(e.target.value)} />
       </label>
-      <Button disabled={busy || !tokenId || !threadId || !reasonOk} onClick={() => void run(async () => {
+      <Button disabled={busy || !tokenActive || !threadId || !reasonOk} onClick={() => void run(async () => {
         await api.grantViewerThread(tokenId, { threadId, reason: reason.trim(), expiresAt: expiresAt ? new Date(expiresAt).toISOString() : undefined });
         await loadGrants(tokenId);
       })}>Cấp quyền hội thoại</Button>
       <ul className="space-y-2">
         {grants.map((g) => (
-          <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 rounded border p-3 text-sm">
+          <li key={g.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]">
             <span>{label(threads.find((t) => t.id === g.threadId) ?? ({ id: g.threadId, kind: 'dm', members: [] } as unknown as ThreadDto))} · {active(g) ? 'đang hoạt động' : 'đã thu hồi/hết hạn'} · {g.reason}</span>
             {active(g) && <Button size="sm" variant="outline" disabled={busy || !reasonOk} onClick={() => void run(async () => {
               await api.revokeViewerGrant(tokenId, g.threadId, reason.trim()); await loadGrants(tokenId);
             })}>Thu hồi quyền</Button>}
           </li>
         ))}
-        {tokenId && grants.length === 0 && <li className="text-sm text-neutral-600">Chưa có quyền hội thoại nào.</li>}
+        {tokenId && grants.length === 0 && <li className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">Chưa có quyền hội thoại nào.</li>}
       </ul>
     </section>
   );
