@@ -62,6 +62,9 @@ jobs:
       - name: Compose duplicate-key check
         run: pnpm test:compose
 
+      - name: Trial deploy CLI tests
+      run: pnpm test:deploy-trial
+
       - name: Backup asset archive and rotation tests
         run: |
           bash scripts/backup-assets.test.sh
