@@ -6,6 +6,20 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M8.6 PR1 — one-command trial deploy)
+
+- `scripts/deploy-trial.mjs` (`pnpm deploy:trial`): deploys the Windows
+  trial stack in one command from an Owner-approved SHA only — run lock,
+  clean-checkout/SHA verification, project-scoped Compose calls (the
+  Finance containers are never addressed; `down`/`prune`/`volume rm`
+  are refused by construction), `pg_dump` backup with SHA-256 before any
+  change, a migration gate that stops by default while migrations are
+  pending (`--allow-migrations` only with Owner approval), build +
+  restart of `api`/`web` only, health poll, and a JSON deploy log with
+  SHA, image IDs and backup hash. No automatic database rollback:
+  forward-fix or a manual restore. `--dry-run` is a read-only preflight.
+  Runbook: `docs/deployment/deploy-trial.md`. Trial only, not production.
+
 ### Fixed (M8.5 final QC)
 
 - Chat UX: timeline scrolls inside its bounded box and opens at the
