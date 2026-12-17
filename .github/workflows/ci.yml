@@ -63,7 +63,7 @@ jobs:
         run: pnpm test:compose
 
       - name: Trial deploy CLI tests
-      run: pnpm test:deploy-trial
+        run: pnpm test:deploy-trial
 
       - name: Backup asset archive and rotation tests
         run: |
@@ -109,3 +109,27 @@ jobs:
 
       - name: E2E tests (API, against the PostgreSQL service above)
         run: pnpm --filter @kanso-relay/api test:e2e
+
+    deploy-trial-windows:
+      name: Trial deploy CLI tests (Windows)
+      runs-on: windows-latest
+      steps:
+        - name: Checkout
+          uses: actions/checkout@v4
+  
+        - name: Setup pnpm
+          uses: pnpm/action-setup@v4
+          with:
+            version: 9.15.4
+  
+        - name: Setup Node.js 22
+          uses: actions/setup-node@v4
+          with:
+            cache: pnpm
+            node-version: 22
+  
+        - name: Install dependencies
+          run: pnpm install --frozen-lockfile
+  
+        - name: Trial deploy CLI tests
+          run: pnpm test:deploy-trial
