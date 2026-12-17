@@ -14,6 +14,8 @@ import {
   ThreadMember,
   ViewerToken,
   ViewerThreadGrant,
+  Department,
+  DepartmentMember,
 } from './entities';
 
 /**
@@ -65,6 +67,8 @@ import {
             ThreadMember,
             ViewerToken,
             ViewerThreadGrant,
+            Department,
+            DepartmentMember,
             Message,
             QueueEntry,
             ProcessedEvent,
@@ -86,6 +90,8 @@ import {
       ThreadMember,
       ViewerToken,
       ViewerThreadGrant,
+      Department,
+      DepartmentMember,
       Message,
       QueueEntry,
       ProcessedEvent,

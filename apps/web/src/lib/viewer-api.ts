@@ -1,4 +1,4 @@
-import type { ViewerConversationDto, ViewerMode, ThreadDto, PaginatedResponse } from '@kanso-relay/shared';
+import type { DirectoryEntry, ViewerConversationDto, ViewerMode, ThreadDto, PaginatedResponse } from '@kanso-relay/shared';
 import { RelayApiClient, type RelayApiClientOptions, type ThreadListQuery } from './api';
 
 export interface ViewerTokenDto { id:string; agentId:string; handle:string; tokenPrefix:string; revokedAt:string|null; expiresAt:string|null; lastUsedAt:string|null; createdAt:string }
@@ -46,3 +46,6 @@ export function getViewerConversation(api: RelayApiClient, mode: ViewerMode, thr
 export function downloadViewerAsset(api: ViewerRelayApiClient, assetId: string): Promise<Blob> {
   return api.downloadViewerAsset(assetId);
 }
+
+/** GET /directory — humans/agents/departments read model (M8.5 Slice 4). */
+export function listDirectory(api: RelayApiClient): Promise<DirectoryEntry[]> { return api.request('/directory'); }

@@ -3,6 +3,7 @@ import { TokensPage } from './TokensPage';
 import { AllowlistPage } from './AllowlistPage';
 import { AuditLogPage } from './AuditLogPage';
 import { MonitorGrantsPage } from './MonitorGrantsPage';
+import { ConnectionsPage } from '../ConnectionsPage';
 import type { ViewerRelayApiClient } from '@/lib/viewer-api';
 import { useApi } from '@/lib/auth';
 
@@ -11,9 +12,10 @@ export interface SecurityPageProps {
   client?: Pick<ViewerRelayApiClient, 'listAgents' | 'listAgentTokens' | 'issueToken' | 'rotateToken' | 'revokeToken' | 'listAllowlist' | 'addAllowlist' | 'removeAllowlist' | 'listAuditLogs' | 'listAdminThreads' | 'listViewerTokens' | 'issueViewerToken' | 'revokeViewerToken' | 'listViewerGrants' | 'grantViewerThread' | 'revokeViewerGrant'>;
 }
 
-type SecurityTab = 'tokens' | 'monitor' | 'allowlist' | 'audit';
+type SecurityTab = 'agents' | 'tokens' | 'monitor' | 'allowlist' | 'audit';
 
 const TABS: { id: SecurityTab; label: string }[] = [
+  { id: 'agents', label: 'Agents' },
   { id: 'tokens', label: 'Tokens' },
   { id: 'monitor', label: 'Monitor grants' },
   { id: 'allowlist', label: 'Allowlist' },
@@ -62,6 +64,7 @@ export function SecurityPage({ client }: SecurityPageProps) {
         ))}
       </nav>
       <main className="min-w-0 flex-1 p-4 sm:p-6">
+        {tab === 'agents' && <ConnectionsPage />}
         {tab === 'tokens' && <TokensPage client={api} />}
         {tab === 'monitor' && <MonitorGrantsPage client={api} />}
         {tab === 'allowlist' && <AllowlistPage client={api} />}

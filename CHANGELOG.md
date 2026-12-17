@@ -6,6 +6,18 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M8.5 Slice 4 Directory)
+
+- Directory Humans/Agents/Departments on real data: viewer-only
+  identities are humans until M9 human login, agent-token identities
+  are agents, and the 9 Agent Standard departments are seeded
+  idempotently by code with structure/activation/membership/
+  appointment kept separate. Membership grants no rights; Monitor
+  grants stay in Settings. Agent suspend/reactivate moved to
+  Settings → Agents. Membership states (member / former member /
+  not a member) are preserved from API to UI; department counts
+  include current members only.
+
 ### Added (M8.5 Slice 3 right rail info/documents)
 
 - Right rail Thông tin shows the real thread: kind, viewer
