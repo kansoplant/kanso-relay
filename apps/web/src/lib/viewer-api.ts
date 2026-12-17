@@ -1,4 +1,4 @@
-import type { ActivityPage, DirectoryEntry, NotificationFilter, NotificationPage, ViewerConversationDto, ViewerMode, ThreadDto, PaginatedResponse } from '@kanso-relay/shared';
+import type { ActivityPage, DirectoryEntry, NotificationFilter, NotificationPage, PresenceEntry, ProfilePreferences, SearchPage, ViewerConversationDto, ViewerMode, ThreadDto, PaginatedResponse } from '@kanso-relay/shared';
 import { RelayApiClient, type RelayApiClientOptions, type ThreadListQuery } from './api';
 
 export interface ViewerTokenDto { id:string; agentId:string; handle:string; tokenPrefix:string; revokedAt:string|null; expiresAt:string|null; lastUsedAt:string|null; createdAt:string }
@@ -65,3 +65,15 @@ export function markNotificationRead(api: RelayApiClient, id: string): Promise<{
 export function markAllNotificationsRead(api: RelayApiClient): Promise<{ marked: number; unreadCount: number }> {
   return api.request('/notifications/read-all', { method: 'POST' });
 }
+
+/** GET/PATCH /profile/preferences — preferences only, security is M9. */
+export function getProfilePreferences(api: RelayApiClient): Promise<ProfilePreferences> { return api.request('/profile/preferences'); }
+export function updateProfilePreferences(api: RelayApiClient, body: Partial<ProfilePreferences>): Promise<ProfilePreferences> {
+  return api.request('/profile/preferences', { method: 'PATCH', body: JSON.stringify(body) });
+}
+/** GET /search — metadata only, permission-filtered, no message content. */
+export function searchMetadata(api: RelayApiClient, q: string, limit = 50): Promise<SearchPage> {
+  return api.request(`/search${query({ q, limit })}`);
+}
+/** GET /presence — operational status with TTL, not productivity monitoring. */
+export function listPresence(api: RelayApiClient): Promise<PresenceEntry[]> { return api.request('/presence'); }

@@ -8,5 +8,5 @@ import { DepartmentMember } from '../database/entities/department-member.entity'
 import { AuthModule } from '../auth/auth.module';
 import { DirectoryController } from './directory.controller';
 import { DirectoryService } from './directory.service';
-@Module({imports:[TypeOrmModule.forFeature([Agent,AgentToken,ViewerToken,Department,DepartmentMember]),AuthModule],controllers:[DirectoryController],providers:[DirectoryService]})
+@Module({imports:[TypeOrmModule.forFeature([Agent,AgentToken,ViewerToken,Department,DepartmentMember]),AuthModule],controllers:[DirectoryController],providers:[DirectoryService],exports:[DirectoryService]})
 export class DirectoryModule {}

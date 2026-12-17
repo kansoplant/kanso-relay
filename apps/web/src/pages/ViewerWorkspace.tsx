@@ -3,6 +3,8 @@ import type { ThreadDto, ViewerConversationDto, ViewerMode } from '@kanso-relay/
 import { useApi } from '@/lib/auth';
 import { downloadViewerAsset, getViewerConversation, listNotifications, listViewerThreads } from '@/lib/viewer-api';
 import { NotificationsPage } from './NotificationsPage';
+import { ProfilePage } from './ProfilePage';
+import { SearchPanel } from '@/components/shared/search-panel';
 import { useThreadActivity } from '@/lib/use-thread-activity';
 import { Avatar, ConversationListItem, ConversationRailContent, documentsFromMessages, EmptyState, FilterTabs, MessageBubble, RightRail, type RailTab } from '@/components/shared';
 import { NavIcon } from '@/components/shared/nav-icons';
@@ -114,7 +116,10 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
               setRoute(target);
             }} />
           ) : route === 'profile' ? (
-            <p className="mt-2">{handle} · Viewer · Bảo mật đăng nhập thuộc M9.</p>
+            <ProfilePage handle={handle} role="Viewer / Monitor" />
+          ) : route === 'directory' ? (
+            <div className="mx-auto max-w-xl"><p className="mb-[var(--space-3)] text-[var(--text-secondary)]">Danh bạ không mở cho Monitor-only viewer; tìm metadata hội thoại/tài liệu bạn được cấp quyền:</p>
+              <SearchPanel onOpenThread={(threadId) => { patch('monitor', { selected: threadId }); setRoute('monitor'); }} /></div>
           ) : (
             <EmptyState title="Chưa sẵn sàng"
               hint="Mục này thuộc lát M8.5 tiếp theo; chưa hiện dữ liệu giả." />

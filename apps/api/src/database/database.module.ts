@@ -17,6 +17,7 @@ import {
   Department,
   DepartmentMember,
   NotificationRead,
+  ProfilePreference,
 } from './entities';
 
 /**
@@ -71,6 +72,7 @@ import {
             Department,
             DepartmentMember,
             NotificationRead,
+            ProfilePreference,
             Message,
             QueueEntry,
             ProcessedEvent,
@@ -95,6 +97,7 @@ import {
       Department,
       DepartmentMember,
       NotificationRead,
+      ProfilePreference,
       Message,
       QueueEntry,
       ProcessedEvent,

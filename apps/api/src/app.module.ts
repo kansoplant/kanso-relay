@@ -20,6 +20,7 @@ import { ViewerModule } from './viewer/viewer.module';
 import { DirectoryModule } from './directory/directory.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ActivityModule } from './activity/activity.module';
+import { ProfileSearchModule } from './profile-search/profile-search.module';
 
 /**
  * AppModule — wires all M2 modules, including the REST controllers
@@ -52,6 +53,7 @@ import { ActivityModule } from './activity/activity.module';
     DirectoryModule,
     NotificationsModule,
     ActivityModule,
+    ProfileSearchModule,
   ],
   providers: [AppService],
 })
