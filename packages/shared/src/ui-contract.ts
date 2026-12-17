@@ -103,6 +103,7 @@ interface DirectoryEntryBase {
 
 export interface PersonDirectoryEntry extends DirectoryEntryBase {
   kind: 'human' | 'agent';
+  handle?: string;
   role?: string;
   department?: DirectoryDepartmentLink;
   presence?: Presence;

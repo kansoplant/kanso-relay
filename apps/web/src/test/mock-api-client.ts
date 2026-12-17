@@ -14,6 +14,7 @@ import type {
   AgentTokenDto,
   AllowlistEntryDto,
   AuditLogDto,
+  DirectoryEntry,
   HealthResponse,
   IssueTokenRequest,
   PaginatedResponse,
@@ -170,6 +171,8 @@ export class MockRelayApiClient implements SecurityApiClient {
     };
   }
 
+  directory: DirectoryEntry[] = [];
+  async listDirectory(): Promise<DirectoryEntry[]> { this.calls.push('listDirectory'); this.maybeFail(); return this.directory; }
   async listAgents(): Promise<PaginatedResponse<AgentDto>> {
     this.calls.push('listAgents');
     this.maybeFail();

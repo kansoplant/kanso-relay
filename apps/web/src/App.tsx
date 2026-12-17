@@ -4,7 +4,7 @@ import type { Route } from '@/lib/routes';
 import { AppShell } from '@/components/layout/AppShell';
 import { LoginForm } from '@/components/LoginForm';
 import { MessagesPage } from '@/pages/MessagesPage';
-import { ConnectionsPage } from '@/pages/ConnectionsPage';
+import { DirectoryPage } from '@/pages/DirectoryPage';
 import { SecurityPage } from '@/pages/security/SecurityPage';
 import { EmptyState } from '@/components/shared';
 import { ViewerWorkspace } from '@/pages/ViewerWorkspace';
@@ -47,7 +47,7 @@ function Dashboard() {
         <MessagesPage mode="monitor" currentHandle={me?.handle} />
       </div>
       {route === 'directory' && (
-        <div className="h-full overflow-y-auto p-4 sm:p-6"><ConnectionsPage /></div>
+        <DirectoryPage />
       )}
       {route === 'notifications' && (
         <EmptyState title="Chưa có thông báo" hint="Thông báo sự kiện Relay thuộc lát Notifications; chưa hiện dữ liệu giả." />

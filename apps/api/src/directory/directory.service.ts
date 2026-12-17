@@ -1,0 +1,60 @@
+import { Injectable } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import type { DepartmentCode, DirectoryEntry } from '@kanso-relay/shared';
+import { Agent, AgentStatus } from '../database/entities/agent.entity';
+import { AgentToken, TokenScope } from '../database/entities/agent-token.entity';
+import { ViewerToken } from '../database/entities/viewer-token.entity';
+import { Department, DepartmentActivationState } from '../database/entities/department.entity';
+import { DepartmentMember, DepartmentMembershipState } from '../database/entities/department-member.entity';
+
+export type DirectoryKind='human'|'agent'|'department';
+const active=(t:{revokedAt:Date|null;expiresAt:Date|null},now:Date)=>!t.revokedAt&&(!t.expiresAt||t.expiresAt>now);
+const initials=(name:string)=>name.trim().split(/\s+/).slice(-2).map(p=>p[0]?.toUpperCase()??'').join('')||'?';
+/**
+ * Directory read model (M8.5 Slice 4). Until M9 human identities exist,
+ * a human entry is an identity holding a viewer credential and no active
+ * agent/admin credential; identities with agent credentials are agents.
+ * Department membership is display/filter data only and grants no rights.
+ */
+@Injectable()
+export class DirectoryService {
+ constructor(
+  @InjectRepository(Agent) private readonly agents:Repository<Agent>,
+  @InjectRepository(AgentToken) private readonly agentTokens:Repository<AgentToken>,
+  @InjectRepository(ViewerToken) private readonly viewerTokens:Repository<ViewerToken>,
+  @InjectRepository(Department) private readonly departments:Repository<Department>,
+  @InjectRepository(DepartmentMember) private readonly members:Repository<DepartmentMember>,
+ ){}
+ async list(query:{kind?:DirectoryKind;search?:string;status?:'active'|'inactive'}={}):Promise<DirectoryEntry[]>{
+  const [agents,agentTokens,viewerTokens,departments,members]=await Promise.all([
+   this.agents.find({order:{handle:'ASC'}}),this.agentTokens.find(),this.viewerTokens.find(),
+   this.departments.find({order:{name:'ASC'}}),this.members.find({relations:{department:true}})]);
+  const now=new Date(); const deptById=new Map(departments.map(d=>[d.id,d]));
+  const memberByAgent=new Map<string,DepartmentMember>();
+  for(const m of members) if(m.membershipState===DepartmentMembershipState.Member&&!memberByAgent.has(m.agentId)) memberByAgent.set(m.agentId,m);
+  const people:DirectoryEntry[]=[];
+  for(const a of agents){
+   const at=agentTokens.filter(t=>t.agentId===a.id); const vt=viewerTokens.filter(t=>t.agentId===a.id);
+   const hasAgent=at.some(t=>active(t,now)); const hasViewer=vt.some(t=>active(t,now));
+   if(!hasAgent&&!hasViewer&&at.length===0&&vt.length===0) continue;
+   const kind=hasAgent||at.length>0?'agent':'human';
+   const name=a.displayName??a.handle; const link=memberByAgent.get(a.id); const dept=link?deptById.get(link.departmentId):undefined;
+   people.push({kind,id:a.id,displayName:name,handle:a.handle,avatar:{initials:initials(name),tone:kind==='human'?'blue':'sage'},
+    description:a.handle,status:a.status===AgentStatus.Active&&(hasAgent||hasViewer)?'active':'inactive',
+    role:kind==='human'?'Viewer / Monitor':at.some(t=>active(t,now)&&t.scope===TokenScope.Admin)?'Admin agent':'Agent',
+    ...(link&&dept?{department:{code:dept.code as DepartmentCode,membershipState:link.membershipState,appointmentState:link.appointmentState}}:{})});
+  }
+  const deptEntries:DirectoryEntry[]=departments.map(d=>{
+   const current=members.filter(m=>m.departmentId===d.id&&m.membershipState===DepartmentMembershipState.Member);
+   return {kind:'department',id:d.id,displayName:d.name,avatar:{initials:initials(d.name),tone:'neutral'},
+    description:d.code,status:d.activationState===DepartmentActivationState.Activated?'active':'inactive',code:d.code as DepartmentCode,
+    structureState:d.structureState,activationState:d.activationState,memberCount:current.length,
+    avatarMemberIds:current.slice(0,3).map(m=>m.agentId)};
+  });
+  const search=query.search?.trim().toLowerCase();
+  return [...people,...deptEntries].filter(e=>
+   (!query.kind||e.kind===query.kind)&&(!query.status||e.status===query.status)&&
+   (!search||[e.displayName,e.description??'',e.kind==='department'?e.code:e.role??'',e.kind!=='department'?e.department?.code??'':''].join(' ').toLowerCase().includes(search)));
+ }
+}

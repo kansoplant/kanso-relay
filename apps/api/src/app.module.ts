@@ -17,6 +17,7 @@ import { PortsModule } from './ports/ports.module';
 import { QueueModule } from './queue/queue.module';
 import { RetentionModule } from './retention/retention.module';
 import { ViewerModule } from './viewer/viewer.module';
+import { DirectoryModule } from './directory/directory.module';
 
 /**
  * AppModule — wires all M2 modules, including the REST controllers
@@ -46,6 +47,7 @@ import { ViewerModule } from './viewer/viewer.module';
     AdminModule,
     McpModule,
     ViewerModule,
+    DirectoryModule,
   ],
   providers: [AppService],
 })

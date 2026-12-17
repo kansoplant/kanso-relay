@@ -41,6 +41,7 @@ describe('App', () => {
       if (url.includes('/admin/threads')) {
         return { status: 200, body: { data: [], total: 0, limit: 50, offset: 0 } };
       }
+      if (url.includes('/directory')) return { status: 200, body: [] };
       if (url.includes('/admin/agents')) {
         return { status: 200, body: { data: [], total: 0, limit: 1, offset: 0 } };
       }
@@ -91,6 +92,7 @@ describe('App', () => {
       if (url.includes('/admin/threads')) {
         return { status: 200, body: { data: [], total: 0, limit: 50, offset: 0 } };
       }
+      if (url.includes('/directory')) return { status: 200, body: [] };
       if (url.includes('/admin/agents')) {
         return { status: 200, body: { data: [], total: 0, limit: 10, offset: 0 } };
       }
@@ -109,6 +111,6 @@ describe('App', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Messages' })[0]);
     expect(screen.getAllByText('No threads yet.').length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole('button', { name: 'Directory' })[0]);
-    expect(await screen.findByText('No agents found')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Directory' })).toBeInTheDocument();
   });
 });
