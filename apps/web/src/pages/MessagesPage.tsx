@@ -113,15 +113,12 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
     );
   }
 
-  const title = mode === 'monitor' ? 'Monitor' : 'Messages';
-  const directLabel = mode === 'monitor' ? 'Trực tiếp' : 'Cá nhân';
-  const sideFor = (m: MessageDto): 'left' | 'right' | 'group' => {
-    if (!selected || selected.kind === 'group') return mode === 'monitor' ? 'group' : (m.senderHandle === currentHandle ? 'right' : 'left');
-    if (mode === 'monitor') {
-      return m.senderHandle === selected.members[0]?.agentHandle ? 'left' : 'right';
-    }
-    return m.senderHandle === currentHandle ? 'right' : 'left';
-  };
+  const title = 'Messages';
+  const directLabel = 'Cá nhân';
+  const sideFor = (m: MessageDto): 'left' | 'right' | 'group' =>
+    selected?.kind === 'group'
+      ? 'group'
+      : m.senderHandle === currentHandle ? 'right' : 'left';
 
   return (
     <section aria-label={title} className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
@@ -167,7 +164,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
               <div className="min-w-0 flex-1">
                 <h2 className="truncate font-semibold">{threadTitle(selected)}</h2>
                 <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
-                  {mode === 'monitor' ? 'Monitor · Chỉ xem' : 'Messages'} · Metadata only — message content is not shown in the dashboard.
+                  Messages · Metadata only — message content is not shown in the dashboard.
                 </p>
               </div>
               <button type="button" className="min-h-11 xl:hidden" onClick={() => setRailOpen(true)}>Thông tin</button>
@@ -182,11 +179,6 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
                 </MessageBubble>
               ))}
             </div>
-            {mode === 'monitor' && (
-              <p className="border-t border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-center text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
-                Monitoring is read-only
-              </p>
-            )}
           </>
         ) : (
           <EmptyState title="Chọn một hội thoại" hint="Timeline ở cột giữa; thông tin, tài liệu và hoạt động ở cột phải." />
