@@ -38,7 +38,7 @@ describe('ViewerService content authorization', () => {
   it('lists Monitor threads through the thread relation for paginated ordering', async () => {
     const conditions: string[] = [];
     const qb: Record<string, jest.Mock> = {};
-    for (const method of ['innerJoinAndSelect', 'where', 'andWhere', 'orderBy', 'addOrderBy', 'skip', 'take']) {
+    for (const method of ['innerJoinAndSelect', 'where', 'andWhere', 'addSelect', 'orderBy', 'addOrderBy', 'skip', 'take']) {
       qb[method] = jest.fn((...args: unknown[]) => {
         if (typeof args[0] === 'string') conditions.push(args[0]);
         if (typeof args[2] === 'string') conditions.push(args[2]);
@@ -53,7 +53,7 @@ describe('ViewerService content authorization', () => {
 
     expect(grants.createQueryBuilder).toHaveBeenCalledWith('viewerGrant');
     expect(conditions).toContain('viewerGrant.thread');
-    expect(conditions).toContain('thread.createdAt');
+    expect(conditions.join('\n')).toContain('MAX(m.created_at)'); // latest activity first
     expect(conditions.join('\n')).toContain('viewerGrant.viewer_token_id');
     expect(messaging.getThreadAsAdmin).toHaveBeenCalledWith('thread-id');
     expect(result).toEqual({ data: [thread], total: 1, limit: 1, offset: 0 });

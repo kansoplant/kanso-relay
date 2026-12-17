@@ -1,9 +1,9 @@
 /**
- * Admin or Owner-issued viewer token login form.
- *
- * The user pastes their token; it is verified with `GET /me`
- * before the session starts. The token is never displayed back, never
- * logged, and is stored only in `sessionStorage` (see `lib/auth.tsx`).
+ * Admin or Owner-issued viewer token login form (M8.5 token
+ * transition; SaaS login is M9). The user pastes their token; it is
+ * verified with `GET /me` before the session starts. The token is
+ * never displayed back, never logged, and is stored only in
+ * `sessionStorage` (see `lib/auth.tsx`).
  */
 
 import { useState, type FormEvent } from 'react';
@@ -13,7 +13,12 @@ import { useAuth } from '@/lib/auth';
 export function LoginForm() {
   const { login, loginError } = useAuth();
   const [token, setToken] = useState('');
+  const [showToken, setShowToken] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  // CTA matches the landing by token scope: kv_ viewer -> Monitor,
+  // kr_ admin -> Messages (admin has no Monitor content grant).
+  const trimmed = token.trim();
+  const cta = trimmed.startsWith('kv_') ? 'Mở Monitor' : trimmed.startsWith('kr_') ? 'Mở Messages' : 'Đăng nhập';
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -29,38 +34,52 @@ export function LoginForm() {
   return (
     <form
       onSubmit={onSubmit}
-      className="flex w-full max-w-sm flex-col gap-4 rounded-lg border border-neutral-200 bg-white p-6 shadow-sm"
-      aria-label="KANSO Relay sign in"
+      className="flex w-full max-w-sm flex-col gap-[var(--space-4)] rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-6)] shadow-[var(--shadow-sm)]"
+      aria-label="Đăng nhập KANSO Relay"
     >
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">KANSO Relay</h1>
-        <p className="mt-1 text-sm text-neutral-500">
-          Sign in with your Relay token to open your conversations.
+        <div aria-hidden className="mb-[var(--space-3)] grid size-10 place-items-center rounded-[var(--radius-lg)] bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]">K</div>
+        <h1 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold text-[var(--text-primary)]">KANSO Relay</h1>
+        <p className="mt-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">
+          Đăng nhập để tham gia và giám sát các agent.
         </p>
       </div>
-      <label className="flex flex-col gap-1 text-sm font-medium">
-        Relay token
-        <input
-          type="password"
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-          placeholder="kv_…"
-          autoComplete="off"
-          aria-label="Relay token"
-          className="rounded-md border border-neutral-300 px-3 py-2 text-sm font-normal outline-none focus:border-neutral-900 focus:ring-1 focus:ring-neutral-900"
-        />
+      <label className="flex flex-col gap-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-primary)]">
+        Token đăng nhập
+        <span className="flex items-center gap-[var(--space-2)]">
+          <input
+            type={showToken ? 'text' : 'password'}
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="kv_… hoặc kr_…"
+            autoComplete="off"
+            aria-label="Token đăng nhập"
+            className="min-w-0 flex-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] py-[var(--space-2)] font-normal text-[var(--text-primary)] outline-none focus:border-[var(--action-primary)] focus:ring-1 focus:ring-[var(--action-primary)]"
+          />
+          <button
+            type="button"
+            onClick={() => setShowToken((v) => !v)}
+            aria-label={showToken ? 'Ẩn token' : 'Hiện token'}
+            className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-md)] text-[var(--icon-color)] hover:bg-[var(--bg-hover)]"
+          >
+            <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-md)]" fill="none" stroke="currentColor" strokeWidth="1.75">
+              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
+              {showToken ? <path d="M4 4l16 16" /> : null}
+            </svg>
+          </button>
+        </span>
       </label>
       {loginError && (
-        <p role="alert" className="text-sm text-red-600">
+        <p role="alert" className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--status-error)]">
           {loginError}
         </p>
       )}
       <Button type="submit" disabled={submitting || token.trim() === ''}>
-        {submitting ? 'Verifying…' : 'Sign in'}
+        {submitting ? 'Đang kiểm tra…' : cta}
       </Button>
-      <p className="text-xs text-neutral-400">
-        The token is kept in this tab only (session storage) and is never
-        saved in the app bundle.
+      <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
+        Token chỉ giữ trong phiên trình duyệt này (session storage),
+        không lưu lâu dài và không nằm trong bản dựng ứng dụng.
       </p>
     </form>
   );

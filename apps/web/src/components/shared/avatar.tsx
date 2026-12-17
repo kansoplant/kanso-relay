@@ -19,7 +19,7 @@ const sizes = {
 } as const;
 
 export function initials(name: string): string {
-  return name.trim().split(/\s+/).slice(-2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
+  return name.trim().split(/\s+/).filter((p) => /\p{L}/u.test(p[0] ?? '')).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
 }
 
 export function Avatar({ name, tone = 'sage', size = 'md', presence, className }: {

@@ -67,7 +67,8 @@ export class ViewerService {
     if (kind) qb.andWhere('thread.kind = :kind', { kind });
     const total = await qb.getCount();
     const rows = await qb
-      .orderBy('thread.createdAt', 'DESC')
+      .addSelect(`COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.thread_id = thread.id), thread.updated_at)`, 'latest_activity')
+      .orderBy('latest_activity', 'DESC')
       .addOrderBy('thread.id', 'DESC')
       .skip(offset)
       .take(limit)

@@ -167,7 +167,9 @@ export class ThreadOperations {
     if (query.kind) qb.andWhere('t.kind = :kind', { kind: query.kind });
     const total = await qb.getCount();
     const threads = await qb
-      .orderBy('t.createdAt', 'DESC')
+      .addSelect(`COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.thread_id = t.id), t.updated_at)`, 'latest_activity')
+      .orderBy('latest_activity', 'DESC')
+      .addOrderBy('t.id', 'DESC')
       .skip(offset)
       .take(limit)
       .getMany();
@@ -194,7 +196,9 @@ export class ThreadOperations {
     if (query.kind) qb.andWhere('t.kind = :kind', { kind: query.kind });
     const total = await qb.getCount();
     const threads = await qb
-      .orderBy('t.createdAt', 'DESC')
+      .addSelect(`COALESCE((SELECT MAX(m.created_at) FROM messages m WHERE m.thread_id = t.id), t.updated_at)`, 'latest_activity')
+      .orderBy('latest_activity', 'DESC')
+      .addOrderBy('t.id', 'DESC')
       .skip(offset)
       .take(limit)
       .getMany();

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
-import { ADMIN_TOKEN_STORAGE_KEY } from '@/lib/auth';
+import { ADMIN_TOKEN_STORAGE_KEY, VIEWER_TOKEN_STORAGE_KEY } from '@/lib/auth';
 import { adminMe, installFetchMock } from '@/test/fetch-mock';
 
 describe('App', () => {
@@ -18,8 +18,8 @@ describe('App', () => {
     installFetchMock(() => null);
     render(<App />);
 
-    expect(await screen.findByLabelText('Relay token')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Token đăng nhập')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeInTheDocument();
   });
 
   it('opens the dashboard when a stored admin token is still valid', async () => {
@@ -59,6 +59,20 @@ describe('App', () => {
     expect(screen.getAllByRole('button', { name: 'Messages' })[0]).toHaveAttribute('aria-current', 'page');
   });
 
+
+  it('lands a stored viewer token on Monitor', async () => {
+    sessionStorage.setItem(VIEWER_TOKEN_STORAGE_KEY, 'kv_viewer');
+    installFetchMock((url) => {
+      if (url.endsWith('/me')) return { status: 200, body: adminMe({ scope: 'viewer', handle: 'owner-monitor-viewer' }) };
+      if (url.includes('/viewer/monitor')) return { status: 200, body: { data: [], total: 0, limit: 50, offset: 0 } };
+      if (url.includes('/notifications')) return { status: 200, body: { data: [], total: 0, unreadCount: 0, limit: 200, offset: 0 } };
+      return null;
+    });
+    render(<App />);
+    expect(await screen.findByText('No conversations are shared with you.')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Monitor' })[0]).toHaveAttribute('aria-current', 'page');
+  });
+
   it('returns to the login screen when the stored token was revoked', async () => {
     sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, 'kr_revoked');
     installFetchMock((url) => {
@@ -69,7 +83,7 @@ describe('App', () => {
     });
     render(<App />);
 
-    expect(await screen.findByLabelText('Relay token')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Token đăng nhập')).toBeInTheDocument();
     expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
   });
 

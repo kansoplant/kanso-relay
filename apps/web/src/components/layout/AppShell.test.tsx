@@ -36,6 +36,10 @@ describe('AppShell', () => {
       expect(screen.getAllByRole('button', { name: label })).toHaveLength(2);
     }
     expect(screen.getAllByRole('button', { name: 'Messages' })[0]).toHaveAttribute('aria-current', 'page');
+    // Line icons size from the defined --icon-md token (an undefined
+    // token rendered them at zero height in final M8.5 browser QC).
+    const icon = screen.getAllByRole('button', { name: 'Messages' })[0].querySelector('svg');
+    expect(icon?.getAttribute('class')).toContain('size-[var(--icon-md)]');
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Directory' })[0]);
     expect(onNavigate).toHaveBeenCalledWith('directory');

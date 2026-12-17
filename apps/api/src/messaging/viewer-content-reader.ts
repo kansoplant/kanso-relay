@@ -30,13 +30,13 @@ export class ViewerContentReader {
     const repo = this.dataSource.getRepository(Message);
     const [rows, total] = await repo.findAndCount({
       where: { threadId },
-      order: { createdAt: 'ASC', id: 'ASC' },
+      order: { createdAt: 'DESC', id: 'DESC' },
       skip: offset,
       take: limit,
     });
     const handles = await this.agents.findByIds(rows.map((row) => row.senderAgentId));
     return {
-      data: rows.map((row) => this.project(row, handles.get(row.senderAgentId)?.handle)),
+      data: [...rows].reverse().map((row) => this.project(row, handles.get(row.senderAgentId)?.handle)),
       total,
       limit,
       offset,
