@@ -275,10 +275,12 @@ export class ThreadOperations {
         'Cannot remove members from a DM thread',
       );
     }
-    await this.dataSource
+    const deleted = await this.dataSource
       .getRepository(ThreadMember)
       .delete({ threadId, agentId: memberAgentId });
-    await auditMessagingBestEffort(this.audit, this.logger, {
+    // Only an actual removal enters the membership audit trail that
+    // Activity reads; an idempotent no-op must not invent history.
+    if (deleted.affected) await auditMessagingBestEffort(this.audit, this.logger, {
       actor: (await this.agents.findById(agentId))?.handle ?? 'system',
       actorAgentId: agentId,
       action: 'thread.member_remove',

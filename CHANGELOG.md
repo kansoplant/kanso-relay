@@ -9,7 +9,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 ### Added (M8.5 Slice 3b Activity real Relay events)
 
 - Right-rail Hoạt động now loads `GET /threads/:id/activity`:
-  recorded Relay events only (thread created, member added,
+  recorded Relay events only (thread created, member added/removed
+  from the membership audit trail so removed members keep their history,
   message queued/claimed/acked/dead-letter, Monitor grant
   issued/revoked/expired) as compact `event · actor` rows.
   Metadata projections only — message content columns are never

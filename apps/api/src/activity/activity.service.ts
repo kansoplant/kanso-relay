@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import type { ActivityEvent, ActivityPage } from '@kanso-relay/shared';
 import type { AuthenticatedAgent } from '../auth/authenticated-agent';
 import { NotFoundError } from '../common/errors';
 import { Agent } from '../database/entities/agent.entity';
+import { AuditLog } from '../database/entities/audit-log.entity';
 import { Message } from '../database/entities/message.entity';
 import { QueueEntry, QueueEntryStatus } from '../database/entities/queue-entry.entity';
 import { Thread } from '../database/entities/thread.entity';
@@ -17,7 +18,8 @@ const activeGrant = (g: ViewerThreadGrant, now: Date) =>
 
 /**
  * M8.5 Activity: per-thread rows derived only from recorded Relay
- * metadata (thread/member/message/queue/grant timestamps). Message
+ * metadata (thread/member/message/queue/grant timestamps and the
+ * membership audit trail, so removed members keep their history). Message
  * content columns are never selected. ACK/claim are transport events
  * only and never imply work acceptance or completion.
  *
@@ -34,6 +36,7 @@ export class ActivityService {
     @InjectRepository(Message) private readonly messages: Repository<Message>,
     @InjectRepository(QueueEntry) private readonly queue: Repository<QueueEntry>,
     @InjectRepository(ViewerThreadGrant) private readonly grants: Repository<ViewerThreadGrant>,
+    @InjectRepository(AuditLog) private readonly auditLogs: Repository<AuditLog>,
   ) {}
 
   async list(user: AuthenticatedAgent, threadId: string, limit = 50, offset = 0): Promise<ActivityPage> {
@@ -63,7 +66,7 @@ export class ActivityService {
       throw new NotFoundError('Thread not found');
     }
 
-    const [messages, queue, agents] = await Promise.all([
+    const [messages, queue, agents, membershipAudit] = await Promise.all([
       this.messages.find({
         where: { threadId }, order: { createdAt: 'DESC' }, take: MAX_ROWS,
         select: { id: true, threadId: true, senderAgentId: true, createdAt: true },
@@ -78,6 +81,14 @@ export class ActivityService {
         },
       }),
       this.agents.find({ select: { id: true, handle: true, displayName: true } }),
+      this.auditLogs.find({
+        where: {
+          targetType: 'thread', targetId: threadId,
+          action: In(['thread.member_add', 'thread.member_remove']),
+        },
+        order: { createdAt: 'DESC' }, take: MAX_ROWS,
+        select: { id: true, action: true, metadata: true, createdAt: true },
+      }),
     ]);
     const name = new Map(agents.map((a) => [a.id, a.displayName ?? a.handle]));
     const actor = (id: string | null | undefined, fallback = 'Relay') => ({
@@ -89,7 +100,45 @@ export class ActivityService {
       eventType: 'thread.created', ...actor(thread.createdByAgentId),
       threadId, objectId: thread.id, occurredAt: thread.createdAt.toISOString(),
     });
+    // Membership lifecycle comes from the audit trail: current member
+    // rows alone lose everyone who was removed (their row is deleted).
+    // Current rows remain a fallback for initial members, who have no
+    // member_add audit row; skip the fallback when the latest audit
+    // event for that agent is the add that produced the current row.
+    const lifecycle = membershipAudit.flatMap((row) => {
+      const subject = row.metadata?.[
+        row.action === 'thread.member_add' ? 'addedAgentId' : 'removedAgentId'
+      ];
+      return typeof subject === 'string'
+        ? [{ row, subject, added: row.action === 'thread.member_add' }]
+        : [];
+    });
+    const initialJoins = new Set<string>();
+    for (const { row, subject, added } of lifecycle) {
+      out.push({
+        eventType: added ? 'thread.member_added' : 'thread.member_removed',
+        ...actor(subject), threadId, objectId: row.id,
+        occurredAt: row.createdAt.toISOString(),
+      });
+      // An initial member who was removed has no member_add row; their
+      // membership began with the thread, so record that join instead
+      // of showing a removal with no preceding history.
+      if (!added && !initialJoins.has(subject)
+        && !lifecycle.some((e) => e.subject === subject && e.added
+          && e.row.createdAt <= row.createdAt)) {
+        initialJoins.add(subject);
+        out.push({
+          eventType: 'thread.member_added', ...actor(subject),
+          threadId, objectId: row.id,
+          occurredAt: thread.createdAt.toISOString(),
+        });
+      }
+    }
     for (const m of members) {
+      const latest = lifecycle
+        .filter((e) => e.subject === m.agentId)
+        .sort((a, b) => b.row.createdAt.getTime() - a.row.createdAt.getTime())[0];
+      if (latest?.added && latest.row.createdAt >= m.joinedAt) continue;
       out.push({
         eventType: 'thread.member_added', ...actor(m.agentId),
         threadId, objectId: m.id, occurredAt: m.joinedAt.toISOString(),

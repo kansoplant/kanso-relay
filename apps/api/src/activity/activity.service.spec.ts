@@ -34,13 +34,14 @@ function svc(over: Record<string, unknown> = {}) {
       updatedAt: d('2026-12-17T03:00:00Z'), message: { id: 'm1', threadId: 't1' } },
   ]);
   const grants = repo(over.grants as unknown[] ?? [grant]);
+  const auditLogs = repo(over.auditLogs as unknown[] ?? []);
   const service = new ActivityService(
     repo(agents) as never,
     repo([], over.thread === undefined ? thread : over.thread) as never,
     repo(over.members as unknown[] ?? members) as never,
-    messages as never, queue as never, grants as never,
+    messages as never, queue as never, grants as never, auditLogs as never,
   );
-  return { service, messages, queue, grants };
+  return { service, messages, queue, grants, auditLogs };
 }
 const me = { agentId: 'me', handle: 'me', displayName: 'Me', scope: 'messaging', status: 'active', tokenId: 'tok' } as never;
 const viewer = { agentId: 'viewer1', handle: 'viewer1', displayName: null, scope: 'viewer', status: 'active', tokenId: 'vtok' } as never;
@@ -77,5 +78,61 @@ describe('ActivityService', () => {
     const page = await svc().service.list(admin, 't1', 2, 0);
     expect(page.data).toHaveLength(2);
     expect(page.total).toBe(8);
+  });
+});
+
+describe('ActivityService membership lifecycle', () => {
+  const auditRow = (id: string, action: string, subject: string, at: string) => ({
+    id, action, createdAt: d(at),
+    metadata: action.endsWith('_add') ? { addedAgentId: subject } : { removedAgentId: subject },
+  });
+
+  it('keeps removed-member history from the audit trail', async () => {
+    const { service, auditLogs } = svc({
+      members: [members[0]], messages: [], queue: [], grants: [],
+      auditLogs: [
+        auditRow('a2', 'thread.member_remove', 'peter', '2026-12-17T02:00:00Z'),
+        auditRow('a1', 'thread.member_add', 'peter', '2026-12-17T00:01:00Z'),
+      ],
+    });
+    const page = await service.list(me, 't1');
+    const peter = page.data.filter((e) => e.actorId === 'peter');
+    expect(peter.map((e) => e.eventType)).toEqual([
+      'thread.member_removed', 'thread.member_added',
+    ]);
+    expect(auditLogs.find).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ targetType: 'thread', targetId: 't1' }),
+      select: { id: true, action: true, metadata: true, createdAt: true },
+    }));
+  });
+
+  it('shows an initial member join before their removal, once', async () => {
+    const { service } = svc({
+      members: [members[0]], messages: [], queue: [], grants: [],
+      auditLogs: [auditRow('a1', 'thread.member_remove', 'peter', '2026-12-17T02:00:00Z')],
+    });
+    const page = await service.list(me, 't1');
+    const peter = page.data.filter((e) => e.actorId === 'peter');
+    expect(peter.map((e) => [e.eventType, e.occurredAt])).toEqual([
+      ['thread.member_removed', '2026-12-17T02:00:00.000Z'],
+      ['thread.member_added', '2026-12-17T00:00:00.000Z'],
+    ]);
+  });
+
+  it('does not duplicate the join of a re-added current member', async () => {
+    const { service } = svc({
+      members: [members[0], { ...members[1], joinedAt: d('2026-12-17T03:00:00Z') }],
+      messages: [], queue: [], grants: [],
+      auditLogs: [
+        auditRow('a3', 'thread.member_add', 'peter', '2026-12-17T03:00:01Z'),
+        auditRow('a2', 'thread.member_remove', 'peter', '2026-12-17T02:00:00Z'),
+        auditRow('a1', 'thread.member_add', 'peter', '2026-12-17T00:01:00Z'),
+      ],
+    });
+    const page = await service.list(me, 't1');
+    expect(page.data.filter((e) => e.actorId === 'peter')
+      .map((e) => e.eventType)).toEqual([
+      'thread.member_added', 'thread.member_removed', 'thread.member_added',
+    ]);
   });
 });
