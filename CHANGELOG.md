@@ -47,6 +47,36 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   tabs use KANSO selected tokens instead of black, avatar initials
   skip punctuation words, and pagination wraps on mobile.
 
+### Added (M8.6 PR1 — one-command trial deploy)
+
+- `scripts/deploy-trial.mjs` (`pnpm deploy:trial`): deploys the Windows
+  trial stack in one command from an Owner-approved SHA only — run lock,
+  clean-checkout/SHA verification, project-scoped Compose calls (the
+  Finance containers are never addressed; `down`/`prune`/`volume rm`
+  are refused by construction), `pg_dump` backup with SHA-256 before any
+  change, a migration gate that stops by default while migrations are
+  pending (`--allow-migrations` only with Owner approval), build +
+  restart of `api`/`web` only, health poll, and a JSON deploy log with
+  SHA, image IDs and backup hash. No automatic database rollback:
+  forward-fix or a manual restore. `--dry-run` is a read-only preflight.
+  Runbook: `docs/deployment/deploy-trial.md`. Trial only, not production.
+  Hardened after review: full 40-char approved SHA required; backups and
+  the deploy log live outside the repo (`~/.kanso-relay/trial-deploy`,
+  user-profile ACL, in-repo override refused); migration gate normalizes
+  TypeORM class-name/bigint renderings; preflight pins the trial network
+  and loopback-only web port; `--dry-run` surfaces `docker compose ps`
+  failures instead of reporting nothing running. Adversarial review
+  round: compose port/isolation validation is now two fail-closed
+  layers (strict static allowlist — exactly one `ports:` key, no
+  anchors/merge/extends/flow/long syntax, no `network_mode`/
+  `privileged`/`expose`/external/bind escapes — plus the canonical
+  `config --no-interpolate --format json` model parsed in memory and
+  never printed/logged); duplicate/malformed `WEB_HOST_PORT` refused;
+  every Docker call pins `--context default` and shell steering vars
+  (`DOCKER_*`/`COMPOSE_*`/`GIT_*`/`WEB_HOST_PORT`) are stripped from
+  the child env case-insensitively; deploy CLI tests also run on
+  `windows-latest` in CI.
+
 ### Added (M8.5 Slice 7-8 Profile preferences, metadata Search, Presence)
 
 - Profile shows the real identity with persisted per-identity

@@ -30,7 +30,9 @@
     "db:migrate": "pnpm --filter @kanso-relay/api migration:run",
     "db:migrate:revert": "pnpm --filter @kanso-relay/api migration:revert",
     "test:int": "pnpm --filter @kanso-relay/api test:e2e",
-    "test:compose": "node --test scripts/check-compose-duplicates.test.mjs && node scripts/check-compose-duplicates.mjs"
+    "test:compose": "node --test scripts/check-compose-duplicates.test.mjs && node scripts/check-compose-duplicates.mjs",
+    "deploy:trial": "node scripts/deploy-trial.mjs",
+    "test:deploy-trial": "node --test scripts/deploy-trial.test.mjs"
   },
   "version": "0.1.0",
   "type": "module"

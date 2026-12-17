@@ -40,6 +40,9 @@ Thumbs.db
 # Docker / database data
 pgdata/
 
+# Legacy in-repo trial deploy backups (now outside repo; keep ignored)
+backups/
+
 # Misc
 *.tmp
 *.swp
