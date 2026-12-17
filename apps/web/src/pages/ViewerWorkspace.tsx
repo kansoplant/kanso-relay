@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { MessagePart, ThreadDto, ViewerConversationDto, ViewerMode } from '@kanso-relay/shared';
 import { useApi } from '@/lib/auth';
 import { downloadViewerAsset, getViewerConversation, listViewerThreads } from '@/lib/viewer-api';
-import { ActivityRow, Avatar, ConversationListItem, EmptyState, FilterTabs, MessageBubble, RightRail, type RailTab } from '@/components/shared';
+import { Avatar, ConversationListItem, EmptyState, FilterTabs, MessageBubble, RightRail, type RailTab } from '@/components/shared';
 import { NavIcon } from '@/components/shared/nav-icons';
 import { AssetLink } from '@/components/shared/asset-link';
 import { NAV_ITEMS, type Route } from '@/lib/routes';
@@ -56,7 +56,8 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
   }, [api, mode, state.kind, route]);
 
   useEffect(() => {
-    if (!state.selected) { setConversation(null); return; }
+    setConversation(null); // no stale thread across selection/mode/grant scope
+    if (!state.selected) return;
     let live = true;
     getViewerConversation(api, mode, state.selected)
       .then((result) => { if (live) { setConversation(result); setError(null); } })
@@ -67,8 +68,9 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
   }, [api, mode, state.selected]);
 
   const thread = state.threads.find((t) => t.id === state.selected);
-  const members = thread?.members ?? conversation?.thread.members ?? [];
-  const attachments = conversation?.messages.data.flatMap((m) =>
+  const activeConversation = conversation?.thread.id === state.selected ? conversation : null;
+  const members = thread?.members ?? activeConversation?.thread.members ?? [];
+  const attachments = activeConversation?.messages.data.flatMap((m) =>
     m.parts.filter((p): p is Extract<MessagePart, { type: 'file' | 'image' }> =>
       p.type === 'file' || p.type === 'image')) ?? [];
   const directLabel = mode === 'monitor' ? 'Trực tiếp' : 'Cá nhân';
@@ -161,13 +163,13 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
                     className="min-h-11 xl:hidden" onClick={() => setRailOpen(true)}>Thông tin</button>
                 </header>
                 <div aria-live="polite" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-                  {!conversation && !error && <p role="status">Loading messages…</p>}
-                  {conversation?.messages.data.map((message) => {
+                  {!activeConversation && !error && <p role="status">Loading messages…</p>}
+                  {activeConversation?.messages.data.map((message) => {
                     const side = mode === 'messages'
                       ? (message.senderAgentId === agentId ? 'right' : 'left')
-                      : conversation.thread.kind === 'group'
+                      : activeConversation?.thread.kind === 'group'
                         ? 'group'
-                        : message.senderAgentId === conversation.thread.createdByAgentId ? 'left' : 'right';
+                        : message.senderAgentId === activeConversation?.thread.createdByAgentId ? 'left' : 'right';
                     return (
                       <MessageBubble key={message.id} sender={message.senderHandle}
                         time={new Date(message.createdAt).toLocaleString()} side={side}>
@@ -181,7 +183,7 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
                       </MessageBubble>
                     );
                   })}
-                  {conversation && conversation.messages.data.length === 0 && (
+                  {activeConversation && activeConversation.messages.data.length === 0 && (
                     <EmptyState title="No messages in this conversation." />
                   )}
                 </div>
@@ -216,10 +218,8 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
                     <AssetLink key={part.assetId} part={part} onDownload={(id) => downloadViewerAsset(api, id)} />))
                   : <EmptyState title="No files in this conversation." />
               )}
-              {railTab === 'activity' && conversation?.messages.data.map((message) => (
-                <ActivityRow key={message.id} event="Message recorded" actor={message.senderHandle}
-                  time={new Date(message.createdAt).toLocaleString()} />
-              ))}
+              {railTab === 'activity' && <EmptyState title="Chưa có nguồn sự kiện Hoạt động"
+                hint="Chỉ hiện sự kiện Relay thật; không suy diễn từ tin nhắn." />}
               <div className="mt-6 flex items-center gap-3 border-t border-[var(--border-default)] pt-4">
                 <Avatar name={handle} size="sm" />
                 <span><strong className="block">{handle}</strong>
@@ -246,4 +246,3 @@ export function ViewerWorkspace({ agentId, handle, onLogout }: { agentId: string
     </main>
   );
 }
-

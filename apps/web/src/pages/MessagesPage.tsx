@@ -10,7 +10,7 @@ import { describeApiError, type RelayApiClient } from '@/lib/api';
 import { useApiOptional } from '@/lib/auth';
 import { Pagination, PAGE_SIZE } from '@/components/Pagination';
 import {
-  ActivityRow, ConversationListItem, EmptyState, FilterTabs,
+  ConversationListItem, EmptyState, FilterTabs,
   MessageBubble, RightRail, type RailTab,
 } from '@/components/shared';
 import type { MessageDto, ThreadDto, ThreadKind } from '@kanso-relay/shared';
@@ -92,10 +92,26 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
     }
   }, [api]);
 
-  useEffect(() => { void loadThreads(threadsOffset, kindFilter); }, [loadThreads, threadsOffset, kindFilter]);
-  useEffect(() => { if (selectedId) void loadMessages(selectedId); }, [loadMessages, selectedId]);
+  useEffect(() => {
+    if (mode !== 'monitor') void loadThreads(threadsOffset, kindFilter);
+  }, [loadThreads, threadsOffset, kindFilter, mode]);
+  useEffect(() => {
+    setMessages([]);
+    if (mode !== 'monitor' && selectedId) void loadMessages(selectedId);
+  }, [loadMessages, selectedId, mode]);
 
   if (!api) return <p className="p-6">Sign in to view messages.</p>;
+  if (mode === 'monitor') {
+    // Admin metadata authority is not Monitor content authority. Monitor
+    // requires a viewer identity plus an active per-thread grant, so an
+    // admin session must not list threads here via the admin endpoint.
+    return (
+      <section aria-label="Monitor" className="grid h-full min-h-0 place-items-center p-6">
+        <EmptyState title="Monitor cần quyền xem theo hội thoại"
+          hint="Đăng nhập bằng viewer token đã được cấp quyền cho từng hội thoại. Quyền admin chỉ xem metadata, không thay thế Monitor grant." />
+      </section>
+    );
+  }
 
   const title = mode === 'monitor' ? 'Monitor' : 'Messages';
   const directLabel = mode === 'monitor' ? 'Trực tiếp' : 'Cá nhân';
@@ -160,7 +176,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
               {messagesState === 'loading' && messages.length === 0 && <p>Loading messages…</p>}
               {messagesState === 'error' && <p role="alert" className="text-[var(--status-error)]">Could not load messages — {messagesError}</p>}
               {messagesState === 'ok' && messages.length === 0 && <EmptyState title="No messages in this thread." />}
-              {messages.map((m) => (
+              {messages.filter((m) => m.threadId === selected.id).map((m) => (
                 <MessageBubble key={m.id} sender={m.senderHandle} time={formatTime(m.createdAt)} side={sideFor(m)}>
                   {m.status} · {formatBytes(m.contentSizeBytes)}
                 </MessageBubble>
@@ -195,9 +211,10 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
           {selected && railTab === 'documents' && (
             <EmptyState title="Chưa có tài liệu" hint="Tài liệu theo hội thoại thuộc lát tiếp theo." />
           )}
-          {selected && railTab === 'activity' && messages.map((m) => (
-            <ActivityRow key={m.id} event={`Message ${m.status}`} actor={m.senderHandle} time={formatTime(m.createdAt)} />
-          ))}
+          {selected && railTab === 'activity' && (
+            <EmptyState title="Chưa có nguồn sự kiện Hoạt động"
+              hint="Chỉ hiện sự kiện Relay thật khi backend Activity sẵn sàng; không suy diễn từ trạng thái tin nhắn." />
+          )}
         </RightRail>
       </div>
     </section>

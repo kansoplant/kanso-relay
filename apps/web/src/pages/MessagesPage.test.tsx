@@ -172,3 +172,23 @@ describe('MessagesPage', () => {
     expect(screen.getByText('muse-hanah, muse-peter')).toBeInTheDocument();
   });
 });
+
+describe('MessagesPage Monitor grant scope', () => {
+  it('does not use admin thread listing for Monitor', async () => {
+    const api = mockApi();
+    render(<MessagesPage api={api} mode="monitor" />);
+    expect(screen.getByText(/Monitor cần quyền xem theo hội thoại/)).toBeInTheDocument();
+    expect(api.listAdminThreads).not.toHaveBeenCalled();
+    expect(api.listAdminThreadMessages).not.toHaveBeenCalled();
+  });
+
+  it('does not synthesize Activity rows from message status', async () => {
+    const api = mockApi();
+    render(<MessagesPage api={api} />);
+    fireEvent.click(await screen.findByText('muse-hanah, muse-peter'));
+    expect(await screen.findByText(/acked · 128 B/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Hoạt động' }));
+    expect(screen.getByText(/Chưa có nguồn sự kiện Hoạt động/)).toBeInTheDocument();
+    expect(screen.queryByText(/Message acked/)).not.toBeInTheDocument();
+  });
+});
