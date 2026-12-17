@@ -159,6 +159,10 @@ export interface AuditLogQuery extends ListQuery {
   to?: string;
 }
 
+export interface ViewerTokenDto { id:string; agentId:string; handle:string; tokenPrefix:string; revokedAt:string|null; expiresAt:string|null; lastUsedAt:string|null; createdAt:string }
+export interface IssuedViewerTokenDto extends ViewerTokenDto { token:string }
+export interface ViewerGrantDto { id:string; viewerTokenId:string; threadId:string; grantedByAgentId:string; reason:string; expiresAt:string|null; revokedAt:string|null; createdAt:string }
+
 export interface AllowlistQuery extends ListQuery {
   senderAgentId?: string;
 }
@@ -186,10 +190,10 @@ function paginationParams(query: ListQuery = {}): Record<string, number> {
 }
 
 export class RelayApiClient {
-  protected readonly baseUrl: string;
-  protected readonly onUnauthorized?: () => void;
-  protected readonly fetchImpl: typeof fetch;
-  protected token: string | null = null;
+  private readonly baseUrl: string;
+  private readonly onUnauthorized?: () => void;
+  private readonly fetchImpl: typeof fetch;
+  private token: string | null = null;
 
   constructor(options: RelayApiClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? readViteApiUrl()).replace(/\/$/, '');
@@ -206,7 +210,7 @@ export class RelayApiClient {
     return this.token !== null && this.token !== '';
   }
 
-  async request<T>(
+  private async request<T>(
     path: string,
     init: RequestInit = {},
   ): Promise<T> {
@@ -243,7 +247,7 @@ export class RelayApiClient {
     return JSON.parse(text) as T;
   }
 
-  protected async toApiError(res: Response): Promise<ApiError> {
+  private async toApiError(res: Response): Promise<ApiError> {
     let body: ApiErrorBody | null = null;
     try {
       const parsed: unknown = JSON.parse(await res.text());
@@ -343,6 +347,15 @@ export class RelayApiClient {
       { method: 'POST' },
     );
   }
+
+  // ---- Owner-only Monitor viewer tokens/grants (M8.5 slice 6a) ----
+  // Backend OwnerGuard enforces Owner-only; no Admin delegation (6b off).
+  listViewerTokens(agentId:string):Promise<ViewerTokenDto[]>{return this.request(`/admin/viewer-tokens/${encodeURIComponent(agentId)}`)}
+  issueViewerToken(agentId:string,expiresAt?:string):Promise<IssuedViewerTokenDto>{return this.request(`/admin/viewer-tokens/${encodeURIComponent(agentId)}`,{method:'POST',body:JSON.stringify(expiresAt?{expiresAt}:{})})}
+  revokeViewerToken(tokenId:string):Promise<ViewerTokenDto>{return this.request(`/admin/viewer-tokens/${encodeURIComponent(tokenId)}/revoke`,{method:'POST'})}
+  listViewerGrants(tokenId:string):Promise<ViewerGrantDto[]>{return this.request(`/admin/viewer-tokens/${encodeURIComponent(tokenId)}/grants`)}
+  grantViewerThread(tokenId:string,body:{threadId:string;reason:string;expiresAt?:string}):Promise<ViewerGrantDto>{return this.request(`/admin/viewer-tokens/${encodeURIComponent(tokenId)}/grants`,{method:'POST',body:JSON.stringify(body)})}
+  revokeViewerGrant(tokenId:string,threadId:string,reason:string):Promise<ViewerGrantDto>{return this.request(`/admin/viewer-tokens/${encodeURIComponent(tokenId)}/grants/${encodeURIComponent(threadId)}/revoke`,{method:'PATCH',body:JSON.stringify({reason})})}
 
   // ---- Threads & messages (rest.md §5.5–§5.6, metadata only) -----------
   // Agent view: membership-scoped — an agent only ever sees threads
