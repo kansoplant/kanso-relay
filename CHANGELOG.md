@@ -24,7 +24,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   user-profile ACL, in-repo override refused); migration gate normalizes
   TypeORM class-name/bigint renderings; preflight pins the trial network
   and loopback-only web port; `--dry-run` surfaces `docker compose ps`
-  failures instead of reporting nothing running.
+  failures instead of reporting nothing running. Adversarial review
+  round: compose port/isolation validation is now two fail-closed
+  layers (strict static allowlist — exactly one `ports:` key, no
+  anchors/merge/extends/flow/long syntax, no `network_mode`/
+  `privileged`/`expose`/external/bind escapes — plus the canonical
+  `config --no-interpolate --format json` model parsed in memory and
+  never printed/logged); duplicate/malformed `WEB_HOST_PORT` refused;
+  every Docker call pins `--context default` and shell steering vars
+  (`DOCKER_*`/`COMPOSE_*`/`GIT_*`/`WEB_HOST_PORT`) are stripped from
+  the child env case-insensitively; deploy CLI tests also run on
+  `windows-latest` in CI.
 
 ### Fixed (M8.5 final QC)
 

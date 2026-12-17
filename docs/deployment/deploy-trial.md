@@ -43,6 +43,17 @@ Hoặc qua pnpm: `pnpm deploy:trial -- --sha <sha-40-ky-tu>`.
    `kanso-relay-trial-net` đúng của trial, chỉ `web` mở cổng
    `127.0.0.1:<WEB_HOST_PORT>:80` (`api`/`postgres` không mở cổng
    host), sai là dừng. `--sha` phải là SHA đầy đủ 40 ký tự.
+   Kiểm tra cổng/cô lập có **hai lớp, đều fail-closed**: (1) parse tĩnh
+   theo allowlist chặt — đúng một khóa `ports:` trong toàn file (của
+   `web`, đúng một mapping loopback), từ chối anchor/merge key,
+   `extends`/`include`, cú pháp flow/long, khóa lạ/trùng, thụt lề lạ,
+   `network_mode`/`privileged`/`expose`/`external`, bind mount, mạng
+   hay volume lạ; (2) mô hình canonical Compose tự render
+   (`config --no-interpolate --format json`) được parse trong bộ nhớ
+   và kiểm tra lại cổng/mạng/volume — bản render thô **không** in ra
+   hay ghi log (có thể chứa giá trị `env_file`), lỗi render cũng không
+   kèm nội dung output. `WEB_HOST_PORT` trùng/hỏng/ngoài 1024–65535
+   trong `.env.trial` bị từ chối thay vì đoán.
 3. **Khởi động postgres trial** nếu chưa chạy (chỉ project
    `kanso-relay-trial`), chờ sẵn sàng. `api`/`web` vẫn phục vụ trong
    lúc này.
@@ -65,9 +76,13 @@ Hoặc qua pnpm: `pnpm deploy:trial -- --sha <sha-40-ky-tu>`.
 
 ## 4. Hàng rào an toàn
 
-- Mọi lệnh Docker đều ghim `-p kanso-relay-trial --env-file .env.trial
-  -f docker-compose.trial.yml`. CLI từ chối lệnh Docker không ghim
-  project, và cấm tuyệt đối `down`, `prune`, `volume rm`, `-v`.
+- Mọi lệnh Docker đều ghim `--context default` (daemon local) +
+  `-p kanso-relay-trial --env-file .env.trial
+  -f docker-compose.trial.yml`; biến điều hướng `DOCKER_*`/`COMPOSE_*`/
+  `GIT_*` và `WEB_HOST_PORT` của shell bị loại khỏi môi trường tiến
+  trình con (không phân biệt hoa/thường, như Windows) để không đổi
+  daemon/stack/cổng đã kiểm tra. CLI từ chối lệnh Docker không ghim
+  đúng như vậy, và cấm tuyệt đối `down`, `prune`, `volume rm`, `-v`.
   **3 container PostgreSQL của Finance không bao giờ bị CLI chạm tới**
   vì chúng thuộc project khác và CLI không có lệnh toàn cục nào.
 - Không đọc/in secret: giá trị duy nhất đọc từ `.env.trial` là
@@ -93,3 +108,5 @@ Hoặc qua pnpm: `pnpm deploy:trial -- --sha <sha-40-ky-tu>`.
 | `refusing to downgrade` | DB đi trước checkout | Deploy SHA mới hơn đã được duyệt |
 | `health check ... did not pass` | Bản mới không khỏe | Xem log, forward-fix hoặc deploy lại SHA trước; không tự restore DB |
 | `unexpected compose services/volumes` | File Compose không phải stack trial | Dừng, kiểm tra checkout — có thể đang ở nhầm repo/nhánh |
+| `exactly one ports:` / `canonical compose config …` | Mapping cổng hoặc cấu hình cô lập không đúng allowlist trial | Dừng, kiểm tra diff Compose — CLI không đoán cú pháp lạ |
+| `duplicate/malformed WEB_HOST_PORT` | `.env.trial` có cổng trùng hoặc hỏng | Sửa `.env.trial` còn đúng một `WEB_HOST_PORT` hợp lệ |

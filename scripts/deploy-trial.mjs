@@ -1,37 +1,33 @@
 #!/usr/bin/env node
-/** M8.6 one-command trial deploy: lock, backup outside repo, migration
- * gate, project-scoped compose only (Finance never addressed), no
- * automatic DB rollback, no secrets printed/logged. Owner approves SHA. */
+/** M8.6 one-command trial deploy: lock, backup outside repo, migration gate,
+ * trial-scoped compose only (Finance never addressed), no automatic DB
+ * rollback, no secrets printed/logged. Owner approves the SHA. */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
-import {
-  chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync,
-  readdirSync, statSync, unlinkSync, writeFileSync, createWriteStream,
-} from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync,
+  readdirSync, statSync, unlinkSync, writeFileSync, createWriteStream } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import path, { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { assertCanonicalCompose, assertComposeShape, DeployError, NETWORK,
+  parseWebPort, parseWebPortInfo, PROJECT, SERVICES, VOLUMES } from './deploy-trial-compose.mjs';
 
-export const PROJECT = 'kanso-relay-trial';
+export { assertCanonicalCompose, assertComposeShape, DeployError, NETWORK,
+  parseWebPort, parseWebPortInfo, PROJECT, SERVICES, VOLUMES };
 export const COMPOSE_FILE = 'docker-compose.trial.yml';
 export const ENV_FILE = '.env.trial';
-export const SERVICES = ['api', 'postgres', 'web'];
-export const VOLUMES = ['kanso-relay-trial-assetdata', 'kanso-relay-trial-pgdata'];
-export const NETWORK = 'kanso-relay-trial-net';
 /** DB dumps live outside the repo (home ACL on Windows); override via
- * KANSO_RELAY_BACKUP_DIR; a path inside the checkout is refused. */
-export function resolveBackupDir(env = process.env, cwd = process.cwd(), home = homedir()) {
-  const dir = resolve(env.KANSO_RELAY_BACKUP_DIR || join(home, '.kanso-relay', 'trial-deploy'));
-  const rel = relative(resolve(cwd), dir);
-  if (rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel))) {
+ * KANSO_RELAY_BACKUP_DIR. pathImpl injectable for Windows-path tests. */
+export function resolveBackupDir(env = process.env, cwd = process.cwd(), home = homedir(), p = path) {
+  const dir = p.resolve(env.KANSO_RELAY_BACKUP_DIR || p.join(home, '.kanso-relay', 'trial-deploy'));
+  const rel = p.relative(p.resolve(cwd), dir);
+  if (rel === '' || (!rel.startsWith(`..${p.sep}`) && rel !== '..' && !p.isAbsolute(rel))) {
     throw new DeployError(`backup dir ${dir} is inside the repo; set KANSO_RELAY_BACKUP_DIR outside the checkout`);
   }
   return dir;
 }
 const MIGRATIONS_DIR = join('apps', 'api', 'src', 'database', 'migrations');
-
-export class DeployError extends Error {}
 
 export function parseArgs(argv) {
   const opts = { sha: null, dryRun: false, allowMigrations: false, help: false };
@@ -55,8 +51,25 @@ export function parseArgs(argv) {
   return opts;
 }
 
+/** Every docker call pins the local default context + trial project/file/
+ * env-file, so DOCKER_CONTEXT/COMPOSE_* state cannot redirect a deploy. */
 export function composeArgs(...rest) {
-  return ['compose', '-p', PROJECT, '--env-file', ENV_FILE, '-f', COMPOSE_FILE, ...rest];
+  return ['--context', 'default', 'compose', '-p', PROJECT,
+    '--env-file', ENV_FILE, '-f', COMPOSE_FILE, ...rest];
+}
+
+/** Child env minus steering vars (case-insensitive, for Windows):
+ * WEB_HOST_PORT (validated .env.trial value must win), DOCKER_/COMPOSE_
+ * (daemon/stack redirection), GIT_* (checkout verification redirection). */
+export function buildChildEnv(env = process.env) {
+  const child = {};
+  for (const [key, value] of Object.entries(env)) {
+    const upper = key.toUpperCase();
+    if (upper === 'WEB_HOST_PORT' || upper.startsWith('DOCKER_')
+      || upper.startsWith('COMPOSE_') || upper.startsWith('GIT_')) continue;
+    child[key] = value;
+  }
+  return child;
 }
 
 const FORBIDDEN = [
@@ -68,11 +81,12 @@ export function assertSafeCommand(argv) {
   const [bin, ...args] = argv;
   if (bin === 'git' && ['rev-parse', 'status'].includes(args[0])) return argv;
   if (bin !== 'docker') throw new DeployError(`refusing to run non-docker/git command: ${bin}`);
-  if (args[0] === 'inspect' && args[1] === '--format') return argv; // IDs from trial `compose ps -q`
-  const pinned = args[0] === 'compose' && args[1] === '-p' && args[2] === PROJECT
-    && args.includes(COMPOSE_FILE) && args.includes(ENV_FILE);
+  if (args[0] === '--context' && args[1] === 'default'
+    && args[2] === 'inspect' && args[3] === '--format') return argv; // IDs from trial `compose ps -q`
+  const prefix = composeArgs();
+  const pinned = prefix.every((word, i) => args[i] === word);
   if (!pinned) throw new DeployError(`refusing unscoped docker command: docker ${args.join(' ')}`);
-  const tail = args.slice(args.indexOf(COMPOSE_FILE) + 1);
+  const tail = args.slice(prefix.length);
   for (const bad of FORBIDDEN) {
     if (bad.every((word, i) => tail[i] === word)) {
       throw new DeployError(`refusing forbidden deploy command: docker ${args.join(' ')}`);
@@ -83,15 +97,6 @@ export function assertSafeCommand(argv) {
     throw new DeployError(`refusing volume-deleting deploy command: docker ${args.join(' ')}`);
   }
   return argv;
-}
-
-/** Read only the non-secret WEB_HOST_PORT from the env file; never log the rest. */
-export function parseWebPort(envText) {
-  for (const line of envText.split(/\r?\n/)) {
-    const match = line.match(/^\s*WEB_HOST_PORT\s*=\s*"?(\d{2,5})"?\s*$/);
-    if (match) return Number(match[1]);
-  }
-  return 18700;
 }
 
 /** Migration timestamps shipped in this checkout, from the file names. */
@@ -119,36 +124,10 @@ export function normalizeMigrationTimestamp(value) {
   return digits ? digits.replace(/^0+(?=\d)/, '') : null;
 }
 
-/** Static compose shape (config JSON would interpolate secrets): exact
- * trial network; only web publishes a port, on loopback. */
-export function assertComposeShape(text, webPort) {
-  if (!new RegExp(`^\\s*name:\\s*${NETWORK}\\s*$`, 'm').test(text)) {
-    throw new DeployError(`compose network is not pinned to ${NETWORK}; refusing a different stack`);
-  }
-  const sections = {};
-  let current = null;
-  for (const line of text.split(/\r?\n/)) {
-    const svc = line.match(/^ {2}(api|postgres|web):\s*$/);
-    if (svc) { current = svc[1]; sections[current] = []; continue; }
-    if (/^\S/.test(line)) current = null;
-    if (current) sections[current].push(line);
-  }
-  for (const svc of ['api', 'postgres']) {
-    if (sections[svc]?.some((l) => /^ {4}ports:/.test(l))) {
-      throw new DeployError(`compose service ${svc} publishes a host port; only web may, on loopback`);
-    }
-  }
-  const webPorts = (sections.web ?? []).filter((l) => /^ {6}- /.test(l) && l.includes(':80'));
-  const expected = new RegExp(`127\\.0\\.0\\.1:(\\$\\{WEB_HOST_PORT:-${webPort}\}|${webPort}):80`);
-  if (webPorts.length !== 1 || !expected.test(webPorts[0])) {
-    throw new DeployError(`web must publish exactly 127.0.0.1:${webPort}:80; refusing unexpected port mapping`);
-  }
-}
-
 function defaultRun(argv, { stdoutFile = null } = {}) {
   assertSafeCommand(argv);
   return new Promise((resolve) => {
-    const child = spawn(argv[0], argv.slice(1), { shell: false });
+    const child = spawn(argv[0], argv.slice(1), { shell: false, env: buildChildEnv() });
     let stdout = '';
     let stderr = '';
     const out = stdoutFile ? createWriteStream(stdoutFile) : null;
@@ -199,7 +178,8 @@ function acquireLock(deps) {
 async function preflight(opts, deps, record) {
   if (!existsSync(ENV_FILE)) throw new DeployError(`${ENV_FILE} not found — run from the repo root on the trial host`);
   if (!existsSync(COMPOSE_FILE)) throw new DeployError(`${COMPOSE_FILE} not found — run from the repo root`);
-  record.webPort = parseWebPort(readFileSync(ENV_FILE, 'utf8'));
+  const portInfo = parseWebPortInfo(readFileSync(ENV_FILE, 'utf8'));
+  record.webPort = portInfo.port;
 
   const head = (await mustRun(deps, ['git', 'rev-parse', 'HEAD'], 'git rev-parse')).stdout.trim().toLowerCase();
   record.headSha = head;
@@ -210,7 +190,7 @@ async function preflight(opts, deps, record) {
   if (dirty && !opts.dryRun) throw new DeployError('working tree is dirty; deploy only a clean checkout of the approved SHA');
   record.dirtyTree = Boolean(dirty);
 
-  assertComposeShape(readFileSync(COMPOSE_FILE, 'utf8'), record.webPort);
+  assertComposeShape(readFileSync(COMPOSE_FILE, 'utf8'), record.webPort, portInfo);
   await mustRun(deps, ['docker', ...composeArgs('version')], 'docker compose version (is Docker running?)');
   await mustRun(deps, ['docker', ...composeArgs('config', '--quiet')], 'docker compose config validation');
   const services = (await mustRun(deps, ['docker', ...composeArgs('config', '--services')], 'list compose services'))
@@ -225,6 +205,19 @@ async function preflight(opts, deps, record) {
   if (!volumes.every((v) => logical.includes(v) || VOLUMES.includes(v)) || volumes.length !== 2) {
     throw new DeployError(`unexpected compose volumes [${volumes.join(', ')}] — refusing to touch a different stack`);
   }
+  // Canonical model Compose renders: catches YAML tricks the static
+  // allowlist might miss. --no-interpolate keeps ${...} placeholders;
+  // raw output is parsed in memory, never printed/logged (env_file
+  // values may ride along), and failures report no output detail.
+  const rendered = await deps.run(['docker', ...composeArgs('config', '--no-interpolate', '--format', 'json')]);
+  if (rendered.code !== 0) {
+    throw new DeployError('could not render canonical compose config (config --no-interpolate --format json); refusing to deploy without port/isolation validation');
+  }
+  let canonical;
+  try { canonical = JSON.parse(rendered.stdout); } catch {
+    throw new DeployError('canonical compose config was not valid JSON; refusing to deploy without port/isolation validation');
+  }
+  assertCanonicalCompose(canonical, record.webPort, portInfo);
 }
 
 async function appliedMigrations(deps) {
@@ -331,7 +324,7 @@ export async function deploy(opts, deps) {
     const ids = (await mustRun(deps, ['docker', ...composeArgs('ps', '-q', 'api', 'web', 'postgres')], 'list trial containers'))
       .stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     if (ids.length > 0) {
-      const inspected = await mustRun(deps, ['docker', 'inspect', '--format',
+      const inspected = await mustRun(deps, ['docker', '--context', 'default', 'inspect', '--format',
         '{{index .Config.Labels "com.docker.compose.service"}} {{.Image}}', ...ids], 'inspect trial image IDs');
       record.images = Object.fromEntries(inspected.stdout.split(/\r?\n/).filter(Boolean)
         .map((line) => { const [service, image] = line.trim().split(/\s+/); return [service, image]; }));
@@ -394,6 +387,12 @@ async function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+/** Entry-point check for Windows paths too; platform injectable for tests. */
+export function isMainModule(argv1, moduleUrl, platform = process.platform) {
+  if (!argv1) return false;
+  return pathToFileURL(argv1, { windows: platform === 'win32' }).href === moduleUrl;
+}
+
+if (isMainModule(process.argv[1], import.meta.url)) {
   await main();
 }
