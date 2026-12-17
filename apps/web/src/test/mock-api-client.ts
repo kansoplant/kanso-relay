@@ -18,18 +18,16 @@ import type {
   IssueTokenRequest,
   PaginatedResponse,
   RotateTokenResponse,
+  ThreadDto,
   TokenIssueResponse,
   WhoAmIResponse,
 } from '@kanso-relay/shared';
-import type {
-  AllowlistQuery,
-  AuditLogQuery,
-  RelayApiClient,
-} from '@/lib/api';
+import type { AllowlistQuery, AuditLogQuery } from '@/lib/api';
+import type { ViewerGrantDto, ViewerRelayApiClient, ViewerTokenDto } from '@/lib/viewer-api';
 
 /** Narrow client surface the Security pages need (see their Props). */
 export type SecurityApiClient = Pick<
-  RelayApiClient,
+  ViewerRelayApiClient,
   | 'getHealth'
   | 'getMe'
   | 'listAgents'
@@ -41,6 +39,13 @@ export type SecurityApiClient = Pick<
   | 'addAllowlist'
   | 'removeAllowlist'
   | 'listAuditLogs'
+  | 'listAdminThreads'
+  | 'listViewerTokens'
+  | 'issueViewerToken'
+  | 'revokeViewerToken'
+  | 'listViewerGrants'
+  | 'grantViewerThread'
+  | 'revokeViewerGrant'
 >;
 
 const AGENT_HANAH: AgentDto = {
@@ -130,6 +135,8 @@ export class MockRelayApiClient implements SecurityApiClient {
   ];
   /** Flip to make the next call throw an ApiError-like error. */
   failNextWith: Error | null = null;
+  viewerTokens: ViewerTokenDto[] = [];
+  viewerGrants: ViewerGrantDto[] = [];
 
   private maybeFail() {
     if (this.failNextWith) {
@@ -302,4 +309,12 @@ export class MockRelayApiClient implements SecurityApiClient {
     const sliced = rows.slice(offset, offset + (q?.limit ?? 50));
     return { data: sliced, total: rows.length, limit: q?.limit ?? 50, offset };
   }
+
+  async listAdminThreads(): Promise<PaginatedResponse<ThreadDto>> { this.calls.push('listAdminThreads'); return page([]); }
+  async listViewerTokens(agentId: string) { this.calls.push(`listViewerTokens:${agentId}`); return this.viewerTokens.filter(t=>t.agentId===agentId); }
+  async issueViewerToken(agentId: string) { const t: ViewerTokenDto={id:'viewer-token-1',agentId,handle:'owner-monitor-viewer',tokenPrefix:'kv_mock',revokedAt:null,expiresAt:null,lastUsedAt:null,createdAt:'2026-12-17T00:00:00.000Z'}; this.viewerTokens.push(t); return {...t,token:'MOCK-VIEWER-TOKEN'}; }
+  async revokeViewerToken(tokenId: string) { const t=this.viewerTokens.find(x=>x.id===tokenId)!; t.revokedAt='2026-12-17T01:00:00.000Z'; return t; }
+  async listViewerGrants(tokenId: string) { return this.viewerGrants.filter(g=>g.viewerTokenId===tokenId); }
+  async grantViewerThread(tokenId: string, body:{threadId:string;reason:string;expiresAt?:string}) { const g:ViewerGrantDto={id:'grant-1',viewerTokenId:tokenId,threadId:body.threadId,grantedByAgentId:AGENT_HANAH.id,reason:body.reason,expiresAt:body.expiresAt??null,revokedAt:null,createdAt:'2026-12-17T00:00:00.000Z'}; this.viewerGrants.push(g); return g; }
+  async revokeViewerGrant(tokenId: string, threadId: string) { const g=this.viewerGrants.find(x=>x.viewerTokenId===tokenId&&x.threadId===threadId)!; g.revokedAt='2026-12-17T01:00:00.000Z'; return g; }
 }

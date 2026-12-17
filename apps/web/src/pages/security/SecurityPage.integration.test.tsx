@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest';
 import { SecurityPage } from './SecurityPage';
 import { MockRelayApiClient } from '@/test/mock-api-client';
-import { RelayApiClient } from '@/lib/api';
+import { ViewerRelayApiClient } from '@/lib/viewer-api';
 
 describe('SecurityPage integration (shared mock client)', () => {
   it('flows across tabs — tokens → allowlist → audit — through one client', async () => {
@@ -103,7 +103,7 @@ describe('SecurityPage integration (shared mock client)', () => {
     });
     globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-    const client = new RelayApiClient({
+    const client = new ViewerRelayApiClient({
       baseUrl: '',
       fetchImpl: fetchMock as unknown as typeof fetch,
     });

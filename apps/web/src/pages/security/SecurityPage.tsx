@@ -2,18 +2,20 @@ import { useState } from 'react';
 import { TokensPage } from './TokensPage';
 import { AllowlistPage } from './AllowlistPage';
 import { AuditLogPage } from './AuditLogPage';
-import type { RelayApiClient } from '@/lib/api';
+import { MonitorGrantsPage } from './MonitorGrantsPage';
+import type { ViewerRelayApiClient } from '@/lib/viewer-api';
 import { useApi } from '@/lib/auth';
 
 export interface SecurityPageProps {
   /** Injected client for tests; defaults to the session client. */
-  client?: Pick<RelayApiClient, 'listAgents' | 'listAgentTokens' | 'issueToken' | 'rotateToken' | 'revokeToken' | 'listAllowlist' | 'addAllowlist' | 'removeAllowlist' | 'listAuditLogs'>;
+  client?: Pick<ViewerRelayApiClient, 'listAgents' | 'listAgentTokens' | 'issueToken' | 'rotateToken' | 'revokeToken' | 'listAllowlist' | 'addAllowlist' | 'removeAllowlist' | 'listAuditLogs' | 'listAdminThreads' | 'listViewerTokens' | 'issueViewerToken' | 'revokeViewerToken' | 'listViewerGrants' | 'grantViewerThread' | 'revokeViewerGrant'>;
 }
 
-type SecurityTab = 'tokens' | 'allowlist' | 'audit';
+type SecurityTab = 'tokens' | 'monitor' | 'allowlist' | 'audit';
 
 const TABS: { id: SecurityTab; label: string }[] = [
   { id: 'tokens', label: 'Tokens' },
+  { id: 'monitor', label: 'Monitor grants' },
   { id: 'allowlist', label: 'Allowlist' },
   { id: 'audit', label: 'Audit log' },
 ];
@@ -61,6 +63,7 @@ export function SecurityPage({ client }: SecurityPageProps) {
       </nav>
       <main className="min-w-0 flex-1 p-4 sm:p-6">
         {tab === 'tokens' && <TokensPage client={api} />}
+        {tab === 'monitor' && <MonitorGrantsPage client={api} />}
         {tab === 'allowlist' && <AllowlistPage client={api} />}
         {tab === 'audit' && <AuditLogPage client={api} />}
       </main>

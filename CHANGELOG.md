@@ -6,6 +6,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M8.5 Slice 6a Owner Monitor grant UI)
+
+- Settings gains Monitor grants: Owner issues/revokes viewer tokens
+  (plaintext shown once) and grants/revokes per-thread Monitor access
+  with audited reason and optional expiry, on the existing Owner-only
+  backend. Admin delegation (slice 6b) remains off.
+
 ### Added (M8.5 Slice 2 app shell)
 
 - Six-menu shell (Messages, Monitor, Directory, Notifications,
