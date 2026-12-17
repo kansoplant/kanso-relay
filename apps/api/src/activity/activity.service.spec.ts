@@ -119,6 +119,23 @@ describe('ActivityService membership lifecycle', () => {
     ]);
   });
 
+  it('does not synthesize an initial join when audit history is truncated', async () => {
+    const filler = Array.from({ length: 200 }, (_, i) => auditRow(
+      `f${i}`, 'thread.member_add', `agent${i}`, '2026-12-17T01:00:00Z',
+    ));
+    const { service, auditLogs } = svc({
+      members: [members[0]], messages: [], queue: [], grants: [],
+      auditLogs: [
+        auditRow('a1', 'thread.member_remove', 'peter', '2026-12-17T02:00:00Z'),
+        ...filler,
+      ],
+    });
+    const page = await service.list(me, 't1', 500);
+    expect(page.data.filter((e) => e.actorId === 'peter')
+      .map((e) => e.eventType)).toEqual(['thread.member_removed']);
+    expect(auditLogs.find).toHaveBeenCalledWith(expect.objectContaining({ take: 201 }));
+  });
+
   it('does not duplicate the join of a re-added current member', async () => {
     const { service } = svc({
       members: [members[0], { ...members[1], joinedAt: d('2026-12-17T03:00:00Z') }],

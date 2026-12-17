@@ -66,7 +66,7 @@ export class ActivityService {
       throw new NotFoundError('Thread not found');
     }
 
-    const [messages, queue, agents, membershipAudit] = await Promise.all([
+    const [messages, queue, agents, membershipAuditRows] = await Promise.all([
       this.messages.find({
         where: { threadId }, order: { createdAt: 'DESC' }, take: MAX_ROWS,
         select: { id: true, threadId: true, senderAgentId: true, createdAt: true },
@@ -86,7 +86,10 @@ export class ActivityService {
           targetType: 'thread', targetId: threadId,
           action: In(['thread.member_add', 'thread.member_remove']),
         },
-        order: { createdAt: 'DESC' }, take: MAX_ROWS,
+        // One extra row tells us whether older membership history was
+        // truncated; without it a removal whose add fell outside the
+        // window would look like an initial member.
+        order: { createdAt: 'DESC' }, take: MAX_ROWS + 1,
         select: { id: true, action: true, metadata: true, createdAt: true },
       }),
     ]);
@@ -105,7 +108,8 @@ export class ActivityService {
     // Current rows remain a fallback for initial members, who have no
     // member_add audit row; skip the fallback when the latest audit
     // event for that agent is the add that produced the current row.
-    const lifecycle = membershipAudit.flatMap((row) => {
+    const auditTruncated = membershipAuditRows.length > MAX_ROWS;
+    const lifecycle = membershipAuditRows.slice(0, MAX_ROWS).flatMap((row) => {
       const subject = row.metadata?.[
         row.action === 'thread.member_add' ? 'addedAgentId' : 'removedAgentId'
       ];
@@ -123,7 +127,7 @@ export class ActivityService {
       // An initial member who was removed has no member_add row; their
       // membership began with the thread, so record that join instead
       // of showing a removal with no preceding history.
-      if (!added && !initialJoins.has(subject)
+      if (!added && !auditTruncated && !initialJoins.has(subject)
         && !lifecycle.some((e) => e.subject === subject && e.added
           && e.row.createdAt <= row.createdAt)) {
         initialJoins.add(subject);
