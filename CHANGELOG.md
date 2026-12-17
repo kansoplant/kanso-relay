@@ -14,7 +14,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   idempotently by code with structure/activation/membership/
   appointment kept separate. Membership grants no rights; Monitor
   grants stay in Settings. Agent suspend/reactivate moved to
-  Settings → Agents.
+  Settings → Agents. Membership states (member / former member /
+  not a member) are preserved from API to UI; department counts
+  include current members only.
 
 ### Added (M8.5 Slice 3 right rail info/documents)
 

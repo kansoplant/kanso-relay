@@ -5,6 +5,8 @@ import { adminMe, installFetchMock } from '@/test/fetch-mock';
 import { DirectoryPage } from './DirectoryPage';
 const rows=[
  {kind:'agent',id:'a1',displayName:'Peter',handle:'muse-peter',description:'muse-peter',avatar:{initials:'P',tone:'sage'},status:'active',role:'Agent',department:{code:'marketing-creative',membershipState:'member',appointmentState:'not_appointed'}},
+ {kind:'agent',id:'a2',displayName:'Former Agent',handle:'former',description:'former',avatar:{initials:'F',tone:'sage'},status:'active',role:'Agent',department:{code:'marketing-creative',membershipState:'former_member',appointmentState:'not_appointed'}},
+ {kind:'agent',id:'a3',displayName:'Non Member',handle:'nonmember',description:'nonmember',avatar:{initials:'N',tone:'sage'},status:'active',role:'Agent',department:{code:'marketing-creative',membershipState:'not_member',appointmentState:'not_appointed'}},
  {kind:'human',id:'h1',displayName:'Owner Viewer',handle:'owner-viewer',description:'owner-viewer',avatar:{initials:'OV',tone:'blue'},status:'active',role:'Viewer / Monitor'},
  {kind:'department',id:'d1',displayName:'Marketing & Creative',description:'marketing-creative',avatar:{initials:'MC',tone:'neutral'},status:'inactive',code:'marketing-creative',structureState:'approved',activationState:'not_activated',memberCount:1,avatarMemberIds:['a1']}];
 describe('DirectoryPage',()=>{
@@ -14,7 +16,9 @@ describe('DirectoryPage',()=>{
   installFetchMock(url=>url.endsWith('/me')?{status:200,body:adminMe()}:url.includes('/directory')?{status:200,body:rows}:null);
   render(<AuthProvider><DirectoryPage/></AuthProvider>);
   expect((await screen.findAllByText('Peter')).length).toBeGreaterThan(0);
-  expect(screen.getAllByText(/marketing-creative · Chưa bổ nhiệm/)).toBeTruthy();
+  expect(screen.getAllByText(/marketing-creative · Thành viên · Chưa bổ nhiệm/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/Cựu thành viên/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/Không phải thành viên/).length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole('tab',{name:'Humans'}));
   expect((await screen.findAllByText('Owner Viewer')).length).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole('tab',{name:'Departments'}));

@@ -31,8 +31,13 @@ export class DirectoryService {
    this.agents.find({order:{handle:'ASC'}}),this.agentTokens.find(),this.viewerTokens.find(),
    this.departments.find({order:{name:'ASC'}}),this.members.find({relations:{department:true}})]);
   const now=new Date(); const deptById=new Map(departments.map(d=>[d.id,d]));
+  // Preserve every membership state end to end: a current membership wins
+  // over former/not-member links, but former/not-member links are still
+  // returned (not silently dropped) so the UI can show the true state.
+  const rank={member:0,former_member:1,not_member:2} as const;
   const memberByAgent=new Map<string,DepartmentMember>();
-  for(const m of members) if(m.membershipState===DepartmentMembershipState.Member&&!memberByAgent.has(m.agentId)) memberByAgent.set(m.agentId,m);
+  for(const m of members){const prev=memberByAgent.get(m.agentId);
+   if(!prev||rank[m.membershipState]<rank[prev.membershipState]) memberByAgent.set(m.agentId,m);}
   const people:DirectoryEntry[]=[];
   for(const a of agents){
    const at=agentTokens.filter(t=>t.agentId===a.id); const vt=viewerTokens.filter(t=>t.agentId===a.id);
