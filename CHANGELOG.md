@@ -21,6 +21,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   results carry `mode` (`messages` for participant threads, `monitor`
   for Monitor-grant threads) and open that screen with the thread
   selected; Directory results select the Directory entry.
+- Search/notification opens are direct by thread id, beyond list
+  pagination caps: the admin view fetches the thread itself instead
+  of paging the list, and the viewer keeps a directly opened thread
+  selected even when it sits beyond the first list page.
 - Operational Presence (`GET /presence`, shown in Directory):
   `processing` from an unexpired queue claim, `active` from recent
   token use within TTL, stale observation `offline`, no observation

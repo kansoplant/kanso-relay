@@ -48,7 +48,11 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
   const [threadsState, setThreadsState] = useState<'loading' | 'error' | 'ok'>('loading');
   const [threadsError, setThreadsError] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const selected = threads.find((t) => t.id === selectedId) ?? null;
+  // Thread opened directly from search: may sit beyond any list page,
+  // so it is fetched by id instead of paging the list to find it.
+  const [openedThread, setOpenedThread] = useState<ThreadDto | null>(null);
+  const selected = threads.find((t) => t.id === selectedId)
+    ?? (openedThread?.id === selectedId ? openedThread : null);
   const [messages, setMessages] = useState<MessageDto[]>([]);
   const [messagesState, setMessagesState] = useState<'loading' | 'error' | 'ok'>('loading');
   const [messagesError, setMessagesError] = useState('');
@@ -105,24 +109,15 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
     handledRequest.current = openThreadRequest.nonce;
     const { threadId } = openThreadRequest;
     setKindFilter('all');
-    // Page through the list until the requested thread is on screen,
-    // so search navigation selects it instead of landing unselected.
-    void (async () => {
-      let seq = ++threadSeq.current;
-      for (let offset = 0; offset <= 20 * PAGE_SIZE; offset += PAGE_SIZE) {
-        const page = await api.listAdminThreads({ limit: PAGE_SIZE, offset }).catch(() => null);
-        if (!page) return;
-        // A filter/offset reload may have bumped the sequence; the
-        // explicit open request wins and takes the sequence back.
-        if (seq !== threadSeq.current) seq = ++threadSeq.current;
-        if (page.data.some((t) => t.id === threadId) || offset + PAGE_SIZE >= page.total) {
-          setThreads(page.data); setThreadsTotal(page.total);
-          setThreadsOffset(offset); setThreadsState('ok');
-          if (page.data.some((t) => t.id === threadId)) setSelectedId(threadId);
-          return;
-        }
-      }
-    })();
+    // Direct open by id: search hits must open however deep in the
+    // paginated list they sit — no paging scan, no page cap.
+    let live = true;
+    api.getAdminThread(threadId)
+      .then((thread) => { if (live) { setOpenedThread(thread); setSelectedId(thread.id); } })
+      .catch((err: unknown) => {
+        if (live) { setThreadsError(describeApiError(err)); setThreadsState('error'); }
+      });
+    return () => { live = false; };
   }, [api, mode, openThreadRequest]);
   useEffect(() => {
     setMessages([]);
