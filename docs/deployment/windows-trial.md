@@ -57,7 +57,7 @@
 >    bước nào đạt, bước nào chưa.
 >
 > **Deploy các bản sau lần đầu:** dùng lệnh một chạm M8.6
-> `node scripts/deploy-trial.mjs --sha <sha-owner-duyet>` theo
+> `node scripts/deploy-trial.mjs --sha <sha-40-ky-tu-owner-duyet>` theo
 > `docs/deployment/deploy-trial.md` (khóa chạy, sao lưu `pg_dump`,
 > cổng migration mặc định dừng, health check, nhật ký deploy) thay cho
 > chuỗi lệnh Compose thủ công trong tài liệu này. Tài liệu này vẫn là

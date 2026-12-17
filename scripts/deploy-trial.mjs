@@ -1,30 +1,16 @@
 #!/usr/bin/env node
-/**
- * M8.6 PR1 — one-command trial deploy (plan §8 item 1).
- *
- *   node scripts/deploy-trial.mjs --sha <owner-approved-sha> [--allow-migrations]
- *   node scripts/deploy-trial.mjs --dry-run [--sha <sha>]
- *
- * Guardrails (Codex review, plan §8): run lock, deploy log, traceable
- * SHA + image IDs, pg_dump backup before any change, migration gate
- * that stops by default when migrations are pending, every Docker call
- * scoped to the `kanso-relay-trial` Compose project (the Finance
- * containers on the trial host are never addressed), and no automatic
- * database rollback — forward-fix or a manual restore from the backup.
- * Deploying still needs the Owner to approve the exact SHA; this CLI
- * only refuses to deploy anything else. It never prints secrets: the
- * only value read from .env.trial is the non-secret WEB_HOST_PORT, and
- * `docker compose config` output (which interpolates secrets) is never
- * captured or logged — validation uses `config --quiet` only.
- */
+/** M8.6 one-command trial deploy: lock, backup outside repo, migration
+ * gate, project-scoped compose only (Finance never addressed), no
+ * automatic DB rollback, no secrets printed/logged. Owner approves SHA. */
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import {
-  closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync,
-  statSync, unlinkSync, writeFileSync, createWriteStream,
+  chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync,
+  readdirSync, statSync, unlinkSync, writeFileSync, createWriteStream,
 } from 'node:fs';
-import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export const PROJECT = 'kanso-relay-trial';
@@ -32,7 +18,17 @@ export const COMPOSE_FILE = 'docker-compose.trial.yml';
 export const ENV_FILE = '.env.trial';
 export const SERVICES = ['api', 'postgres', 'web'];
 export const VOLUMES = ['kanso-relay-trial-assetdata', 'kanso-relay-trial-pgdata'];
-export const BACKUP_DIR = join('backups', 'trial-deploy');
+export const NETWORK = 'kanso-relay-trial-net';
+/** DB dumps live outside the repo (home ACL on Windows); override via
+ * KANSO_RELAY_BACKUP_DIR; a path inside the checkout is refused. */
+export function resolveBackupDir(env = process.env, cwd = process.cwd(), home = homedir()) {
+  const dir = resolve(env.KANSO_RELAY_BACKUP_DIR || join(home, '.kanso-relay', 'trial-deploy'));
+  const rel = relative(resolve(cwd), dir);
+  if (rel === '' || (!rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel))) {
+    throw new DeployError(`backup dir ${dir} is inside the repo; set KANSO_RELAY_BACKUP_DIR outside the checkout`);
+  }
+  return dir;
+}
 const MIGRATIONS_DIR = join('apps', 'api', 'src', 'database', 'migrations');
 
 export class DeployError extends Error {}
@@ -46,8 +42,8 @@ export function parseArgs(argv) {
     else if (arg === '--help' || arg === '-h') opts.help = true;
     else if (arg === '--sha') {
       const value = argv[i + 1];
-      if (!value || !/^[0-9a-f]{7,40}$/i.test(value)) {
-        throw new DeployError('--sha needs a git SHA (7-40 hex chars), the exact commit the Owner approved');
+      if (!value || !/^[0-9a-f]{40}$/i.test(value)) {
+        throw new DeployError('--sha needs the full 40-char git SHA the Owner approved (short SHAs are ambiguous)');
       }
       opts.sha = value.toLowerCase();
       i += 1;
@@ -59,7 +55,6 @@ export function parseArgs(argv) {
   return opts;
 }
 
-/** Compose argv prefix: every Docker call is pinned to the trial project. */
 export function composeArgs(...rest) {
   return ['compose', '-p', PROJECT, '--env-file', ENV_FILE, '-f', COMPOSE_FILE, ...rest];
 }
@@ -69,7 +64,6 @@ const FORBIDDEN = [
   ['system', 'prune'], ['container', 'prune'], ['image', 'prune'],
 ];
 
-/** Hard stop if a planned command could touch anything beyond the trial stack. */
 export function assertSafeCommand(argv) {
   const [bin, ...args] = argv;
   if (bin === 'git' && ['rev-parse', 'status'].includes(args[0])) return argv;
@@ -118,6 +112,39 @@ export function migrationGate(repo, applied) {
   };
 }
 
+/** Normalize TypeORM migration ids (class name / bigint rendering) to
+ * digit strings so format never fakes a pending-migration gate. */
+export function normalizeMigrationTimestamp(value) {
+  const digits = String(value).trim().replace(/\.0+$/, '').match(/(\d+)$/)?.[1];
+  return digits ? digits.replace(/^0+(?=\d)/, '') : null;
+}
+
+/** Static compose shape (config JSON would interpolate secrets): exact
+ * trial network; only web publishes a port, on loopback. */
+export function assertComposeShape(text, webPort) {
+  if (!new RegExp(`^\\s*name:\\s*${NETWORK}\\s*$`, 'm').test(text)) {
+    throw new DeployError(`compose network is not pinned to ${NETWORK}; refusing a different stack`);
+  }
+  const sections = {};
+  let current = null;
+  for (const line of text.split(/\r?\n/)) {
+    const svc = line.match(/^ {2}(api|postgres|web):\s*$/);
+    if (svc) { current = svc[1]; sections[current] = []; continue; }
+    if (/^\S/.test(line)) current = null;
+    if (current) sections[current].push(line);
+  }
+  for (const svc of ['api', 'postgres']) {
+    if (sections[svc]?.some((l) => /^ {4}ports:/.test(l))) {
+      throw new DeployError(`compose service ${svc} publishes a host port; only web may, on loopback`);
+    }
+  }
+  const webPorts = (sections.web ?? []).filter((l) => /^ {6}- /.test(l) && l.includes(':80'));
+  const expected = new RegExp(`127\\.0\\.0\\.1:(\\$\\{WEB_HOST_PORT:-${webPort}\}|${webPort}):80`);
+  if (webPorts.length !== 1 || !expected.test(webPorts[0])) {
+    throw new DeployError(`web must publish exactly 127.0.0.1:${webPort}:80; refusing unexpected port mapping`);
+  }
+}
+
 function defaultRun(argv, { stdoutFile = null } = {}) {
   assertSafeCommand(argv);
   return new Promise((resolve) => {
@@ -146,7 +173,7 @@ async function mustRun(deps, argv, what, options) {
 }
 
 function acquireLock(deps) {
-  mkdirSync(deps.backupDir, { recursive: true });
+  mkdirSync(deps.backupDir, { recursive: true, mode: 0o700 });
   const lockPath = join(deps.backupDir, '.deploy.lock');
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -176,13 +203,14 @@ async function preflight(opts, deps, record) {
 
   const head = (await mustRun(deps, ['git', 'rev-parse', 'HEAD'], 'git rev-parse')).stdout.trim().toLowerCase();
   record.headSha = head;
-  if (opts.sha && !head.startsWith(opts.sha)) {
+  if (opts.sha && head !== opts.sha) {
     throw new DeployError(`checkout HEAD ${head.slice(0, 12)} does not match approved --sha ${opts.sha}; check out the approved commit first`);
   }
   const dirty = (await mustRun(deps, ['git', 'status', '--porcelain'], 'git status')).stdout.trim();
   if (dirty && !opts.dryRun) throw new DeployError('working tree is dirty; deploy only a clean checkout of the approved SHA');
   record.dirtyTree = Boolean(dirty);
 
+  assertComposeShape(readFileSync(COMPOSE_FILE, 'utf8'), record.webPort);
   await mustRun(deps, ['docker', ...composeArgs('version')], 'docker compose version (is Docker running?)');
   await mustRun(deps, ['docker', ...composeArgs('config', '--quiet')], 'docker compose config validation');
   const services = (await mustRun(deps, ['docker', ...composeArgs('config', '--services')], 'list compose services'))
@@ -200,7 +228,7 @@ async function preflight(opts, deps, record) {
 }
 
 async function appliedMigrations(deps) {
-  const sql = "SELECT timestamp FROM migrations ORDER BY timestamp";
+  const sql = "SELECT name FROM migrations ORDER BY timestamp";
   const probe = await deps.run(['docker', ...composeArgs('exec', '-T', 'postgres',
     'psql', '-U', 'kanso_relay', '-d', 'kanso_relay_trial', '-tA', '-c',
     "SELECT to_regclass('public.migrations') IS NOT NULL")]);
@@ -208,7 +236,7 @@ async function appliedMigrations(deps) {
   if (probe.stdout.trim() !== 't') return []; // fresh database: everything is pending
   const result = await mustRun(deps, ['docker', ...composeArgs('exec', '-T', 'postgres',
     'psql', '-U', 'kanso_relay', '-d', 'kanso_relay_trial', '-tA', '-c', sql)], 'read applied migrations');
-  return result.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  return result.stdout.split(/\r?\n/).map(normalizeMigrationTimestamp).filter(Boolean);
 }
 
 async function waitHealthy(deps, record) {
@@ -240,7 +268,7 @@ export async function deploy(opts, deps) {
     record.repoMigrations = repo.length;
 
     if (opts.dryRun) {
-      const ps = await deps.run(['docker', ...composeArgs('ps', '--services', '--filter', 'status=running')]);
+      const ps = await mustRun(deps, ['docker', ...composeArgs('ps', '--services', '--filter', 'status=running')], 'list running trial services (docker compose ps)');
       record.runningServices = ps.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
       if (record.runningServices.includes('postgres')) {
         const gate = migrationGate(repo, await appliedMigrations(deps));
@@ -275,6 +303,7 @@ export async function deploy(opts, deps) {
         'pg_dump', '-U', 'kanso_relay', '-d', 'kanso_relay_trial', '-Fc')],
       'pg_dump backup of the trial database', { stdoutFile: backupPath });
     } catch (err) { try { unlinkSync(backupPath); } catch { /* no partial file */ } throw err; }
+    try { chmodSync(backupPath, 0o600); } catch { /* Windows ACL via home dir */ }
     const size = statSync(backupPath).size;
     if (size === 0) throw new DeployError(`pg_dump produced an empty backup at ${backupPath}; stopping before any change`);
     record.backup = {
@@ -318,9 +347,9 @@ export async function deploy(opts, deps) {
     record.finishedAt = deps.now().toISOString();
     if (!opts.dryRun) {
       try {
-        mkdirSync(deps.backupDir, { recursive: true });
+        mkdirSync(deps.backupDir, { recursive: true, mode: 0o700 });
         const logPath = join(deps.backupDir, 'deploy-log.jsonl');
-        writeFileSync(logPath, `${JSON.stringify(record)}\n`, { flag: 'a' });
+        writeFileSync(logPath, `${JSON.stringify(record)}\n`, { flag: 'a', mode: 0o600 });
         deps.log(`deploy log: ${logPath}`);
       } catch { /* logging must never mask the deploy result */ }
     }
@@ -328,23 +357,15 @@ export async function deploy(opts, deps) {
   }
 }
 
-const HELP = `KANSO Relay trial deploy (M8.6 PR1) — one command, trial stack only.
-
-  node scripts/deploy-trial.mjs --dry-run [--sha <sha>]
-      Read-only preflight: environment, checkout, compose shape,
-      running services, pending migrations. Changes nothing.
-
-  node scripts/deploy-trial.mjs --sha <owner-approved-sha> [--allow-migrations]
-      Lock → verify clean checkout at the approved SHA → start trial
-      postgres if needed → pg_dump backup → migration gate (stops if
-      migrations are pending unless --allow-migrations) → build api+web
-      → restart api+web → health poll → JSON deploy log with SHA,
-      image IDs, backup path/hash. No automatic DB rollback; the
-      Finance containers are never addressed (project-scoped compose).
-
-Run from the repo root on the Windows trial host (PowerShell, Docker
-Desktop running; WSL integration is not required). See
-docs/deployment/deploy-trial.md.`;
+const HELP = `KANSO Relay trial deploy (M8.6) — one command, trial stack only.
+  node scripts/deploy-trial.mjs --dry-run [--sha <full-40-char-sha>]
+  node scripts/deploy-trial.mjs --sha <full-40-char-sha> [--allow-migrations]
+Lock -> clean checkout at approved SHA -> pg_dump backup outside repo
+(~/.kanso-relay/trial-deploy, override KANSO_RELAY_BACKUP_DIR) ->
+migration gate -> build/restart api+web -> health poll -> JSON log.
+No automatic DB rollback. Run from repo root on the Windows trial host
+(PowerShell, Docker Desktop; WSL integration not required).
+See docs/deployment/deploy-trial.md.`;
 
 async function main() {
   let opts;
@@ -354,7 +375,7 @@ async function main() {
   if (opts.help) { console.log(HELP); return; }
   const deps = {
     run: defaultRun,
-    backupDir: BACKUP_DIR,
+    backupDir: resolveBackupDir(),
     now: () => new Date(),
     sleep: (ms) => new Promise((resolve) => { setTimeout(resolve, ms); }),
     healthTimeoutMs: 120_000,

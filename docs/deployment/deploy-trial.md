@@ -19,33 +19,35 @@ cần WSL integration.
 Kiểm tra khô (chỉ đọc, không thay đổi gì):
 
 ```powershell
-node scripts/deploy-trial.mjs --dry-run --sha <sha-du-kien>
+node scripts/deploy-trial.mjs --dry-run --sha <sha-40-ky-tu>
 ```
 
 Deploy thật (SHA phải là commit Owner đã duyệt, checkout sạch đúng SHA đó):
 
 ```powershell
-node scripts/deploy-trial.mjs --sha <sha-owner-da-duyet>
+node scripts/deploy-trial.mjs --sha <sha-40-ky-tu-owner-da-duyet>
 # Chỉ khi Owner duyệt cả các migration đang chờ:
-node scripts/deploy-trial.mjs --sha <sha-owner-da-duyet> --allow-migrations
+node scripts/deploy-trial.mjs --sha <sha-40-ky-tu-owner-da-duyet> --allow-migrations
 ```
 
-Hoặc qua pnpm: `pnpm deploy:trial -- --sha <sha>`.
+Hoặc qua pnpm: `pnpm deploy:trial -- --sha <sha-40-ky-tu>`.
 
 ## 3. CLI làm gì, theo thứ tự
 
-1. **Khóa chạy** (`backups/trial-deploy/.deploy.lock`): hai deploy
+1. **Khóa chạy** (`~/.kanso-relay/trial-deploy/.deploy.lock`): hai deploy
    không chạy chồng nhau; khóa của tiến trình đã chết được dọn.
 2. **Preflight:** có `.env.trial` + `docker-compose.trial.yml` ở thư
    mục gốc; HEAD khớp `--sha`; cây làm việc sạch; Compose CLI khả
    dụng; file Compose hợp lệ (`config --quiet` — không in cấu hình đã
-   nội suy secret); service đúng `postgres/api/web` và volume đúng
-   của trial, sai là dừng.
+   nội suy secret); service đúng `postgres/api/web`, volume và network
+   `kanso-relay-trial-net` đúng của trial, chỉ `web` mở cổng
+   `127.0.0.1:<WEB_HOST_PORT>:80` (`api`/`postgres` không mở cổng
+   host), sai là dừng. `--sha` phải là SHA đầy đủ 40 ký tự.
 3. **Khởi động postgres trial** nếu chưa chạy (chỉ project
    `kanso-relay-trial`), chờ sẵn sàng. `api`/`web` vẫn phục vụ trong
    lúc này.
 4. **Sao lưu trước:** `pg_dump -Fc` của `kanso_relay_trial` vào
-   `backups/trial-deploy/<thoi-diem>-<sha7>.dump`, kiểm tra không rỗng
+   `~/.kanso-relay/trial-deploy/<thoi-diem>-<sha7>.dump` (ngoài repo, thừa hưởng ACL thư mục người dùng trên Windows; đổi bằng `KANSO_RELAY_BACKUP_DIR`, đường dẫn trong repo bị từ chối), kiểm tra không rỗng
    và ghi SHA-256. Sao lưu rỗng/lỗi thì dừng trước mọi thay đổi.
 5. **Cổng migration (mặc định dừng):** so migration trong checkout
    với bảng `migrations` của DB trial. Còn migration chờ mà không có
@@ -57,7 +59,7 @@ Hoặc qua pnpm: `pnpm deploy:trial -- --sha <sha>`.
 7. **Health check:** chờ `GET http://127.0.0.1:<WEB_HOST_PORT>/health`
    trả `status: ok` (tối đa 120 giây).
 8. **Nhật ký deploy:** một dòng JSON mỗi lần chạy vào
-   `backups/trial-deploy/deploy-log.jsonl` — SHA đã duyệt, HEAD, image
+   `~/.kanso-relay/trial-deploy/deploy-log.jsonl` — SHA đã duyệt, HEAD, image
    ID của từng service, đường dẫn + hash bản sao lưu, migration chờ,
    kết quả health. Không chứa secret hay nội dung tin.
 

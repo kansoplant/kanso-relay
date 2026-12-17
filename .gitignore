@@ -40,7 +40,7 @@ Thumbs.db
 # Docker / database data
 pgdata/
 
-# Trial deploy backups + deploy log + lock (scripts/deploy-trial.mjs)
+# Legacy in-repo trial deploy backups (now outside repo; keep ignored)
 backups/
 
 # Misc

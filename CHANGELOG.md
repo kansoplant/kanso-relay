@@ -19,6 +19,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   SHA, image IDs and backup hash. No automatic database rollback:
   forward-fix or a manual restore. `--dry-run` is a read-only preflight.
   Runbook: `docs/deployment/deploy-trial.md`. Trial only, not production.
+  Hardened after review: full 40-char approved SHA required; backups and
+  the deploy log live outside the repo (`~/.kanso-relay/trial-deploy`,
+  user-profile ACL, in-repo override refused); migration gate normalizes
+  TypeORM class-name/bigint renderings; preflight pins the trial network
+  and loopback-only web port; `--dry-run` surfaces `docker compose ps`
+  failures instead of reporting nothing running.
 
 ### Fixed (M8.5 final QC)
 
