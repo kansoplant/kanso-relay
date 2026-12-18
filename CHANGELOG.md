@@ -43,7 +43,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   boundary semantics, audited cancel, stable error codes, for human–agent
   and agent–agent decisions. New plan slice 7 after
   compose/send and group creation; final verification renumbered slice 8.
-  Docs only, not merged/deployed.
+  Decision artifacts (request/response/state/idempotency) are exempt from
+  transport-TTL purge until deadline/resolution plus the Owner-decided
+  retry window — mandatory slice-7 retention gate tied to the shared
+  retention decision, or the deadline is bounded within guaranteed
+  retention; fake-clock regression cases specified. Docs only, not
+  merged/deployed.
 
 ### Fixed (M8.6 right-rail layout)
 

@@ -151,6 +151,16 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 
 ### Lát cắt 7 — Thẻ quyết định (decision card)
 
+- **Cổng lưu trữ bắt buộc đầu lát cắt:** chính sách lưu trữ dùng chung
+  Owner đã chốt (mục 5.2) phải mở rộng rõ cho hiện vật quyết định và độ
+  dài cửa sổ thử lại sau chốt/hết hạn. Hạn thẻ tối đa 30 ngày + thử lại
+  cùng khóa dài hơn TTL vận chuyển agent–agent (ACK xóa 24 giờ, chưa ACK
+  7 ngày) nên TTL vận chuyển không được xóa tin yêu cầu/trả lời, trạng
+  thái thẻ hay bản ghi idempotency trước `max(expires_at, chốt/hủy) +
+  cửa sổ thử lại`; nếu chính sách Owner ngắn hơn, máy chủ chặn hạn thẻ
+  trong chân trời lưu trữ bảo đảm. Chưa chốt thì lát cắt này không bắt
+  đầu triển khai.
+
 - Sau lát cắt 5 (soạn/gửi tin) và 6 (tạo cuộc): chuẩn `decision_request`
   có phiên bản schema, tối đa một thẻ/tin, `decision_id` ổn định, giới hạn
   phương án/người quyết định/độ dài, `expires_at` bắt buộc.
@@ -167,8 +177,11 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   schema/năng lực client cũ.
 - Kiểm thử: giả mạo `decision_response`, chéo cuộc, phương án lạ, ngoài
   `deciders`, quyền đã thu hồi, lỗi giao dịch, thử lại sau hết hạn, xung
-  đột khóa, chọn đồng thời, biên `expires_at`, giới hạn; kiểm chứng trình
-  duyệt thật desktop + điện thoại hẹp.
+  đột khóa, chọn đồng thời, biên `expires_at`, giới hạn; đồng hồ giả lưu
+  trữ: thẻ agent–agent hạn 30 ngày qua mốc ACK 24 giờ/7 ngày vẫn còn yêu
+  cầu/trạng thái và chọn được, thử lại cùng khóa trong cửa sổ thử lại trả
+  kết quả gốc, hiện vật chỉ xóa sau mốc bảo đảm, hạn vượt chân trời lưu
+  trữ bị từ chối; kiểm chứng trình duyệt thật desktop + điện thoại hẹp.
 
 ### Lát cắt 8 — Kiểm chứng cuối và triển khai trial
 - Chạy toàn bộ tiêu chí chấp nhận đặc tả mục 10 trên trial thật: đăng nhập
@@ -200,7 +213,11 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   kiểm thử từ chối người không quyền như M8; admin không tự thành quyền đọc.
 - **ACK của agent xóa mất timeline người:** tách TTL vận chuyển khỏi lưu
   trữ cuộc trò chuyện (đặc tả mục 5.2), cổng chính sách Owner trước lát
-  cắt 5, kiểm thử hồi quy hỗn hợp/chỉ-người/asset bắt buộc.
+  cắt 5, kiểm thử hồi quy hỗn hợp/chỉ-người/asset bắt buộc. Cùng rủi ro
+  cho thẻ quyết định agent–agent (hạn 30 ngày + thử lại so với ACK-purge
+  24 giờ/7 ngày): cổng lưu trữ bắt buộc đầu lát cắt 7, hiện vật quyết
+  định giữ tới hạn + cửa sổ thử lại hoặc hạn thẻ bị chặn trong chân trời
+  lưu trữ bảo đảm, kiểm thử đồng hồ giả bắt buộc.
 - **Trùng tin khi gửi lại:** idempotency key bắt buộc, kiểm thử gửi trùng và
   mất mạng giữa chừng.
 - **Phạm vi phình:** lớp tương tác (reaction/forward/mention/read receipt),
