@@ -18,7 +18,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   Google and nginx/Cloudflare chain not run. Round 3: Google-only
   privileged TOTP enrollment proven passwordless with enroll-only
   restricted session, step-up lifecycle isolation/promotion/rotation/
-  revoke proven (57 checks). No trial/deploy change.
+  revoke proven (57 checks). Evidence hygiene: parent-boundary runner
+  captures all child stdout+stderr (incl. Better Auth ERROR lines) and
+  rescans for tracked secrets/patterns — leaked=0, fail-closed.
+  No trial/deploy change.
 
 ### Added (M9 human participation — spec/plan/ADR draft, docs only)
 

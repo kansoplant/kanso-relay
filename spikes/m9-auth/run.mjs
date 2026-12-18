@@ -1,8 +1,12 @@
 // M9 Slice 0 spike — fail-closed evidence runner.
 // Output is allowlist-only: check names, statuses, counts, booleans.
 // No session tokens, OAuth URLs/state, TOTP secrets or passwords are printed;
-// a final scan over every emitted line proves it. Exit 1 on any deviation
-// from the expected outcome (including expected native-library FAILs).
+// a final scan over every emitted line proves it for this process's own
+// lines. Library stdout/stderr (Better Auth ERROR lines) bypasses that
+// scan, so evidence.mjs captures both streams at the parent boundary and
+// rescans everything; this runner hands it the tracked-secret manifest
+// over private fd 3 when present. Exit 1 on any deviation from the
+// expected outcome (including expected native-library FAILs).
 import "reflect-metadata";
 import express from "express";
 import { betterAuth } from "better-auth";
@@ -400,6 +404,12 @@ const joined = lines.join("\n");
 const leaked = secrets.filter((s) => s && String(s).length >= 6 && joined.includes(String(s)));
 check("output-redaction-scan", leaked.length === 0, `secretsTracked=${secrets.filter(Boolean).length} leaked=${leaked.length}`);
 
+// Hand the tracked-secret manifest to the parent evidence runner over
+// fd 3 only — never stdout/stderr. Absent when run standalone.
+try {
+  const { writeSync } = await import("node:fs");
+  writeSync(3, JSON.stringify([...new Set(secrets.filter((s) => typeof s === "string" && s.length >= 6))]));
+} catch { /* no parent capture; in-process scan above still applies */ }
 log(`summary deviations=${deviations} sinkMail=${sinkMail.length} users=${db.user.length} sessions=${db.session.length}`);
 await nest.close();
 mockServer.close();

@@ -12,7 +12,10 @@ Runners (fail-closed: exit 1 on any deviation from expected outcome,
 including expected native-library FAILs; demonstrated deviations=7 →
 exit 1 during development):
 
-- `node run.mjs` — 57 checks, deviations=0, exit 0.
+- `node evidence.mjs` — parent-boundary runner: spawns `run.mjs`
+  (57 checks), captures all child stdout+stderr, rescans everything
+  (below); deviations=0, exit 0. `node run.mjs` alone still works but
+  its scan covers only its own emitted lines.
 - `node pg-migration.mjs` — 6 checks, deviations=0, exit 0.
   Host quirks: embedded PG runs as its own user, so on this host the
   identical copy was run from `/tmp` (workspace is noexec for that user),
@@ -20,11 +23,24 @@ exit 1 during development):
   `process.umask(0o022)` so the PG password file is readable by that user.
 
 Output hygiene (Codex P1): allowlist-only evidence (check names, exact
-statuses, counts, booleans); servers bind `127.0.0.1` only; a final
-redaction scan over every emitted line tracked 52 secret values (session
-tokens, OAuth state/code/URL, TOTP secret, passwords) — leaked=0.
-Old `spike*.mjs` scripts that printed session/OAuth material are stubbed
-out and throw if run.
+statuses, counts, booleans); servers bind `127.0.0.1` only. The
+in-process scan in `run.mjs` covers only lines the runner emits, so
+library output (Better Auth `ERROR` lines go straight to stderr) is
+captured at the parent boundary by `evidence.mjs`: it spawns the
+runner, captures all stdout+stderr, receives the tracked-secret
+manifest over private fd 3 (never stdout/stderr), and scans every
+captured byte for exact secret values (42 deduped: session tokens,
+OAuth state/code/URL, TOTP secret, passwords) plus secret patterns
+(session-cookie value, `otpauth://`, `secret=`/`state=`/`code=` params,
+Bearer, set-cookie, password/auth-secret literals). Result:
+capturedStdoutLines=59, capturedStderrLines=2, betterAuthErrorLines=2
+(invalid-origin + signup_disabled — library lines proven inside the
+capture), leakedStdout=0, leakedStderr=0, patternHits=0. Captured
+streams are re-emitted only after a clean scan; any leak suppresses
+them, prints counts only, and exits 1 (fail path proven against a
+stub child leaking to stderr; scanner self-test with planted secrets
+runs every time). Old `spike*.mjs` scripts that printed session/OAuth
+material are stubbed out and throw if run.
 
 ## Verdict: CONDITIONAL GO — only with the three Relay wrappers (now proven) + Owner session-token exception
 
