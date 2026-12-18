@@ -255,7 +255,16 @@ của Relay; nối hệ ngoài (M10) thì dịch sang chuẩn của họ.
   không ghi đè.
 - **Sau cửa sổ thử lại:** bảo đảm trả kết quả gốc hết hiệu lực (bản ghi
   idempotency/kết quả gốc có thể đã bị xóa theo chính sách lưu trữ), nhưng
-  cấm quyết định thứ hai vẫn giữ nguyên vô thời hạn theo trạng thái thẻ.
+  cấm quyết định thứ hai vẫn giữ nguyên vô thời hạn. Cơ chế bảo đảm là
+  **tombstone tối thiểu** của thẻ ở trạng thái cuối, giữ vô thời hạn:
+  chỉ `decision_id`, trạng thái cuối (`resolved`/`expired`/`cancelled`)
+  và các mốc thời gian (tạo, `expires_at`, chốt/hủy/hết hạn) — không nội
+  dung, không câu hỏi/nhãn/phương án, không principal, không khóa
+  idempotency. Tombstone không bao giờ bị xóa theo chính sách lưu trữ
+  nội dung, nên lỗi trạng thái cuối dưới đây đúng ở mọi thời điểm, kể cả
+  sau khi tin yêu cầu/trả lời và bản ghi idempotency đã bị xóa; không tồn
+  tại thời điểm resolve trả `decision_not_found` cho một thẻ từng tồn tại
+  đã tới trạng thái cuối.
   Mọi lần gọi resolve sau cửa sổ — bất kể principal, khóa hay nội dung
   chọn, kể cả đúng principal + khóa + nội dung của lần chốt gốc — đều bị
   từ chối bằng mã lỗi ổn định theo trạng thái cuối của thẻ:
@@ -333,12 +342,20 @@ hạn số lượng/độ dài, thiếu `expires_at`, trùng `id` phương án, 
   chốt/hết hạn. Chưa có quyết định đó thì lát cắt 7 không triển khai,
   không tự suy ra số ngày thay Owner.
 - **Bất biến lưu trữ:** tin `decision_request`, tin `decision_response`,
-  bảng trạng thái thẻ và bản ghi idempotency/kết quả gốc được giữ ít
+  trạng thái thẻ đầy đủ và bản ghi idempotency/kết quả gốc được giữ ít
   nhất tới `max(expires_at, thời điểm chốt/hủy) + cửa sổ thử lại`. TTL
   vận chuyển chỉ được hết hạn mục hàng đợi (`queue_entries`); nó
   **không** được xóa/thu gom hiện vật quyết định trước mốc trên, kể cả
-  cuộc agent–agent thuần, kể cả sau ACK 24 giờ hay mốc 7 ngày. Việc xóa
-  sau mốc đó theo chính sách lưu trữ Owner chốt.
+  cuộc agent–agent thuần, kể cả sau ACK 24 giờ hay mốc 7 ngày. Sau mốc
+  đó, chính sách lưu trữ Owner chốt được xóa tin yêu cầu/trả lời, bản
+  ghi idempotency/kết quả gốc và mọi trường trạng thái ngoài tombstone;
+  **tombstone tối thiểu** (`decision_id`, trạng thái cuối, mốc thời
+  gian — không nội dung) là ngoại lệ duy nhất, giữ vô thời hạn và không
+  thuộc phạm vi xóa của chính sách lưu trữ nội dung. Thẻ hết hạn chưa
+  chốt chuyển sang trạng thái cuối `expired` (ghi tombstone) chậm nhất
+  khi hết cửa sổ thử lại, trước khi bất kỳ hiện vật nào của thẻ bị xóa,
+  để không có khoảng trống nào resolve không phân biệt được thẻ đã hết
+  hạn với thẻ chưa từng tồn tại.
 - **Phương án thay thế khi chính sách ngắn:** nếu Owner chốt lưu trữ
   ngắn hơn 30 ngày + cửa sổ thử lại, hạn quyết định tối đa bị chặn
   trong chân trời lưu trữ bảo đảm (máy chủ kiểm chứng khi gửi thẻ như
@@ -349,7 +366,12 @@ hạn số lượng/độ dài, thiếu `expires_at`, trùng `id` phương án, 
   principal+khóa+nội dung sau mốc ACK-purge và sau `expires_at` trong
   cửa sổ thử lại vẫn trả kết quả gốc; thẻ hết hạn chưa chốt vẫn đọc
   được trạng thái hết hạn trong cửa sổ thử lại; chỉ sau mốc lưu trữ
-  bảo đảm hiện vật mới được xóa theo chính sách.
+  bảo đảm hiện vật nội dung/idempotency mới được xóa theo chính sách,
+  và sau khi xóa, tombstone vẫn còn: resolve ở thời điểm bất kỳ sau đó
+  (kể cả đúng principal + khóa + nội dung gốc, và với thẻ hết hạn chưa
+  chốt) vẫn trả đúng lỗi trạng thái cuối
+  (`decision_already_resolved`/`decision_expired`/`decision_cancelled`),
+  không bao giờ `decision_not_found`, không quyết định thứ hai.
 
 Thẻ quyết định không cấp thêm quyền: chọn phương án không tự thành phê
 duyệt merge/triển khai/chi phí ngoài phạm vi câu hỏi; các cổng quyết định
@@ -378,7 +400,10 @@ Bảng mới (tên cuối cùng theo thư viện xác thực được chọn, á
   mã hóa; bảng trạng thái thẻ chỉ chứa dữ liệu mờ (`decision_id`, id
   cuộc/tin, principal, trạng thái, thời điểm, khóa idempotency và dấu vết
   kết quả gốc để trả lại khi thử lại trong cửa sổ thử lại đã cấu hình) — không cột văn bản thuần cho câu
-  hỏi/nhãn/lựa chọn. Chuyển trạng thái + tin trả lời + fanout + audit
+  hỏi/nhãn/lựa chọn. Sau mốc lưu trữ bảo đảm, hàng trạng thái rút gọn
+  thành tombstone tối thiểu giữ vô thời hạn (`decision_id`, trạng thái
+  cuối, mốc thời gian; không nội dung/principal/khóa) theo mục 4.8.
+  Chuyển trạng thái + tin trả lời + fanout + audit
   metadata ghi trong một giao dịch.
 ### 5.1 Mô hình principal và phân phối tin (chốt trước lát cắt gửi tin/nhóm)
 
@@ -488,7 +513,11 @@ chấp nhận được.
   hoặc thời điểm chốt/hủy, cộng cửa sổ thử lại do chính sách lưu trữ
   Owner chốt; đây là cổng bắt buộc của lát cắt 7, gắn với quyết định
   chính sách lưu trữ ở trên. Nếu chính sách ngắn hơn, hạn thẻ bị chặn
-  trong chân trời lưu trữ bảo đảm thay vì để hiện vật bị xóa sớm.
+  trong chân trời lưu trữ bảo đảm thay vì để hiện vật bị xóa sớm. Sau
+  mốc bảo đảm, nội dung/idempotency được xóa theo chính sách nhưng
+  tombstone tối thiểu (`decision_id`, trạng thái cuối, mốc thời gian,
+  không nội dung) giữ vô thời hạn để cấm quyết định thứ hai và lỗi
+  trạng thái cuối đúng mãi mãi (mục 4.8).
 - **Kiểm thử hồi quy bắt buộc:** cuộc hỗn hợp người–agent (agent ACK
   xong, qua mốc 24 giờ/7 ngày, tin + asset vẫn còn trên timeline người);
   cuộc chỉ có người, không người nhận agent (không hàng đợi, không hết
@@ -499,7 +528,9 @@ chấp nhận được.
   khác; đồng hồ giả cho thẻ quyết định agent–agent hạn 30 ngày: qua mốc
   ACK 24 giờ và 7 ngày yêu cầu/trạng thái vẫn còn và chọn được, thử lại
   cùng khóa sau chốt/hết hạn trong cửa sổ thử lại trả kết quả gốc, hiện
-  vật chỉ bị xóa sau mốc lưu trữ bảo đảm.
+  vật nội dung/idempotency chỉ bị xóa sau mốc lưu trữ bảo đảm, và sau
+  khi xóa tombstone tối thiểu vẫn giữ lỗi trạng thái cuối vô thời hạn
+  (không `decision_not_found`, không quyết định thứ hai).
 
 - `audit_events` mở rộng loại sự kiện: đăng nhập, đăng nhập thất bại, mời,
   nhận mời, đổi vai, cấp/thu hồi quyền, khóa tài khoản, thu hồi phiên, đặt
@@ -725,7 +756,11 @@ Thứ tự bắt buộc: cổng bảo mật đi trước kích hoạt Owner, thu
   ngày không bị TTL vận chuyển (ACK 24 giờ/7 ngày) xóa yêu cầu, trạng
   thái hay kết quả gốc trước hạn + cửa sổ thử lại; thử lại cùng khóa
   trong cửa sổ đó trả kết quả gốc; hoặc hạn thẻ bị máy chủ chặn trong
-  chân trời lưu trữ bảo đảm khi chính sách ngắn hơn.
+  chân trời lưu trữ bảo đảm khi chính sách ngắn hơn. Sau khi hiện vật
+  nội dung/idempotency bị xóa theo chính sách, tombstone tối thiểu
+  (`decision_id`, trạng thái cuối, mốc thời gian, không nội dung) vẫn
+  giữ vô thời hạn: resolve trả đúng lỗi trạng thái cuối, không
+  `decision_not_found`, không quyết định thứ hai.
 
 ## 11. Điểm còn mở (không chặn viết đặc tả, chặn triển khai liên quan)
 

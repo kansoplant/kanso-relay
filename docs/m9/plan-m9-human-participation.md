@@ -158,8 +158,11 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   7 ngày) nên TTL vận chuyển không được xóa tin yêu cầu/trả lời, trạng
   thái thẻ hay bản ghi idempotency trước `max(expires_at, chốt/hủy) +
   cửa sổ thử lại`; nếu chính sách Owner ngắn hơn, máy chủ chặn hạn thẻ
-  trong chân trời lưu trữ bảo đảm. Chưa chốt thì lát cắt này không bắt
-  đầu triển khai.
+  trong chân trời lưu trữ bảo đảm. Sau mốc bảo đảm, nội dung/idempotency
+  xóa theo chính sách nhưng tombstone tối thiểu (`decision_id`, trạng
+  thái cuối, mốc thời gian, không nội dung) giữ vô thời hạn — hợp đồng
+  lưu trữ đã chốt ở đặc tả mục 4.8, không phải lựa chọn triển khai.
+  Chưa chốt thì lát cắt này không bắt đầu triển khai.
 
 - Sau lát cắt 5 (soạn/gửi tin) và 6 (tạo cuộc): chuẩn `decision_request`
   có phiên bản schema, tối đa một thẻ/tin, `decision_id` ổn định, giới hạn
@@ -181,8 +184,10 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   không quyết định thứ hai), xung đột khóa, chọn đồng thời, biên `expires_at`, giới hạn; đồng hồ giả lưu
   trữ: thẻ agent–agent hạn 30 ngày qua mốc ACK 24 giờ/7 ngày vẫn còn yêu
   cầu/trạng thái và chọn được, thử lại cùng khóa trong cửa sổ thử lại trả
-  kết quả gốc, hiện vật chỉ xóa sau mốc bảo đảm, hạn vượt chân trời lưu
-  trữ bị từ chối; kiểm chứng trình duyệt thật desktop + điện thoại hẹp.
+  kết quả gốc, hiện vật nội dung/idempotency chỉ xóa sau mốc bảo đảm và
+  sau khi xóa tombstone vẫn trả lỗi trạng thái cuối vô thời hạn (không
+  `decision_not_found`, kể cả thẻ hết hạn chưa chốt), hạn vượt chân trời
+  lưu trữ bị từ chối; kiểm chứng trình duyệt thật desktop + điện thoại hẹp.
 
 ### Lát cắt 8 — Kiểm chứng cuối và triển khai trial
 - Chạy toàn bộ tiêu chí chấp nhận đặc tả mục 10 trên trial thật: đăng nhập
@@ -218,7 +223,8 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   cho thẻ quyết định agent–agent (hạn 30 ngày + thử lại so với ACK-purge
   24 giờ/7 ngày): cổng lưu trữ bắt buộc đầu lát cắt 7, hiện vật quyết
   định giữ tới hạn + cửa sổ thử lại hoặc hạn thẻ bị chặn trong chân trời
-  lưu trữ bảo đảm, kiểm thử đồng hồ giả bắt buộc.
+  lưu trữ bảo đảm, tombstone tối thiểu không nội dung giữ vô thời hạn
+  sau khi hiện vật bị xóa, kiểm thử đồng hồ giả bắt buộc.
 - **Trùng tin khi gửi lại:** idempotency key bắt buộc, kiểm thử gửi trùng và
   mất mạng giữa chừng.
 - **Phạm vi phình:** lớp tương tác (reaction/forward/mention/read receipt),

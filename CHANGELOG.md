@@ -52,7 +52,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   transport-TTL purge until deadline/resolution plus the Owner-decided
   retry window — mandatory slice-7 retention gate tied to the shared
   retention decision, or the deadline is bounded within guaranteed
-  retention; fake-clock regression cases specified. Docs only, not
+  retention; fake-clock regression cases specified. Bounded retention
+  contract: after that point content/idempotency artifacts may be purged
+  per policy, but a minimal tombstone (`decision_id`, terminal state,
+  timestamps, no content) is retained indefinitely, so the terminal-state
+  error and the no-second-resolution guarantee hold forever and a purged
+  decision never degrades to `decision_not_found`. Docs only, not
   merged/deployed.
 
 ### Fixed (M8.6 right-rail layout)
