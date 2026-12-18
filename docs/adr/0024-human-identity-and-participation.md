@@ -19,8 +19,10 @@ inventing login mechanics.
 
 1. **Invite-only accounts, two equal login methods.** A Relay account
    (email + password) is the official main path; Google OAuth is the second
-   method. Same email links to one identity, one role, one grant set. No
-   open registration; Google sign-in never auto-creates an account.
+   method. Same email links to one global human identity; memberships,
+   roles and thread grants are tenant-scoped per organization (decision 9),
+   never one global role or grant set. No open registration; Google
+   sign-in never auto-creates an account.
 2. **Embedded Better Auth 1.7.30, pinned.** Password hashing, sessions,
    TOTP two-factor, password reset and OAuth come from the library; Relay
    does not hand-roll them. The slice-0 spike passed conditionally
@@ -29,8 +31,10 @@ inventing login mechanics.
    invalidation, TOTP gate for privileged Google sessions including
    enroll-only mode for Google-only users). Upgrading the library
    version re-runs the spike security criteria.
-3. **Four roles:** Owner, delegated admin, participant, monitor-only.
-   Departments group people/agents; they are not permission roles.
+3. **Four roles per tenant:** Owner, delegated admin, participant,
+   monitor-only — held in organization memberships, not on the global
+   human identity; the same person may hold different roles in different
+   tenants. Departments group people/agents; they are not permission roles.
 4. **Owner views all agent–agent conversations by default**, with an audit
    record per content open. This default is agent–agent only: mixed
    human–agent and human–human threads require membership or an explicit
@@ -47,7 +51,9 @@ inventing login mechanics.
    Relay TOTP step-up, unless the slice-0 spike proves a verifiable
    provider assurance gate. Default is Relay step-up; the UX tradeoff is
    flagged for Owner confirmation (spec §4.2/§11).
-6. **Invites are addressed per email** with preset role and thread grants,
+6. **Invites are addressed per email within one organization**
+   (`organization_id` required, one pending invite per organization +
+   email) with preset tenant role and tenant-scoped thread grants,
    7-day single-use links, resend/revoke in Settings > Members; accepting
    via Google requires the invited email. No shareable invite links.
 7. **Humans send through the same canonical message and asset model** as

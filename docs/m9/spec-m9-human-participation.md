@@ -59,8 +59,9 @@ chưa duyệt triển khai), production go-live (quyết riêng).
 1. **Không tự chế xác thực.** Mật khẩu, phiên, hai lớp, đặt lại mật khẩu và
    OAuth dùng thư viện mã nguồn mở đã kiểm chứng, chạy trên hạ tầng của
    mình. Relay không tự viết cơ chế băm mật khẩu, token phiên hay TOTP.
-2. **Một người một danh tính.** Tài khoản riêng và Google cùng email liên kết
-   thành một người, một vai, một bộ quyền.
+2. **Một người một danh tính toàn cục.** Tài khoản riêng và Google cùng email
+   liên kết thành một danh tính người; thành viên, vai và quyền xem là theo
+   từng doanh nghiệp (mục 3A.1), không phải một vai/bộ quyền toàn cục.
 3. **Agent và người tách hẳn.** Agent giữ token riêng như hiện nay, quản lý
    trong Cài đặt/Quản trị. Token agent không dùng đăng nhập trình duyệt;
    phiên người không thay token agent khi agent gửi tin.
@@ -538,8 +539,10 @@ riêng của Owner giữ nguyên.
 
 Bảng mới (tên cuối cùng theo thư viện xác thực được chọn, ánh xạ 1-1):
 
-- `human_users`: id, email chuẩn hóa duy nhất, tên hiển thị, vai, trạng thái
-  (active/locked), thời điểm tạo/khóa, người mời.
+- `human_users`: id, email chuẩn hóa duy nhất toàn cục, tên hiển thị, trạng
+  thái (active/locked), thời điểm tạo/khóa. Một danh tính người toàn cục;
+  không có cột vai toàn cục — vai chỉ sống trong `organization_members`
+  theo từng doanh nghiệp (mục 3A.1).
 - `human_credentials`: user_id, mật khẩu dạng băm do thư viện quản lý, trạng
   thái hai lớp TOTP, mã dự phòng dạng băm.
 - `human_oauth_accounts`: user_id, nhà cung cấp (`google`), mã định danh
@@ -554,11 +557,22 @@ Bảng mới (tên cuối cùng theo thư viện xác thực được chọn, á
   theo ngoại lệ mục 3A.4 (thư viện lưu nguyên văn; không cột băm thay
   thế tự chế), thiết bị/trình duyệt, IP rút gọn, tạo/lần dùng gần
   nhất/hết hạn, thời điểm thu hồi.
-- `human_invites`: id, email, vai dự kiến, băm token mời, người mời, hết hạn,
-  trạng thái (pending/accepted/revoked/expired), thời điểm nhận.
-- `human_invite_grants`: invite_id, thread_id — quyền xem gán sẵn khi nhận.
-- `human_thread_grants`: user_id, thread_id, người cấp, thời điểm cấp/thu
-  hồi/hết hạn. Thay thế dần grant của viewer token M8.
+- `human_invites`: id, `organization_id` (FK tới `organizations`, bắt buộc),
+  email, vai dự kiến trong doanh nghiệp đó, băm token mời, người mời (phải
+  là thành viên còn quyền mời của đúng `organization_id`), hết hạn, trạng
+  thái (pending/accepted/revoked/expired), thời điểm nhận. Duy nhất một
+  lời mời pending cho mỗi (`organization_id`, email chuẩn hóa); cùng email
+  được mời vào doanh nghiệp khác là lời mời riêng. Nhận lời mời chỉ tạo/
+  kích hoạt `organization_members` của đúng `organization_id` đó.
+- `human_invite_grants`: invite_id, `organization_id`, thread_id — quyền xem
+  gán sẵn khi nhận; khóa ngoại tổ hợp bảo đảm `organization_id` trùng
+  doanh nghiệp của lời mời và của cuộc trò chuyện, lệch doanh nghiệp bị
+  từ chối ở tầng DB. Duy nhất theo (invite_id, thread_id).
+- `human_thread_grants`: `organization_id`, user_id, thread_id, người cấp,
+  thời điểm cấp/thu hồi/hết hạn; khóa ngoại tổ hợp bảo đảm cuộc trò chuyện
+  và thành viên người cấp/nhận thuộc đúng `organization_id`, duy nhất một
+  grant còn hiệu lực cho mỗi (`organization_id`, user_id, thread_id).
+  Thay thế dần grant của viewer token M8.
 - Thành viên cuộc của người nằm trong `thread_members` mở rộng theo
   principal (mục 5.1), không có bảng thành viên riêng cho người.
 - Thẻ quyết định (mục 4.8): yêu cầu và trả lời là tin nhắn canonical đã
@@ -705,8 +719,12 @@ chấp nhận được.
   nhận mời, đổi vai, cấp/thu hồi quyền, khóa tài khoản, thu hồi phiên, đặt
   lại hai lớp, Owner mở nội dung Monitor, người gửi tin.
 
-Quy tắc: email chuẩn hóa chữ thường, duy nhất; token mời/đặt lại/phiên chỉ lưu
-băm; không lưu mật khẩu gốc, không lưu token Google dài hạn nếu không cần;
+Quy tắc: email chuẩn hóa chữ thường, duy nhất toàn cục cho một danh tính
+người; token mời/đặt lại chỉ lưu băm; mã phiên là ngoại lệ duy nhất theo
+mục 3A.4 (thư viện lưu nguyên văn kèm lớp giảm rủi ro bắt buộc, đánh giá
+lại trước production/khách ngoài) — không mở rộng ngoại lệ sang token
+mời/đặt lại hay bí mật khác; không lưu mật khẩu gốc, không lưu token
+Google dài hạn nếu không cần;
 xóa người là khóa + ẩn danh hiển thị, giữ audit và tin đã gửi.
 
 ## 6. API (hợp đồng bề mặt)

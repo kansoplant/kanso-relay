@@ -17,7 +17,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   SaaS / dedicated / on-prem) on one core, and the Owner-accepted
   plaintext session-token exception with mandatory mitigations and a
   hard re-evaluation gate before production or external shared-SaaS
-  customers. Docs only, not merged/deployed.
+  customers. Review fixes: hash-only scope is invite/reset tokens with
+  the session-token exception confined to spec §3A.4; one global human
+  identity with tenant-scoped memberships/roles/grants (no global role
+  on `human_users`); `human_invites.organization_id` plus tenant FK/
+  uniqueness constraints on invites and grants. Docs only, not
+  merged/deployed.
 
 ### Added (M9 human participation — spec/plan/ADR draft, docs only)
 
