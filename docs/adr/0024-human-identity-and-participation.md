@@ -1,8 +1,10 @@
 # ADR-0024: Human identity and participation (M9)
 
-Status: Draft — for Codex review and Owner scope approval. Identity decisions
-approved by Owner 2026-12-18; auth library and email service still gated
-(see plan).
+Status: Accepted direction — identity decisions and the SME product
+identity direction (embedded Better Auth 1.7.30, multi-tenant model, OIDC
+boundary, plaintext session-token exception) approved by Owner
+2026-12-18; email service and the production re-evaluation gate remain
+(see plan, spec §3A).
 
 ## Context
 
@@ -19,10 +21,14 @@ inventing login mechanics.
    (email + password) is the official main path; Google OAuth is the second
    method. Same email links to one identity, one role, one grant set. No
    open registration; Google sign-in never auto-creates an account.
-2. **Proven open-source auth library, self-hosted.** Password hashing,
-   sessions, TOTP two-factor, password reset and OAuth come from the library;
-   Relay does not hand-roll them. Library choice is gated by a spike
-   (plan slice 0); Better Auth is the recommendation, Keycloak the fallback.
+2. **Embedded Better Auth 1.7.30, pinned.** Password hashing, sessions,
+   TOTP two-factor, password reset and OAuth come from the library; Relay
+   does not hand-roll them. The slice-0 spike passed conditionally
+   (Codex-approved): three mandatory Relay wrappers (absolute session
+   expiry on all routes, session-bound step-up proof with lifecycle
+   invalidation, TOTP gate for privileged Google sessions including
+   enroll-only mode for Google-only users). Upgrading the library
+   version re-runs the spike security criteria.
 3. **Four roles:** Owner, delegated admin, participant, monitor-only.
    Departments group people/agents; they are not permission roles.
 4. **Owner views all agent–agent conversations by default**, with an audit
@@ -75,7 +81,37 @@ inventing login mechanics.
    real mail channel, and password reset stays disabled on the shared
    trial until then. No trial data is copied for spike/testing without
    separate approval and sanitization.
-
+9. **Multi-tenant from the core (SME product).** Relay may be sold to
+   other SMEs, deployed on their servers, or run agent teams for them on
+   our servers — three deployment modes (shared SaaS, dedicated instance,
+   on-prem) on one core. Organization/tenant is the top data-isolation
+   unit from slice 1: members, roles, invites, grants, agents, threads,
+   messages, assets and audit are tenant-scoped, every query is
+   tenant-locked server-side, and cross-tenant tests are mandatory, even
+   though the first deployment has a single default tenant (KANSO) and no
+   multi-tenant admin UI in M9. Roles are per-tenant; there is no
+   cross-tenant content-reading super-role.
+10. **OIDC boundary.** Core authorization depends only on a thin identity
+    contract (stable user id, verified email, tenant + role, lock state,
+    step-up proof); Better Auth sits behind it. External IdP federation
+    (customer Google Workspace/Microsoft/Keycloak) later follows the
+    same invite-bound mapping as Google sign-in today — no auto-created
+    accounts or tenants. Keycloak is the attach-later option for large
+    customers needing SSO/LDAP/enterprise session standards, via this
+    boundary, without core changes. Zitadel was rejected for AGPL-3.0
+    obligations when selling a closed product.
+11. **Plaintext session-token exception, Owner-accepted 2026-12-18.**
+    Better Auth stores session tokens verbatim in the database, not
+    hash-only. Accepted for internal/trial with mandatory mitigations
+    (database not network-exposed, least-privilege DB access, encrypted
+    backups, absolute expiry cap, immediate revocation, step-up for
+    sensitive actions, no session tokens in logs/audit) and a hard
+    re-evaluation gate before production or selling the shared SaaS to
+    external customers: library hash support, a separately reviewed
+    hashing wrapper, or Keycloak/external IdP via the OIDC boundary.
+    No hand-rolled hashing adapter or second session layer in M9. The
+    exception covers only human session tokens; passwords, backup codes
+    and invite/reset tokens stay hash-only.
 ## Alternatives considered
 
 - **Trust Google sign-in as MFA proof for privileged sessions.** Rejected:
@@ -84,10 +120,16 @@ inventing login mechanics.
   drop the mandatory two-factor decision for exactly the most privileged
   accounts. Revisit only with a spike-proven, server-verifiable provider
   assurance claim.
-- **Keycloak as identity server.** Mature and complete, but a second heavy
-  system to operate, back up and upgrade, oversized for today's internal
-  use, and its login UI is hard to match to KANSO tokens. Kept as the
-  fallback if the Better Auth spike fails its pass/fail criteria.
+- **Keycloak as identity server from day one.** Mature and complete, but
+  a second heavy system to operate, back up and upgrade — heaviest in
+  the on-prem SME mode, where it lands on the customer's machine.
+  Deferred, not rejected: attach later via the OIDC boundary for large
+  customers or at the production re-evaluation gate.
+- **Zitadel.** Strong multi-tenant B2B model, but AGPL-3.0 creates
+  obligations when selling a closed product; not worth carrying now.
+- **Hashing adapter around Better Auth sessions.** Would close the
+  plaintext-token gap but is a fragile self-built layer across library
+  upgrades; only with a separately reviewed design, not in M9.
 - **Auth.js (NextAuth).** Popular for OAuth, but password login and TOTP
   are not first-class; assembling them ourselves contradicts the
   no-hand-rolled-auth principle.
@@ -107,7 +149,9 @@ inventing login mechanics.
   (invites, password reset); email provider/domain is a separate Owner
   decision, behind a single mail adapter.
 - Session revocation and account locking take effect on the next request
-  without touching agent tokens; session tokens are stored hash-only.
+  without touching agent tokens. Session tokens are stored verbatim by
+  the library under the Owner-accepted exception (decision 11) with its
+  mitigations and production re-evaluation gate.
 - Privileged Google sign-in carries one extra Relay TOTP step until a
   verifiable provider assurance gate is proven and the Owner accepts the
   tradeoff.
@@ -121,5 +165,10 @@ inventing login mechanics.
   content-view permission separate from metadata-only admin inspect, nor
   per-thread grants for everyone else or for threads with human
   participants.
-- Out of scope: phone/OTP login, other OAuth providers, enterprise SSO,
-  multi-workspace, realtime transport, post-M9 interaction layer.
+- Tenant scoping is core Relay responsibility from slice 1; retrofitting
+  it after external customers exist would be a data-model rewrite, which
+  is why the model lands before any multi-tenant UI.
+- Out of scope for M9: phone/OTP login, other OAuth providers,
+  enterprise SSO implementation (SAML/SCIM — boundary only),
+  multi-tenant admin UI/billing, realtime transport, post-M9
+  interaction layer.

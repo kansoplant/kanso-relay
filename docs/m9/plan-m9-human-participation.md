@@ -7,7 +7,18 @@ lập và hỗ trợ triển khai trial trên máy Windows; mỗi PR qua CI, Own
 gộp và triển khai; kiểm chứng giao diện bằng trình duyệt thật, ảnh chụp mô
 phỏng phải gắn nhãn dữ liệu mô phỏng.
 
-## 1. Chọn thư viện xác thực (quyết định trước khi code)
+## 1. Thư viện xác thực — đã chốt 2026-12-18 (sản phẩm SME)
+
+Owner chốt: **Better Auth 1.7.30 nhúng** (đúng phiên bản spike lát cắt 0,
+Codex duyệt conditional-go) + thiết kế đa doanh nghiệp (organization/
+tenant) và ranh giới OIDC ngay từ lõi, chấp nhận ngoại lệ mã phiên lưu
+nguyên văn kèm lớp giảm rủi ro cho nội bộ/trial, đánh giá lại trước
+production/bán bản dùng chung cho khách ngoài (đặc tả mục 3A). So sánh ba
+đường Better Auth/Keycloak/Zitadel trên ba hình thức triển khai SME
+(dùng chung, bản riêng, cài máy khách) đã trình Owner cùng ngày:
+Keycloak để dành gắn sau qua ranh giới OIDC cho khách lớn cần SSO/LDAP/
+chuẩn phiên doanh nghiệp; Zitadel loại vì nghĩa vụ giấy phép AGPL-3.0
+khi bán sản phẩm đóng. Bảng dưới giữ làm hồ sơ đánh giá.
 
 Tiêu chí: mã nguồn mở đã kiểm chứng, tự host trên hạ tầng mình, email+mật
 khẩu và Google OAuth trong cùng một nền, hai lớp TOTP sẵn, quản lý phiên/thu
@@ -23,11 +34,13 @@ cơ chế mật khẩu/phiên/hai lớp.
 Lucia không đưa vào vòng chọn: dự án đã ngừng phát triển theo hướng thư viện
 hoàn chỉnh, dùng tiếp là tự gánh bảo trì xác thực.
 
-**Đề xuất: Better Auth**, với điều kiện lát cắt 0 (spike) đạt toàn bộ tiêu
-chí đạt/không đạt ở lát cắt 0 dưới đây, trên dữ liệu mô phỏng (không sao
-chép dữ liệu trial nếu chưa có phê duyệt riêng kèm làm sạch). Spike không
-đạt thì quay lại Owner với bằng chứng trước khi chọn Keycloak, không tự
-đổi hướng.
+Kết quả spike lát cắt 0: đạt có điều kiện — ba lớp bọc Relay bắt buộc
+(trần hết hạn tuyệt đối mọi route, step-up gắn phiên và vòng đời xóa
+bằng chứng, cổng TOTP cho phiên Google đặc quyền gồm đăng ký hai lớp cho
+người chỉ có Google ở chế độ chỉ-đăng-ký); tiêu chí lưu băm mã phiên
+không đạt tự nhiên và thành ngoại lệ Owner chấp nhận (đặc tả mục 3A.4).
+Google thật, chuỗi nginx/Cloudflare thật và tương thích PostgreSQL 16
+(bản trial) là cổng kiểm chứng trước triển khai, ghi ở lát cắt 1/8.
 
 ## 2. Dịch vụ gửi thư (Owner duyệt riêng)
 
@@ -63,6 +76,9 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   1. Đăng nhập mật khẩu + Google cùng email thành một người; Google lạ
      không tự tạo tài khoản; đăng ký tự do bị chặn ở máy chủ.
   2. Token phiên chỉ lưu dạng băm ở máy chủ (kiểm tra trực tiếp bản ghi).
+     **Kết quả: không đạt tự nhiên** (thư viện lưu nguyên văn) — Owner
+     chấp nhận ngoại lệ kèm lớp giảm rủi ro và cổng đánh giá lại trước
+     production/khách ngoài (đặc tả mục 3A.4); không xây lớp băm tự chế.
   3. Thu hồi phiên/khóa tài khoản có hiệu lực ngay ở yêu cầu kế tiếp;
      không bộ nhớ đệm cookie/phiên cũ giữ quyền sau thu hồi.
   4. Trần hết hạn tuyệt đối của phiên hoạt động ngoài hạn không dùng.
@@ -75,11 +91,24 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
      tắt/chặn được và có kiểm thử phủ định; vai không nhận từ client.
   8. Migration của thư viện chạy qua TypeORM migrations, `synchronize`
      tắt; không vỡ kiểm tra quyền Monitor hiện nay.
-- Kết quả: báo cáo đạt/không đạt từng tiêu chí kèm bằng chứng; Owner chốt
-  thư viện và xác nhận đánh đổi step-up Google. Không đạt thì dừng, trình
-  lựa chọn thay thế.
+- Kết quả: báo cáo đạt/không đạt từng tiêu chí kèm bằng chứng; Owner đã
+  chốt thư viện + ngoại lệ mã phiên ngày 2026-12-18 (mục 1).
 
-### Lát cắt 1 — Nền danh tính + cổng bảo mật (backend, trước mọi kích hoạt)
+### Lát cắt 1 — Nền danh tính đa doanh nghiệp + cổng bảo mật (backend, trước mọi kích hoạt)
+- **Đa doanh nghiệp từ lát cắt này:** bảng organization/thành viên theo
+  doanh nghiệp, `tenant_id` trên dữ liệu người/cuộc/tin/asset/quyền/
+  audit, doanh nghiệp mặc định KANSO, phiên gắn doanh nghiệp đang hoạt
+  động, token agent thuộc một doanh nghiệp; mọi truy vấn khóa theo
+  doanh nghiệp ở máy chủ kèm test chéo doanh nghiệp (đặc tả mục 3A.1).
+  Lớp trừu tượng danh tính theo OIDC bọc thư viện nhúng (mục 3A.2) —
+  lõi quyền không chạm bảng/API riêng của thư viện.
+- Ba lớp bọc Relay từ spike là một phần lát cắt này: trần hết hạn tuyệt
+  đối mọi route, step-up gắn phiên + xóa bằng chứng khi thu hồi/đăng
+  xuất/hết trần/đổi vai, cổng TOTP phiên Google đặc quyền + chế độ
+  chỉ-đăng-ký cho người chỉ có Google. Lớp giảm rủi ro ngoại lệ mã
+  phiên (mục 3A.4) kiểm chứng trong lát cắt này: DB không mở mạng
+  ngoài, quyền DB tối thiểu, mã hóa sao lưu, quét log không mã phiên.
+  Tương thích PostgreSQL 16 (bản trial) kiểm chứng trước triển khai.
 - Migration cộng thêm bảng người/phiên/liên kết OAuth theo đặc tả mục 5
   (TypeORM migrations, `synchronize` tắt); đăng nhập/đăng xuất/phiên,
   Google OAuth. Đặt lại mật khẩu chỉ qua adapter thư giả/bắt thư với tài
@@ -205,9 +234,18 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 
 ## 4. Rủi ro và cách chặn
 
-- **Thư viện trẻ (Better Auth):** spike lát cắt 0 là cổng chặn; ánh xạ bảng
-  giữ lớp vai/quyền của Relay tách khỏi bảng thư viện để đổi thư viện không
-  đổi mô hình quyền.
+- **Thư viện trẻ (Better Auth):** spike lát cắt 0 đã đạt có điều kiện;
+  ranh giới OIDC + lớp trừu tượng danh tính (đặc tả mục 3A.2) giữ lõi
+  quyền tách khỏi bảng thư viện để gắn Keycloak/IdP ngoài sau này không
+  sửa lõi. Nâng phiên bản thư viện phải kiểm lại tiêu chí bảo mật spike.
+- **Ngoại lệ mã phiên nguyên văn:** lớp giảm rủi ro bắt buộc (đặc tả
+  mục 3A.4); cổng đánh giá lại trước production/bán bản dùng chung cho
+  khách ngoài — chưa qua cổng không mở khách ngoài. Rủi ro còn lại:
+  lộ bản sao DB/tài khoản DB thì mã phiên còn hạn bị dùng giả danh tới
+  khi hết hạn/thu hồi.
+- **Rò rỉ chéo doanh nghiệp:** khóa `tenant_id` ở máy chủ mọi truy vấn,
+  test chéo doanh nghiệp từ lát cắt 1, lỗi không tiết lộ tồn tại; đây là
+  trách nhiệm lõi Relay, không giao cho thư viện danh tính.
 - **Khóa Owner ngoài hệ thống:** tài khoản riêng là đường chính thống không
   phụ thuộc Google; mã dự phòng hai lớp; cổng bảo mật đi trước kích hoạt,
   chỉ thu hồi đường cũ sau khi đăng nhập mới + khôi phục + phân quyền +
@@ -240,8 +278,10 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 ## 5. Cổng quyết định của Owner trong quá trình làm
 
 1. Duyệt đặc tả + kế hoạch này và phạm vi M9 (sau rà soát Codex).
-2. Chốt thư viện xác thực (đúng phiên bản đã spike) và xác nhận đánh đổi
-   step-up TOTP cho phiên Google đặc quyền sau spike lát cắt 0.
+2. ~~Chốt thư viện xác thực~~ — đã chốt 2026-12-18 (Better Auth 1.7.30
+   nhúng + đa doanh nghiệp + ranh giới OIDC + ngoại lệ mã phiên, mục 1).
+   Cổng còn mở: đánh giá lại ngoại lệ mã phiên trước production/bán bản
+   dùng chung cho khách ngoài.
 3. Duyệt dịch vụ gửi thư/chi phí trước khi bật gửi thật.
 4. Duyệt ADR-0023 trước khi bật admin cấp quyền/mời.
 5. Chốt chính sách lưu trữ tin/asset dùng chung trước lát cắt 5.
