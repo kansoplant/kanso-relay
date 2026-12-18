@@ -149,10 +149,26 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 - Người ngoài cuộc không thấy/không gửi được; audit tạo cuộc và thêm thành
   viên.
 
-### Lát cắt 7 — Kiểm chứng cuối và triển khai trial
+### Lát cắt 7 — Thẻ quyết định (decision card)
+
+- Sau lát cắt 5 (soạn/gửi tin) và 6 (tạo cuộc): chuẩn phần dữ liệu
+  `decision_request`/`decision_response` có phiên bản schema, kiểm tra phía
+  máy chủ (ủy quyền người quyết định, một lần duy nhất, hết hạn,
+  idempotency, nguyên tử), endpoint resolve và đường agent qua REST/MCP.
+- Component thẻ dùng chung cho Messages và Monitor đúng token KANSO: nút
+  phương án, trạng thái đang chờ/đã chốt/hết hạn, nút còn lại vô hiệu sau
+  khi chốt; Monitor chỉ cho bấm khi người xem là người được ủy quyền.
+- Văn bản dự phòng cho client không hỗ trợ thẻ; trả lời chữ tự do không tự
+  đóng thẻ, bên yêu cầu xác nhận lại.
+- Kiểm thử: người không được ủy quyền bị từ chối, chọn lần hai/hết hạn/
+  phương án lạ bị từ chối, chọn đồng thời chỉ một thành công, audit trong
+  lịch sử; kiểm chứng trình duyệt thật desktop + điện thoại hẹp.
+
+### Lát cắt 8 — Kiểm chứng cuối và triển khai trial
 - Chạy toàn bộ tiêu chí chấp nhận đặc tả mục 10 trên trial thật: đăng nhập
   hai phương thức, mời người thật, hai lớp gồm step-up Google, thu hồi
-  thiết bị, nhắn tin/file hai chiều với agent, nhóm, khóa tài khoản.
+  thiết bị, nhắn tin/file hai chiều với agent, nhóm, thẻ quyết định
+  người–agent và agent–agent, khóa tài khoản.
 - Báo cáo kết quả thực tế cho Owner kiểm chứng trên dữ liệu thật trước khi
   coi M9 xong; production vẫn quyết riêng.
 

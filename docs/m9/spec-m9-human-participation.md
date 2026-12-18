@@ -2,8 +2,9 @@
 
 **Trạng thái:** đặc tả để Codex rà soát và Owner duyệt phạm vi. Chưa triển khai.
 **Nguồn quyết định:** Owner chốt toàn bộ quyết định danh tính M9 ngày 2026-12-18
-(bản quyết định v0.2 + bổ sung cơ chế mời/giao diện). Mọi điểm dưới đây bám
-theo quyết định đó; điểm nào chưa chốt được ghi rõ ở mục 11.
+(bản quyết định v0.2 + bổ sung cơ chế mời/giao diện), và chốt bổ sung chuẩn
+thẻ quyết định (decision card) vào phạm vi M9 cùng ngày 2026-12-18. Mọi điểm
+dưới đây bám theo các quyết định đó; điểm nào chưa chốt được ghi rõ ở mục 11.
 **Nguồn chuẩn giao diện:** `docs/design/UI-CHOT-M8.md`, `global-tokens.css`,
 `color-tokens.css`, `screen-spec-m8.md`. KANSO Soft Neutral, iOS/macOS +
 Scandinavian Minimalism, một hệ line icon, không emoji, không giá trị thô
@@ -27,6 +28,9 @@ Trong phạm vi:
 - Xác thực hai lớp bắt buộc Owner/admin.
 - Mời thành viên đích danh qua email, giao diện Cài đặt > Thành viên.
 - Soạn/gửi tin nhắn và đính kèm file trong Messages; tạo nhóm người–agent.
+- Chuẩn thẻ quyết định (decision card) của Relay: agent hoặc người gửi yêu
+  cầu quyết định có cấu trúc, người/agent được ủy quyền bấm chọn một phương
+  án, kết quả là tin nhắn chuẩn nằm trong lịch sử (mục 4.8).
 - Chuyển quyền xem của danh tính tạm `owner-monitor-viewer` sang tài khoản
   Owner thật rồi thu hồi danh tính tạm.
 
@@ -171,13 +175,103 @@ không tạo tài khoản.
 - Tạo cuộc mới: nút tạo trong Messages, chọn một agent (trực tiếp) hoặc nhiều
   agent/người (nhóm), đặt tên nhóm; thành viên thấy cuộc trong danh sách
   theo hoạt động mới nhất như hiện nay.
-- Monitor giữ nguyên chỉ đọc: không ô soạn, không nút gửi, kể cả với Owner.
+- Monitor giữ nguyên chỉ đọc: không ô soạn, không nút gửi tự do, kể cả với
+  Owner. Ngoại lệ hẹp duy nhất là nút chọn trên thẻ quyết định (mục 4.8) khi
+  người xem chính là người được ủy quyền quyết định của thẻ đó.
 
 ### 4.7 Trạng thái chung
 
 Skeleton khi tải, trạng thái trống có hướng dẫn, lỗi có nút thử lại, không
 quyền nói rõ liên hệ Owner/Admin. Phiên hết hạn giữa chừng: giữ nội dung đang
 soạn, yêu cầu đăng nhập lại rồi tiếp tục, không mất tin chưa gửi.
+
+### 4.8 Thẻ quyết định (decision card) — chuẩn tương tác của Relay
+
+Thẻ quyết định là chuẩn giao tiếp riêng của agent trong Relay: khi một agent
+(hoặc người) cần một quyết định xác định thay vì câu chữ tự do, bên yêu cầu
+gửi một tin nhắn canonical (M6) chứa phần dữ liệu chuẩn kiểu
+`decision_request`; giao diện Relay vẽ thành thẻ có nút chọn; bên được ủy
+quyền bấm một nút, Relay ghi một tin nhắn chuẩn `decision_response`. Chuẩn
+này dùng chung cho người–agent và agent–agent, có phiên bản rõ ràng, và là
+bằng chứng quyết định nằm ngay trong lịch sử cuộc trò chuyện. Đây là chuẩn
+của Relay; khi nối hệ ngoài (M10) thì dịch sang chuẩn của họ, không lệ
+thuộc họ từ đầu.
+
+**Yêu cầu quyết định (`decision_request`, phần dữ liệu canonical):**
+
+- `schema_version`: phiên bản chuẩn thẻ quyết định (bắt đầu `1`); máy chủ
+  từ chối phiên bản không hỗ trợ, không đoán.
+- `question`: câu hỏi quyết định, văn bản thuần, có giới hạn độ dài theo
+  giới hạn canonical M6; kèm tóm tắt bối cảnh tùy chọn.
+- `options`: danh sách phương án, mỗi phương án có `id` ổn định duy nhất
+  trong thẻ và `label` hiển thị (mô tả ngắn tùy chọn). Tối thiểu 2, tối đa
+  theo giới hạn ghi trong schema; không trùng `id`.
+- `deciders`: danh sách principal (người hoặc agent) được quyền quyết định.
+  Chỉ principal trong danh sách này mới chọn được; thành viên khác của cuộc
+  chỉ xem thẻ.
+- `expires_at`: hạn trả lời. Quá hạn, thẻ chuyển trạng thái hết hạn và
+  không chọn được nữa.
+- `correlation_id` / tham chiếu công việc: gắn thẻ với công việc, PR hoặc
+  yêu cầu gốc để bên yêu cầu đối chiếu; dùng `correlation_id` của M6.
+- Kèm văn bản dự phòng (fallback text) tóm tắt câu hỏi và các phương án,
+  để client không hỗ trợ thẻ vẫn đọc và trả lời được bằng chữ (xem dưới).
+
+**Trả lời quyết định (`decision_response`):**
+
+- Bấm một nút phương án là gửi một tin nhắn canonical chứa phần dữ liệu
+  `decision_response`: `request_message_id` (tin yêu cầu gốc), `option_id`
+  đã chọn, người quyết định lấy từ phiên/token phía máy chủ (không nhận từ
+  thân yêu cầu), thời điểm quyết định, và `reply_to`/`correlation_id` trỏ
+  về yêu cầu gốc.
+- Mỗi thẻ chỉ được giải quyết đúng một lần (single resolution): lựa chọn
+  đầu tiên hợp lệ là quyết định chính thức; các lần bấm sau bị từ chối.
+- Thẻ chuyển trạng thái đã chốt ngay trên giao diện: hiện rõ phương án đã
+  chọn, ai chọn, lúc nào; các nút còn lại mờ/vô hiệu, không bấm được nữa.
+  Thẻ hết hạn hiển thị trạng thái hết hạn, cũng không bấm được.
+- Bên yêu cầu nhận `decision_response` như tin nhắn bình thường qua hàng
+  đợi/claim/ACK hiện nay (nếu là agent) và làm tiếp theo `option_id`, không
+  phải đoán từ câu chữ.
+
+**Hiển thị và tương tác:**
+
+- Thẻ hiển thị trong cả Messages và Monitor bằng component dùng chung, đúng
+  token KANSO, không emoji: câu hỏi ở trên, các nút phương án ở dưới, trạng
+  thái (đang chờ/đã chốt/hết hạn), hạn trả lời, ai được quyết định.
+- Trong Messages, người được ủy quyền bấm chọn trực tiếp trên thẻ. Trong
+  Monitor, thẻ của cuộc agent–agent hiển thị trạng thái cho người xem; nút
+  chọn chỉ hoạt động khi người xem chính là người được ủy quyền quyết định
+  của thẻ — đây là ngoại lệ hẹp của nguyên tắc Monitor chỉ đọc (mục 4.6),
+  không mở ô soạn hay gửi tin tự do trong Monitor.
+- Agent quyết định bằng cách gửi `decision_response` qua API/MCP như gửi
+  tin canonical; không cần giao diện.
+
+**Trả lời bằng chữ tự do:**
+
+- Người quyết định vẫn nhắn chữ bình thường được nếu không phương án nào
+  khớp. Tin chữ tự do **không** tự đóng thẻ: bên yêu cầu phải xác nhận lại
+  (gửi thẻ mới với phương án đã chỉnh, hoặc ghi nhận rõ ràng) rồi thẻ mới
+  được giải quyết/hủy theo xác nhận đó. Không suy diễn lựa chọn từ câu chữ.
+
+**Thực thi phía máy chủ (không tin client):**
+
+- Máy chủ kiểm tra mọi lần chọn: người chọn thuộc `deciders`, thẻ chưa
+  được giải quyết, chưa hết hạn, `option_id` thuộc thẻ, người chọn là
+  thành viên cuộc hoặc có quyền xem hợp lệ. Sai bất kỳ điều kiện nào thì
+  từ chối, không ghi quyết định.
+- Giải quyết là thao tác nguyên tử: hai lần chọn đồng thời chỉ một thành
+  công. Idempotency key bắt buộc: bấm hai lần, mất mạng thử lại không tạo
+  hai quyết định.
+- Audit đầy đủ trong lịch sử: yêu cầu, người yêu cầu, các phương án, người
+  quyết định, phương án đã chọn, thời điểm, hết hạn/hủy — xem lại được
+  trong cuộc trò chuyện và Nhật ký hoạt động. Admin inspect vẫn
+  metadata-only, không đọc nội dung thẻ.
+- Thẻ quyết định không cấp thêm quyền: chọn một phương án không tự thành
+  phê duyệt merge/triển khai/chi phí ngoài phạm vi câu hỏi; các cổng quyết
+  định riêng của Owner vẫn giữ nguyên.
+
+**Client không hỗ trợ:** client cũ/không vẽ được thẻ hiển thị văn bản dự
+phòng (câu hỏi + danh sách phương án đánh số) và trả lời bằng chữ theo quy
+tắc xác nhận ở trên. Không client nào được tự chế định dạng thẻ riêng.
 
 ## 5. Mô hình dữ liệu
 
@@ -198,6 +292,12 @@ Bảng mới (tên cuối cùng theo thư viện xác thực được chọn, á
   hồi/hết hạn. Thay thế dần grant của viewer token M8.
 - Thành viên cuộc của người nằm trong `thread_members` mở rộng theo
   principal (mục 5.1), không có bảng thành viên riêng cho người.
+- Thẻ quyết định (mục 4.8): yêu cầu và trả lời là tin nhắn canonical chứa
+  phần dữ liệu chuẩn; trạng thái giải quyết (chưa/đã chốt/hết hạn, phương
+  án đã chọn, người quyết định, thời điểm) do máy chủ ghi nhận nguyên tử
+  gắn với tin yêu cầu, đủ để thực thi một-lần-duy-nhất và audit. Hình dạng
+  lưu trữ cuối cùng (bảng riêng hay suy ra từ tin trả lời) chốt khi triển
+  khai lát cắt thẻ quyết định, không đổi hợp đồng tin nhắn.
 ### 5.1 Mô hình principal và phân phối tin (chốt trước lát cắt gửi tin/nhóm)
 
 Hiện trạng schema agent-only phải mở rộng kiểu expand-only, không viết lại
@@ -343,6 +443,13 @@ Nhóm nhắn tin người (phiên người, kiểm tra thành viên cuộc):
   bắt buộc, người gửi lấy từ phiên, không nhận từ thân yêu cầu.
 - Tải asset dùng lại API M7 với phiên người thay token agent, cùng kiểm tra
   thành viên/quyền và giới hạn.
+- Thẻ quyết định (mục 4.8): gửi yêu cầu dùng đường gửi tin canonical hiện
+  nay (REST/MCP cho agent, `POST /threads/:id/messages` cho người) với phần
+  dữ liệu `decision_request`; chọn phương án qua
+  `POST /threads/:id/decisions/:requestMessageId/resolve` (phiên người hoặc
+  token agent), thân yêu cầu chỉ chứa `option_id` và idempotency key —
+  người quyết định lấy từ phiên/token. Máy chủ kiểm tra ủy quyền, một lần
+  duy nhất, hết hạn và ghi tin `decision_response` + audit nguyên tử.
 
 Mọi endpoint ghi: kiểm tra vai + quyền ở máy chủ, giới hạn tốc độ riêng cho
 đăng nhập/mời/đặt lại mật khẩu, chống CSRF cho phiên cookie, thông báo lỗi
@@ -495,6 +602,18 @@ Thứ tự bắt buộc: cổng bảo mật đi trước kích hoạt Owner, thu
   người–agent không tạo hàng đợi cho người, không ACK/lease/TTL hàng đợi
   cho người nhận là người, idempotency theo principal, DTO người gửi phân
   biệt người/agent không lộ email.
+
+- Thẻ quyết định (mục 4.8): agent gửi thẻ, người được ủy quyền bấm chọn
+  trong Messages, thẻ chuyển đã chốt hiện đúng phương án/người/thời điểm,
+  nút còn lại vô hiệu; agent nhận `decision_response` đúng `option_id` và
+  `correlation_id`. Agent–agent cũng quyết định được qua API/MCP không cần
+  giao diện. Trong Monitor thẻ hiển thị trạng thái, chỉ người xem là người
+  được ủy quyền mới bấm được.
+- Thẻ quyết định thực thi phía máy chủ: người không thuộc `deciders` bị từ
+  chối; chọn lần hai, chọn sau hết hạn, `option_id` không thuộc thẻ đều bị
+  từ chối; hai lần chọn đồng thời chỉ một thành công; gửi trùng idempotency
+  không tạo hai quyết định. Trả lời chữ tự do không tự đóng thẻ. Client
+  không hỗ trợ thẻ thấy văn bản dự phòng đầy đủ câu hỏi và phương án.
 
 ## 11. Điểm còn mở (không chặn viết đặc tả, chặn triển khai liên quan)
 

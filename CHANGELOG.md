@@ -28,6 +28,21 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   separate approval/sanitization; Owner-verified viewer-grant mapping
   preserving expiry/revocation. Docs only, not merged/deployed.
 
+### Added (M9 decision-card standard — spec/plan amendment, docs only)
+
+- Owner-approved (2026-12-18) decision-card standard added to M9 scope:
+  canonical typed `decision_request` part (question, options with stable
+  ids/labels, authorized deciders, expiry, correlation/task reference,
+  schema version, fallback text), shared decision-card UI with option
+  buttons in Messages and Monitor (Monitor buttons only for the authorized
+  decider), canonical `decision_response` message on selection, resolved
+  card state with other options disabled, free-text replies that do not
+  auto-close the card, server-side authorization/single-resolution/expiry/
+  idempotency enforcement, audit trail in conversation history, for both
+  human–agent and agent–agent decisions. New plan slice 7 after
+  compose/send and group creation; final verification renumbered slice 8.
+  Docs only, not merged/deployed.
+
 ### Fixed (M8.6 right-rail layout)
 
 - The right rail (Thông tin/Tài liệu/Hoạt động) is now height-bounded
