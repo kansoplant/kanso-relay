@@ -54,10 +54,15 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   retention decision, or the deadline is bounded within guaranteed
   retention; fake-clock regression cases specified. Bounded retention
   contract: after that point content/idempotency artifacts may be purged
-  per policy, but a minimal tombstone (`decision_id`, terminal state,
-  timestamps, no content) is retained indefinitely, so the terminal-state
-  error and the no-second-resolution guarantee hold forever and a purged
-  decision never degrades to `decision_not_found`. Docs only, not
+  per policy, but a minimal tombstone (`decision_id`, opaque `thread_id`, terminal
+  state, timestamps; no content, principal or idempotency key) is retained
+  indefinitely, so the terminal-state error and the no-second-resolution
+  guarantee hold forever for a caller on the correct thread route with
+  current thread access — route binding and current access are checked
+  before any terminal-state error, so cross-thread resolves return
+  `decision_not_found` and lost-access resolves `decision_forbidden`
+  without leaking terminal state — and a purged decision never degrades
+  to `decision_not_found` on its own thread. Docs only, not
   merged/deployed.
 
 ### Fixed (M8.6 right-rail layout)

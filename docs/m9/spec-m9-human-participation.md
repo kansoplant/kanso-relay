@@ -233,10 +233,14 @@ của Relay; nối hệ ngoài (M10) thì dịch sang chuẩn của họ.
   chứa phần `decision_response` (hoặc tự xưng đã quyết định) đều bị từ
   chối với mã lỗi ổn định `decision_response_forbidden`. Client không bao
   giờ tự soạn được tin trả lời chính thức.
-- Endpoint resolve kiểm chứng trong **một giao dịch cơ sở dữ liệu**: thẻ
-  thuộc đúng cuộc trong đường dẫn, `option_id` thuộc tập phương án bất biến
-  của thẻ, người chọn thuộc `deciders` và còn quyền truy cập cuộc hợp lệ,
-  thẻ đang chờ và chưa hết hạn theo đồng hồ DB. Sau đó nguyên tử ghi:
+- Endpoint resolve kiểm chứng trong **một giao dịch cơ sở dữ liệu**, theo
+  thứ tự: thẻ thuộc đúng cuộc trong đường dẫn (ràng buộc `thread_id`,
+  lệch cuộc là `decision_not_found`) và người gọi còn quyền truy cập
+  cuộc hiện tại hợp lệ (không có là `decision_forbidden`) — hai kiểm tra
+  này chạy **trước** mọi lỗi trạng thái cuối, kể cả với tombstone sau
+  khi hiện vật đã bị xóa — rồi mới tới `option_id` thuộc tập phương án
+  bất biến của thẻ, người chọn thuộc `deciders`, thẻ đang chờ và chưa
+  hết hạn theo đồng hồ DB. Sau đó nguyên tử ghi:
   chuyển trạng thái thẻ, tin `decision_response` (mã hóa như mọi tin
   canonical), phân phối (fanout) cho người/agent nhận, và bản ghi audit
   metadata. Bất kỳ bước nào lỗi thì toàn bộ giao dịch hủy, không có trạng
@@ -257,17 +261,30 @@ của Relay; nối hệ ngoài (M10) thì dịch sang chuẩn của họ.
   idempotency/kết quả gốc có thể đã bị xóa theo chính sách lưu trữ), nhưng
   cấm quyết định thứ hai vẫn giữ nguyên vô thời hạn. Cơ chế bảo đảm là
   **tombstone tối thiểu** của thẻ ở trạng thái cuối, giữ vô thời hạn:
-  chỉ `decision_id`, trạng thái cuối (`resolved`/`expired`/`cancelled`)
-  và các mốc thời gian (tạo, `expires_at`, chốt/hủy/hết hạn) — không nội
-  dung, không câu hỏi/nhãn/phương án, không principal, không khóa
-  idempotency. Tombstone không bao giờ bị xóa theo chính sách lưu trữ
-  nội dung, nên lỗi trạng thái cuối dưới đây đúng ở mọi thời điểm, kể cả
-  sau khi tin yêu cầu/trả lời và bản ghi idempotency đã bị xóa; không tồn
-  tại thời điểm resolve trả `decision_not_found` cho một thẻ từng tồn tại
-  đã tới trạng thái cuối.
-  Mọi lần gọi resolve sau cửa sổ — bất kể principal, khóa hay nội dung
-  chọn, kể cả đúng principal + khóa + nội dung của lần chốt gốc — đều bị
-  từ chối bằng mã lỗi ổn định theo trạng thái cuối của thẻ:
+  chỉ `decision_id`, `thread_id` mờ (opaque, chỉ để ràng buộc đường dẫn
+  và kiểm tra quyền truy cập cuộc), trạng thái cuối
+  (`resolved`/`expired`/`cancelled`) và các mốc thời gian (tạo,
+  `expires_at`, chốt/hủy/hết hạn) — không nội dung, không câu
+  hỏi/nhãn/phương án, không principal, không khóa idempotency.
+  Tombstone không bao giờ bị xóa theo chính sách lưu trữ nội dung, nên
+  lỗi trạng thái cuối dưới đây đúng ở mọi thời điểm cho người gọi đúng
+  cuộc còn quyền truy cập, kể cả sau khi tin yêu cầu/trả lời và bản ghi
+  idempotency đã bị xóa; không tồn tại thời điểm resolve như vậy trả
+  `decision_not_found` cho một thẻ từng tồn tại đã tới trạng thái cuối.
+  Thứ tự kiểm tra khi resolve không đổi theo tuổi của thẻ, kể cả khi
+  chỉ còn tombstone: **trước hết** ràng buộc đường dẫn — `thread_id`
+  trong đường dẫn phải trùng `thread_id` đã lưu của thẻ/tombstone, lệch
+  cuộc trả `decision_not_found` — **và** người gọi phải còn quyền truy
+  cập cuộc hiện tại hợp lệ (thành viên hoặc grant xem còn hiệu lực; chỉ
+  định `deciders` cũ không còn trong tombstone nên không thay thế được
+  quyền truy cập cuộc), không có quyền trả `decision_forbidden`. Chỉ
+  sau khi hai kiểm tra đó đạt mới được tiết lộ lỗi trạng thái cuối;
+  gọi chéo cuộc hoặc không còn quyền truy cập không bao giờ nhận được
+  mã trạng thái cuối (không rò rỉ sự tồn tại/trạng thái của thẻ).
+  Mọi lần gọi resolve sau cửa sổ đạt hai kiểm tra trên — bất kể
+  principal, khóa hay nội dung chọn, kể cả đúng principal + khóa + nội
+  dung của lần chốt gốc — đều bị từ chối bằng mã lỗi ổn định theo
+  trạng thái cuối của thẻ:
   `decision_already_resolved` (đã chốt), `decision_expired` (hết hạn chưa
   chốt) hoặc `decision_cancelled` (đã hủy); không trả kết quả gốc, không
   tạo `decision_response` mới, không fanout, không đổi trạng thái.
@@ -349,8 +366,8 @@ hạn số lượng/độ dài, thiếu `expires_at`, trùng `id` phương án, 
   cuộc agent–agent thuần, kể cả sau ACK 24 giờ hay mốc 7 ngày. Sau mốc
   đó, chính sách lưu trữ Owner chốt được xóa tin yêu cầu/trả lời, bản
   ghi idempotency/kết quả gốc và mọi trường trạng thái ngoài tombstone;
-  **tombstone tối thiểu** (`decision_id`, trạng thái cuối, mốc thời
-  gian — không nội dung) là ngoại lệ duy nhất, giữ vô thời hạn và không
+  **tombstone tối thiểu** (`decision_id`, `thread_id` mờ, trạng thái
+  cuối, mốc thời gian — không nội dung/principal/khóa idempotency) là ngoại lệ duy nhất, giữ vô thời hạn và không
   thuộc phạm vi xóa của chính sách lưu trữ nội dung. Thẻ hết hạn chưa
   chốt chuyển sang trạng thái cuối `expired` (ghi tombstone) chậm nhất
   khi hết cửa sổ thử lại, trước khi bất kỳ hiện vật nào của thẻ bị xóa,
@@ -368,10 +385,15 @@ hạn số lượng/độ dài, thiếu `expires_at`, trùng `id` phương án, 
   được trạng thái hết hạn trong cửa sổ thử lại; chỉ sau mốc lưu trữ
   bảo đảm hiện vật nội dung/idempotency mới được xóa theo chính sách,
   và sau khi xóa, tombstone vẫn còn: resolve ở thời điểm bất kỳ sau đó
+  qua đúng cuộc trong đường dẫn bởi người gọi còn quyền truy cập cuộc
   (kể cả đúng principal + khóa + nội dung gốc, và với thẻ hết hạn chưa
   chốt) vẫn trả đúng lỗi trạng thái cuối
   (`decision_already_resolved`/`decision_expired`/`decision_cancelled`),
-  không bao giờ `decision_not_found`, không quyết định thứ hai.
+  không bao giờ `decision_not_found`, không quyết định thứ hai; đồng
+  thời resolve chéo cuộc (đúng `decision_id`, sai `thread_id` trong
+  đường dẫn) sau khi xóa trả `decision_not_found` và resolve đúng cuộc
+  nhưng người gọi đã mất quyền truy cập cuộc trả `decision_forbidden`
+  — cả hai không tiết lộ mã trạng thái cuối.
 
 Thẻ quyết định không cấp thêm quyền: chọn phương án không tự thành phê
 duyệt merge/triển khai/chi phí ngoài phạm vi câu hỏi; các cổng quyết định
@@ -401,8 +423,9 @@ Bảng mới (tên cuối cùng theo thư viện xác thực được chọn, á
   cuộc/tin, principal, trạng thái, thời điểm, khóa idempotency và dấu vết
   kết quả gốc để trả lại khi thử lại trong cửa sổ thử lại đã cấu hình) — không cột văn bản thuần cho câu
   hỏi/nhãn/lựa chọn. Sau mốc lưu trữ bảo đảm, hàng trạng thái rút gọn
-  thành tombstone tối thiểu giữ vô thời hạn (`decision_id`, trạng thái
-  cuối, mốc thời gian; không nội dung/principal/khóa) theo mục 4.8.
+  thành tombstone tối thiểu giữ vô thời hạn (`decision_id`, `thread_id`
+  mờ, trạng thái cuối, mốc thời gian; không nội dung/principal/khóa
+  idempotency) theo mục 4.8.
   Chuyển trạng thái + tin trả lời + fanout + audit
   metadata ghi trong một giao dịch.
 ### 5.1 Mô hình principal và phân phối tin (chốt trước lát cắt gửi tin/nhóm)
@@ -515,8 +538,8 @@ chấp nhận được.
   chính sách lưu trữ ở trên. Nếu chính sách ngắn hơn, hạn thẻ bị chặn
   trong chân trời lưu trữ bảo đảm thay vì để hiện vật bị xóa sớm. Sau
   mốc bảo đảm, nội dung/idempotency được xóa theo chính sách nhưng
-  tombstone tối thiểu (`decision_id`, trạng thái cuối, mốc thời gian,
-  không nội dung) giữ vô thời hạn để cấm quyết định thứ hai và lỗi
+  tombstone tối thiểu (`decision_id`, `thread_id` mờ, trạng thái cuối,
+  mốc thời gian; không nội dung/principal/khóa idempotency) giữ vô thời hạn để cấm quyết định thứ hai và lỗi
   trạng thái cuối đúng mãi mãi (mục 4.8).
 - **Kiểm thử hồi quy bắt buộc:** cuộc hỗn hợp người–agent (agent ACK
   xong, qua mốc 24 giờ/7 ngày, tin + asset vẫn còn trên timeline người);
@@ -530,7 +553,10 @@ chấp nhận được.
   cùng khóa sau chốt/hết hạn trong cửa sổ thử lại trả kết quả gốc, hiện
   vật nội dung/idempotency chỉ bị xóa sau mốc lưu trữ bảo đảm, và sau
   khi xóa tombstone tối thiểu vẫn giữ lỗi trạng thái cuối vô thời hạn
-  (không `decision_not_found`, không quyết định thứ hai).
+  cho người gọi đúng cuộc còn quyền truy cập (không
+  `decision_not_found`, không quyết định thứ hai), trong khi resolve
+  chéo cuộc trả `decision_not_found` và người gọi mất quyền truy cập
+  cuộc trả `decision_forbidden`, không tiết lộ trạng thái cuối.
 
 - `audit_events` mở rộng loại sự kiện: đăng nhập, đăng nhập thất bại, mời,
   nhận mời, đổi vai, cấp/thu hồi quyền, khóa tài khoản, thu hồi phiên, đặt
@@ -758,9 +784,12 @@ Thứ tự bắt buộc: cổng bảo mật đi trước kích hoạt Owner, thu
   trong cửa sổ đó trả kết quả gốc; hoặc hạn thẻ bị máy chủ chặn trong
   chân trời lưu trữ bảo đảm khi chính sách ngắn hơn. Sau khi hiện vật
   nội dung/idempotency bị xóa theo chính sách, tombstone tối thiểu
-  (`decision_id`, trạng thái cuối, mốc thời gian, không nội dung) vẫn
-  giữ vô thời hạn: resolve trả đúng lỗi trạng thái cuối, không
-  `decision_not_found`, không quyết định thứ hai.
+  (`decision_id`, `thread_id` mờ, trạng thái cuối, mốc thời gian; không
+  nội dung/principal/khóa idempotency) vẫn
+  giữ vô thời hạn: resolve đúng cuộc bởi người còn quyền truy cập trả
+  đúng lỗi trạng thái cuối, không `decision_not_found`, không quyết định
+  thứ hai; resolve chéo cuộc trả `decision_not_found`, mất quyền truy
+  cập cuộc trả `decision_forbidden`, không tiết lộ trạng thái cuối.
 
 ## 11. Điểm còn mở (không chặn viết đặc tả, chặn triển khai liên quan)
 

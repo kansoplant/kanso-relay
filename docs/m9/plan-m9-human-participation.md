@@ -159,8 +159,9 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   thái thẻ hay bản ghi idempotency trước `max(expires_at, chốt/hủy) +
   cửa sổ thử lại`; nếu chính sách Owner ngắn hơn, máy chủ chặn hạn thẻ
   trong chân trời lưu trữ bảo đảm. Sau mốc bảo đảm, nội dung/idempotency
-  xóa theo chính sách nhưng tombstone tối thiểu (`decision_id`, trạng
-  thái cuối, mốc thời gian, không nội dung) giữ vô thời hạn — hợp đồng
+  xóa theo chính sách nhưng tombstone tối thiểu (`decision_id`, `thread_id` mờ, trạng
+  thái cuối, mốc thời gian; không nội dung/principal/khóa idempotency)
+  giữ vô thời hạn — hợp đồng
   lưu trữ đã chốt ở đặc tả mục 4.8, không phải lựa chọn triển khai.
   Chưa chốt thì lát cắt này không bắt đầu triển khai.
 
@@ -185,8 +186,13 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   trữ: thẻ agent–agent hạn 30 ngày qua mốc ACK 24 giờ/7 ngày vẫn còn yêu
   cầu/trạng thái và chọn được, thử lại cùng khóa trong cửa sổ thử lại trả
   kết quả gốc, hiện vật nội dung/idempotency chỉ xóa sau mốc bảo đảm và
-  sau khi xóa tombstone vẫn trả lỗi trạng thái cuối vô thời hạn (không
-  `decision_not_found`, kể cả thẻ hết hạn chưa chốt), hạn vượt chân trời
+  sau khi xóa tombstone vẫn trả lỗi trạng thái cuối vô thời hạn cho
+  người gọi đúng cuộc còn quyền truy cập (không `decision_not_found`,
+  kể cả thẻ hết hạn chưa chốt), resolve chéo cuộc sau xóa trả
+  `decision_not_found` và mất quyền truy cập cuộc trả
+  `decision_forbidden` — ràng buộc `thread_id` + quyền truy cập hiện tại
+  kiểm tra trước lỗi trạng thái cuối, không rò rỉ trạng thái — hạn vượt
+  chân trời
   lưu trữ bị từ chối; kiểm chứng trình duyệt thật desktop + điện thoại hẹp.
 
 ### Lát cắt 8 — Kiểm chứng cuối và triển khai trial
@@ -223,7 +229,8 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   cho thẻ quyết định agent–agent (hạn 30 ngày + thử lại so với ACK-purge
   24 giờ/7 ngày): cổng lưu trữ bắt buộc đầu lát cắt 7, hiện vật quyết
   định giữ tới hạn + cửa sổ thử lại hoặc hạn thẻ bị chặn trong chân trời
-  lưu trữ bảo đảm, tombstone tối thiểu không nội dung giữ vô thời hạn
+  lưu trữ bảo đảm, tombstone tối thiểu (`decision_id`/`thread_id` mờ/trạng thái cuối/
+  mốc thời gian, không nội dung/principal/khóa idempotency) giữ vô thời hạn
   sau khi hiện vật bị xóa, kiểm thử đồng hồ giả bắt buộc.
 - **Trùng tin khi gửi lại:** idempotency key bắt buộc, kiểm thử gửi trùng và
   mất mạng giữa chừng.
