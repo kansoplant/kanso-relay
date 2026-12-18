@@ -190,6 +190,20 @@ describe('AttachmentCard (M8.6 PR2)', () => {
     expect(onDownload).not.toHaveBeenCalled();
   });
 
+  it('download is a subtle icon-button and media spacing uses tokens', async () => {
+    stubObjectUrls();
+    const { container } = render(
+      <AttachmentCard part={imagePart('a14', 'moss.png')} onDownload={async () => png()} />,
+    );
+    await screen.findByRole('img', { name: 'moss.png' });
+    const download = screen.getByRole('button', { name: 'Tải xuống' });
+    expect(download.textContent).toBe('');
+    expect(download.querySelector('svg')).toBeTruthy();
+    expect(download.className).not.toContain('underline');
+    expect(container.innerHTML).toContain('--attachment-card-media-gap');
+    expect(container.innerHTML).toContain('--attachment-card-padding');
+  });
+
   it('falls back to download when the authorised fetch fails (e.g. grant revoked)', async () => {
     render(<AttachmentCard part={mdPart}
       onDownload={async () => { throw new Error('404'); }} />);

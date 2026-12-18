@@ -22,6 +22,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   metadata modal. Video/audio/PDF (≤50 MiB) fetch only on click.
   The crude Phóng to/Xem trước primary buttons are removed;
   Tải xuống stays a small secondary action in card and modal.
+- One shared component set for all attachment variants, reused by
+  the timeline and Documents rail: `AttachmentCard` +
+  `AttachmentViewerModal` (+ shared download icon-button/file icon),
+  spacing/radius from `--attachment-*` design tokens only. Download
+  is now a subtle icon-button (no underlined text); card/modal
+  header-to-media spacing is tokenised and roomier.
 
 ### Fixed (M8.6 deploy canonical port validation)
 

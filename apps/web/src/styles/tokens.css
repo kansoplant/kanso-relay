@@ -150,6 +150,14 @@
   --composer-min-height: 52px; --content-padding: var(--space-5);
 
   /* Activity feed — compact SaaS rows, not cards */
+  /* Attachment card + viewer modal — one shared component set */
+  --attachment-card-padding: var(--space-4);
+  --attachment-card-header-gap: var(--space-3);
+  --attachment-card-media-gap: var(--space-4);
+  --attachment-card-excerpt-gap: var(--space-3);
+  --attachment-modal-padding-x: var(--space-5);
+  --attachment-modal-header-padding-y: var(--space-4);
+  --attachment-modal-content-padding-y: var(--space-5);
   --activity-row-min-height: 40px;
   --activity-row-padding-y: 6px;
   --activity-row-padding-x: var(--space-2);
