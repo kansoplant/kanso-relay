@@ -1,0 +1,16 @@
+{
+  "name": "m9-auth-spike",
+  "private": true,
+  "type": "module",
+  "description": "Isolated M9 Slice 0 Better Auth spike. Not wired into the app, not deployed.",
+  "dependencies": {
+    "@nestjs/common": "12.7.2",
+    "@nestjs/core": "12.7.2",
+    "@nestjs/platform-express": "12.7.2",
+    "better-auth": "1.7.30",
+    "express": "5.3.0",
+    "otpauth": "^9.4.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1"
+  }
+}
