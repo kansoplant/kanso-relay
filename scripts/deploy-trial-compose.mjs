@@ -331,12 +331,25 @@ export function assertCanonicalCompose(config, webPort, { fromEnvFile = false } 
     if (svc === 'web') {
       if (ports.length !== 1) fail(`web publishes ${ports.length} ports, expected exactly one`);
       const [port] = ports;
-      if (!port || typeof port !== 'object') fail('web port is not in canonical long form');
-      if (port.host_ip !== '127.0.0.1') fail('web port host_ip is not 127.0.0.1');
-      if (Number(port.target) !== 80) fail('web port target is not 80');
-      if (port.protocol != null && port.protocol !== 'tcp') fail('web port protocol is not tcp');
-      if (port.mode != null && port.mode !== 'host') fail('web port mode is not host');
-      assertPublishedToken(port.published ?? '', webPort, fromEnvFile);
+      if (typeof port === 'string') {
+        // Docker Compose v5.8.1 renders the canonical model with the web
+        // port in short form ("127.0.0.1:<published>:80", optionally
+        // "/tcp"; with --no-interpolate the published token may still be
+        // the WEB_HOST_PORT placeholder) instead of the long-form object.
+        // Accept only that exact loopback mapping; wildcard host, wrong
+        // published/target, ranges and non-tcp protocols all fail here.
+        const mapping = port.match(
+          /^127\.0\.0\.1:(\d+|\$\{WEB_HOST_PORT(?::?-\d+)?\}|\$WEB_HOST_PORT):80(?:\/tcp)?$/);
+        if (!mapping) fail(`web port short form is not exactly 127.0.0.1:${webPort}:80`);
+        assertPublishedToken(mapping[1], webPort, fromEnvFile);
+      } else {
+        if (!port || typeof port !== 'object') fail('web port is not in canonical long form');
+        if (port.host_ip !== '127.0.0.1') fail('web port host_ip is not 127.0.0.1');
+        if (Number(port.target) !== 80) fail('web port target is not 80');
+        if (port.protocol != null && port.protocol !== 'tcp') fail('web port protocol is not tcp');
+        if (port.mode != null && port.mode !== 'host') fail('web port mode is not host');
+        assertPublishedToken(port.published ?? '', webPort, fromEnvFile);
+      }
     }
   }
 }

@@ -440,6 +440,39 @@ test('canonical compose validation catches rendered port/isolation escapes', () 
   }
 });
 
+test('canonical short-form web port (Compose v5.8.1) accepts only the safe loopback mapping', () => {
+  const accepts = [
+    ['literal', '127.0.0.1:18700:80', {}],
+    ['literal /tcp', '127.0.0.1:18700:80/tcp', {}],
+    // --no-interpolate keeps the placeholder in the rendered model.
+    ['placeholder', '127.0.0.1:${WEB_HOST_PORT:-18700}:80', { fromEnvFile: true }],
+  ];
+  for (const [name, port, opts] of accepts) {
+    const config = canonicalCompose();
+    config.services.web.ports = [port];
+    assert.doesNotThrow(() => assertCanonicalCompose(config, 18700, opts), name);
+  }
+  const rejects = {
+    'wildcard host': '0.0.0.0:18700:80',
+    'no host_ip': '18700:80',
+    'wrong published': '127.0.0.1:9999:80',
+    'wrong target': '127.0.0.1:18700:81',
+    'udp': '127.0.0.1:18700:80/udp',
+    'published range': '127.0.0.1:18700-18701:80',
+    'target range': '127.0.0.1:18700:80-81',
+    'placeholder wrong default': '127.0.0.1:${WEB_HOST_PORT:-9999}:80',
+    'garbage': 'not-a-port',
+  };
+  for (const [name, port] of Object.entries(rejects)) {
+    const config = canonicalCompose();
+    config.services.web.ports = [port];
+    assert.throws(() => assertCanonicalCompose(config, 18700), DeployError, name);
+  }
+  const extra = canonicalCompose();
+  extra.services.web.ports = ['127.0.0.1:18700:80', '127.0.0.1:18701:81'];
+  assert.throws(() => assertCanonicalCompose(extra, 18700), DeployError, 'extra mapping');
+});
+
 test('canonical escape stops deploy before mutation; render failure leaks no secret', async (t) => {
   const root = fixture(t);
   const evil = canonicalCompose();

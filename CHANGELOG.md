@@ -6,6 +6,16 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M8.6 deploy canonical port validation)
+
+- `deploy:trial` canonical compose validation now also accepts the
+  short-form web port Docker Compose v5.8.1 renders
+  (`127.0.0.1:<published>:80`, optional `/tcp`, `WEB_HOST_PORT`
+  placeholder under `--no-interpolate`), not only the long-form
+  object. Only that exact loopback mapping passes; wildcard host,
+  wrong published/target, ranges, non-tcp protocols and extra
+  mappings are still refused before any mutation.
+
 ### Added (M8.6 PR2 display names + compact preview cards)
 
 - Viewer/participant projections now carry friendly display names
