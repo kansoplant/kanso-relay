@@ -149,7 +149,7 @@ stored in state.
 | `POOL_LEASE_TTL_SECONDS` | `120` | Lease TTL, bounded 30..600 |
 | `AUTO_LAUNCH_MAX_ROTATIONS` | `3` | Max profile rotations per window |
 | `AUTO_LAUNCH_ROTATION_WINDOW_MS` | `900000` | Rotation window (15 minutes) |
-| `AUTO_LAUNCH_EXCLUDE_PROFILES` | — | Optional comma-separated `tkN` profiles excluded only from this watcher's Pool acquire requests; does not disable shared profiles |
+| `AUTO_LAUNCH_EXCLUDE_PROFILES` | — | Explicit operator exclusions only: comma-separated `tkN` profiles excluded from this watcher's Pool acquire requests; runtime failures never add exclusions or disable shared profiles |
 | `WAKE_SESSION_STATE_PATH` | `~/.kanso-relay/orca-wake-session.json` | Non-secret session state (no tokens) |
 
 \* One of `KANSO_RELAY_TOKEN` / `KANSO_RELAY_TOKEN_FILE` is required;

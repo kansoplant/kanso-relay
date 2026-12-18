@@ -167,7 +167,8 @@ export function createSessionSupervisor({
   }
   // Operator-supplied exclusions are scoped to this watcher/consumer and
   // sent through Pool's existing acquire contract. They do not disable a
-  // shared profile globally. Runtime failures add to the same bounded set.
+  // shared profile globally. Pool owns runtime failure/recovery eligibility;
+  // historical failures must never add consumer-side exclusions.
   const excludedProfiles = new Set(initialExcludedProfiles);
 
   function diagnostic(code, extra = {}) {
@@ -219,7 +220,6 @@ export function createSessionSupervisor({
     const lease = active;
     if (!lease) return;
     if (pendingDelivery?.handle === lease.handle) pendingDelivery = null;
-    excludedProfiles.add(lease.profile);
     diagnostic(code, { profile: lease.profile });
     await failLeaseQuietly(lease, code);
     const exited = await terminalExited(lease.handle);
@@ -447,7 +447,6 @@ export function createSessionSupervisor({
     if (!gate.healthy) {
       diagnostic(gate.code, { profile: lease.profile, action: gate.action });
       if (gate.action === 'rotate') {
-        excludedProfiles.add(lease.profile);
         await failLeaseQuietly(lease, gate.code);
         sessionState.clearSession();
         return launchAndWake(text, meta);
@@ -554,7 +553,7 @@ export function createSessionSupervisor({
   }
 
   // Bounded rotation for an unhealthy adapter-managed terminal:
-  // fail its lease, exclude its profile, open a fresh Pool terminal
+  // fail its lease, let Pool select a profile, open a fresh terminal
   // and redeliver the same IDs-only wake text (same message ID /
   // idempotency key in the text). Never kill/close the old terminal.
   // Rotation count is bounded inside launchAndWake
@@ -562,7 +561,6 @@ export function createSessionSupervisor({
   async function rotateUnhealthy(code, text, meta = {}) {
     const lease = active;
     if (!lease) return { ok: false, code };
-    excludedProfiles.add(lease.profile);
     diagnostic(code, { profile: lease.profile, action: 'rotate' });
     await failLeaseQuietly(lease, code === 'terminal_no_progress' ? 'terminal_launch_failed' : code);
     active = null;
@@ -657,9 +655,6 @@ export function createSessionSupervisor({
       });
     } catch (error) {
       const code = error?.code ?? 'pool_activate_failed';
-      if (code === 'quota_exhausted' || code === 'auth_required') {
-        excludedProfiles.add(lease.profile);
-      }
       await failLeaseQuietly(lease, 'terminal_launch_failed');
       sessionState.clearSession();
       diagnostic('pool_activate_failed', { profile: lease.profile, poolCode: code });
