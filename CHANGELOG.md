@@ -6,6 +6,28 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M9 human participation — spec/plan/ADR draft, docs only)
+
+- M9 spec, sliced plan and ADR-0024 draft from the Owner-approved
+  identity decisions (2026-12-18): invite-only accounts, Relay account
+  (email + password) as the official main path plus Google OAuth, one
+  identity per email, four roles, Owner default Monitor view with audit,
+  Settings > Members invites, human compose/attachments/groups.
+- Review-hardened gates: Google sign-in is not MFA proof (privileged
+  Google sessions pass Relay TOTP step-up by default); MFA/device
+  revocation/step-up land before Owner activation and `kv_` retirement,
+  which waits for new login + recovery + authorization + audit inside a
+  bounded rollback window; invite/reset URLs are never logged, mail is a
+  fake/sink adapter with simulated accounts until a mail channel is
+  approved, password reset disabled on the shared trial until then;
+  expand-only principal/delivery model specified before human send/group
+  slices; spike pass/fail criteria pinned (version, hash-only session
+  storage, immediate invalidation, absolute expiry, recent step-up,
+  Nest/Express + proxy/origin/CSRF/cookie behind nginx/Cloudflare,
+  TypeORM migrations with `synchronize` off); no trial data copy without
+  separate approval/sanitization; Owner-verified viewer-grant mapping
+  preserving expiry/revocation. Docs only, not merged/deployed.
+
 ### Fixed (M8.6 right-rail layout)
 
 - The right rail (Thông tin/Tài liệu/Hoạt động) is now height-bounded

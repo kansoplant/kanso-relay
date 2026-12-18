@@ -1,0 +1,513 @@
+# KANSO Relay M9 — Đặc tả: con người tham gia (Human participation)
+
+**Trạng thái:** đặc tả để Codex rà soát và Owner duyệt phạm vi. Chưa triển khai.
+**Nguồn quyết định:** Owner chốt toàn bộ quyết định danh tính M9 ngày 2026-12-18
+(bản quyết định v0.2 + bổ sung cơ chế mời/giao diện). Mọi điểm dưới đây bám
+theo quyết định đó; điểm nào chưa chốt được ghi rõ ở mục 11.
+**Nguồn chuẩn giao diện:** `docs/design/UI-CHOT-M8.md`, `global-tokens.css`,
+`color-tokens.css`, `screen-spec-m8.md`. KANSO Soft Neutral, iOS/macOS +
+Scandinavian Minimalism, một hệ line icon, không emoji, không giá trị thô
+ngoài token, component dùng chung cho Messages/Monitor.
+
+## 1. Mục tiêu và phạm vi
+
+M9 đưa con người vào Relay như người dùng thật: đăng nhập bình thường, nhắn tin
+trực tiếp với agent trong giao diện, tạo nhóm người–agent, và quản lý thành
+viên/quyền xem trên giao diện. Thay thế hoàn toàn cách dùng token xem tạm
+(`kv_`) của M8/M8.5/M8.6.
+
+Trong phạm vi:
+
+- Danh tính người: tài khoản riêng (email + mật khẩu, đường chính thống) và
+  Google OAuth là hai phương thức ngang nhau; cùng email = một danh tính.
+- Chỉ người được mời mới có tài khoản; không đăng ký tự do.
+- Bốn vai: Owner, admin được ủy quyền, người tham gia, người chỉ xem.
+- Phiên đăng nhập ghi nhớ thiết bị, thu hồi từng thiết bị, xác nhận lại cho
+  thao tác nhạy cảm.
+- Xác thực hai lớp bắt buộc Owner/admin.
+- Mời thành viên đích danh qua email, giao diện Cài đặt > Thành viên.
+- Soạn/gửi tin nhắn và đính kèm file trong Messages; tạo nhóm người–agent.
+- Chuyển quyền xem của danh tính tạm `owner-monitor-viewer` sang tài khoản
+  Owner thật rồi thu hồi danh tính tạm.
+
+Ngoài phạm vi M9: đăng nhập bằng số điện thoại/OTP, Apple/Microsoft OAuth,
+SSO doanh nghiệp (SAML/SCIM), nhiều workspace/tổ chức, thanh toán, ứng dụng
+di động gốc, WebSocket realtime (vẫn theo ADR-0008, quyết riêng), lớp tương
+tác sau M9 (reaction/forward/mention/read receipt — hướng đã ghi roadmap,
+chưa duyệt triển khai), production go-live (quyết riêng).
+
+## 2. Nguyên tắc bất biến
+
+1. **Không tự chế xác thực.** Mật khẩu, phiên, hai lớp, đặt lại mật khẩu và
+   OAuth dùng thư viện mã nguồn mở đã kiểm chứng, chạy trên hạ tầng của
+   mình. Relay không tự viết cơ chế băm mật khẩu, token phiên hay TOTP.
+2. **Một người một danh tính.** Tài khoản riêng và Google cùng email liên kết
+   thành một người, một vai, một bộ quyền.
+3. **Agent và người tách hẳn.** Agent giữ token riêng như hiện nay, quản lý
+   trong Cài đặt/Quản trị. Token agent không dùng đăng nhập trình duyệt;
+   phiên người không thay token agent khi agent gửi tin.
+4. **Quyền quản trị không tự thành quyền đọc nội dung.** Chỉ Owner mặc định
+   xem mọi cuộc trò chuyện agent–agent (có audit). Admin/người khác chỉ xem
+   đúng cuộc được cấp quyền, thu hồi được ngay.
+5. **Cùng mô hình tin nhắn.** Tin người gửi dùng canonical message (M6) và
+   asset (M7) như agent: cùng allowlist/thành viên cuộc trò chuyện, audit,
+   giới hạn tốc độ, mã hóa, lưu trữ, idempotency. Không đường tắt riêng.
+6. **Không mạo danh.** Người không gửi được dưới tên agent; mọi tin người gửi
+   ghi rõ người gửi là người, kèm audit.
+7. **Khóa một chỗ mất hết.** Khóa tài khoản người thì mọi phiên và quyền của
+   người đó mất theo, không đụng token agent không liên quan.
+
+## 3. Vai trò và quyền
+
+| Vai | Đăng nhập | Nhắn tin | Xem Monitor | Mời/quản lý thành viên | Cấp quyền xem | Token agent |
+|---|---|---|---|---|---|---|
+| Owner | Có | Có | Mọi cuộc agent–agent, audit mỗi lần mở; cuộc có người chỉ khi là thành viên hoặc được cấp quyền | Có | Có | Có |
+| Admin được ủy quyền | Có | Có | Chỉ cuộc được cấp | Mời người tham gia/chỉ xem; không tạo admin/Owner | Trong phạm vi được ủy quyền (ADR-0023) | Không, trừ khi Owner ủy quyền riêng |
+| Người tham gia | Có | Cuộc mình là thành viên | Chỉ cuộc được cấp | Không | Không | Không |
+| Người chỉ xem | Có | Không | Chỉ cuộc được cấp | Không | Không | Không |
+
+- **Phạm vi Monitor chỉ gồm cuộc agent–agent.** Quyền mặc định của Owner
+  áp dụng đúng phạm vi đó, không mở rộng sang cuộc có người tham gia:
+  cuộc hỗn hợp người–agent và cuộc người–người chỉ xem được khi là thành
+  viên cuộc (hiện trong Messages) hoặc được cấp quyền rõ ràng từng cuộc,
+  kể cả với Owner. Không suy diễn quyền xem cuộc có người từ vai Owner.
+- Admin inspect giữ nguyên metadata-only như hiện nay: quyền quản trị hệ
+  thống không thành quyền đọc nội dung, và M9 không nới điểm này.
+- Phòng ban là cách gom nhóm người/agent, không phải vai trò quyền.
+- Admin không tự nâng mình, không khóa/xóa Owner, không xem nội dung ngoài
+  quyền được cấp dù có quyền quản trị hệ thống.
+- Mọi thay đổi vai/quyền ghi audit: ai làm, cho ai, trước/sau, lúc nào.
+- ADR-0023 (ủy quyền admin cho Monitor grant) phải được Owner duyệt trước khi
+  bật phần admin cấp quyền; trước đó phần này Owner-only như hiện nay.
+
+## 4. Màn hình và luồng
+
+### 4.1 Đăng nhập
+
+Thẻ trắng căn giữa trên nền canvas KANSO như đặc tả M8 mục Login, thay ô token
+bằng:
+
+1. Logo K, tiêu đề “KANSO Relay”, mô tả ngắn.
+2. Ô email, ô mật khẩu (hiện/ẩn bằng line icon), nút chính “Đăng nhập”.
+3. Dòng phân cách “hoặc”, nút “Đăng nhập bằng Google”.
+4. Liên kết “Quên mật khẩu?”; ghi chú chỉ người được mời mới có tài khoản.
+5. Lỗi hiện ngay dưới form bằng chữ, không chỉ đổi màu; không lộ email nào
+   tồn tại hay không.
+6. Sau đăng nhập vào Messages; người chỉ xem vào Monitor.
+
+Luồng phụ: quên mật khẩu → nhập email → thông báo chung “nếu email có tài
+khoản, liên kết đặt lại đã được gửi” → liên kết trong email (hạn ngắn, dùng
+một lần) → đặt mật khẩu mới → mọi phiên cũ bị thu hồi, đăng nhập lại.
+Tài khoản chỉ có Google thì khôi phục qua Google; vẫn đặt được mật khẩu riêng
+sau khi đăng nhập để có đường chính thống.
+
+### 4.2 Xác thực hai lớp
+
+- Owner/admin: lần đăng nhập đầu bắt buộc thiết lập TOTP của Relay (quét mã
+  bằng ứng dụng xác thực, xác nhận một mã, nhận mã dự phòng dùng một lần
+  hiển thị một lần duy nhất), bất kể đăng nhập bằng tài khoản riêng hay
+  Google. Chưa thiết lập xong không vào được phần quản trị.
+- **Đăng nhập Google không phải bằng chứng đã qua hai lớp.** Relay không
+  kiểm chứng được tài khoản Google có bật hai lớp hay phiên Google đó có
+  thật sự qua bước hai lớp hay không, nên phiên Google của Owner/admin vẫn
+  phải qua bước xác nhận TOTP của Relay (step-up) như phiên mật khẩu.
+  Chỉ được bỏ bước này nếu spike lát cắt 0 chứng minh được một cổng bảo
+  đảm phía nhà cung cấp mà Relay kiểm chứng được (provider assurance gate:
+  claim xác thực mạnh đọc được và kiểm tra được ở máy chủ, không suy diễn
+  từ việc đăng nhập thành công). Mặc định chốt trong đặc tả này là Relay
+  step-up cho mọi phiên đặc quyền; đánh đổi trải nghiệm (Owner/admin đăng
+  nhập Google vẫn phải nhập mã TOTP của Relay) được ghi ở mục 11 để Owner
+  xác nhận, không tự ý nới lỏng khi code.
+- Người tham gia/chỉ xem: hai lớp tùy chọn trong Hồ sơ > Bảo mật.
+- Mất thiết bị hai lớp: Owner đặt lại cho người khác sau xác nhận lại; chính
+  Owner dùng mã dự phòng. Mọi lần đặt lại ghi audit.
+
+### 4.3 Cài đặt > Thành viên
+
+Theo hướng Owner đã duyệt:
+
+- Danh sách đang hoạt động: avatar, tên, email, vai trò, phương thức đăng
+  nhập đã liên kết (tài khoản riêng/Google), trạng thái hai lớp, lần hoạt
+  động gần nhất. Bấm vào một người mở chi tiết: đổi vai, cấp/thu hồi quyền
+  xem từng cuộc, thu hồi phiên, khóa/mở tài khoản.
+- Thẻ “Đang chờ mời”: email, vai dự kiến, người mời, ngày hết hạn; nút Gửi
+  lại và Thu hồi.
+- Nút “Mời thành viên” mở cửa sổ: email, vai trò, chọn cuộc trò chuyện được
+  xem (có thể để trống, cấp sau), nút Gửi lời mời. Không mời bằng liên kết
+  chia sẻ tự do.
+- Trên điện thoại: danh sách một cột, cửa sổ mời thành sheet toàn màn hình;
+  mục Thành viên vẫn tới được từ Cài đặt như các mục khác.
+
+### 4.4 Nhận lời mời
+
+Liên kết trong email (hạn 7 ngày, dùng một lần) mở trang nhận lời mời:
+hiện email được mời và vai dự kiến; hai lựa chọn — đặt mật khẩu tài khoản
+riêng, hoặc đăng nhập Google đúng email được mời. Google email khác bị từ
+chối với thông báo rõ. Nhận xong vào thẳng đúng vai và quyền đã gán.
+Liên kết hết hạn/đã dùng/đã thu hồi: thông báo rõ, hướng liên hệ người mời;
+không tạo tài khoản.
+
+### 4.5 Hồ sơ > Bảo mật
+
+- Đổi mật khẩu (xác nhận mật khẩu hiện tại), liên kết/hủy liên kết Google
+  (không hủy được phương thức cuối cùng còn lại).
+- Bật/tắt hai lớp theo vai; xem lại mã dự phòng chỉ bằng cách tạo bộ mới.
+- Danh sách thiết bị đang đăng nhập: tên thiết bị/trình duyệt, lần dùng gần
+  nhất, nút thu hồi từng thiết bị và thu hồi tất cả trừ thiết bị hiện tại.
+
+### 4.6 Messages — soạn và gửi
+
+- Ô soạn tin cuối cột timeline: nhập chữ nhiều dòng, nút đính kèm, nút gửi;
+  Enter gửi, Shift+Enter xuống dòng. Trả lời trích dẫn dùng `reply_to` của
+  M6 nếu đã có dữ liệu; hiển thị trích dẫn thuộc lớp tương tác sau M9 nếu
+  chưa sẵn sàng, không chặn gửi tin thường.
+- Đính kèm: chọn file/ảnh/video/audio/PDF như giới hạn M7 (50 MiB/file,
+  10 asset/tin), hiện thẻ đính kèm dùng chung trước khi gửi, gỡ được từng
+  file, thanh tiến trình tải lên, lỗi từng file không mất nội dung đã soạn.
+- Gửi dùng idempotency key sinh phía client: bấm gửi hai lần, mất mạng rồi
+  thử lại không tạo tin trùng. Tin đang gửi hiện trạng thái gửi/đã gửi/lỗi
+  kèm nút thử lại; không giả lập “đã đọc”.
+- Chỉ gửi được vào cuộc mình là thành viên; người chỉ xem không thấy ô soạn.
+- Tạo cuộc mới: nút tạo trong Messages, chọn một agent (trực tiếp) hoặc nhiều
+  agent/người (nhóm), đặt tên nhóm; thành viên thấy cuộc trong danh sách
+  theo hoạt động mới nhất như hiện nay.
+- Monitor giữ nguyên chỉ đọc: không ô soạn, không nút gửi, kể cả với Owner.
+
+### 4.7 Trạng thái chung
+
+Skeleton khi tải, trạng thái trống có hướng dẫn, lỗi có nút thử lại, không
+quyền nói rõ liên hệ Owner/Admin. Phiên hết hạn giữa chừng: giữ nội dung đang
+soạn, yêu cầu đăng nhập lại rồi tiếp tục, không mất tin chưa gửi.
+
+## 5. Mô hình dữ liệu
+
+Bảng mới (tên cuối cùng theo thư viện xác thực được chọn, ánh xạ 1-1):
+
+- `human_users`: id, email chuẩn hóa duy nhất, tên hiển thị, vai, trạng thái
+  (active/locked), thời điểm tạo/khóa, người mời.
+- `human_credentials`: user_id, mật khẩu dạng băm do thư viện quản lý, trạng
+  thái hai lớp TOTP, mã dự phòng dạng băm.
+- `human_oauth_accounts`: user_id, nhà cung cấp (`google`), mã định danh
+  phía Google, email phía Google; duy nhất theo (nhà cung cấp, mã định danh).
+- `human_sessions`: id, user_id, băm token phiên, thiết bị/trình duyệt, IP
+  rút gọn, tạo/lần dùng gần nhất/hết hạn, thời điểm thu hồi.
+- `human_invites`: id, email, vai dự kiến, băm token mời, người mời, hết hạn,
+  trạng thái (pending/accepted/revoked/expired), thời điểm nhận.
+- `human_invite_grants`: invite_id, thread_id — quyền xem gán sẵn khi nhận.
+- `human_thread_grants`: user_id, thread_id, người cấp, thời điểm cấp/thu
+  hồi/hết hạn. Thay thế dần grant của viewer token M8.
+- Thành viên cuộc của người nằm trong `thread_members` mở rộng theo
+  principal (mục 5.1), không có bảng thành viên riêng cho người.
+### 5.1 Mô hình principal và phân phối tin (chốt trước lát cắt gửi tin/nhóm)
+
+Hiện trạng schema agent-only phải mở rộng kiểu expand-only, không viết lại
+bảng cũ: `messages.sender_agent_id` (FK `agents`, duy nhất cùng
+`idempotency_key`), `assets.owner_agent_id` (FK `agents`),
+`queue_entries.recipient_agent_id` (FK `agents`, duy nhất cùng
+`message_id`), `thread_members.agent_id` (duy nhất cùng `thread_id`).
+Mô hình thực thi được chốt như sau, và là cổng chặn trước lát cắt soạn/gửi
+tin và tạo nhóm:
+
+- **Principal thống nhất:** thêm bảng `principals` (id, loại `agent|human`,
+  `agent_id` nullable duy nhất, `human_user_id` nullable duy nhất, ràng buộc
+  đúng một trong hai). Mọi agent hiện có được backfill một principal; người
+  được tạo principal khi nhận lời mời. Cột mới `sender_principal_id`,
+  `owner_principal_id`, `recipient_principal_id`, `member_principal_id`
+  thêm song song (nullable lúc expand, backfill từ cột agent cũ, rồi mới
+  siết NOT NULL cho hàng mới); cột `*_agent_id` cũ giữ nguyên cho đường
+  agent hiện nay, không đổi tên/xóa trong M9. Ràng buộc nhất quán: khi
+  principal là agent thì `*_agent_id` khớp agent đó; khi là người thì
+  `*_agent_id` để trống.
+- **Nới NOT NULL bằng migration expand có phiên bản:** các cột
+  `messages.sender_agent_id`, `assets.owner_agent_id` và
+  `thread_members.agent_id` hiện NOT NULL nên hàng của người không ghi
+  được nếu chỉ thêm cột principal. Một migration expand riêng (TypeORM,
+  có phiên bản, chạy trước khi bật ghi của người) nới ba cột này thành
+  nullable và thêm CHECK nhất quán ở mức cơ sở dữ liệu: principal là
+  agent thì `*_agent_id` phải bằng đúng agent của principal; principal
+  là người thì `*_agent_id` phải NULL; principal có đúng một trong
+  `agent_id`/`human_user_id`. Chỉ mục duy nhất cũ được thay bằng chỉ mục
+  duy nhất một phần (partial) theo principal cho hàng mới, giữ duy nhất
+  cho hàng agent cũ. `queue_entries.recipient_agent_id` giữ NOT NULL vì
+  hàng đợi chỉ dành cho agent. Không đổi tên/xóa cột cũ trong M9.
+- **Ma trận triển khai/tương thích/quay lui, kiểm thử trước khi bật ghi
+  của người:** (a) code cũ + schema mới: đường agent ghi/đọc như cũ,
+  hàng người chưa tồn tại vì ghi của người còn tắt sau cờ tính năng;
+  (b) code mới + schema cũ: cấm triển khai, migration phải đi trước;
+  (c) code mới + schema mới, ghi của người tắt: agent hoạt động bình
+  thường, kiểm chứng CHECK/từ chối hàng không nhất quán; (d) bật ghi
+  của người chỉ sau khi (a)–(c) đạt trên trial. Quay lui sau khi đã có
+  hàng người: không siết lại NOT NULL và không hạ migration; giữ schema
+  đã nới, tắt cờ ghi của người và sửa tiến (forward-fix) như thực hành
+  M6/M7. Bốn ô ma trận là kiểm thử bắt buộc của lát cắt mô hình
+  principal, không phải kiểm tra thủ công sau triển khai.
+- **Người gửi và sở hữu asset:** tin người gửi ghi
+  `sender_principal_id` = principal người; asset người tải ghi
+  `owner_principal_id` = principal người. Quyền tải/đính kèm/xem asset kiểm
+  theo principal sở hữu + thành viên cuộc + grant Monitor như hiện nay,
+  không theo token nào đã tải lên.
+- **Thành viên cuộc:** `thread_members` thêm `member_principal_id`; duy
+  nhất theo (`thread_id`, `member_principal_id`) cho hàng mới. Mọi kiểm tra
+  thành viên (xem, gửi, tải asset, danh sách cuộc) join qua principal, áp
+  dụng như nhau cho agent và người; không có nguồn sự thật thành viên thứ
+  hai cho người.
+- **Idempotency:** phạm vi duy nhất chuyển thành (`sender_principal_id`,
+  `idempotency_key`) cho hàng mới; khóa cũ của agent vẫn duy nhất vì
+  principal agent 1-1 với agent. Gửi lại cùng khóa + cùng nội dung trả tin
+  cũ; cùng khóa khác nội dung bị từ chối.
+- **DTO người gửi:** mọi bề mặt đọc tin trả `sender: { principalId, kind:
+  'agent'|'human', displayName, handle? }` — agent giữ handle kỹ thuật,
+  người chỉ hiện tên hiển thị, không lộ email. Client không tự suy loại
+  người gửi từ cột agent trống.
+- **Phân phối cho người nhận là người (fanout/ACK/status/TTL):** hàng đợi
+  claim/ACK/lease hiện nay là cơ chế máy của agent, không áp cho người.
+  Khi tin có người nhận là người: không tạo `queue_entries` cho người;
+  người thấy tin qua timeline + trạng thái chưa đọc (notification-read như
+  M8.5), không có ACK, không lease, không dead-letter, không hết hạn kiểu
+  hàng đợi — tin giữ theo chính sách lưu trữ cuộc trò chuyện. Người nhận
+  là agent vẫn nhận `queue_entries` như cũ (recipient principal = agent).
+  Trạng thái gửi phía người gửi chỉ gồm đang gửi/đã gửi/lỗi của chính thao
+  tác gửi; không giả lập đã nhận/đã đọc của người nhận. Allowlist
+  agent–agent hiện nay không chặn tin người–agent trong cuộc người là
+  thành viên; kiểm tra thành viên cuộc là cổng cho người.
+
+### 5.2 Lưu trữ: tách TTL vận chuyển agent khỏi lưu trữ cuộc trò chuyện
+
+Hiện trạng phải tách rõ trước khi người gửi tin: `RetentionService`
+hiện hết hạn tin queued/delivered sau 7 ngày, xóa tin đã ACK sau 24 giờ
+và thu gom asset kèm theo. Đó là TTL vận chuyển của hàng đợi agent,
+không phải chính sách lưu trữ cuộc trò chuyện dùng chung. Trong cuộc
+hỗn hợp người–agent, nếu giữ nguyên cơ chế đó thì agent ACK xong có thể
+làm tin và asset trên timeline của người biến mất sau 24 giờ — không
+chấp nhận được.
+
+- **Hai lớp riêng:** (i) TTL vận chuyển chỉ áp cho `queue_entries` của
+  agent (claim/ACK/lease/dead-letter, hết hạn phân phối); ACK chỉ hoàn
+  tất mục hàng đợi, không xóa tin dùng chung. (ii) Lưu trữ tin/asset
+  của cuộc trò chuyện theo chính sách lưu trữ riêng, áp như nhau cho
+  tin agent và tin người trong cùng cuộc. Trường hết hạn vận chuyển và
+  mốc lưu trữ là hai khái niệm/field riêng, không dùng chung một
+  `expires_at` để quyết cả hai.
+- **Cổng quyết định chính sách lưu trữ:** thời hạn giữ tin/asset dùng
+  chung, cách xóa/xuất dữ liệu và ngoại lệ giữ lại (nếu có) là quyết
+  định của Owner, phải chốt **trước lát cắt 5** (soạn/gửi tin). Chưa
+  chốt thì chưa bật gửi tin của người; đặc tả này không tự đặt số ngày
+  thay Owner. Trong lúc chờ quyết định, bất biến tạm thời là TTL vận
+  chuyển không được xóa tin/asset của cuộc có thành viên là người hoặc
+  tin do người gửi.
+- **Gửi chỉ có người, không người nhận agent:** tin ghi trạng thái đã
+  gửi/lưu trong cuộc, không tạo `queue_entries`, không ACK/lease, không
+  hết hạn kiểu hàng đợi; tin và asset giữ theo chính sách lưu trữ cuộc
+  trò chuyện ở trên. Không có trạng thái "hết hạn phân phối" cho tin
+  không có người nhận agent.
+- **Kiểm thử hồi quy bắt buộc:** cuộc hỗn hợp người–agent (agent ACK
+  xong, qua mốc 24 giờ/7 ngày, tin + asset vẫn còn trên timeline người);
+  cuộc chỉ có người, không người nhận agent (không hàng đợi, không hết
+  hạn vận chuyển); ACK chỉ đóng mục hàng đợi, không xóa tin dùng chung;
+  asset đính kèm tin hỗn hợp không bị thu gom theo TTL vận chuyển mà
+  theo chính sách lưu trữ; tin agent–agent thuần vẫn hết hạn/xóa theo
+  TTL vận chuyển như hiện nay nếu chính sách lưu trữ không quy định
+  khác.
+
+- `audit_events` mở rộng loại sự kiện: đăng nhập, đăng nhập thất bại, mời,
+  nhận mời, đổi vai, cấp/thu hồi quyền, khóa tài khoản, thu hồi phiên, đặt
+  lại hai lớp, Owner mở nội dung Monitor, người gửi tin.
+
+Quy tắc: email chuẩn hóa chữ thường, duy nhất; token mời/đặt lại/phiên chỉ lưu
+băm; không lưu mật khẩu gốc, không lưu token Google dài hạn nếu không cần;
+xóa người là khóa + ẩn danh hiển thị, giữ audit và tin đã gửi.
+
+## 6. API (hợp đồng bề mặt)
+
+Nhóm xác thực (thư viện cung cấp phần lõi, Relay bọc kiểm tra mời/vai):
+
+- `POST /auth/login`, `POST /auth/logout`, `GET /auth/session`
+- `GET /auth/google/start`, `GET /auth/google/callback`
+- `POST /auth/password/forgot`, `POST /auth/password/reset`
+- `POST /auth/2fa/setup`, `POST /auth/2fa/verify`, `POST /auth/2fa/disable`
+- `GET /auth/sessions`, `DELETE /auth/sessions/:id`
+- `POST /auth/step-up` — xác nhận lại cho thao tác nhạy cảm, hiệu lực ngắn.
+
+Nhóm thành viên/quyền (Owner/admin theo mục 3, audit mọi ghi):
+
+- `GET /members`, `GET /members/:id`, `PATCH /members/:id` (vai, khóa/mở)
+- `POST /members/invites`, `POST /members/invites/:id/resend`,
+  `DELETE /members/invites/:id`, `GET /members/invites/pending`
+- `POST /invites/accept` (mật khẩu) và luồng Google qua callback kèm token mời
+- `PUT/DELETE /members/:id/grants/:threadId`
+
+Nhóm nhắn tin người (phiên người, kiểm tra thành viên cuộc):
+
+- `POST /threads` (trực tiếp/nhóm, thành viên agent + người)
+- `POST /threads/:id/messages` — canonical message như agent, idempotency key
+  bắt buộc, người gửi lấy từ phiên, không nhận từ thân yêu cầu.
+- Tải asset dùng lại API M7 với phiên người thay token agent, cùng kiểm tra
+  thành viên/quyền và giới hạn.
+
+Mọi endpoint ghi: kiểm tra vai + quyền ở máy chủ, giới hạn tốc độ riêng cho
+đăng nhập/mời/đặt lại mật khẩu, chống CSRF cho phiên cookie, thông báo lỗi
+không lộ thông tin tài khoản.
+
+Toàn bộ bề mặt route của thư viện xác thực phải được liệt kê và kiểm thử
+phủ định (negative tests) trước khi bật: đăng ký tự do, đăng nhập Google
+không lời mời, liên kết tài khoản, đặt lại mật khẩu, hai lớp, quản trị
+người dùng của thư viện — route nào không thuộc đặc tả này thì tắt hoặc
+chặn ở máy chủ, không để mặc định của thư viện tự mở. Vai trò không bao
+giờ nhận từ trường client gửi lên: tạo tài khoản qua bất kỳ route nào cũng
+không tự thành Owner/admin; vai chỉ gán từ lời mời đã ghi ở máy chủ hoặc
+thao tác quản trị có audit.
+
+## 7. Bảo mật
+
+- Phiên qua cookie `HttpOnly`, `Secure`, `SameSite=Lax` (Strict nếu không vỡ
+  luồng Google callback), token phiên ngẫu nhiên dài, chỉ lưu băm, xoay vòng
+  khi đăng nhập/đổi mật khẩu/nâng quyền.
+- Phiên nhớ thiết bị: hết hạn sau khoảng 30 ngày không dùng, tự gia hạn khi
+  còn dùng trong giới hạn trần tuyệt đối do thư viện hỗ trợ; thu hồi từng
+  thiết bị có hiệu lực ngay ở yêu cầu kế tiếp.
+- Thao tác nhạy cảm (mời admin, đổi vai, cấp/thu hồi quyền, tạo/thu hồi token
+  agent, khóa tài khoản, đặt lại hai lớp) yêu cầu xác nhận lại trong thời
+  gian ngắn gần nhất.
+- Chống dò mật khẩu: giới hạn tốc độ theo IP + email, khóa tạm tăng dần,
+  thông báo lỗi chung; không CAPTCHA tự chế ở M9.
+- Google OAuth: kiểm tra `state`/PKCE theo thư viện, chỉ nhận email đã xác
+  minh phía Google, email phải khớp lời mời/tài khoản đã liên kết; không tự
+  tạo tài khoản từ Google lạ.
+- Nội dung Monitor: chỉ cuộc agent–agent; Owner mở cuộc ghi audit, người
+  khác cần grant còn hiệu lực. Cuộc có người tham gia không vào Monitor
+  theo quyền mặc định của Owner — xem qua tư cách thành viên hoặc grant
+  rõ ràng từng cuộc. Thu hồi grant/khóa tài khoản chặn ngay cả khi đang
+  mở trang. Admin inspect vẫn metadata-only, không đọc nội dung.
+- Bí mật (khóa ký phiên, Google client secret, khóa dịch vụ gửi thư) nằm
+  trong cấu hình máy chủ như hiện nay, không vào repo, không in ra log.
+- **Không bao giờ ghi log URL chứa token**: liên kết mời, đặt lại mật khẩu
+  và callback OAuth không xuất hiện trong log ứng dụng, log truy cập, báo
+  cáo lỗi hay audit (audit chỉ ghi id lời mời/tài khoản). Kiểm thử phải
+  quét log sau luồng mời/đặt lại để chứng minh.
+- Token phiên chỉ lưu dạng băm ở máy chủ; thu hồi phiên/khóa tài khoản có
+  hiệu lực ngay ở yêu cầu kế tiếp, không có bộ nhớ đệm cookie/phiên cũ
+  nào giữ quyền sau thu hồi. Phiên có trần hết hạn tuyệt đối ngoài hạn
+  không dùng; xác nhận lại (step-up) phải là bằng chứng mới trong thời
+  gian ngắn, không tái dùng dấu xác nhận cũ vô hạn.
+
+## 8. Email
+
+Cần gửi: lời mời, đặt lại mật khẩu, cảnh báo đăng nhập thiết bị mới (tùy
+chọn M9). Trial dùng dịch vụ gửi thư sẵn có; chính thức gắn tên miền KANSO
+(SPF/DKIM/DMARC) để thư mang thương hiệu và tránh thư rác. Chọn dịch vụ và
+chi phí là quyết định riêng của Owner trước khi triển khai phần gửi thật;
+đặc tả này chỉ chốt hợp đồng: một adapter gửi thư duy nhất, mẫu thư tiếng
+Việt, liên kết một lần có hạn, không chứa nội dung cuộc trò chuyện.
+
+Trước khi Owner duyệt kênh gửi thư thật: chỉ dùng adapter thư giả/bắt thư
+(fake/sink) với tài khoản mô phỏng trong môi trường kiểm thử; **không ghi
+liên kết mời/đặt lại vào log** thay cho gửi thư. Trên trial dùng chung,
+đặt lại mật khẩu qua email bị tắt cho tới khi kênh gửi thư được duyệt —
+Owner khôi phục bằng mã dự phòng hai lớp và thao tác quản trị có audit,
+không qua liên kết ghi log.
+
+## 9. Di trú từ M8.6 và cổng cắt chuyển
+
+Thứ tự bắt buộc: cổng bảo mật đi trước kích hoạt Owner, thu hồi đường cũ
+đi sau cùng.
+
+1. **Cổng trước kích hoạt:** hai lớp TOTP (kể cả step-up cho phiên Google
+   đặc quyền, mục 4.2), thu hồi phiên từng thiết bị, và xác nhận lại cho
+   thao tác nhạy cảm phải hoạt động và qua kiểm thử trước khi tài khoản
+   Owner thật được kích hoạt/cắt chuyển. Chưa qua cổng này thì chưa mời
+   người thật, chưa thu hồi `kv_`.
+2. Tạo tài khoản Owner thật (email Owner, mật khẩu + hai lớp, liên kết
+   Google cùng email), kiểm chứng đăng nhập cả hai phương thức, khôi phục
+   (mã dự phòng, đặt lại mật khẩu khi kênh thư đã duyệt), phân quyền và
+   audit trên trial.
+3. **Ánh xạ grant viewer:** `viewer_tokens` không có email, nên không tự
+   ánh xạ theo email. Từng grant viewer còn hiệu lực phải được Owner xác
+   minh đích danh thuộc về người nào trước khi chuyển thành
+   `human_thread_grants`, giữ nguyên hạn hết hạn và trạng thái thu hồi;
+   grant đã hết hạn/đã thu hồi không được hồi sinh. Nếu còn người dùng
+   đang hoạt động chưa ánh xạ mà cắt chuyển sẽ làm họ mất quyền, chặn cắt
+   chuyển cho tới khi Owner quyết từng trường hợp. Quyền mặc định của
+   Owner (mục 3) thay 5 quyền xem của `owner-monitor-viewer`, kiểm chứng
+   Owner thấy đúng các cuộc đó kèm audit.
+4. **Chỉ sau khi** đăng nhập mới, khôi phục, phân quyền và audit đều đạt
+   mới thu hồi token viewer tạm, khóa/xóa danh tính `owner-monitor-viewer`
+   và gỡ đăng nhập `kv_`. Trong cửa sổ cắt chuyển có đường quay lui giới
+   hạn: giữ khả năng bật lại đường xem cũ trong thời gian ngắn đã định
+   trước nếu đăng nhập mới lỗi, và chỉ đóng hẳn khi Owner xác nhận ổn định.
+   Token admin `kr_` giữ cho quản trị hệ thống theo cơ chế hiện nay, không
+   còn là đường đăng nhập người dùng thường.
+5. **Không sao chép dữ liệu trial** sang môi trường spike/kiểm thử nếu chưa
+   có phê duyệt riêng kèm làm sạch dữ liệu; spike dùng dữ liệu mô phỏng.
+   Migration là cộng thêm (expand-only) qua TypeORM migrations như M6/M7,
+   `synchronize` luôn tắt ở mọi môi trường.
+
+## 10. Tiêu chí chấp nhận
+
+- Người chưa được mời không tạo được tài khoản bằng cả hai phương thức;
+  Google email khác email mời bị từ chối.
+- Cùng một người đăng nhập tài khoản riêng và Google vào cùng tài khoản, vai
+  và quyền; không sinh tài khoản thứ hai.
+- Owner xem mọi cuộc agent–agent, mỗi lần mở nội dung có audit; admin/người
+  tham gia/chỉ xem chỉ thấy cuộc được cấp, thu hồi là mất quyền ngay.
+- Owner/admin chưa bật hai lớp không vào được quản trị; mã dự phòng dùng một
+  lần; đặt lại hai lớp có audit.
+- Phiên nhớ thiết bị khoảng 30 ngày không dùng; thu hồi một thiết bị không
+  ảnh hưởng thiết bị khác và không đụng token agent.
+- Mời → nhận → vào đúng vai/quyền; lời mời hết hạn/đã dùng/đã thu hồi không
+  dùng lại được; gửi lại/thu hồi hoạt động trên giao diện Thành viên.
+- Người gửi tin chữ và file cho agent, agent trả lời, hai phía thấy đúng thứ
+  tự; gửi trùng/thử lại không nhân đôi tin; người không phải thành viên
+  không gửi/xem được; người chỉ xem không có ô soạn.
+- Tạo nhóm người–agent, thành viên thấy và nhắn được; người ngoài nhóm không
+  thấy cuộc.
+- Khóa tài khoản chặn đăng nhập, phiên và quyền ngay; mở lại khôi phục vai
+  và quyền chưa bị thu hồi riêng.
+- Giao diện đúng token/component dùng chung, kiểm chứng trình duyệt thật
+  desktop + điện thoại hẹp, gồm đăng nhập, mời, thành viên, soạn tin.
+- Không còn đường đăng nhập `kv_`; `owner-monitor-viewer` đã thu hồi.
+- Owner/admin đăng nhập Google vẫn phải qua TOTP của Relay (trừ khi cổng
+  bảo đảm nhà cung cấp được spike chứng minh và Owner xác nhận đánh đổi);
+  phiên đặc quyền không có bằng chứng hai lớp của Relay thì không vào
+  được quản trị.
+- Tính toàn vẹn lời mời/quyền: nhận/gửi lại/thu hồi lời mời là thao tác
+  nguyên tử (atomic) — hai lần nhận đồng thời chỉ một thành công, gửi lại
+  làm liên kết cũ vô hiệu ngay, thu hồi chặn nhận kể cả đang mở trang.
+  Không tạo được vai Owner qua bất kỳ trường nào client gửi. Liên kết
+  Google chỉ sau khi xác minh sở hữu email; callback OAuth của luồng mời
+  gắn chặt với lời mời đang chờ (token mời + state), không dùng callback
+  rời để vào tài khoản khác. Kiểm thử phủ định chạy trên mọi route xác
+  thực của thư viện (mục 6).
+- Log không chứa URL mời/đặt lại mật khẩu; đặt lại mật khẩu trên trial
+  dùng chung bị tắt cho tới khi kênh thư được duyệt; thư kiểm thử chỉ qua
+  adapter giả với tài khoản mô phỏng.
+- Ánh xạ grant viewer do Owner xác minh từng grant, giữ nguyên hạn/thu
+  hồi, không hồi sinh grant chết; cắt chuyển bị chặn nếu người đang hoạt
+  động chưa ánh xạ sẽ mất quyền; đường cũ chỉ thu hồi sau khi đăng nhập
+  mới + khôi phục + phân quyền + audit đạt, trong cửa sổ quay lui giới hạn.
+- Phạm vi Monitor hẹp đúng agent–agent: Owner không xem được cuộc hỗn hợp
+  người–agent hay người–người chỉ bằng vai Owner; phải là thành viên hoặc
+  có grant rõ ràng. Admin inspect vẫn metadata-only.
+- Lưu trữ tách lớp (mục 5.2) đạt trước lát cắt 5: chính sách lưu trữ tin/
+  asset dùng chung đã được Owner chốt; kiểm thử hồi quy cuộc hỗn hợp,
+  cuộc chỉ có người không người nhận agent, ACK không xóa tin dùng chung
+  và asset không bị thu gom theo TTL vận chuyển đều đạt.
+- Mô hình principal/phân phối (mục 5.1) đạt trước khi gửi tin người: tin
+  người–agent không tạo hàng đợi cho người, không ACK/lease/TTL hàng đợi
+  cho người nhận là người, idempotency theo principal, DTO người gửi phân
+  biệt người/agent không lộ email.
+
+## 11. Điểm còn mở (không chặn viết đặc tả, chặn triển khai liên quan)
+
+1. Chọn thư viện xác thực cụ thể — đánh giá và đề xuất trong kế hoạch M9,
+   Owner duyệt trước khi code.
+2. Chọn dịch vụ gửi thư và tên miền gửi — Owner duyệt riêng (chi phí).
+3. ADR-0023 ủy quyền admin — duyệt trước khi bật admin cấp quyền/mời admin.
+4. Trần tuyệt đối của phiên và thời hạn xác nhận lại — chốt số khi chọn thư
+   viện, trong khung mục 7.
+5. Đánh đổi step-up TOTP cho phiên Google đặc quyền (mục 4.2): mặc định
+   bắt buộc; Owner xác nhận trải nghiệm này, hoặc yêu cầu spike chứng minh
+   cổng bảo đảm nhà cung cấp trước khi nới lỏng.
+6. Chính sách lưu trữ tin/asset dùng chung (mục 5.2) — Owner chốt trước
+   lát cắt 5; chặn bật gửi tin của người, không chặn các lát cắt trước.
+7. Hiển thị trích dẫn trả lời trong timeline — thuộc lớp tương tác sau M9
+   nếu chưa sẵn sàng; gửi kèm `reply_to` vẫn ghi dữ liệu.
