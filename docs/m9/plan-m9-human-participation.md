@@ -151,18 +151,24 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 
 ### Lát cắt 7 — Thẻ quyết định (decision card)
 
-- Sau lát cắt 5 (soạn/gửi tin) và 6 (tạo cuộc): chuẩn phần dữ liệu
-  `decision_request`/`decision_response` có phiên bản schema, kiểm tra phía
-  máy chủ (ủy quyền người quyết định, một lần duy nhất, hết hạn,
-  idempotency, nguyên tử), endpoint resolve và đường agent qua REST/MCP.
-- Component thẻ dùng chung cho Messages và Monitor đúng token KANSO: nút
-  phương án, trạng thái đang chờ/đã chốt/hết hạn, nút còn lại vô hiệu sau
-  khi chốt; Monitor chỉ cho bấm khi người xem là người được ủy quyền.
-- Văn bản dự phòng cho client không hỗ trợ thẻ; trả lời chữ tự do không tự
-  đóng thẻ, bên yêu cầu xác nhận lại.
-- Kiểm thử: người không được ủy quyền bị từ chối, chọn lần hai/hết hạn/
-  phương án lạ bị từ chối, chọn đồng thời chỉ một thành công, audit trong
-  lịch sử; kiểm chứng trình duyệt thật desktop + điện thoại hẹp.
+- Sau lát cắt 5 (soạn/gửi tin) và 6 (tạo cuộc): chuẩn `decision_request`
+  có phiên bản schema, tối đa một thẻ/tin, `decision_id` ổn định, giới hạn
+  phương án/người quyết định/độ dài, `expires_at` bắt buộc.
+- Dịch vụ giải quyết nguyên tử là đường duy nhất tạo `decision_response`
+  chính thức; mọi đường nhập (REST/MCP/import/adapter) từ chối tin trả lời
+  do client tự soạn. Một giao dịch ghi trạng thái + tin trả lời đã mã hóa
+  + fanout + audit metadata mờ; nội dung thẻ không nằm ở bảng phụ/audit/
+  activity. Ngữ nghĩa thử lại theo principal+khóa+nội dung, biên hết hạn
+  theo đồng hồ DB, hủy thẻ có audit, mã lỗi ổn định (đặc tả mục 4.8).
+- Component thẻ dùng chung Messages + Monitor đúng token KANSO; Monitor
+  chỉ cho bấm khi người xem thuộc `deciders` còn grant hợp lệ (ngoại lệ
+  ghi hẹp ADR-0022/0024), không ô soạn/chữ tự do trong Monitor.
+- Fallback là phần văn bản canonical thông thường; kiểm thử phiên bản
+  schema/năng lực client cũ.
+- Kiểm thử: giả mạo `decision_response`, chéo cuộc, phương án lạ, ngoài
+  `deciders`, quyền đã thu hồi, lỗi giao dịch, thử lại sau hết hạn, xung
+  đột khóa, chọn đồng thời, biên `expires_at`, giới hạn; kiểm chứng trình
+  duyệt thật desktop + điện thoại hẹp.
 
 ### Lát cắt 8 — Kiểm chứng cuối và triển khai trial
 - Chạy toàn bộ tiêu chí chấp nhận đặc tả mục 10 trên trial thật: đăng nhập

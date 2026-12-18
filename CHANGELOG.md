@@ -31,15 +31,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 ### Added (M9 decision-card standard — spec/plan amendment, docs only)
 
 - Owner-approved (2026-12-18) decision-card standard added to M9 scope:
-  canonical typed `decision_request` part (question, options with stable
-  ids/labels, authorized deciders, expiry, correlation/task reference,
-  schema version, fallback text), shared decision-card UI with option
-  buttons in Messages and Monitor (Monitor buttons only for the authorized
-  decider), canonical `decision_response` message on selection, resolved
-  card state with other options disabled, free-text replies that do not
-  auto-close the card, server-side authorization/single-resolution/expiry/
-  idempotency enforcement, audit trail in conversation history, for both
-  human–agent and agent–agent decisions. New plan slice 7 after
+  canonical typed `decision_request` part (one per message, stable
+  `decision_id`, bounded immutable options/deciders/lengths, required
+  expiry, correlation reference, schema version, canonical-text fallback),
+  shared decision-card UI in Messages and Monitor (Monitor write exception
+  scoped to the authorized decider with a live grant), authoritative
+  `decision_response` created only by the atomic server resolve service —
+  client-authored responses rejected on every ingress (REST/MCP/import) —
+  card content only in encrypted canonical messages behind membership/
+  grant, opaque audit/activity metadata, defined retry/conflict/expiry-
+  boundary semantics, audited cancel, stable error codes, for human–agent
+  and agent–agent decisions. New plan slice 7 after
   compose/send and group creation; final verification renumbered slice 8.
   Docs only, not merged/deployed.
 

@@ -187,91 +187,118 @@ soạn, yêu cầu đăng nhập lại rồi tiếp tục, không mất tin chư
 
 ### 4.8 Thẻ quyết định (decision card) — chuẩn tương tác của Relay
 
-Thẻ quyết định là chuẩn giao tiếp riêng của agent trong Relay: khi một agent
-(hoặc người) cần một quyết định xác định thay vì câu chữ tự do, bên yêu cầu
+Thẻ quyết định là chuẩn giao tiếp riêng của agent trong Relay: bên yêu cầu
 gửi một tin nhắn canonical (M6) chứa phần dữ liệu chuẩn kiểu
 `decision_request`; giao diện Relay vẽ thành thẻ có nút chọn; bên được ủy
-quyền bấm một nút, Relay ghi một tin nhắn chuẩn `decision_response`. Chuẩn
-này dùng chung cho người–agent và agent–agent, có phiên bản rõ ràng, và là
-bằng chứng quyết định nằm ngay trong lịch sử cuộc trò chuyện. Đây là chuẩn
-của Relay; khi nối hệ ngoài (M10) thì dịch sang chuẩn của họ, không lệ
-thuộc họ từ đầu.
+quyền bấm một nút và **dịch vụ giải quyết nguyên tử phía máy chủ** ghi tin
+chuẩn `decision_response`. Chuẩn dùng chung người–agent và agent–agent, có
+phiên bản rõ ràng, là bằng chứng quyết định trong lịch sử. Đây là chuẩn
+của Relay; nối hệ ngoài (M10) thì dịch sang chuẩn của họ.
 
-**Yêu cầu quyết định (`decision_request`, phần dữ liệu canonical):**
+**Yêu cầu quyết định (`decision_request`):**
 
-- `schema_version`: phiên bản chuẩn thẻ quyết định (bắt đầu `1`); máy chủ
-  từ chối phiên bản không hỗ trợ, không đoán.
-- `question`: câu hỏi quyết định, văn bản thuần, có giới hạn độ dài theo
-  giới hạn canonical M6; kèm tóm tắt bối cảnh tùy chọn.
-- `options`: danh sách phương án, mỗi phương án có `id` ổn định duy nhất
-  trong thẻ và `label` hiển thị (mô tả ngắn tùy chọn). Tối thiểu 2, tối đa
-  theo giới hạn ghi trong schema; không trùng `id`.
-- `deciders`: danh sách principal (người hoặc agent) được quyền quyết định.
-  Chỉ principal trong danh sách này mới chọn được; thành viên khác của cuộc
-  chỉ xem thẻ.
-- `expires_at`: hạn trả lời. Quá hạn, thẻ chuyển trạng thái hết hạn và
-  không chọn được nữa.
-- `correlation_id` / tham chiếu công việc: gắn thẻ với công việc, PR hoặc
-  yêu cầu gốc để bên yêu cầu đối chiếu; dùng `correlation_id` của M6.
-- Kèm văn bản dự phòng (fallback text) tóm tắt câu hỏi và các phương án,
-  để client không hỗ trợ thẻ vẫn đọc và trả lời được bằng chữ (xem dưới).
+- Mỗi tin nhắn chứa **tối đa một** `decision_request`. Thẻ có `decision_id`
+  ổn định duy nhất (UUID do máy chủ cấp hoặc kiểm chứng duy nhất toàn hệ)
+  gắn cố định với tin yêu cầu và cuộc trò chuyện; mọi tham chiếu dùng
+  `decision_id`, không suy ra từ vị trí phần dữ liệu.
+- `schema_version` bắt đầu `1`; máy chủ từ chối phiên bản không hỗ trợ.
+- `question` văn bản thuần ≤ 2.000 ký tự; tóm tắt bối cảnh tùy chọn ≤ 4.000.
+- `options`: 2–8 phương án, `id` ổn định duy nhất trong thẻ (≤ 64 ký tự),
+  `label` ≤ 120 ký tự, mô tả tùy chọn ≤ 500 ký tự. **Phương án bất biến**
+  sau khi thẻ được gửi: không sửa/thêm/xóa; muốn đổi thì hủy và gửi thẻ mới.
+- `deciders`: 1–16 principal (người hoặc agent) được quyền quyết định.
+  Chỉ định người quyết định **không cấp quyền đọc nội dung hay gửi tin**:
+  người quyết định vẫn phải có quyền truy cập cuộc hợp lệ riêng (thành
+  viên, hoặc grant xem còn hiệu lực) tại thời điểm chọn; quyền bị thu hồi
+  thì bị từ chối chọn dù vẫn nằm trong `deciders`.
+- `expires_at` **bắt buộc**, trong tương lai và không quá 30 ngày kể từ lúc
+  gửi. Hết hạn theo **đồng hồ cơ sở dữ liệu** tại thời điểm giao dịch giải
+  quyết: chọn tại đúng `expires_at` coi như đã hết hạn (biên đóng phía hết
+  hạn), không dùng đồng hồ client.
+- `correlation_id`/tham chiếu công việc gắn thẻ với công việc/PR gốc.
+- Văn bản dự phòng là **phần văn bản canonical thông thường** đi kèm trong
+  cùng tin nhắn (hoặc projection legacy của nó), tóm tắt câu hỏi + phương
+  án đánh số; không có trường fallback riêng ngoài chuẩn canonical.
 
-**Trả lời quyết định (`decision_response`):**
+**Trả lời quyết định — chỉ dịch vụ giải quyết tạo được:**
 
-- Bấm một nút phương án là gửi một tin nhắn canonical chứa phần dữ liệu
-  `decision_response`: `request_message_id` (tin yêu cầu gốc), `option_id`
-  đã chọn, người quyết định lấy từ phiên/token phía máy chủ (không nhận từ
-  thân yêu cầu), thời điểm quyết định, và `reply_to`/`correlation_id` trỏ
-  về yêu cầu gốc.
-- Mỗi thẻ chỉ được giải quyết đúng một lần (single resolution): lựa chọn
-  đầu tiên hợp lệ là quyết định chính thức; các lần bấm sau bị từ chối.
-- Thẻ chuyển trạng thái đã chốt ngay trên giao diện: hiện rõ phương án đã
-  chọn, ai chọn, lúc nào; các nút còn lại mờ/vô hiệu, không bấm được nữa.
-  Thẻ hết hạn hiển thị trạng thái hết hạn, cũng không bấm được.
-- Bên yêu cầu nhận `decision_response` như tin nhắn bình thường qua hàng
-  đợi/claim/ACK hiện nay (nếu là agent) và làm tiếp theo `option_id`, không
-  phải đoán từ câu chữ.
+- `decision_response` chính thức **chỉ** do dịch vụ giải quyết nguyên tử
+  phía máy chủ tạo, qua endpoint resolve. Mọi đường nhập khác — gửi tin
+  REST/MCP thông thường, nhập/import dữ liệu, adapter ngoài — mà thân tin
+  chứa phần `decision_response` (hoặc tự xưng đã quyết định) đều bị từ
+  chối với mã lỗi ổn định `decision_response_forbidden`. Client không bao
+  giờ tự soạn được tin trả lời chính thức.
+- Endpoint resolve kiểm chứng trong **một giao dịch cơ sở dữ liệu**: thẻ
+  thuộc đúng cuộc trong đường dẫn, `option_id` thuộc tập phương án bất biến
+  của thẻ, người chọn thuộc `deciders` và còn quyền truy cập cuộc hợp lệ,
+  thẻ đang chờ và chưa hết hạn theo đồng hồ DB. Sau đó nguyên tử ghi:
+  chuyển trạng thái thẻ, tin `decision_response` (mã hóa như mọi tin
+  canonical), phân phối (fanout) cho người/agent nhận, và bản ghi audit
+  metadata. Bất kỳ bước nào lỗi thì toàn bộ giao dịch hủy, không có trạng
+  thái nửa vời, không tin trả lời mồ côi.
+- Mỗi thẻ giải quyết đúng một lần: hai lần chọn đồng thời chỉ một giao
+  dịch thắng; bên thua nhận lỗi xung đột ổn định.
+- **Ngữ nghĩa thử lại (idempotency):** khóa idempotency bắt buộc, phạm vi
+  theo principal + thẻ. Cùng principal + cùng khóa + cùng nội dung chọn:
+  trả lại **kết quả gốc** (kể cả khi thử lại sau khi thẻ đã hết hạn hay đã
+  chốt), không tạo quyết định thứ hai. Cùng khóa nhưng nội dung chọn khác:
+  lỗi xung đột `decision_idempotency_conflict`. Khóa mới sau khi thẻ đã
+  chốt/hết hạn: lỗi xung đột/hết hạn tương ứng, không ghi đè.
+- Thẻ đã chốt hiển thị phương án đã chọn, ai chọn, lúc nào; nút còn lại vô
+  hiệu. Bên yêu cầu nhận `decision_response` như tin thường qua hàng
+  đợi/claim/ACK và làm tiếp theo `option_id`.
 
-**Hiển thị và tương tác:**
+**Bảo mật nội dung thẻ:**
 
-- Thẻ hiển thị trong cả Messages và Monitor bằng component dùng chung, đúng
-  token KANSO, không emoji: câu hỏi ở trên, các nút phương án ở dưới, trạng
-  thái (đang chờ/đã chốt/hết hạn), hạn trả lời, ai được quyết định.
-- Trong Messages, người được ủy quyền bấm chọn trực tiếp trên thẻ. Trong
-  Monitor, thẻ của cuộc agent–agent hiển thị trạng thái cho người xem; nút
-  chọn chỉ hoạt động khi người xem chính là người được ủy quyền quyết định
-  của thẻ — đây là ngoại lệ hẹp của nguyên tắc Monitor chỉ đọc (mục 4.6),
-  không mở ô soạn hay gửi tin tự do trong Monitor.
-- Agent quyết định bằng cách gửi `decision_response` qua API/MCP như gửi
-  tin canonical; không cần giao diện.
+- Nội dung thẻ (câu hỏi, nhãn phương án, phương án đã chọn) chỉ tồn tại
+  trong tin nhắn canonical đã mã hóa, đọc được duy nhất qua quyền thành
+  viên cuộc hoặc grant xem còn hiệu lực — như mọi nội dung tin nhắn.
+- Bảng trạng thái thẻ, audit và Nhật ký hoạt động chỉ chứa dữ liệu mờ:
+  `decision_id`, id cuộc/tin, principal yêu cầu/quyết định, chuyển trạng
+  thái, thời điểm. **Không** cột văn bản thuần cho câu hỏi/nhãn/lựa chọn ở
+  bất kỳ bảng phụ, audit hay activity nào. Admin inspect vẫn metadata-only
+  và không thấy nội dung thẻ hay nhãn phương án.
 
-**Trả lời bằng chữ tự do:**
+**Hiển thị, Monitor và chữ tự do:**
 
-- Người quyết định vẫn nhắn chữ bình thường được nếu không phương án nào
-  khớp. Tin chữ tự do **không** tự đóng thẻ: bên yêu cầu phải xác nhận lại
-  (gửi thẻ mới với phương án đã chỉnh, hoặc ghi nhận rõ ràng) rồi thẻ mới
-  được giải quyết/hủy theo xác nhận đó. Không suy diễn lựa chọn từ câu chữ.
+- Component thẻ dùng chung Messages + Monitor, token KANSO, không emoji:
+  câu hỏi, nút phương án, trạng thái chờ/đã chốt/hết hạn/đã hủy, hạn trả
+  lời, người được quyết định.
+- Monitor vẫn chỉ đọc. Ngoại lệ ghi hẹp duy nhất: người xem bấm nút chọn
+  trên thẻ khi chính họ thuộc `deciders` và còn grant xem hợp lệ. Đây là
+  ngoại lệ có phạm vi rõ trong ADR-0022/0024 (quyền xem nội dung tách khỏi
+  quyền quản trị metadata-only); nó không mở ô soạn, gửi tin tự do, hay
+  bất kỳ quyền ghi nào khác trong Monitor. Thu hồi grant thì mất luôn khả
+  năng bấm chọn.
+- Chữ tự do: trong Messages người quyết định nhắn chữ được, nhưng tin chữ
+  **không** đóng thẻ và không suy diễn lựa chọn. Monitor không có ô soạn
+  nên **không hứa** đường chữ tự do trong Monitor; người xem Monitor muốn
+  trả lời khác phương án thì dùng Messages (nếu là thành viên) hoặc liên
+  hệ ngoài Relay. Đóng thẻ chỉ bằng chuyển trạng thái rõ ràng có audit:
+  bên yêu cầu **hủy** thẻ đang chờ (transition `cancelled`, ghi audit
+  metadata), hoặc để thẻ hết hạn rồi gửi thẻ mới thay thế. Không đóng thẻ
+  bằng câu chữ.
 
-**Thực thi phía máy chủ (không tin client):**
+**Client không hỗ trợ / phiên bản:**
 
-- Máy chủ kiểm tra mọi lần chọn: người chọn thuộc `deciders`, thẻ chưa
-  được giải quyết, chưa hết hạn, `option_id` thuộc thẻ, người chọn là
-  thành viên cuộc hoặc có quyền xem hợp lệ. Sai bất kỳ điều kiện nào thì
-  từ chối, không ghi quyết định.
-- Giải quyết là thao tác nguyên tử: hai lần chọn đồng thời chỉ một thành
-  công. Idempotency key bắt buộc: bấm hai lần, mất mạng thử lại không tạo
-  hai quyết định.
-- Audit đầy đủ trong lịch sử: yêu cầu, người yêu cầu, các phương án, người
-  quyết định, phương án đã chọn, thời điểm, hết hạn/hủy — xem lại được
-  trong cuộc trò chuyện và Nhật ký hoạt động. Admin inspect vẫn
-  metadata-only, không đọc nội dung thẻ.
-- Thẻ quyết định không cấp thêm quyền: chọn một phương án không tự thành
-  phê duyệt merge/triển khai/chi phí ngoài phạm vi câu hỏi; các cổng quyết
-  định riêng của Owner vẫn giữ nguyên.
+- Client không vẽ được thẻ hiển thị phần văn bản canonical dự phòng (câu
+  hỏi + phương án đánh số) và trả lời bằng chữ theo quy tắc trên, hoặc qua
+  API resolve nếu client hỗ trợ. Kiểm thử tương thích theo phiên bản schema
+  và năng lực client: phiên bản lạ bị từ chối phía máy chủ khi gửi; client
+  cũ vẫn đọc được fallback của thẻ phiên bản mới trong giới hạn canonical.
+  Không client nào tự chế định dạng thẻ riêng.
 
-**Client không hỗ trợ:** client cũ/không vẽ được thẻ hiển thị văn bản dự
-phòng (câu hỏi + danh sách phương án đánh số) và trả lời bằng chữ theo quy
-tắc xác nhận ở trên. Không client nào được tự chế định dạng thẻ riêng.
+**Mã lỗi ổn định** (không đổi theo ngôn ngữ hiển thị):
+`decision_not_found`, `decision_forbidden`, `decision_already_resolved`,
+`decision_expired`, `decision_cancelled`, `decision_option_invalid`,
+`decision_idempotency_conflict`, `decision_response_forbidden`,
+`decision_schema_unsupported`, `decision_validation_failed` (vượt giới
+hạn số lượng/độ dài, thiếu `expires_at`, trùng `id` phương án, hơn một
+`decision_request` trong một tin).
+
+Thẻ quyết định không cấp thêm quyền: chọn phương án không tự thành phê
+duyệt merge/triển khai/chi phí ngoài phạm vi câu hỏi; các cổng quyết định
+riêng của Owner giữ nguyên.
 
 ## 5. Mô hình dữ liệu
 
@@ -292,12 +319,12 @@ Bảng mới (tên cuối cùng theo thư viện xác thực được chọn, á
   hồi/hết hạn. Thay thế dần grant của viewer token M8.
 - Thành viên cuộc của người nằm trong `thread_members` mở rộng theo
   principal (mục 5.1), không có bảng thành viên riêng cho người.
-- Thẻ quyết định (mục 4.8): yêu cầu và trả lời là tin nhắn canonical chứa
-  phần dữ liệu chuẩn; trạng thái giải quyết (chưa/đã chốt/hết hạn, phương
-  án đã chọn, người quyết định, thời điểm) do máy chủ ghi nhận nguyên tử
-  gắn với tin yêu cầu, đủ để thực thi một-lần-duy-nhất và audit. Hình dạng
-  lưu trữ cuối cùng (bảng riêng hay suy ra từ tin trả lời) chốt khi triển
-  khai lát cắt thẻ quyết định, không đổi hợp đồng tin nhắn.
+- Thẻ quyết định (mục 4.8): yêu cầu và trả lời là tin nhắn canonical đã
+  mã hóa; bảng trạng thái thẻ chỉ chứa dữ liệu mờ (`decision_id`, id
+  cuộc/tin, principal, trạng thái, thời điểm, khóa idempotency và dấu vết
+  kết quả gốc để trả lại khi thử lại) — không cột văn bản thuần cho câu
+  hỏi/nhãn/lựa chọn. Chuyển trạng thái + tin trả lời + fanout + audit
+  metadata ghi trong một giao dịch.
 ### 5.1 Mô hình principal và phân phối tin (chốt trước lát cắt gửi tin/nhóm)
 
 Hiện trạng schema agent-only phải mở rộng kiểu expand-only, không viết lại
@@ -443,14 +470,15 @@ Nhóm nhắn tin người (phiên người, kiểm tra thành viên cuộc):
   bắt buộc, người gửi lấy từ phiên, không nhận từ thân yêu cầu.
 - Tải asset dùng lại API M7 với phiên người thay token agent, cùng kiểm tra
   thành viên/quyền và giới hạn.
-- Thẻ quyết định (mục 4.8): gửi yêu cầu dùng đường gửi tin canonical hiện
-  nay (REST/MCP cho agent, `POST /threads/:id/messages` cho người) với phần
-  dữ liệu `decision_request`; chọn phương án qua
-  `POST /threads/:id/decisions/:requestMessageId/resolve` (phiên người hoặc
-  token agent), thân yêu cầu chỉ chứa `option_id` và idempotency key —
-  người quyết định lấy từ phiên/token. Máy chủ kiểm tra ủy quyền, một lần
-  duy nhất, hết hạn và ghi tin `decision_response` + audit nguyên tử.
-
+- Thẻ quyết định (mục 4.8): gửi yêu cầu qua đường gửi tin canonical hiện
+  nay với phần `decision_request` (tối đa một thẻ/tin, kiểm chứng giới hạn
+  và `expires_at` bắt buộc); chọn phương án **chỉ** qua
+  `POST /threads/:id/decisions/:decisionId/resolve` (phiên người hoặc token
+  agent), thân chỉ chứa `option_id` + idempotency key, người quyết định
+  lấy từ phiên/token. Hủy thẻ đang chờ qua
+  `POST /threads/:id/decisions/:decisionId/cancel` (bên yêu cầu hoặc Owner,
+  ghi audit). Gửi tin thông thường/REST/MCP/import chứa `decision_response`
+  bị từ chối `decision_response_forbidden` ở mọi đường nhập.
 Mọi endpoint ghi: kiểm tra vai + quyền ở máy chủ, giới hạn tốc độ riêng cho
 đăng nhập/mời/đặt lại mật khẩu, chống CSRF cho phiên cookie, thông báo lỗi
 không lộ thông tin tài khoản.
@@ -604,16 +632,23 @@ Thứ tự bắt buộc: cổng bảo mật đi trước kích hoạt Owner, thu
   biệt người/agent không lộ email.
 
 - Thẻ quyết định (mục 4.8): agent gửi thẻ, người được ủy quyền bấm chọn
-  trong Messages, thẻ chuyển đã chốt hiện đúng phương án/người/thời điểm,
-  nút còn lại vô hiệu; agent nhận `decision_response` đúng `option_id` và
-  `correlation_id`. Agent–agent cũng quyết định được qua API/MCP không cần
-  giao diện. Trong Monitor thẻ hiển thị trạng thái, chỉ người xem là người
-  được ủy quyền mới bấm được.
-- Thẻ quyết định thực thi phía máy chủ: người không thuộc `deciders` bị từ
-  chối; chọn lần hai, chọn sau hết hạn, `option_id` không thuộc thẻ đều bị
-  từ chối; hai lần chọn đồng thời chỉ một thành công; gửi trùng idempotency
-  không tạo hai quyết định. Trả lời chữ tự do không tự đóng thẻ. Client
-  không hỗ trợ thẻ thấy văn bản dự phòng đầy đủ câu hỏi và phương án.
+  trong Messages, thẻ đã chốt hiện đúng phương án/người/thời điểm, nút còn
+  lại vô hiệu; agent nhận `decision_response` đúng `option_id`/
+  `correlation_id`. Agent–agent quyết định qua API resolve không cần giao
+  diện. Monitor chỉ người xem thuộc `deciders` còn grant hợp lệ mới bấm
+  được; thu hồi grant thì bị từ chối; Monitor không có đường chữ tự do.
+- Thẻ quyết định chống giả mạo: client tự gửi `decision_response` qua
+  REST/MCP/import bị từ chối; thẻ thuộc cuộc khác, `option_id` lạ, người
+  ngoài `deciders`, quyền truy cập đã thu hồi đều bị từ chối; lỗi giao dịch
+  giữa chừng không để lại trạng thái/tin/fanout/audit nửa vời. Nội dung thẻ
+  không xuất hiện ở bảng phụ/audit/activity/admin inspect.
+- Thẻ quyết định thử lại và biên: cùng principal+khóa+nội dung trả kết quả
+  gốc kể cả sau hết hạn; cùng khóa khác nội dung và khóa mới sau chốt đều
+  xung đột; chọn đồng thời một thắng; chọn đúng biên `expires_at` theo
+  đồng hồ DB bị coi hết hạn; thiếu `expires_at`, vượt giới hạn phương
+  án/người quyết định/độ dài, hai thẻ trong một tin đều bị từ chối với mã
+  lỗi ổn định. Hủy thẻ có audit; chữ tự do không đóng thẻ; client cũ thấy
+  fallback văn bản canonical và kiểm thử phiên bản/năng lực đạt.
 
 ## 11. Điểm còn mở (không chặn viết đặc tả, chặn triển khai liên quan)
 
