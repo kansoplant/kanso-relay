@@ -176,8 +176,9 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 - Fallback là phần văn bản canonical thông thường; kiểm thử phiên bản
   schema/năng lực client cũ.
 - Kiểm thử: giả mạo `decision_response`, chéo cuộc, phương án lạ, ngoài
-  `deciders`, quyền đã thu hồi, lỗi giao dịch, thử lại sau hết hạn, xung
-  đột khóa, chọn đồng thời, biên `expires_at`, giới hạn; đồng hồ giả lưu
+  `deciders`, quyền đã thu hồi, lỗi giao dịch, thử lại sau hết hạn trong cửa sổ thử lại đã cấu hình
+  (trả kết quả gốc) và sau cửa sổ (mã lỗi ổn định theo trạng thái cuối,
+  không quyết định thứ hai), xung đột khóa, chọn đồng thời, biên `expires_at`, giới hạn; đồng hồ giả lưu
   trữ: thẻ agent–agent hạn 30 ngày qua mốc ACK 24 giờ/7 ngày vẫn còn yêu
   cầu/trạng thái và chọn được, thử lại cùng khóa trong cửa sổ thử lại trả
   kết quả gốc, hiện vật chỉ xóa sau mốc bảo đảm, hạn vượt chân trời lưu

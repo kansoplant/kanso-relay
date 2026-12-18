@@ -244,11 +244,24 @@ của Relay; nối hệ ngoài (M10) thì dịch sang chuẩn của họ.
 - Mỗi thẻ giải quyết đúng một lần: hai lần chọn đồng thời chỉ một giao
   dịch thắng; bên thua nhận lỗi xung đột ổn định.
 - **Ngữ nghĩa thử lại (idempotency):** khóa idempotency bắt buộc, phạm vi
-  theo principal + thẻ. Cùng principal + cùng khóa + cùng nội dung chọn:
-  trả lại **kết quả gốc** (kể cả khi thử lại sau khi thẻ đã hết hạn hay đã
-  chốt), không tạo quyết định thứ hai. Cùng khóa nhưng nội dung chọn khác:
-  lỗi xung đột `decision_idempotency_conflict`. Khóa mới sau khi thẻ đã
-  chốt/hết hạn: lỗi xung đột/hết hạn tương ứng, không ghi đè.
+  theo principal + thẻ. Bảo đảm trả lại **kết quả gốc** chỉ áp dụng trong
+  **cửa sổ thử lại đã cấu hình** (độ dài do chính sách lưu trữ Owner chốt,
+  mục lưu trữ thẻ dưới đây), tính từ thời điểm thẻ chốt/hủy hoặc
+  `expires_at`, mốc nào muộn hơn. Trong cửa sổ đó: cùng principal + cùng
+  khóa + cùng nội dung chọn trả lại kết quả gốc (kể cả khi thử lại sau khi
+  thẻ đã hết hạn hay đã chốt), không tạo quyết định thứ hai; cùng khóa
+  nhưng nội dung chọn khác: lỗi xung đột `decision_idempotency_conflict`;
+  khóa mới sau khi thẻ đã chốt/hết hạn: lỗi xung đột/hết hạn tương ứng,
+  không ghi đè.
+- **Sau cửa sổ thử lại:** bảo đảm trả kết quả gốc hết hiệu lực (bản ghi
+  idempotency/kết quả gốc có thể đã bị xóa theo chính sách lưu trữ), nhưng
+  cấm quyết định thứ hai vẫn giữ nguyên vô thời hạn theo trạng thái thẻ.
+  Mọi lần gọi resolve sau cửa sổ — bất kể principal, khóa hay nội dung
+  chọn, kể cả đúng principal + khóa + nội dung của lần chốt gốc — đều bị
+  từ chối bằng mã lỗi ổn định theo trạng thái cuối của thẻ:
+  `decision_already_resolved` (đã chốt), `decision_expired` (hết hạn chưa
+  chốt) hoặc `decision_cancelled` (đã hủy); không trả kết quả gốc, không
+  tạo `decision_response` mới, không fanout, không đổi trạng thái.
 - Thẻ đã chốt hiển thị phương án đã chọn, ai chọn, lúc nào; nút còn lại vô
   hiệu. Bên yêu cầu nhận `decision_response` như tin thường qua hàng
   đợi/claim/ACK và làm tiếp theo `option_id`.
@@ -308,7 +321,8 @@ hạn số lượng/độ dài, thiếu `expires_at`, trùng `id` phương án, 
 **Lưu trữ thẻ — cổng bắt buộc của lát cắt 7:**
 
 - Xung đột phải chặn: hạn quyết định tối đa 30 ngày và ngữ nghĩa thử lại
-  cùng khóa (trả kết quả gốc kể cả sau hết hạn) dài hơn TTL vận chuyển
+  cùng khóa (trả kết quả gốc kể cả sau hết hạn, trong cửa sổ thử lại đã
+  cấu hình) dài hơn TTL vận chuyển
   agent–agent hiện nay (tin đã ACK bị xóa sau 24 giờ, tin chưa ACK hết
   hạn sau 7 ngày). Nếu áp TTL đó cho tin yêu cầu/trả lời đã mã hóa, thẻ
   agent–agent sẽ mất nội dung và kết quả gốc trước hạn quyết định hoặc
@@ -363,7 +377,7 @@ Bảng mới (tên cuối cùng theo thư viện xác thực được chọn, á
 - Thẻ quyết định (mục 4.8): yêu cầu và trả lời là tin nhắn canonical đã
   mã hóa; bảng trạng thái thẻ chỉ chứa dữ liệu mờ (`decision_id`, id
   cuộc/tin, principal, trạng thái, thời điểm, khóa idempotency và dấu vết
-  kết quả gốc để trả lại khi thử lại) — không cột văn bản thuần cho câu
+  kết quả gốc để trả lại khi thử lại trong cửa sổ thử lại đã cấu hình) — không cột văn bản thuần cho câu
   hỏi/nhãn/lựa chọn. Chuyển trạng thái + tin trả lời + fanout + audit
   metadata ghi trong một giao dịch.
 ### 5.1 Mô hình principal và phân phối tin (chốt trước lát cắt gửi tin/nhóm)
@@ -694,9 +708,14 @@ Thứ tự bắt buộc: cổng bảo mật đi trước kích hoạt Owner, thu
   ngoài `deciders`, quyền truy cập đã thu hồi đều bị từ chối; lỗi giao dịch
   giữa chừng không để lại trạng thái/tin/fanout/audit nửa vời. Nội dung thẻ
   không xuất hiện ở bảng phụ/audit/activity/admin inspect.
-- Thẻ quyết định thử lại và biên: cùng principal+khóa+nội dung trả kết quả
-  gốc kể cả sau hết hạn; cùng khóa khác nội dung và khóa mới sau chốt đều
-  xung đột; chọn đồng thời một thắng; chọn đúng biên `expires_at` theo
+- Thẻ quyết định thử lại và biên: trong cửa sổ thử lại đã cấu hình, cùng
+  principal+khóa+nội dung trả kết quả gốc kể cả sau hết hạn; cùng khóa
+  khác nội dung và khóa mới sau chốt đều xung đột. Sau cửa sổ thử lại,
+  mọi lần resolve (kể cả đúng principal+khóa+nội dung gốc) bị từ chối
+  bằng mã lỗi ổn định theo trạng thái cuối
+  (`decision_already_resolved`/`decision_expired`/`decision_cancelled`),
+  không trả kết quả gốc, không tạo quyết định/`decision_response`/fanout
+  thứ hai. Chọn đồng thời một thắng; chọn đúng biên `expires_at` theo
   đồng hồ DB bị coi hết hạn; thiếu `expires_at`, vượt giới hạn phương
   án/người quyết định/độ dài, hai thẻ trong một tin đều bị từ chối với mã
   lỗi ổn định. Hủy thẻ có audit; chữ tự do không đóng thẻ; client cũ thấy

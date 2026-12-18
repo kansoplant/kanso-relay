@@ -40,7 +40,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   client-authored responses rejected on every ingress (REST/MCP/import) —
   card content only in encrypted canonical messages behind membership/
   grant, opaque audit/activity metadata, defined retry/conflict/expiry-
-  boundary semantics, audited cancel, stable error codes, for human–agent
+  boundary semantics (the idempotent original-result retry guarantee is
+  scoped to the configured retry window; after that window every resolve
+  is rejected with the stable terminal-state error —
+  `decision_already_resolved`/`decision_expired`/`decision_cancelled` —
+  with no second resolution, response or fanout), audited cancel, stable
+  error codes, for human–agent
   and agent–agent decisions. New plan slice 7 after
   compose/send and group creation; final verification renumbered slice 8.
   Decision artifacts (request/response/state/idempotency) are exempt from
