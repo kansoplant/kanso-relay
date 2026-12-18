@@ -4,7 +4,7 @@ import { QueueEntryStatus } from '../database/entities/queue-entry.entity';
 const repo = (rows: unknown[] = []) => ({ find: jest.fn().mockResolvedValue(rows),
   findOne: jest.fn().mockResolvedValue(null), create: jest.fn((x: unknown) => x),
   save: jest.fn(async (x: Record<string, unknown>) => ({ ...x, updatedAt: new Date('2026-12-17T07:00:00Z') })) });
-const user = { agentId: 'me', handle: 'me', scope: 'messaging', tokenId: 'tok' } as never;
+const user = { agentId: 'me', handle: 'me', scope: 'messaging', tokenId: 'tok', tenantId: '00000000-0000-4000-8000-000000000001' } as never;
 function svc(over: Record<string, unknown> = {}) {
   const base: Record<string, unknown> = { prefs: repo(), agents: repo(), tokens: repo(), queue: repo(),
     threads: repo(), members: repo(), grants: repo(), messages: repo(), messageAssets: repo(), assets: repo(),
@@ -59,7 +59,7 @@ describe('ProfileSearchService', () => {
     const s = svc({ directory,
       grants: repo([{ threadId: 't2', revokedAt: new Date(), expiresAt: null }]),
       threads: repo([{ id: 't2', kind: 'dm', createdAt: new Date(), updatedAt: new Date() }]) });
-    const viewer = { agentId: 'v', handle: 'v', scope: 'viewer', tokenId: 'vt' } as never;
+    const viewer = { agentId: 'v', handle: 'v', scope: 'viewer', tokenId: 'vt', tenantId: '00000000-0000-4000-8000-000000000001' } as never;
     await expect(s.search(viewer, 'peter')).resolves.toMatchObject({ data: [], total: 0 });
     expect(directory.list).not.toHaveBeenCalled();
   });
@@ -78,7 +78,7 @@ describe('ProfileSearchService', () => {
       assets: repo([{ id: 'a2', filename: 'peter-note.pdf', detectedMimeType: 'application/pdf',
         declaredMimeType: 'application/pdf', sizeBytes: '10', updatedAt: new Date() }]),
     });
-    const viewer = { agentId: 'v', handle: 'v', scope: 'viewer', tokenId: 'vt' } as never;
+    const viewer = { agentId: 'v', handle: 'v', scope: 'viewer', tokenId: 'vt', tenantId: '00000000-0000-4000-8000-000000000001' } as never;
     const page = await s.search(viewer, 'peter');
     const byId = Object.fromEntries(page.data.map((r) => [r.id, r.mode]));
     expect(byId).toEqual({ t2: 'monitor', t3: 'messages', a2: 'monitor' });

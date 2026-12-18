@@ -6,6 +6,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M9 Slice 1 review round — tenant isolation)
+- Tenant isolation end-to-end: `tenant_id` on agents/threads/messages/assets/audit/permissions/queue, tenant-scoped entities/queries/writes, `assertAgentTenant` production callers (auth viewer, thread membership, handle resolution, add-member, assets), cross-tenant tests. Callback allowlist only configured OAuth provider (Google). PG16 migration up/down verified; Identity migration in TEST_MIGRATIONS.
+
 ### Added (M9 Slice 1 — identity backend, flag-gated, not deployed)
 
 - Human identity foundation behind `IDENTITY_ENABLED` (default off;
@@ -17,7 +20,7 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   cookies, sink mail adapter (invite/reset URLs never logged;
   password reset routes disabled unless `IDENTITY_MAIL_ENABLED`).
 - Three Relay wrappers from Slice 0 as production code: absolute
-  30-day session cap on auth+identity routes (entry routes revoke
+  30-day session cap on every route carrying a human session (entry routes revoke
   silently), TOTP step-up proof bound to session+user+org+role with
   lifecycle clearing (revoke/sign-out/cap/org-switch/role change),
   privileged owner/admin gate incl. Google sessions with

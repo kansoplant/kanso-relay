@@ -109,8 +109,8 @@ export class ProfileSearchService {
     const monitor = new Set(myGrants.filter((g) => active(g, now) && !participant.has(g.threadId)).map((g) => g.threadId));
     const visible = [...participant, ...monitor];
     const [directory, threads, members] = await Promise.all([
-      user.scope === 'viewer' ? Promise.resolve([]) : this.directory.list({ search: q }),
-      visible.length ? this.threads.find({ where: { id: In(visible) },
+      user.scope === 'viewer' ? Promise.resolve([]) : this.directory.list({ search: q, tenantId: user.tenantId }),
+      visible.length ? this.threads.find({ where: { id: In(visible), tenantId: user.tenantId },
         select: { id: true, kind: true, createdAt: true, updatedAt: true } }) : Promise.resolve([] as Thread[]),
       visible.length ? this.members.find({ where: { threadId: In(visible) },
         select: { threadId: true, agentId: true } }) : Promise.resolve([] as ThreadMember[]),
@@ -129,12 +129,12 @@ export class ProfileSearchService {
     }
     if (visible.length) {
       // Document metadata only, inside threads already visible above.
-      const msgs = await this.messages.find({ where: { threadId: In(visible) },
+      const msgs = await this.messages.find({ where: { threadId: In(visible), tenantId: user.tenantId },
         select: { id: true, threadId: true }, take: 500 });
       const threadByMessage = new Map(msgs.map((m) => [m.id, m.threadId]));
       const links = msgs.length ? await this.messageAssets.find({ where: { messageId: In(msgs.map((m) => m.id)) },
         select: { messageId: true, assetId: true } }) : [];
-      const assetRows = links.length ? await this.assets.find({ where: { id: In(links.map((l) => l.assetId)), status: AssetStatus.Ready },
+      const assetRows = links.length ? await this.assets.find({ where: { id: In(links.map((l) => l.assetId)), status: AssetStatus.Ready, tenantId: user.tenantId },
         select: { id: true, filename: true, detectedMimeType: true, declaredMimeType: true, sizeBytes: true, updatedAt: true } }) : [];
       for (const asset of assetRows) {
         const link = links.find((l) => l.assetId === asset.id);

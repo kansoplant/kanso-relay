@@ -10,6 +10,8 @@ import { Asset, AssetStatus } from '../database/entities/asset.entity';
 import { Message } from '../database/entities/message.entity';
 import { MessageAsset } from '../database/entities/message-asset.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
+import { Agent } from '../database/entities/agent.entity';
+import { assertAgentTenant } from '../identity/identity-tenant';
 import { AssetCryptoService } from './asset-crypto.service';
 import { ASSET_STORAGE, AssetStorageAdapter } from './asset-storage';
 import { detectMime, mimeMatches } from './mime-detector';
@@ -67,8 +69,10 @@ export class AssetsService {
         chunkSizeBytes > ASSET_LIMITS.maxChunkBytes) {
       throw new UnprocessableEntityException('chunkSizeBytes is out of range');
     }
+    const owner = await this.dataSource.getRepository(Agent).findOne({ where: { id: ownerAgentId } });
     const asset = await this.repo().save(this.repo().create({
       ownerAgentId,
+      tenantId: owner?.tenantId,
       filename: input.filename,
       declaredMimeType: input.mimeType.toLowerCase(),
       detectedMimeType: null,
@@ -95,6 +99,8 @@ export class AssetsService {
     if (asset.ownerAgentId !== ownerAgentId) {
       throw new ForbiddenException('Asset is not owned by this agent');
     }
+    const owner = await this.dataSource.getRepository(Agent).findOne({ where: { id: ownerAgentId } });
+    if (owner) { try { assertAgentTenant(asset.tenantId, owner.tenantId); } catch { throw new NotFoundException('Asset not found'); } }
     return asset;
   }
 

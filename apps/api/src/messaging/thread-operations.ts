@@ -24,6 +24,7 @@ import {
   normalizePaging,
   toIso,
 } from './messaging.types';
+import { assertAgentTenant } from '../identity/identity-tenant';
 import { ThreadLookup } from './thread-lookup';
 
 /** Thread creation, listing and membership operations. */
@@ -70,7 +71,7 @@ export class ThreadOperations {
       );
     }
 
-    const members = await this.lookup.resolveHandles(memberHandles);
+    const members = await this.lookup.resolveHandles(memberHandles, creator.tenantId);
     for (const member of members) {
       if (!(await this.policy.canMessage(creatorAgentId, member.id))) {
         throw new ForbiddenException(
@@ -103,6 +104,7 @@ export class ThreadOperations {
             createdByAgentId: creatorAgentId,
             dmAgentAId,
             dmAgentBId,
+            tenantId: creator.tenantId,
           }),
         );
         const memberRows = [creator, ...members].map((a) =>
@@ -137,6 +139,7 @@ export class ThreadOperations {
       targetType: 'thread',
       targetId: created.id,
       metadata: { kind },
+      tenantId: creator.tenantId,
     });
     return this.lookup.loadThreadDto(created.id);
   }
@@ -179,7 +182,8 @@ export class ThreadOperations {
     const qb = this.dataSource
       .getRepository(Thread)
       .createQueryBuilder('t')
-      .where('t.id IN (:...ids)', { ids: threadIds });
+      .where('t.id IN (:...ids)', { ids: threadIds })
+      .andWhere('t.tenant_id = (SELECT tenant_id FROM agents WHERE id = :agentId)', { agentId });
     if (query.kind) qb.andWhere('t.kind = :kind', { kind: query.kind });
     const total = await qb.getCount();
     const threads = await qb
@@ -248,6 +252,7 @@ export class ThreadOperations {
         `Unknown agent handle: ${agentHandle}`,
       );
     }
+    try { assertAgentTenant(agent.tenantId, thread.tenantId); } catch { throw new UnprocessableEntityException(`Unknown agent handle: ${agentHandle}`); }
     if (!(await this.policy.canMessage(agentId, agent.id))) {
       throw new ForbiddenException(
         'Allowlist does not permit messaging this agent',

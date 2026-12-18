@@ -26,6 +26,7 @@ import { AuditService } from '../audit/audit.service';
 import { ForbiddenError, UnauthorizedError } from '../common/errors';
 import { hashAgentToken } from './token.util';
 import type { AuthenticatedAgent } from './authenticated-agent';
+import { assertAgentTenant } from '../identity/identity-tenant';
 
 /**
  * `last_used_at` is refreshed at most once per window (finding 4.7e):
@@ -82,6 +83,7 @@ export class AuthService {
       scope: token.scope,
       status: agent.status,
       tokenId: token.id,
+      tenantId: agent.tenantId,
     };
   }
 
@@ -92,6 +94,7 @@ export class AuthService {
     });
     if (!token) throw new UnauthorizedError('Invalid token');
     const agent = token.agent;
+    assertAgentTenant(agent.tenantId, token.tenantId);
     if (token.revokedAt !== null) {
       await this.auditAuthFailure(agent, token.id, 'viewer_revoked');
       throw new ForbiddenError('Viewer token has been revoked');
@@ -110,6 +113,7 @@ export class AuthService {
       handle: agent.handle,
       displayName: agent.displayName,
       scope: 'viewer',
+      tenantId: token.tenantId,
       status: agent.status,
       tokenId: token.id,
     };
@@ -151,6 +155,7 @@ export class AuthService {
       targetType: 'token',
       targetId: tokenId,
       metadata: { reason },
+      tenantId: agent.tenantId,
     });
   }
 }

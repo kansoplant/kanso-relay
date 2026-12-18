@@ -129,6 +129,7 @@ export async function createIdentityHarness(options: {
           baseUrl: ORIGIN,
           trustedOrigins: [ORIGIN],
           mailEnabled: options.mailEnabled ?? false,
+          oauthProviderId: 'mockgoogle',
         },
         databaseMode: 'memory',
         memoryDb: db,

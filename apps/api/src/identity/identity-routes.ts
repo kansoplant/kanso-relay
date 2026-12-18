@@ -21,7 +21,6 @@ export interface AllowlistedRoute {
 const BASE_ROUTES: readonly AllowlistedRoute[] = [
   { method: 'POST', path: '/api/auth/sign-in/email' },
   { method: 'POST', path: '/api/auth/sign-in/social' },
-  { method: 'GET', path: '/api/auth/callback/*' },
   { method: 'GET', path: '/api/auth/get-session' },
   { method: 'POST', path: '/api/auth/sign-out' },
   { method: 'POST', path: '/api/auth/revoke-session' },
@@ -37,16 +36,17 @@ const MAIL_ROUTES: readonly AllowlistedRoute[] = [
   { method: 'POST', path: '/api/auth/reset-password' },
 ];
 
-export function allowlistedAuthRoutes(mailEnabled: boolean): AllowlistedRoute[] {
-  return [...BASE_ROUTES, ...(mailEnabled ? MAIL_ROUTES : [])];
+export function allowlistedAuthRoutes(mailEnabled: boolean, oauthProviderId: string | null = null): AllowlistedRoute[] {
+  return [...BASE_ROUTES, ...(oauthProviderId ? [{ method: 'GET', path: `/api/auth/callback/${oauthProviderId}` }] : []), ...(mailEnabled ? MAIL_ROUTES : [])];
 }
 
 export function isAllowlistedAuthRoute(
   method: string,
   path: string,
   mailEnabled: boolean,
+  oauthProviderId: string | null = null,
 ): boolean {
-  return allowlistedAuthRoutes(mailEnabled).some((route) => {
+  return allowlistedAuthRoutes(mailEnabled, oauthProviderId).some((route) => {
     if (route.method !== method.toUpperCase()) return false;
     if (route.path.endsWith('/*')) {
       const prefix = route.path.slice(0, -1); // keeps trailing slash

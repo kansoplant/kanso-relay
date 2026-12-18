@@ -57,7 +57,7 @@ export class MessageOperations {
   ): Promise<SendMessageResponse> {
     const isLegacy = validateSendInput(senderAgentId, threadId, input);
     assertCanonicalWriteAllowed(this.canonicalWritesEnabled, isLegacy);
-    await this.lookup.requireMember(senderAgentId, threadId);
+    const thread = await this.lookup.requireMember(senderAgentId, threadId);
 
     const existing = await this.dataSource
       .getRepository(Message)
@@ -122,6 +122,7 @@ export class MessageOperations {
             id: messageId,
             threadId,
             senderAgentId,
+            tenantId: thread.tenantId,
             idempotencyKey: input.idempotencyKey,
             contentCiphertext: encrypted.ciphertext,
             contentNonce: encrypted.nonce,
@@ -142,6 +143,7 @@ export class MessageOperations {
             manager.getRepository(QueueEntry).create({
               messageId: message.id,
               recipientAgentId,
+              tenantId: thread.tenantId,
             }),
           );
           await manager.getRepository(QueueEntry).save(entries);
@@ -169,6 +171,7 @@ export class MessageOperations {
       targetType: 'message',
       targetId: saved.id,
       metadata: { threadId, contentSizeBytes: sizeBytes, contentFormat },
+      tenantId: thread.tenantId,
     });
     return toSendResponse(saved, false);
   }

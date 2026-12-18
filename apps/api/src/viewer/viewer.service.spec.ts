@@ -4,7 +4,7 @@ import { ViewerService } from './viewer.service';
 describe('ViewerService content authorization', () => {
   const viewer = {
     agentId: 'human-agent-id', handle: 'human', displayName: null,
-    scope: 'viewer' as const, status: 'active' as never, tokenId: 'viewer-token-id',
+    scope: 'viewer' as const, status: 'active' as never, tokenId: 'viewer-token-id', tenantId: '00000000-0000-4000-8000-000000000001',
   };
   const thread = { id: 'thread-id', kind: 'dm', members: [] } as never;
   let service: ViewerService;

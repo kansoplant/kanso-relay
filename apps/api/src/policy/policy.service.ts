@@ -100,7 +100,8 @@ export class PolicyService {
       return false;
     }
     const recipient = await this.agents.findOne({ where: { id: recipientId } });
-    if (!recipient || recipient.status !== AgentStatus.Active) {
+    const sender = await this.agents.findOne({ where: { id: senderId } });
+    if (!recipient || !sender || recipient.tenantId !== sender.tenantId || recipient.status !== AgentStatus.Active) {
       return false;
     }
     const rows = await this.allowlist.find({ where: { senderAgentId: senderId } });
@@ -120,9 +121,10 @@ export class PolicyService {
     query: { limit?: unknown; offset?: unknown },
   ): Promise<PaginatedResult<AgentSummaryDto>> {
     const { limit, offset } = normalizePagination(query);
-    const rows = await this.allowlist.find({ where: { senderAgentId: senderId } });
+    const sender = await this.agents.findOne({ where: { id: senderId } });
+    const rows = await this.allowlist.find({ where: { senderAgentId: senderId, ...(sender ? { tenantId: sender.tenantId } : {}) } });
     const allActive = await this.agents.find({
-      where: { status: AgentStatus.Active },
+      where: { status: AgentStatus.Active, ...(sender ? { tenantId: sender.tenantId } : {}) },
       order: { handle: 'ASC' },
     });
     const allowed =

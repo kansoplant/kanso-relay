@@ -26,9 +26,9 @@ export class DirectoryService {
   @InjectRepository(Department) private readonly departments:Repository<Department>,
   @InjectRepository(DepartmentMember) private readonly members:Repository<DepartmentMember>,
  ){}
- async list(query:{kind?:DirectoryKind;search?:string;status?:'active'|'inactive'}={}):Promise<DirectoryEntry[]>{
+ async list(query:{kind?:DirectoryKind;search?:string;status?:'active'|'inactive';tenantId?:string}={}):Promise<DirectoryEntry[]>{
   const [agents,agentTokens,viewerTokens,departments,members]=await Promise.all([
-   this.agents.find({order:{handle:'ASC'}}),this.agentTokens.find(),this.viewerTokens.find(),
+   this.agents.find({where:query.tenantId?{tenantId:query.tenantId}:{},order:{handle:'ASC'}}),this.agentTokens.find(),this.viewerTokens.find({where:query.tenantId?{tenantId:query.tenantId}:{}}),
    this.departments.find({order:{name:'ASC'}}),this.members.find({relations:{department:true}})]);
   const now=new Date(); const deptById=new Map(departments.map(d=>[d.id,d]));
   // Preserve every membership state end to end: a current membership wins

@@ -43,9 +43,9 @@ function svc(over: Record<string, unknown> = {}) {
   );
   return { service, messages, queue, grants, auditLogs };
 }
-const me = { agentId: 'me', handle: 'me', displayName: 'Me', scope: 'messaging', status: 'active', tokenId: 'tok' } as never;
-const viewer = { agentId: 'viewer1', handle: 'viewer1', displayName: null, scope: 'viewer', status: 'active', tokenId: 'vtok' } as never;
-const stranger = { agentId: 'x', handle: 'x', displayName: null, scope: 'messaging', status: 'active', tokenId: 'tok2' } as never;
+const me = { agentId: 'me', handle: 'me', displayName: 'Me', scope: 'messaging', status: 'active', tokenId: 'tok', tenantId: '00000000-0000-4000-8000-000000000001' } as never;
+const viewer = { agentId: 'viewer1', handle: 'viewer1', displayName: null, scope: 'viewer', status: 'active', tokenId: 'vtok', tenantId: '00000000-0000-4000-8000-000000000001' } as never;
+const stranger = { agentId: 'x', handle: 'x', displayName: null, scope: 'messaging', status: 'active', tokenId: 'tok2', tenantId: '00000000-0000-4000-8000-000000000001' } as never;
 
 describe('ActivityService', () => {
   it('derives recorded Relay events only, newest first, no content selected', async () => {
@@ -74,7 +74,7 @@ describe('ActivityService', () => {
   });
 
   it('admin metadata scope can read activity without content', async () => {
-    const admin = { agentId: 'admin1', handle: 'admin1', displayName: null, scope: 'admin', status: 'active', tokenId: 'atok' } as never;
+    const admin = { agentId: 'admin1', handle: 'admin1', displayName: null, scope: 'admin', status: 'active', tokenId: 'atok', tenantId: '00000000-0000-4000-8000-000000000001' } as never;
     const page = await svc().service.list(admin, 't1', 2, 0);
     expect(page.data).toHaveLength(2);
     expect(page.total).toBe(8);

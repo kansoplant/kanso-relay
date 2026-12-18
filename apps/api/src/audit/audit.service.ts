@@ -62,6 +62,7 @@ export function sanitizeAuditMetadata(
 }
 
 export interface RecordAuditInput {
+  tenantId?: string;
   /** Who acted: agent handle (e.g. `muse-hanah`), `admin`, or `system`. */
   actor: string;
   /** Acting agent id, when the actor is an agent. Null for `system`. */
@@ -88,6 +89,7 @@ export interface AuditLogDto {
 }
 
 export interface ListAuditFilters {
+  tenantId?: string;
   actor?: string;
   action?: string;
   targetType?: string;
@@ -137,6 +139,7 @@ export class AuditService {
       targetType: input.targetType ?? null,
       targetId: input.targetId ?? null,
       metadata: sanitizeAuditMetadata(input.metadata),
+      tenantId: input.tenantId ?? '00000000-0000-4000-8000-000000000001',
     });
     return repo.save(row);
   }
@@ -147,6 +150,7 @@ export class AuditService {
   ): Promise<PaginatedResult<AuditLogDto>> {
     const { limit, offset } = normalizePagination(filters);
     const where: Record<string, unknown> = {};
+    if (filters.tenantId !== undefined) where.tenantId = filters.tenantId;
     if (filters.actor !== undefined) where.actor = filters.actor;
     if (filters.action !== undefined) where.action = filters.action;
     if (filters.targetType !== undefined) where.targetType = filters.targetType;

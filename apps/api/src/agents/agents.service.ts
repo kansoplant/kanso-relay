@@ -40,6 +40,7 @@ export interface AgentDto {
 }
 
 export interface CreateAgentInput {
+  tenantId?: string;
   handle: string;
   displayName?: string;
   /** Acting admin (handle) for the audit row. */
@@ -56,6 +57,7 @@ export interface UpdateAgentInput {
 }
 
 export interface ListAgentsFilters {
+  tenantId?: string;
   status?: string;
   limit?: unknown;
   offset?: unknown;
@@ -97,6 +99,7 @@ export class AgentsService {
       handle: input.handle,
       displayName: input.displayName ?? null,
       status: AgentStatus.Active,
+      tenantId: input.tenantId,
     });
     let saved: Agent;
     try {
@@ -117,6 +120,7 @@ export class AgentsService {
       targetType: 'agent',
       targetId: saved.id,
       metadata: { handle: saved.handle },
+      tenantId: saved.tenantId,
     });
     return toAgentDto(saved);
   }
@@ -135,7 +139,7 @@ export class AgentsService {
       });
     }
     const [rows, total] = await this.agents.findAndCount({
-      where: filters.status !== undefined ? { status: filters.status as AgentStatus } : {},
+      where: { ...(filters.status !== undefined ? { status: filters.status as AgentStatus } : {}), ...(filters.tenantId ? { tenantId: filters.tenantId } : {}) },
       order: { createdAt: 'ASC' },
       take: limit,
       skip: offset,
@@ -143,8 +147,9 @@ export class AgentsService {
     return paginate(rows.map(toAgentDto), total, { limit, offset });
   }
 
-  async getAgent(id: string): Promise<AgentDto> {
+  async getAgent(id: string, tenantId?: string): Promise<AgentDto> {
     const agent = await this.findAgentOrThrow(id);
+    if (tenantId && agent.tenantId !== tenantId) throw new NotFoundError('Agent not found');
     return toAgentDto(agent);
   }
 
@@ -216,6 +221,7 @@ export class AgentsService {
         targetType: 'agent',
         targetId: saved.id,
         metadata: { handle: saved.handle },
+      tenantId: saved.tenantId,
       });
     }
     return toAgentDto(saved);

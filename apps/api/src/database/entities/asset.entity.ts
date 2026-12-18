@@ -19,6 +19,9 @@ export enum AssetStatus {
 @Check(`"status" IN ('uploading','completing','ready','failed','expired')`)
 export class Asset {
   @PrimaryGeneratedColumn('uuid') id!: string;
+  @Column({ name: 'tenant_id', type: 'uuid', default: '00000000-0000-4000-8000-000000000001' })
+  tenantId!: string;
+
   @Column({ name: 'owner_agent_id', type: 'uuid' }) ownerAgentId!: string;
   @ManyToOne(() => Agent, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'owner_agent_id' }) owner!: Agent;

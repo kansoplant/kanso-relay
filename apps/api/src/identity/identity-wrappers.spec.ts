@@ -123,7 +123,9 @@ describe('privileged gate (wrapper 3)', () => {
 describe('route allowlist', () => {
   it('allows only spec routes, exact method+path', () => {
     expect(isAllowlistedAuthRoute('POST', '/api/auth/sign-in/email', false)).toBe(true);
-    expect(isAllowlistedAuthRoute('GET', '/api/auth/callback/google', false)).toBe(true);
+    expect(isAllowlistedAuthRoute('GET', '/api/auth/callback/google', false)).toBe(false);
+    expect(isAllowlistedAuthRoute('GET', '/api/auth/callback/google', false, 'google')).toBe(true);
+    expect(isAllowlistedAuthRoute('GET', '/api/auth/callback/github', false, 'google')).toBe(false);
     expect(isAllowlistedAuthRoute('GET', '/api/auth/callback/a/b', false)).toBe(false);
     expect(isAllowlistedAuthRoute('GET', '/api/auth/sign-in/email', false)).toBe(false);
     for (const path of [
@@ -235,5 +237,13 @@ describe('flag off by default', () => {
       (p) => typeof p === 'object' && 'provide' in p && p.provide === IDENTITY_PROVIDER,
     ) as { useValue: { enabled: boolean } };
     expect(provider.useValue.enabled).toBe(false);
+  });
+});
+
+describe('cross-tenant isolation (PR46 findings)', () => {
+  it('assertAgentTenant rejects cross-tenant, accepts same', () => {
+    expect(() => assertAgentTenant(ORG_B, ORG_A)).toThrow();
+    expect(() => assertAgentTenant(ORG_A, ORG_A)).not.toThrow();
+    expect(() => assertAgentTenant(null, ORG_A)).toThrow();
   });
 });

@@ -59,6 +59,8 @@ export class ViewerService {
     const qb = this.grants.createQueryBuilder('viewerGrant')
       .innerJoinAndSelect('viewerGrant.thread', 'thread')
       .where('viewerGrant.viewer_token_id = :tokenId', { tokenId: viewer.tokenId })
+      .andWhere('viewerGrant.tenant_id = :tenantId', { tenantId: viewer.tenantId })
+      .andWhere('thread.tenant_id = :tenantId', { tenantId: viewer.tenantId })
       .andWhere('viewerGrant.revoked_at IS NULL')
       .andWhere('(viewerGrant.expires_at IS NULL OR viewerGrant.expires_at > :now)', { now })
       .andWhere(`NOT EXISTS (
@@ -104,6 +106,7 @@ export class ViewerService {
       targetType: 'thread',
       targetId: threadId,
       metadata: { viewerTokenId: viewer.tokenId, mode },
+      tenantId: viewer.tenantId,
     });
     return {
       thread,
@@ -135,6 +138,7 @@ export class ViewerService {
         viewerTokenId: tokenId,
         threadId: input.threadId,
         grantedByAgentId: actor.agentId,
+        tenantId: token.tenantId,
         reason,
         expiresAt,
         revokedAt: null,

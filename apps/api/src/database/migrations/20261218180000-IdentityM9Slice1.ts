@@ -10,8 +10,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * roles), human_invites + human_invite_grants, human_thread_grants
  * with composite FKs binding thread/members to one organization.
  * agents/threads gain tenant_id defaulting to KANSO (existing rows
- * and inserts land in the default tenant; app-level tenant scoping
- * of message/asset/audit queries is a later slice).
+ * and inserts land in the default tenant; tenant_id on agents/threads/messages/assets/audit/permissions/queue;
+ * app-level scoping enforced in services).
  *
  * synchronize stays off; this migration is the only schema path.
  * PostgreSQL 16 compatible (partial indexes, SET NULL column list).
@@ -138,6 +138,28 @@ const UP: string[] = [
      UNIQUE ("id", "tenant_id")`,
   `CREATE INDEX "IDX_threads_tenant" ON "threads" ("tenant_id")`,
 
+  `ALTER TABLE "messages" ADD COLUMN "tenant_id" uuid NOT NULL DEFAULT '${KANSO_ORG}'`,
+  `ALTER TABLE "messages" ADD CONSTRAINT "FK_messages_tenant" FOREIGN KEY ("tenant_id") REFERENCES "organizations"("id")`,
+  `CREATE INDEX "IDX_messages_tenant" ON "messages" ("tenant_id")`,
+  `ALTER TABLE "assets" ADD COLUMN "tenant_id" uuid NOT NULL DEFAULT '${KANSO_ORG}'`,
+  `ALTER TABLE "assets" ADD CONSTRAINT "FK_assets_tenant" FOREIGN KEY ("tenant_id") REFERENCES "organizations"("id")`,
+  `CREATE INDEX "IDX_assets_tenant" ON "assets" ("tenant_id")`,
+  `ALTER TABLE "audit_logs" ADD COLUMN "tenant_id" uuid NOT NULL DEFAULT '${KANSO_ORG}'`,
+  `ALTER TABLE "audit_logs" ADD CONSTRAINT "FK_audit_logs_tenant" FOREIGN KEY ("tenant_id") REFERENCES "organizations"("id")`,
+  `CREATE INDEX "IDX_audit_logs_tenant" ON "audit_logs" ("tenant_id")`,
+  `ALTER TABLE "viewer_tokens" ADD COLUMN "tenant_id" uuid NOT NULL DEFAULT '${KANSO_ORG}'`,
+  `ALTER TABLE "viewer_tokens" ADD CONSTRAINT "FK_viewer_tokens_tenant" FOREIGN KEY ("tenant_id") REFERENCES "organizations"("id")`,
+  `CREATE INDEX "IDX_viewer_tokens_tenant" ON "viewer_tokens" ("tenant_id")`,
+  `ALTER TABLE "viewer_thread_grants" ADD COLUMN "tenant_id" uuid NOT NULL DEFAULT '${KANSO_ORG}'`,
+  `ALTER TABLE "viewer_thread_grants" ADD CONSTRAINT "FK_viewer_thread_grants_tenant" FOREIGN KEY ("tenant_id") REFERENCES "organizations"("id")`,
+  `CREATE INDEX "IDX_viewer_thread_grants_tenant" ON "viewer_thread_grants" ("tenant_id")`,
+  `ALTER TABLE "allowlist_entries" ADD COLUMN "tenant_id" uuid NOT NULL DEFAULT '${KANSO_ORG}'`,
+  `ALTER TABLE "allowlist_entries" ADD CONSTRAINT "FK_allowlist_entries_tenant" FOREIGN KEY ("tenant_id") REFERENCES "organizations"("id")`,
+  `CREATE INDEX "IDX_allowlist_entries_tenant" ON "allowlist_entries" ("tenant_id")`,
+  `ALTER TABLE "queue_entries" ADD COLUMN "tenant_id" uuid NOT NULL DEFAULT '${KANSO_ORG}'`,
+  `ALTER TABLE "queue_entries" ADD CONSTRAINT "FK_queue_entries_tenant" FOREIGN KEY ("tenant_id") REFERENCES "organizations"("id")`,
+  `CREATE INDEX "IDX_queue_entries_tenant" ON "queue_entries" ("tenant_id")`,
+
   // ---- Grants (composite FKs pin one organization) ------------------
   `CREATE TABLE "human_invite_grants" (
     "id" uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -181,6 +203,13 @@ const UP: string[] = [
 ];
 
 const DOWN: string[] = [
+  `ALTER TABLE "messages" DROP COLUMN IF EXISTS "tenant_id"`,
+  `ALTER TABLE "assets" DROP COLUMN IF EXISTS "tenant_id"`,
+  `ALTER TABLE "audit_logs" DROP COLUMN IF EXISTS "tenant_id"`,
+  `ALTER TABLE "viewer_tokens" DROP COLUMN IF EXISTS "tenant_id"`,
+  `ALTER TABLE "viewer_thread_grants" DROP COLUMN IF EXISTS "tenant_id"`,
+  `ALTER TABLE "allowlist_entries" DROP COLUMN IF EXISTS "tenant_id"`,
+  `ALTER TABLE "queue_entries" DROP COLUMN IF EXISTS "tenant_id"`,
   `DROP TABLE IF EXISTS "human_thread_grants"`,
   `DROP TABLE IF EXISTS "human_invite_grants"`,
   `ALTER TABLE "threads" DROP CONSTRAINT IF EXISTS "UQ_threads_id_tenant"`,

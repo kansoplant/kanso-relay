@@ -46,7 +46,7 @@ const AGENT: AuthenticatedAgent = {
   displayName: 'Hanah',
   scope: TokenScope.Messaging,
   status: AgentStatus.Active,
-  tokenId: 'token-1',
+  tokenId: 'token-1', tenantId: '00000000-0000-4000-8000-000000000001',
 };
 
 const ADMIN: AuthenticatedAgent = {
@@ -299,6 +299,7 @@ describe('Admin controllers', () => {
     expect(agents.createAgent).toHaveBeenCalledWith({
       handle: 'muse-peter',
       displayName: 'Peter',
+      tenantId: '00000000-0000-4000-8000-000000000001',
       actor: 'muse-hanah',
       actorAgentId: ADMIN.agentId,
     });
@@ -331,7 +332,7 @@ describe('Admin controllers', () => {
 
   it('passes audit-log filters through', async () => {
     audit.list.mockResolvedValue({ data: [], total: 0 });
-    await operations.listAuditLogs({
+    await operations.listAuditLogs(ADMIN as never, {
       actor: 'muse-hanah',
       action: 'token.issue',
       from: '2026-12-07T00:00:00.000Z',

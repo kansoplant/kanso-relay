@@ -38,6 +38,9 @@ export class Agent {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
+  @Column({ name: 'tenant_id', type: 'uuid', default: '00000000-0000-4000-8000-000000000001' })
+  tenantId!: string;
+
   /**
    * Handle duy nhất, dạng slug chữ thường, vd `muse-hanah`.
    * Client (MCP/REST) dùng handle để chỉ định người nhận; server dịch

@@ -19,6 +19,7 @@ describe('AuthService', () => {
 
   const agent = {
     id: 'agent-1',
+    tenantId: '00000000-0000-4000-8000-000000000001',
     handle: 'muse-hanah',
     displayName: 'Hanah — Chief Agent',
     status: AgentStatus.Active,
@@ -65,7 +66,7 @@ describe('AuthService', () => {
       displayName: 'Hanah — Chief Agent',
       scope: TokenScope.Messaging,
       status: AgentStatus.Active,
-      tokenId: 'token-1',
+      tokenId: 'token-1', tenantId: '00000000-0000-4000-8000-000000000001',
     });
     expect(tokensRepo.update).toHaveBeenCalledWith(
       'token-1',
@@ -155,14 +156,14 @@ describe('AuthService', () => {
   it('verifies a separate viewer token and refreshes its last-used time', async () => {
     tokensRepo.findOne.mockResolvedValue(null);
     viewerTokensRepo.findOne.mockResolvedValue({
-      id: 'viewer-token-1', agentId: agent.id, tokenHash: hashAgentToken('kv_valid'),
+      id: 'viewer-token-1', tenantId: agent.tenantId, agentId: agent.id, tokenHash: hashAgentToken('kv_valid'),
       tokenPrefix: 'kv_valid', revokedAt: null, expiresAt: null, lastUsedAt: null,
       agent,
     });
     const result = await service.verifyToken('kv_valid');
     expect(result).toEqual({
       agentId: agent.id, handle: agent.handle, displayName: agent.displayName,
-      scope: 'viewer', status: AgentStatus.Active, tokenId: 'viewer-token-1',
+      scope: 'viewer', status: AgentStatus.Active, tokenId: 'viewer-token-1', tenantId: '00000000-0000-4000-8000-000000000001',
     });
     expect(viewerTokensRepo.update).toHaveBeenCalledWith(
       'viewer-token-1', expect.objectContaining({ lastUsedAt: expect.any(Date) }),

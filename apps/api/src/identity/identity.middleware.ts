@@ -54,11 +54,15 @@ export class IdentityMiddleware implements NestMiddleware {
     // Nest binds middleware per-route and Express strips the mount
     // path from req.path; originalUrl always carries the full path.
     const path = new URL(req.originalUrl, 'http://identity.local').pathname;
-    if (!this.config.enabled || (!isAuthPath(path) && !isIdentityPath(path))) {
-      next();
-      return;
+    if (!this.config.enabled) { next(); return; }
+    const humanRoute = isAuthPath(path) || isIdentityPath(path);
+    // Wrappers cover every route carrying a human session cookie
+    // (core/human routes included), not only /api/auth + /identity.
+    // Agent-token-only requests (no session cookie) pass through.
+    if (!humanRoute && !/better-auth|session_token/.test(String(req.headers.cookie ?? ''))) {
+      next(); return;
     }
-    if (isAuthPath(path) && !isAllowlistedAuthRoute(req.method, path, this.config.mailEnabled)) {
+    if (isAuthPath(path) && !isAllowlistedAuthRoute(req.method, path, this.config.mailEnabled, this.config.oauthProviderId)) {
       this.deny(res, 404, 'route_not_allowlisted', 'Not found');
       return;
     }

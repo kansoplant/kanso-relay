@@ -39,6 +39,10 @@ import { MessageExpiredAt20261212090000 } from '../src/database/migrations/20261
 import { MessageContentFormat20261214220000 } from '../src/database/migrations/20261214220000-MessageContentFormat';
 import { Assets20261216090000 } from '../src/database/migrations/20261216090000-Assets';
 import { ViewerAccess20261216120000 } from '../src/database/migrations/20261216120000-ViewerAccess';
+import { DirectoryDepartments20261217120000 } from '../src/database/migrations/20261217120000-DirectoryDepartments';
+import { NotificationReads20261217130000 } from '../src/database/migrations/20261217130000-NotificationReads';
+import { ProfilePreferences20261217140000 } from '../src/database/migrations/20261217140000-ProfilePreferences';
+import { IdentityM9Slice120261218180000 } from '../src/database/migrations/20261218180000-IdentityM9Slice1';
 
 export const TEST_DB_HOST = process.env.TEST_DATABASE_HOST ?? 'localhost';
 export const TEST_DB_PORT = Number(process.env.TEST_DATABASE_PORT ?? 5432);
@@ -79,6 +83,10 @@ export const TEST_MIGRATIONS = [
   MessageContentFormat20261214220000,
   Assets20261216090000,
   ViewerAccess20261216120000,
+  DirectoryDepartments20261217120000,
+  NotificationReads20261217130000,
+  ProfilePreferences20261217140000,
+  IdentityM9Slice120261218180000,
 ];
 
 export function testDbOptions(): {

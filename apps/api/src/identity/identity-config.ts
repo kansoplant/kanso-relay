@@ -17,6 +17,7 @@ export interface IdentityConfig {
   googleClientId: string | null;
   googleClientSecret: string | null;
   mailEnabled: boolean;
+  oauthProviderId: string | null;
 }
 
 export const IDENTITY_CONFIG = 'IDENTITY_CONFIG';
@@ -64,6 +65,7 @@ export function loadIdentityConfig(
     googleClientSecret:
       overrides.googleClientSecret ?? env.GOOGLE_CLIENT_SECRET ?? null,
     mailEnabled: overrides.mailEnabled ?? envFlag(env.IDENTITY_MAIL_ENABLED),
+    oauthProviderId: overrides.oauthProviderId ?? ((overrides.googleClientId ?? env.GOOGLE_CLIENT_ID) ? 'google' : null),
   };
   if (enabled) validateIdentityConfig(config);
   return config;

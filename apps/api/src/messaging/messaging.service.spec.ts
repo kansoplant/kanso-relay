@@ -77,7 +77,7 @@ describe('MessagingService (mocked repositories)', () => {
       const memberRepo = db.repoFor(ThreadMember);
       threadRepo.findOne.mockResolvedValue({
         id: THREAD_ID,
-        kind: ThreadKind.Direct,
+        kind: ThreadKind.Direct, tenantId: '00000000-0000-4000-8000-000000000001',
       });
       memberRepo.findOne.mockResolvedValue(null);
       await expect(
@@ -92,7 +92,7 @@ describe('MessagingService (mocked repositories)', () => {
       const threadRepo = db.repoFor(Thread);
       const memberRepo = db.repoFor(ThreadMember);
       const messageRepo = db.repoFor(Message);
-      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct });
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct, tenantId: '00000000-0000-4000-8000-000000000001' });
       memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: HANAH.id });
       const existing = {
         id: randomUUID(),
@@ -116,7 +116,7 @@ describe('MessagingService (mocked repositories)', () => {
       const memberRepo = db.repoFor(ThreadMember);
       const messageRepo = db.repoFor(Message);
       const queueRepo = db.repoFor(QueueEntry);
-      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Group });
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Group, tenantId: '00000000-0000-4000-8000-000000000001' });
       memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: HANAH.id });
       memberRepo.find.mockResolvedValue([
         { threadId: THREAD_ID, agentId: HANAH.id },
@@ -149,7 +149,7 @@ describe('MessagingService (mocked repositories)', () => {
       const threadRepo = db.repoFor(Thread);
       const memberRepo = db.repoFor(ThreadMember);
       const messageRepo = db.repoFor(Message);
-      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct });
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct, tenantId: '00000000-0000-4000-8000-000000000001' });
       memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: HANAH.id });
       memberRepo.find.mockResolvedValue([
         { threadId: THREAD_ID, agentId: HANAH.id },
@@ -245,7 +245,7 @@ describe('MessagingService (mocked repositories)', () => {
         if (opts.where.id === THREAD_ID) {
           return {
             id: THREAD_ID,
-            kind: ThreadKind.Direct,
+            kind: ThreadKind.Direct, tenantId: '00000000-0000-4000-8000-000000000001',
             createdByAgentId: HANAH.id,
             createdAt: new Date(),
             updatedAt: new Date(),
@@ -304,7 +304,7 @@ describe('MessagingService (mocked repositories)', () => {
         if (opts.where.id === THREAD_ID) {
           return {
             id: THREAD_ID,
-            kind: ThreadKind.Direct,
+            kind: ThreadKind.Direct, tenantId: '00000000-0000-4000-8000-000000000001',
             createdByAgentId: PETER.id,
             createdAt: new Date(),
             updatedAt: new Date(),
@@ -338,7 +338,7 @@ describe('MessagingService (mocked repositories)', () => {
       const { db, service } = buildService();
       const threadRepo = db.repoFor(Thread);
       const memberRepo = db.repoFor(ThreadMember);
-      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct });
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct, tenantId: '00000000-0000-4000-8000-000000000001' });
       memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: HANAH.id });
       await expect(
         service.addMember(HANAH.id, THREAD_ID, ETHAN.handle),
@@ -349,7 +349,7 @@ describe('MessagingService (mocked repositories)', () => {
       const { db, service } = buildService();
       const threadRepo = db.repoFor(Thread);
       const memberRepo = db.repoFor(ThreadMember);
-      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Group });
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Group, tenantId: '00000000-0000-4000-8000-000000000001' });
       memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: PETER.id });
       await expect(
         service.addMember(HANAH.id, THREAD_ID, PETER.handle),
@@ -360,7 +360,7 @@ describe('MessagingService (mocked repositories)', () => {
       const { db, service } = buildService();
       const threadRepo = db.repoFor(Thread);
       const memberRepo = db.repoFor(ThreadMember);
-      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct });
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct, tenantId: '00000000-0000-4000-8000-000000000001' });
       memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: HANAH.id });
       await expect(
         service.removeMember(HANAH.id, THREAD_ID, PETER.id),
