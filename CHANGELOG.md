@@ -6,6 +6,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Changed (Orca coordinator continuity — docs only)
+
+- Pinned the KANSO Relay Codex Coordinator to a clean `main` workspace, kept
+  Hanah communication on Relay and child supervision on Orca, and added
+  resumable local checkpoints for child/Coordinator work so quota or context
+  exhaustion can resume from verified evidence without repeating the task.
+
 ### Changed (M9 identity product direction — Owner chốt 2026-12-18, docs only)
 
 - M9 spec §3A/plan/ADR-0024 amended: embedded Better Auth 1.7.30 pinned

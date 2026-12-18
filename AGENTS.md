@@ -158,6 +158,11 @@ uses a different name, update this file in the same change).
 - This guidance applies only to coordinators and child agents started and
   managed through Orca. It does not apply to Hanah's subagent team or other
   agents that do not use Orca.
+- The canonical Coordinator workspace stays checked out on `main`, remains
+  clean, and is used for coordination rather than milestone implementation.
+  Before receiving or dispatching work, verify the branch explicitly; a
+  detached HEAD or task branch is a stop-and-reconcile condition. Never move
+  the Coordinator onto a child's task branch to resume that task.
 - For KANSO Relay coordination, the coordinator identity is
   `codex-coordinator-ks-relay`. Keep that identity stable when resolving the
   exact Orca workspace/recipient; do not route by whichever Codex terminal is
@@ -167,6 +172,12 @@ uses a different name, update this file in the same change).
   and independently decides whether/how to delegate to Orca children. Hanah
   does not dispatch or manage the Coordinator's children; child status and
   results flow back through the Coordinator.
+- Hanah and the Coordinator exchange task packets, decisions, status, and
+  final handoffs through KANSO Relay. Orca mail is reserved for Coordinator ↔
+  child supervision unless the Owner explicitly names Orca as the Hanah
+  channel. The Coordinator claims/ACKs its own Relay queue, validates the
+  instruction, dispatches children, independently checks their evidence, and
+  sends the consolidated result back through Relay.
 - Orca hierarchy belongs to the workspace, not to a `codex-tk` terminal. For
   a real child, first create an Orca worktree with an explicit Coordinator
   parent, for example `orca worktree create --name <task> --parent-worktree
@@ -205,6 +216,33 @@ uses a different name, update this file in the same change).
   the exact terminal, wait for readiness, dispatch work, renew while active,
   then settle the child and release the lease. Do not let a child select or
   manage sibling slots.
+- Child work belongs in the exact task worktree and branch; the Coordinator
+  stays on `main`. A child reports only to its Coordinator through its Orca
+  Dispatch. The Coordinator, not the child, owns the final Relay handoff to
+  Hanah and records the Relay recipient, message ID, thread ID, and status.
+- Every supervised task must maintain a resumable checkpoint. Use the Orca
+  worktree comment for a short current-state line and an ignored local file at
+  `.local/orca-checkpoints/<dispatch-id>.md` for detail. The checkpoint must
+  contain the task/Dispatch/Run IDs, exact worktree/branch/HEAD, scope and
+  prohibitions, completed evidence and commands, findings/decisions, current
+  Pool profile and terminal handle (never the lease token), remaining work,
+  and the single next resume step. Store Relay message/thread IDs and a
+  bounded scope summary, never Relay message content, secrets, credentials,
+  tokens, or real conversation data.
+- Refresh the checkpoint after every material finding or completed review
+  area, before and after a long-running command, at least every 15 minutes
+  during active work, and immediately on a quota/context warning or before a
+  planned handoff. "Continuous" checkpointing means preserving verified
+  progress at those boundaries, not logging private chain-of-thought or every
+  tool call. Coordinator checkpoints additionally map Relay thread/message
+  IDs to child Dispatch IDs and last known status.
+- A replacement agent must read the latest checkpoint, verify the recorded
+  HEAD and material evidence, and continue from the stated next step. It must
+  not blindly trust findings or claim checks it did not verify. If the
+  checkpoint is absent, stale, mismatched, or contains prohibited data, stop
+  and reconcile rather than restarting or forwarding it. Delete or archive
+  local checkpoints only after the task is settled, the Relay handoff is
+  confirmed, and the Pool lease is released.
 - `orca terminal create` does not accept a parent relationship. Starting a
   Pool-leased terminal in the Coordinator worktree therefore creates a sibling
   tab, not a nested child, and must not be used for delegated child work. If a
