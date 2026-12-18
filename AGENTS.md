@@ -211,6 +211,14 @@ uses a different name, update this file in the same change).
   startup/update prompt, or readiness from another workspace is not ready for
   dispatch. On timeout or ambiguous identity, do not send the task; reconcile
   the lease/terminal state first.
+- Do not report a child as started from `state: ready` or
+  `stage: input_accepted` alone. The start is proven only when Orca reports
+  `turn_started` or the bound Dispatch reports `activity: working`. If text is
+  present but unsent, fail closed and follow the receipt/recovery guidance;
+  never type Enter, resend the prompt, or steer the child through terminal
+  input. Coordinator ↔ child follow-ups use `orca orchestration send` to the
+  Dispatch, and completed children return `worker_done`, which wakes the
+  Coordinator.
 - Each coordinator owns the lifecycle of its own Orca children: choose the
   worktree, acquire a Pool lease, launch the leased profile, activate it against
   the exact terminal, wait for readiness, dispatch work, renew while active,
