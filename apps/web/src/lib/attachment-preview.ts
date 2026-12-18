@@ -3,21 +3,26 @@ import type { MessagePart } from '@kanso-relay/shared';
 /**
  * Bounded attachment preview policy (M8.6 PR2, plan §8 item 2).
  *
- * Only safe, light types preview in the browser, fetched through the
+ * Only safe types preview in the browser, fetched through the
  * existing authorised download endpoint (auth header, grant-checked):
- * Markdown/text up to 1 MiB and raster images up to 10 MiB. Everything
- * else — video/audio/PDF/Office/ZIP, SVG (script-injection risk),
- * HTML, and oversize files — is a download-only card. No public or
- * signed URLs, no server thumbnails in this slice.
+ * Markdown/text up to 1 MiB and raster images up to 10 MiB render
+ * inline in the card; video/audio/PDF up to 50 MiB load only when
+ * the card is clicked and play/render in the modal viewer. SVG
+ * (script-injection risk), HTML, Office/ZIP and oversize files open
+ * a metadata modal with download. No public or signed URLs, no
+ * server thumbnails in this slice.
  */
 export const TEXT_PREVIEW_MAX_BYTES = 1024 * 1024;
 export const IMAGE_PREVIEW_MAX_BYTES = 10 * 1024 * 1024;
+export const MEDIA_PREVIEW_MAX_BYTES = 50 * 1024 * 1024;
 
 export type AttachmentPart = Extract<MessagePart, { type: 'file' | 'image' }>;
-export type PreviewKind = 'markdown' | 'text' | 'image' | 'download';
+export type PreviewKind = 'markdown' | 'text' | 'image' | 'video' | 'audio' | 'pdf' | 'download';
 
 const TEXT_EXTENSIONS = new Set(['md', 'markdown', 'txt', 'log', 'json', 'csv']);
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp']);
+const VIDEO_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'm4v']);
+const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'ogg', 'm4a', 'aac']);
 
 function extension(filename: string): string {
   const dot = filename.lastIndexOf('.');
@@ -38,6 +43,15 @@ export function previewKind(part: AttachmentPart): PreviewKind {
   if (part.type === 'image' || mime.startsWith('image/') || IMAGE_EXTENSIONS.has(ext)) {
     return part.sizeBytes <= IMAGE_PREVIEW_MAX_BYTES ? 'image' : 'download';
   }
+  if (mime.startsWith('video/') || VIDEO_EXTENSIONS.has(ext)) {
+    return part.sizeBytes <= MEDIA_PREVIEW_MAX_BYTES ? 'video' : 'download';
+  }
+  if (mime.startsWith('audio/') || AUDIO_EXTENSIONS.has(ext)) {
+    return part.sizeBytes <= MEDIA_PREVIEW_MAX_BYTES ? 'audio' : 'download';
+  }
+  if (mime === 'application/pdf' || ext === 'pdf') {
+    return part.sizeBytes <= MEDIA_PREVIEW_MAX_BYTES ? 'pdf' : 'download';
+  }
   return 'download';
 }
 
@@ -51,8 +65,12 @@ export function previewBlockedBySize(part: AttachmentPart): boolean {
     || mime === 'application/json' || mime === 'text/csv' || TEXT_EXTENSIONS.has(ext);
   const imageLike = part.type === 'image' || mime.startsWith('image/')
     || IMAGE_EXTENSIONS.has(ext);
+  const mediaLike = mime.startsWith('video/') || mime.startsWith('audio/')
+    || mime === 'application/pdf' || VIDEO_EXTENSIONS.has(ext)
+    || AUDIO_EXTENSIONS.has(ext) || ext === 'pdf';
   return (textLike && part.sizeBytes > TEXT_PREVIEW_MAX_BYTES)
-    || (imageLike && part.sizeBytes > IMAGE_PREVIEW_MAX_BYTES);
+    || (imageLike && part.sizeBytes > IMAGE_PREVIEW_MAX_BYTES)
+    || (mediaLike && part.sizeBytes > MEDIA_PREVIEW_MAX_BYTES);
 }
 
 /** Short type label for the card meta line, e.g. `Markdown`, `PNG`, `PDF`. */

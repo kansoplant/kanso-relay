@@ -6,6 +6,33 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M8.6 image preview + clickable card modal viewer)
+
+- Inline image previews were broken on trial: attachment content is
+  fetched with the auth header and rendered via object URLs, but the
+  nginx CSP `img-src 'self' data:` had no `blob:`, so the browser
+  blocked the image while Markdown text previews kept working. CSP
+  now allows `blob:` in `img-src`/`media-src`/`frame-src` (trial
+  conf + production doc mirror); blob URLs are same-origin and only
+  created from grant-checked responses, no external origin added.
+- Attachment cards are now clickable as a whole and open a modal
+  viewer (backdrop/Esc close): image inline → modal, Markdown/text
+  excerpt → modal with Xem trước/Mã nguồn toggle, video shows a
+  poster placeholder with play affordance and plays in the modal
+  (controls, autoplay on the click gesture), audio plays inline
+  in the card (play/pause, seek progress, elapsed/total; blob
+  fetched only on first play, revoked on unmount), PDF renders in
+  the modal, other types show a
+  metadata modal. Video/audio/PDF (≤50 MiB) fetch only on click.
+  The crude Phóng to/Xem trước primary buttons are removed;
+  Tải xuống stays a small secondary action in card and modal.
+- One shared component set for all attachment variants, reused by
+  the timeline and Documents rail: `AttachmentCard` +
+  `AttachmentViewerModal` (+ shared download icon-button/file icon),
+  spacing/radius from `--attachment-*` design tokens only. Download
+  is now a subtle icon-button (no underlined text); card/modal
+  header-to-media spacing is tokenised and roomier.
+
 ### Fixed (M8.6 deploy canonical port validation)
 
 - `deploy:trial` canonical compose validation now also accepts the
