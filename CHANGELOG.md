@@ -6,6 +6,15 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M8.6 right-rail layout)
+
+- The right rail (Thông tin/Tài liệu/Hoạt động) is now height-bounded
+  to the chat column: conversation grids use a single
+  `minmax(0,1fr)` row and the rail scrolls internally per tab
+  (`overscroll-contain`), so a long Activity list no longer
+  stretches the adjacent timeline. Desktop rail widened via tokens
+  (384px, compact/sheet 340px capped at 92vw); mobile sheet kept.
+
 ### Fixed (M8.6 image preview + clickable card modal viewer)
 
 - Inline image previews were broken on trial: attachment content is

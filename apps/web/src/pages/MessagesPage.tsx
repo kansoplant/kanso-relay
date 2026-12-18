@@ -147,7 +147,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
       : m.senderHandle === currentHandle ? 'right' : 'left';
 
   return (
-    <section aria-label={title} className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
+    <section aria-label={title} className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
       <div className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-surface)] ${selected ? 'hidden lg:flex' : 'flex'}`}>
         <header className="flex items-center justify-between px-4 pb-2 pt-5">
           <div>
@@ -212,8 +212,8 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
       </div>
 
       <div className={railOpen
-        ? 'fixed inset-y-0 right-0 z-40 flex shadow-[var(--shadow-lg)] xl:static xl:shadow-none'
-        : 'hidden xl:flex'}>
+        ? 'fixed inset-y-0 right-0 z-40 flex min-h-0 shadow-[var(--shadow-lg)] xl:static xl:h-full xl:shadow-none'
+        : 'hidden min-h-0 xl:flex xl:h-full'}>
         <RightRail tab={railTab} onTabChange={setRailTab}>
           {railOpen && (
             <button type="button" className="mb-2 min-h-11 xl:hidden" onClick={() => setRailOpen(false)}>Đóng</button>
