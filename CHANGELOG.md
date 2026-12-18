@@ -6,6 +6,23 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M9 Slice 0 — Better Auth spike, isolated, not deployed)
+
+- Better Auth 1.7.30 spike on repo stack (NestJS 11.2.12, Express 5.2.1,
+  TypeORM 0.3.31) with fail-closed redacted evidence runners, loopback
+  only, mock Google, simulated accounts, embedded PostgreSQL migration
+  up/down. Verdict CONDITIONAL GO: three Relay wrappers (absolute expiry,
+  step-up binding, privileged Google gate) proven with fake clock and
+  bypass tests; hash-only session token FAILS natively and needs an
+  Owner exception decision (threat model in spike REPORT.md). Real
+  Google and nginx/Cloudflare chain not run. Round 3: Google-only
+  privileged TOTP enrollment proven passwordless with enroll-only
+  restricted session, step-up lifecycle isolation/promotion/rotation/
+  revoke proven (57 checks). Evidence hygiene: parent-boundary runner
+  captures all child stdout+stderr (incl. Better Auth ERROR lines) and
+  rescans for tracked secrets/patterns — leaked=0, fail-closed.
+  No trial/deploy change.
+
 ### Added (M9 human participation — spec/plan/ADR draft, docs only)
 
 - M9 spec, sliced plan and ADR-0024 draft from the Owner-approved
