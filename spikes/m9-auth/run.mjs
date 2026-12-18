@@ -13,7 +13,7 @@ import { hashPassword } from "better-auth/crypto";
 import { NestFactory } from "@nestjs/core";
 import { Module, Controller, Get, Req } from "@nestjs/common";
 import * as OTPAuth from "otpauth";
-import { makeClock, makeRelayStore, enforceAbsoluteExpiry, recordStepUp, hasFreshStepUp, privilegedGate } from "./wrappers.mjs";
+import { makeClock, makeRelayStore, enforceAbsoluteExpiry, recordStepUp, hasFreshStepUp, clearStepUp, setRole, markTotpVerified, privilegedGate } from "./wrappers.mjs";
 
 const lines = [];
 const secrets = []; // values that must never appear in output
@@ -59,7 +59,7 @@ const auth = betterAuth({
   session: { expiresIn: 30 * 24 * 3600, updateAge: 60, freshAge: 300, cookieCache: { enabled: false } },
   advanced: { useSecureCookies: true, ipAddress: { ipAddressHeaders: ["x-forwarded-for"] } },
   plugins: [
-    twoFactor({ issuer: "KANSO Relay Spike" }),
+    twoFactor({ issuer: "KANSO Relay Spike", allowPasswordless: true }),
     genericOAuth({ config: [{ providerId: "mockgoogle", clientId: "mock", clientSecret: "mock", authorizationUrl: `${mockBase}/authorize`, tokenUrl: `${mockBase}/token`, userInfoUrl: `${mockBase}/userinfo`, scopes: ["openid", "email", "profile"], disableSignUp: true }] }),
   ],
 });
@@ -67,6 +67,8 @@ const ctx = await auth.$context;
 const owner = await ctx.internalAdapter.createUser({ email: "owner@example.test", name: "Owner Sim", emailVerified: true });
 await ctx.internalAdapter.createAccount({ userId: owner.id, providerId: "credential", accountId: owner.id, password: await hashPassword("OwnerPass123!") });
 store.roles.set(owner.id, "owner");
+const admin = await ctx.internalAdapter.createUser({ email: "admin@example.test", name: "Admin Sim", emailVerified: true });
+store.roles.set(admin.id, "admin"); // Google-only privileged: NO credential account
 secrets.push("OwnerPass123!");
 
 // ---- NestJS (repo stack) + Relay wrappers in front of the auth handler ----
@@ -87,8 +89,8 @@ app.set("trust proxy", 1);
 
 const ALLOW = ["/api/auth/sign-in/email", "/api/auth/sign-in/social", "/api/auth/callback/", "/api/auth/get-session",
   "/api/auth/sign-out", "/api/auth/revoke-session", "/api/auth/two-factor/enable", "/api/auth/two-factor/verify-totp",
-  "/api/auth/request-password-reset", "/api/auth/reset-password"];
-const ENTRY = ["/api/auth/sign-in/", "/api/auth/callback/", "/api/auth/request-password-reset", "/api/auth/reset-password"];
+  "/api/auth/request-password-reset", "/api/auth/reset-password", "/api/auth/two-factor/get-totp-uri"];
+const ENTRY = ["/api/auth/sign-in/", "/api/auth/callback/", "/api/auth/request-password-reset", "/api/auth/reset-password", "/api/auth/two-factor/get-totp-uri"];
 async function sessionOf(req) {
   const s = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) }).catch(() => null);
   return s?.session ? s : null;
@@ -103,8 +105,20 @@ app.use(async (req, res, next) => {
       session: s.session, clock,
       revoke: (token) => ctx.internalAdapter.deleteSession(token),
     });
-    if (!verdict.ok && !ENTRY.some((p) => req.path.startsWith(p)))
+    if (!verdict.ok && !ENTRY.some((p) => req.path.startsWith(p))) {
+      clearStepUp(store, s.session.id);
       return res.status(401).json({ code: verdict.code });
+    }
+    if (req.path === "/api/auth/revoke-session" || req.path === "/api/auth/sign-out")
+      clearStepUp(store, s.session.id);
+    // Enroll-only: privileged session without verified TOTP may reach only
+    // enrollment/verify/session-exit routes, nothing else.
+    const role = store.roles.get(s.user.id) ?? "participant";
+    const ENROLL_ONLY = ["/api/auth/two-factor/enable", "/api/auth/two-factor/verify-totp",
+      "/api/auth/get-session", "/api/auth/sign-out", "/relay/step-up"];
+    if ((role === "owner" || role === "admin") && !store.totpVerified.has(s.user.id)
+        && !ENROLL_ONLY.some((p) => req.path.startsWith(p)))
+      return res.status(403).json({ code: "totp_enrollment_required" });
   }
   next();
 });
@@ -119,7 +133,7 @@ app.get("/relay/me", async (req, res) => {
 app.post("/relay/sensitive", async (req, res) => {
   const s = await sessionOf(req);
   if (!s) return res.status(401).json({ code: "no_session" });
-  if (!hasFreshStepUp(store, s.session.id, clock)) return res.status(403).json({ code: "step_up_stale" });
+  if (!hasFreshStepUp(store, s.session.id, clock, s.user.id)) return res.status(403).json({ code: "step_up_stale" });
   res.json({ ok: true });
 });
 // Wrapper 2: step-up proof recorded only after library TOTP verify succeeds.
@@ -131,7 +145,17 @@ app.post("/relay/step-up", async (req, res) => {
     body: JSON.stringify({ code: String(req.body?.code || "") }),
   });
   if (r.status !== 200) return res.status(401).json({ code: "totp_rejected", status: r.status });
-  recordStepUp(store, s.session.id, clock);
+  const rotated = r.headers.getSetCookie?.() ?? [];
+  if (rotated.length) res.setHeader("set-cookie", rotated); // verify rotates session
+  markTotpVerified(store, s.user.id);
+  // Proof binds to the post-rotation session id, never the pre-verify one.
+  let proofSessionId = s.session.id;
+  if (rotated.length) {
+    const newCookie = rotated.map((c) => c.split(";")[0]).join("; ");
+    const ns = await auth.api.getSession({ headers: fromNodeHeaders({ ...H, cookie: newCookie }) }).catch(() => null);
+    if (ns?.session?.id) proofSessionId = ns.session.id;
+  }
+  recordStepUp(store, proofSessionId, clock, "totp", s.user.id);
   res.json({ ok: true });
 });
 app.all("/api/auth/{*any}", toNodeHandler(auth));
@@ -148,11 +172,11 @@ check("nest-trust-proxy", r.status === 200 && body.ip === "203.0.113.7" && body.
 
 // Criterion 1: free sign-up blocked (exact), role field ignored, users stay 1
 r = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers: H, body: JSON.stringify({ email: "stranger@example.test", password: "StrangerPass123!", name: "S", role: "owner" }) });
-check("free-signup-blocked", r.status === 404 && db.user.length === 1, `status=${r.status} users=${db.user.length} (allowlist 404 before library)`);
+check("free-signup-blocked", r.status === 404 && db.user.length === 2, `status=${r.status} users=${db.user.length} (allowlist 404 before library)`);
 try {
   await auth.api.signUpEmail({ body: { email: "x@example.test", password: "OwnerPass123!", name: "X" } });
   check("server-api-signup-blocked", false, "signUpEmail succeeded despite disableSignUp");
-} catch { check("server-api-signup-blocked", db.user.length === 1, `users=${db.user.length}`); }
+} catch { check("server-api-signup-blocked", db.user.length === 2, `users=${db.user.length}`); }
 
 // Positive control: password sign-in, cookie flags, no cookie cache
 r = await fetch(`${base}/api/auth/sign-in/email`, { method: "POST", headers: H, body: JSON.stringify({ email: "owner@example.test", password: "OwnerPass123!" }) });
@@ -209,8 +233,8 @@ async function oauthFlow() {
   return { status: rr.status, cookie: trackCookie(jar(rr)), signupDisabled: loc.includes("signup_disabled") };
 }
 let flow = await oauthFlow();
-const cookieB = flow.cookie;
-check("google-same-email-links-one-user", db.user.length === 1 && db.account.some((a) => a.providerId === "mockgoogle" && a.userId === owner.id),
+let cookieB = flow.cookie;
+check("google-same-email-links-one-user", db.user.length === 2 && db.account.some((a) => a.providerId === "mockgoogle" && a.userId === owner.id),
   `users=${db.user.length} accounts=${db.account.map((a) => a.providerId).sort().join(",")}`);
 check("google-issued-session-without-totp-native", cookieB.includes("session_token"),
   `sessionCookieIssued=${cookieB.includes("session_token")}`, { expectedFail: true });
@@ -227,6 +251,7 @@ check("wrapper-stepup-wrong-code-rejected", r.status === 401, `status=${r.status
 r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieB } });
 check("wrapper-gate-still-closed-after-wrong-code", r.status === 403, `status=${r.status}`);
 r = await fetch(`${base}/relay/step-up`, { method: "POST", headers: { ...H, cookie: cookieB }, body: JSON.stringify({ code: nextCode() }) });
+cookieB = trackCookie(jar(r)) || cookieB; // verify rotates session
 check("wrapper-stepup-correct-code", r.status === 200, `status=${r.status}`);
 r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieB } });
 body = await r.json().catch(() => ({}));
@@ -238,19 +263,108 @@ clock.advance(6 * 60e3);
 r = await fetch(`${base}/relay/sensitive`, { method: "POST", headers: { ...H, cookie: cookieB }, body: "{}" });
 check("wrapper-stepup-stale-after-6min", r.status === 403, `status=${r.status}`);
 r = await fetch(`${base}/relay/step-up`, { method: "POST", headers: { ...H, cookie: cookieB }, body: JSON.stringify({ code: nextCode() }) });
+cookieB = trackCookie(jar(r)) || cookieB;
 const stepUp2 = r.status;
 r = await fetch(`${base}/relay/sensitive`, { method: "POST", headers: { ...H, cookie: cookieB }, body: "{}" });
 check("wrapper-stepup-renewal", stepUp2 === 200 && r.status === 200, `stepUpStatus=${stepUp2} sensitiveStatus=${r.status}`);
 
+// ---- P1: Google-only privileged (admin, no credential) TOTP enrollment ----
+// allowPasswordless:true — credential users still must present password,
+// passwordless (Google-only) users enroll directly; Relay keeps the session
+// enroll-only with zero authority until TOTP verify succeeds.
+mockEmail = "admin@example.test";
+flow = await oauthFlow();
+const cookieAdmin = flow.cookie;
+const adminAccounts = db.account.filter((a) => a.userId === admin.id).map((a) => a.providerId);
+check("google-only-admin-no-credential", adminAccounts.length === 1 && adminAccounts[0] === "mockgoogle",
+  `accounts=${adminAccounts.join(",")}`);
+r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieAdmin } });
+body = await r.json().catch(() => ({}));
+check("enroll-only-no-authority-me", r.status === 403 && body.code === "totp_enrollment_required", `status=${r.status} code=${body.code}`);
+r = await fetch(`${base}/relay/sensitive`, { method: "POST", headers: { ...H, cookie: cookieAdmin }, body: "{}" });
+check("enroll-only-no-authority-sensitive", r.status === 403, `status=${r.status}`);
+r = await fetch(`${base}/api/auth/request-password-reset`, { method: "POST", headers: { ...H, cookie: cookieAdmin }, body: JSON.stringify({ email: "admin@example.test" }) });
+body = await r.json().catch(() => ({}));
+check("enroll-only-other-auth-route-blocked", r.status === 403 && body.code === "totp_enrollment_required", `status=${r.status} code=${body.code}`);
+r = await fetch(`${base}/api/auth/two-factor/enable`, { method: "POST", headers: { ...H, cookie: cookieAdmin }, body: "{}" });
+body = await r.json().catch(() => ({}));
+const adminSecret = body?.totpURI ? new URL(body.totpURI).searchParams.get("secret") : null;
+if (adminSecret) secrets.push(adminSecret, ...(body?.backupCodes ?? []));
+check("google-only-totp-enable-passwordless", r.status === 200 && !!adminSecret && (body?.backupCodes?.length ?? 0) === 10,
+  `status=${r.status} backupCodes=${body?.backupCodes?.length ?? 0} (recovery codes issued)`);
+const adminTotp = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(adminSecret), digits: 6, period: 30 });
+secrets.push(adminTotp.generate());
+r = await fetch(`${base}/relay/step-up`, { method: "POST", headers: { ...H, cookie: cookieAdmin }, body: JSON.stringify({ code: "000000" }) });
+check("google-only-enroll-wrong-code-rejected", r.status === 401, `status=${r.status}`);
+r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieAdmin } });
+check("google-only-still-enroll-only-after-wrong-code", r.status === 403, `status=${r.status}`);
+r = await fetch(`${base}/relay/step-up`, { method: "POST", headers: { ...H, cookie: cookieAdmin }, body: JSON.stringify({ code: adminTotp.generate() }) });
+const cookieAdminRotated = trackCookie(jar(r)) || cookieAdmin;
+check("google-only-enroll-verify-correct-code", r.status === 200 && cookieAdminRotated.includes("session_token"), `status=${r.status} sessionRotated=${cookieAdminRotated !== cookieAdmin}`);
+r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieAdminRotated } });
+body = await r.json().catch(() => ({}));
+check("google-only-authority-after-enroll-verify", r.status === 200 && body.role === "admin", `status=${r.status} role=${body.role}`);
+// allowPasswordless must NOT weaken credential users: owner needs password.
+r = await fetch(`${base}/api/auth/two-factor/get-totp-uri`, { method: "POST", headers: { ...H, cookie: cookieB }, body: "{}" });
+check("credential-user-password-still-required", r.status === 400, `status=${r.status}`);
+r = await fetch(`${base}/api/auth/two-factor/get-totp-uri`, { method: "POST", headers: { ...H, cookie: cookieB }, body: JSON.stringify({ password: "OwnerPass123!" }) });
+check("credential-user-password-accepted", r.status === 200, `status=${r.status}`);
+
+// ---- P2: step-up lifecycle (isolation / promotion / rotation / revoke) ----
+// Session A (cookieB, owner) proof must not leak to session B (new sign-in).
+mockEmail = "owner@example.test";
+flow = await oauthFlow();
+const cookieB2 = flow.cookie;
+r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieB2 } });
+check("stepup-session-isolation-new-session", r.status === 403, `status=${r.status}`);
+r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieB } });
+check("stepup-session-isolation-original-keeps-proof", r.status === 200, `status=${r.status}`);
+// Role change clears proofs: demote admin -> participant (open), promote
+// back -> proof gone, must step up again (no inherited proof).
+setRole(store, admin.id, "participant");
+r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieAdminRotated } });
+body = await r.json().catch(() => ({}));
+check("stepup-demotion-participant-open", r.status === 200 && body.role === "participant", `status=${r.status} role=${body.role}`);
+setRole(store, admin.id, "admin");
+r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieAdminRotated } });
+body = await r.json().catch(() => ({}));
+check("stepup-promotion-no-inherited-proof", r.status === 403 && body.code === "step_up_required", `status=${r.status} code=${body.code}`);
+r = await fetch(`${base}/relay/step-up`, { method: "POST", headers: { ...H, cookie: cookieAdminRotated }, body: JSON.stringify({ code: adminTotp.generate() }) });
+const cookieAdminFinal = trackCookie(jar(r)) || cookieAdminRotated;
+const adminStepUp2 = r.status;
+r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieAdminFinal } });
+check("stepup-after-promotion-restepup-opens", adminStepUp2 === 200 && r.status === 200, `stepUpStatus=${adminStepUp2} meStatus=${r.status}`);
+// Revoke clears proof + session: reuse denied everywhere.
+const adminSess = db.session.filter((x) => x.userId === admin.id).pop();
+if (adminSess?.token) secrets.push(adminSess.token);
+r = await fetch(`${base}/api/auth/revoke-session`, { method: "POST", headers: { ...H, cookie: cookieAdminFinal }, body: JSON.stringify({ token: adminSess?.token }) });
+const adminRevoke = r.status;
+r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieAdminFinal } });
+check("stepup-revoke-reuse-denied", adminRevoke === 200 && r.status === 401 && !hasFreshStepUp(store, adminSess.id, clock, admin.id),
+  `revokeStatus=${adminRevoke} reuseStatus=${r.status} proofCleared=${!hasFreshStepUp(store, adminSess.id, clock, admin.id)}`);
+// Rotation/re-login: fresh Google session carries no proof until step-up.
+mockEmail = "admin@example.test";
+flow = await oauthFlow();
+const cookieAdmin2 = flow.cookie;
+r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieAdmin2 } });
+check("stepup-rotation-new-session-no-proof", r.status === 403, `status=${r.status}`);
+r = await fetch(`${base}/relay/step-up`, { method: "POST", headers: { ...H, cookie: cookieAdmin2 }, body: JSON.stringify({ code: adminTotp.generate() }) });
+const cookieAdmin2Final = trackCookie(jar(r)) || cookieAdmin2;
+const adminStepUp3 = r.status;
+r = await fetch(`${base}/relay/me`, { headers: { ...H, cookie: cookieAdmin2Final } });
+check("stepup-rotation-restepup-opens", adminStepUp3 === 200 && r.status === 200, `stepUpStatus=${adminStepUp3} meStatus=${r.status}`);
+mockEmail = "owner@example.test";
+
 // Stranger Google: no user created
 mockEmail = "stranger@example.test";
 flow = await oauthFlow();
-check("google-stranger-no-signup", db.user.length === 1 && flow.signupDisabled, `users=${db.user.length} signupDisabled=${flow.signupDisabled}`);
+check("google-stranger-no-signup", db.user.length === 2 && flow.signupDisabled, `users=${db.user.length} signupDisabled=${flow.signupDisabled}`);
 mockEmail = "owner@example.test";
 
 // Criterion 4 native: idle refresh extends past created+30d (expected FAIL),
 // then Wrapper 1 with fake clock past cap blocks every route + revokes.
-const sessB = db.session[db.session.length - 1];
+const tokenB = decodeURIComponent(cookieB.split(";").map((c) => c.trim()).find((c) => c.includes("session_token")).split("=").slice(1).join("=")).split(".")[0];
+const sessB = db.session.find((x) => x.token === tokenB);
 const created = clock.now() - 29 * 86400e3;
 sessB.createdAt = new Date(created); sessB.updatedAt = new Date(clock.now() - 2 * 86400e3);
 sessB.expiresAt = new Date(created + 30 * 86400e3);

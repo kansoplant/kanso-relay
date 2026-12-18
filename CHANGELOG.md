@@ -15,7 +15,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   step-up binding, privileged Google gate) proven with fake clock and
   bypass tests; hash-only session token FAILS natively and needs an
   Owner exception decision (threat model in spike REPORT.md). Real
-  Google and nginx/Cloudflare chain not run. No trial/deploy change.
+  Google and nginx/Cloudflare chain not run. Round 3: Google-only
+  privileged TOTP enrollment proven passwordless with enroll-only
+  restricted session, step-up lifecycle isolation/promotion/rotation/
+  revoke proven (57 checks). No trial/deploy change.
 
 ### Added (M9 human participation — spec/plan/ADR draft, docs only)
 

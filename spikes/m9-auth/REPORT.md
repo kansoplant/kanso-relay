@@ -1,4 +1,4 @@
-# M9 Slice 0 — Better Auth spike report (round 2, Codex findings fixed)
+# M9 Slice 0 — Better Auth spike report (round 3, Codex round-2 findings fixed)
 
 Date: 2026-12-18. Pinned: **better-auth 1.7.30**, NestJS **11.2.12**
 (repo lockfile resolution of `^11.1.0`), Express **5.2.1**, TypeORM
@@ -6,13 +6,13 @@ Date: 2026-12-18. Pinned: **better-auth 1.7.30**, NestJS **11.2.12**
 Isolated spike only: in-memory adapter + mock OIDC simulating Google,
 simulated accounts, sink mail, embedded PostgreSQL 18.1 on loopback,
 no trial data, nothing deployed. Owner authorised running this branch
-2026-12-18 12:04 ICT.
+2026-12-18 12:04 ICT and its latest head 12:23 ICT.
 
 Runners (fail-closed: exit 1 on any deviation from expected outcome,
 including expected native-library FAILs; demonstrated deviations=7 →
 exit 1 during development):
 
-- `node run.mjs` — 38 checks, deviations=0, exit 0.
+- `node run.mjs` — 57 checks, deviations=0, exit 0.
 - `node pg-migration.mjs` — 6 checks, deviations=0, exit 0.
   Host quirks: embedded PG runs as its own user, so on this host the
   identical copy was run from `/tmp` (workspace is noexec for that user),
@@ -21,7 +21,7 @@ exit 1 during development):
 
 Output hygiene (Codex P1): allowlist-only evidence (check names, exact
 statuses, counts, booleans); servers bind `127.0.0.1` only; a final
-redaction scan over every emitted line tracked 20 secret values (session
+redaction scan over every emitted line tracked 52 secret values (session
 tokens, OAuth state/code/URL, TOTP secret, passwords) — leaked=0.
 Old `spike*.mjs` scripts that printed session/OAuth material are stubbed
 out and throw if run.
@@ -36,10 +36,10 @@ out and throw if run.
 | 2 | Hash-only session token at rest | **FAIL** | not built (by decision) | `storedEqualsCookieToken=true`. Exception proposal below; Owner decision required. |
 | 3 | Immediate revocation, no stale cache | PASS | — | cookieCache off, no `session_data`; revoke → next request no user. |
 | 4 | Absolute expiry cap | **FAIL** (idle refresh extends past created+30d) | **PASS** | Wrapper 1 middleware on auth+Relay routes, fake clock: past cap → 401 on `/api/auth/get-session` and `/relay/me`, session revoked; fresh sign-in positive control. |
-| 5 | Step-up freshness | PARTIAL (`freshAge` only) | **PASS** | Wrapper 2 Relay record keyed by session id; fresh 200, +6min fake clock 403, renewal 200; wrong code 401, header/body claims 403. |
-| 6 | TOTP mandatory incl. privileged Google | **FAIL** (Google session issued, no TOTP) | **PASS** | Wrapper 3 gate: privileged Google session 403 until Relay step-up, then 200 role=owner; password sign-in library-gated (`twoFactorRedirect=true`). |
+| 5 | Step-up freshness + lifecycle | PARTIAL (`freshAge` only) | **PASS** | Wrapper 2 Relay record keyed by session id + user + role snapshot; fresh 200, +6min 403, renewal 200; wrong code 401, header/body claims 403. Lifecycle proven round 3: session A proof does not leak to session B; demote/promote clears proofs (no inherited proof after promotion, re-step-up required); revoke clears proof and reuse 401; rotation/re-login session carries no proof until step-up; verify-totp session rotation binds proof to the post-rotation session id. Invalidation layer: Relay store (`clearStepUp` on revoke/sign-out/absolute-expiry, `setRole` clears all user proofs). |
+| 6 | TOTP mandatory incl. privileged Google + Google-only enrollment | **FAIL** (Google session issued, no TOTP) | **PASS** | Wrapper 3 gate: privileged Google session 403 until Relay step-up, then 200 role=owner; password sign-in library-gated (`twoFactorRedirect=true`). Round 3 P1: pinned library `allowPasswordless: true` — Google-only admin (accounts=[mockgoogle], no credential) enrolls TOTP with no password (200, 10 backup/recovery codes issued), while credential owner still must present password (`get-totp-uri` no password 400, with password 200), so passwordless does not weaken credential users. Relay enroll-only restriction: privileged session without verified TOTP gets 403 `totp_enrollment_required` on Relay routes and non-enrollment auth routes, wrong code 401 and still enroll-only, correct code opens authority role=admin. No MFA waiver, no arbitrary routes (allowlist unchanged except `get-totp-uri`). `setPassword` is server-only in 1.7.30 (no HTTP route), not needed given allowPasswordless. |
 | 7 | Route inventory + negative tests; role not from client | PARTIAL | **PASS** (allowlist) | 41 `auth.api` endpoints inventoried by name; 7 non-allowlisted routes exact 404; origin 403; cookie HttpOnly/Secure/SameSite=Lax. Real nginx/Cloudflare chain NOT RUN. |
-| 8 | TypeORM migrations, synchronize off | PARTIAL | **PASS** (embedded PG) | pg-migration.mjs: compiled PG dialect 10 statements; TypeORM migration up creates 5 auth tables + row roundtrip; down drops them; `synchronize=false`. Trial/production PG NOT RUN. |
+| 8 | TypeORM migrations, synchronize off | PARTIAL | **PASS** (embedded PG) | pg-migration.mjs: compiled PG dialect 10 statements; TypeORM migration up creates 5 auth tables + row roundtrip; down drops them; `synchronize=false`. Embedded PG is 18.1 while trial runs PostgreSQL 16: PG16 compatibility check on the exact target version is mandatory before any deploy. Trial/production PG NOT RUN. |
 
 NestJS integration on repo versions: handler on Express adapter,
 `bodyParser:false`, trust-proxy forwarded IP/proto verified. Behind real
@@ -51,11 +51,19 @@ nginx/Cloudflare: NOT RUN (Slice 1 gate).
    route; `createdAt + 30d` cap rejects 401 and revokes, entry routes
    (sign-in/callback/reset) revoke silently and continue so nobody is
    locked out of signing in fresh.
-2. **Step-up binding** — Relay record `sessionId -> {at, method}` written
-   only after library TOTP verify succeeds via `/relay/step-up`; sensitive
-   routes require age ≤ 5 min. Client claims never read.
-3. **Privileged gate** — Owner/admin (role from Relay store, never client)
-   need fresh step-up whatever the sign-in method; participant unaffected.
+2. **Step-up binding** — Relay record `sessionId -> {at, method, userId,
+   role}` written only after library TOTP verify succeeds via
+   `/relay/step-up`, bound to the post-rotation session id; sensitive
+   routes require age ≤ 5 min, same user, same role. Client claims never
+   read. Relay store is the invalidation layer: revoke/sign-out/absolute
+   expiry clears the session proof, any role change clears all the user's
+   proofs.
+3. **Privileged gate + enroll-only** — Owner/admin (role from Relay store,
+   never client) need fresh step-up whatever the sign-in method;
+   participant unaffected. Privileged without verified TOTP is enroll-only:
+   only enable/verify-totp/get-session/sign-out/step-up routes reachable,
+   everything else 403 `totp_enrollment_required`, zero authority until
+   enrollment verify succeeds.
 
 Slice 1 ports these to Nest guards/interceptors with the same shapes and
 keeps the route allowlist at the Nest layer.
@@ -91,5 +99,9 @@ rejects the exception.
 
 GO to Slice 1 **iff** Owner accepts: (i) criterion-2 exception with
 mitigations above (or funds design (b), or NO-GO → Keycloak);
-(ii) three Relay wrappers as Slice 1 scope; (iii) real-Google and
-nginx/Cloudflare verification as Slice 1 gates (NOT RUN here).
+(ii) three Relay wrappers incl. enroll-only restriction and step-up
+lifecycle invalidation as Slice 1 scope, with `allowPasswordless: true`
+for Google-only privileged enrollment; (iii) real-Google and
+nginx/Cloudflare verification as Slice 1 gates (NOT RUN here — Owner
+deferral decision required); (iv) PG16 target-version compatibility
+check before deploy.
