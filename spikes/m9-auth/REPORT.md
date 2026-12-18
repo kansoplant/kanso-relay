@@ -1,108 +1,95 @@
-# M9 Slice 0 — Better Auth spike report
+# M9 Slice 0 — Better Auth spike report (round 2, Codex findings fixed)
 
-Date: 2026-12-18. Pinned: **better-auth 1.7.30** (npm `latest` at spike time),
-Express 5.3.0, NestJS 12.7.2, Node 24.22.1. Isolated spike only: in-memory
-adapter + mock OIDC provider simulating Google, simulated accounts, sink mail
-(no mail sent, no token URLs logged), no trial data, nothing deployed.
-Scripts: `spike.mjs` (core flows), `spike2.mjs` (NestJS + mock Google +
-absolute expiry), `spike3.mjs` (route inventory + migration SQL compile).
+Date: 2026-12-18. Pinned: **better-auth 1.7.30**, NestJS **11.2.12**
+(repo lockfile resolution of `^11.1.0`), Express **5.2.1**, TypeORM
+**0.3.31**, pg **8.23.1** — repo stack, with `package-lock.json`.
+Isolated spike only: in-memory adapter + mock OIDC simulating Google,
+simulated accounts, sink mail, embedded PostgreSQL 18.1 on loopback,
+no trial data, nothing deployed. Owner authorised running this branch
+2026-12-18 12:04 ICT.
 
-## Verdict: CONDITIONAL — two spec criteria fail natively, both need a Relay wrapper or an Owner tradeoff
+Runners (fail-closed: exit 1 on any deviation from expected outcome,
+including expected native-library FAILs; demonstrated deviations=7 →
+exit 1 during development):
 
-Better Auth covers identity, password, Google wiring, TOTP, invite-only
-gating and immediate revocation well. It does **not** natively meet spec
-criterion 2 (hash-only session token at rest) or criterion 4 (absolute
-session expiry cap), and Google sign-in bypasses TOTP (already the spec
-default assumption: Relay step-up is mandatory for privileged sessions).
-Recommendation: **go, only with the three Relay-side wrappers below** and
-Owner accepting the session-token-at-rest tradeoff; otherwise no-go and
-fall back to Keycloak evaluation. Do not start Slice 1 on the assumption
-these are library features.
+- `node run.mjs` — 38 checks, deviations=0, exit 0.
+- `node pg-migration.mjs` — 6 checks, deviations=0, exit 0.
+  Host quirks: embedded PG runs as its own user, so on this host the
+  identical copy was run from `/tmp` (workspace is noexec for that user),
+  `en_US.UTF-8` locale had to be generated, and the script sets
+  `process.umask(0o022)` so the PG password file is readable by that user.
 
-## Evidence per criterion (plan Slice 0)
+Output hygiene (Codex P1): allowlist-only evidence (check names, exact
+statuses, counts, booleans); servers bind `127.0.0.1` only; a final
+redaction scan over every emitted line tracked 20 secret values (session
+tokens, OAuth state/code/URL, TOTP secret, passwords) — leaked=0.
+Old `spike*.mjs` scripts that printed session/OAuth material are stubbed
+out and throw if run.
 
-1. **One person, two methods; stranger Google creates nothing; free sign-up blocked — PASS (mock provider).**
-   `disableSignUp` blocks `POST /sign-up/email` (400, 0 users) and also
-   blocks server-side `auth.api.signUpEmail` — invite acceptance must create
-   the user via `internalAdapter.createUser/createAccount` with
-   `hashPassword`, which worked. Mock-Google (genericOAuth, verified email,
-   trusted provider, `allowDifferentEmails:false`) with the invited email
-   linked to the existing user: 1 user, accounts `credential,mockgoogle`.
-   Stranger email with `disableSignUp` on the provider: redirected
-   `error=signup_disabled`, still 1 user. Real Google not exercised (no real
-   credentials in spike); wiring verified: `sign-in/social` returns
-   accounts.google.com URL, bad callback creates no user.
-2. **Hash-only session token at rest — FAIL.** `session.token` in the store
-   equals the cookie token verbatim. Mitigations, in order: (a) accept with
-   DB encryption at rest + least-privilege DB access + short idle expiry
-   (common posture; token is 32-char random, cookie is signed), Owner
-   decision; (b) custom adapter wrapper hashing the token field on write
-   and hashing lookup values on read — feasible at the adapter boundary but
-   fragile across library upgrades, needs its own negative tests;
-   (c) Relay-issued session on top — defeats library session handling.
-   Spike recommendation: (a) with (b) re-evaluated only if Owner requires
-   hash-only as a hard gate.
-3. **Immediate revocation, no stale cache — PASS.** With
-   `cookieCache.enabled:false` no `session_data` cookie is issued;
-   `revoke-session` then next `get-session` returns no user. Note the
-   library default cookie cache would delay revocation — keep it off.
-4. **Absolute expiry cap — FAIL natively.** Session created 29 days ago,
-   refreshed on use: `expiresAt` extended to now+30d (created+59d).
-   `expiresIn/updateAge/freshAge` give idle expiry and freshness, not an
-   absolute cap. Wrapper: Relay check `createdAt + absoluteCap` on
-   privileged routes (or session database hook) revoking past the cap.
-5. **Step-up freshness — PARTIAL.** `freshAge` (set 300s in spike) and
-   session `createdAt` exist, but a Relay step-up timestamp must be Relay's
-   own record (library has no "recent TOTP proof" claim to gate on).
-   Wrapper: `step_up_at` per session, set on TOTP verify, checked <5 min
-   for sensitive actions.
-6. **TOTP mandatory by role incl. privileged Google — PARTIAL, wrapper mandatory.**
-   Credential sign-in with TOTP enabled returns `twoFactorRedirect:true`
-   and verify works (enable → secret + 10 backup codes → verify → sign-in
-   gate). **Google/mock-OAuth sign-in for the same TOTP-enabled user issued
-   a full session cookie with no TOTP challenge** — confirms Codex P1.
-   Relay step-up gate for Owner/admin sessions regardless of method is
-   required, exactly as spec §4.2 default.
-7. **Route inventory + negative tests; role not from client — PASS with inventory.**
-   `auth.api` exposes 41 endpoints (list in spike3 output): includes
-   `deleteUser`, `changeEmail`, `unlinkAccount`, `getAccessToken`,
-   `refreshToken`, `setPassword` etc. that are outside M9 spec — Slice 1
-   must allowlist routes at the Nest layer and negative-test the rest.
-   Probes: admin/organization/magic-link routes 404 (plugins not loaded);
-   sign-up 400. Origin check: cross-origin POST 403. Cookie flags:
-   `HttpOnly; Secure; SameSite=Lax`, Max-Age 30d. No admin plugin = no
-   client-supplied role surface in this config; Relay role stays in Relay
-   tables, never read from request body.
-8. **TypeORM migrations, synchronize off — PARTIAL.** `getMigrations` +
-   `compileMigrations` produced 10 SQL statements creating
-   `user,session,account,verification,twoFactor` (applied cleanly to
-   SQLite in spike). Slice 1 wraps compiled SQL in a versioned TypeORM
-   migration (`synchronize:false`) against PostgreSQL; not executed
-   against Postgres in this spike. Monitor permission checks untouched
-   (spike isolated, no app code changed).
+## Verdict: CONDITIONAL GO — only with the three Relay wrappers (now proven) + Owner session-token exception
 
-NestJS integration: handler mounted on Nest Express adapter with
-`bodyParser:false`, `trust proxy` honoured (forwarded IP/proto seen by
-controller), sign-in through the mounted handler works. Behind real
-nginx/Cloudflare not exercised; cookie/origin behaviour verified at the
-Express layer with forwarded headers.
+## Criteria matrix (honest status)
 
-## Risks
+| # | Criterion | Native library | With Relay wrapper | Evidence |
+|---|---|---|---|---|
+| 1 | One person two methods; stranger Google creates nothing; free sign-up blocked | PASS (mock) | — | run.mjs: same-email links 1 user/2 accounts; stranger `signup_disabled`, users=1; sign-up 404 allowlist + server API blocked. Real Google NOT RUN (no real credentials). |
+| 2 | Hash-only session token at rest | **FAIL** | not built (by decision) | `storedEqualsCookieToken=true`. Exception proposal below; Owner decision required. |
+| 3 | Immediate revocation, no stale cache | PASS | — | cookieCache off, no `session_data`; revoke → next request no user. |
+| 4 | Absolute expiry cap | **FAIL** (idle refresh extends past created+30d) | **PASS** | Wrapper 1 middleware on auth+Relay routes, fake clock: past cap → 401 on `/api/auth/get-session` and `/relay/me`, session revoked; fresh sign-in positive control. |
+| 5 | Step-up freshness | PARTIAL (`freshAge` only) | **PASS** | Wrapper 2 Relay record keyed by session id; fresh 200, +6min fake clock 403, renewal 200; wrong code 401, header/body claims 403. |
+| 6 | TOTP mandatory incl. privileged Google | **FAIL** (Google session issued, no TOTP) | **PASS** | Wrapper 3 gate: privileged Google session 403 until Relay step-up, then 200 role=owner; password sign-in library-gated (`twoFactorRedirect=true`). |
+| 7 | Route inventory + negative tests; role not from client | PARTIAL | **PASS** (allowlist) | 41 `auth.api` endpoints inventoried by name; 7 non-allowlisted routes exact 404; origin 403; cookie HttpOnly/Secure/SameSite=Lax. Real nginx/Cloudflare chain NOT RUN. |
+| 8 | TypeORM migrations, synchronize off | PARTIAL | **PASS** (embedded PG) | pg-migration.mjs: compiled PG dialect 10 statements; TypeORM migration up creates 5 auth tables + row roundtrip; down drops them; `synchronize=false`. Trial/production PG NOT RUN. |
 
-- Young library, fast release cadence (1.7.x line, recent security
-  advisories in Nov 2026 per public reports): pin exact version, re-run
-  this spike's checks on every upgrade, keep Relay role/grant tables
-  separate from library tables.
-- Invite acceptance via internal adapter is a private-ish API surface;
-  pin + contract test it.
-- Session token at rest (criterion 2) is the main Owner tradeoff.
-- Google real-tenant behaviour (verified-email claims, account linking
-  prompts) unproven until Slice 1 with real OAuth client.
+NestJS integration on repo versions: handler on Express adapter,
+`bodyParser:false`, trust-proxy forwarded IP/proto verified. Behind real
+nginx/Cloudflare: NOT RUN (Slice 1 gate).
+
+## The three Relay wrappers (wrappers.mjs, proven above)
+
+1. **Absolute expiry** — middleware resolves session on every auth/Relay
+   route; `createdAt + 30d` cap rejects 401 and revokes, entry routes
+   (sign-in/callback/reset) revoke silently and continue so nobody is
+   locked out of signing in fresh.
+2. **Step-up binding** — Relay record `sessionId -> {at, method}` written
+   only after library TOTP verify succeeds via `/relay/step-up`; sensitive
+   routes require age ≤ 5 min. Client claims never read.
+3. **Privileged gate** — Owner/admin (role from Relay store, never client)
+   need fresh step-up whatever the sign-in method; participant unaffected.
+
+Slice 1 ports these to Nest guards/interceptors with the same shapes and
+keeps the route allowlist at the Nest layer.
+
+## Criterion 2 exception proposal — plaintext session token at rest (Owner decision)
+
+Fact: `session.token` in the store equals the cookie token verbatim
+(better-auth 1.7.30, memory adapter; same model on PG). This is an
+explicit exception to spec hash-only wording; normative spec/ADR text
+must be updated if accepted. No hashing adapter / second session layer
+was built (separately reviewed design required if Owner wants hash-only).
+
+Threat model: an attacker who can read the session table (DB dump, SQLi
+read, backup leak, insider with DB read) can replay live session tokens
+until expiry/revocation — equivalent to session hijack for those users,
+including Owner, though Relay step-up still gates privileged/sensitive
+actions and absolute cap bounds lifetime to 30d. Attacker without DB
+read gains nothing: cookie is HttpOnly/Secure/SameSite=Lax, token is
+32-char random, revocation is immediate, cookie cache is off.
+
+Mitigations if accepted: DB encryption at rest + least-privilege DB
+credentials (app role only, no shared superuser), backups encrypted and
+access-logged, no session table in logs/exports, short idle expiry,
+absolute cap + step-up wrappers above, revoke-all on suspected DB leak.
+Residual risk: DB-read compromise = live-session compromise window.
+
+Alternatives: (b) hashing adapter wrapper — fragile across library
+upgrades, own negative tests, separately reviewed design; (c) Keycloak
+— heavier separate service, re-evaluate before identity code if Owner
+rejects the exception.
 
 ## Recommendation
 
-GO to Slice 1 **iff** Owner accepts: (i) session-token-at-rest posture (a)
-or funds wrapper (b); (ii) Relay wrappers for absolute expiry cap and
-step-up timestamp; (iii) mandatory Relay TOTP step-up for privileged
-Google sessions. Otherwise NO-GO → evaluate Keycloak (heavier, separate
-service) before any identity code.
+GO to Slice 1 **iff** Owner accepts: (i) criterion-2 exception with
+mitigations above (or funds design (b), or NO-GO → Keycloak);
+(ii) three Relay wrappers as Slice 1 scope; (iii) real-Google and
+nginx/Cloudflare verification as Slice 1 gates (NOT RUN here).
