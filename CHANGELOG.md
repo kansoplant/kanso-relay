@@ -6,6 +6,40 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M9 Slice 1 — identity backend, flag-gated, not deployed)
+
+- Human identity foundation behind `IDENTITY_ENABLED` (default off;
+  existing agent-token behaviour unchanged): Better Auth 1.7.30
+  (exact pin) embedded at `/api/auth/*` via Nest/Express handler,
+  invite-only (email + Google sign-up disabled), same-email Google
+  linking, TOTP with passwordless enrollment for Google-only
+  privileged users, cookie cache off, Secure/HttpOnly/SameSite=Lax
+  cookies, sink mail adapter (invite/reset URLs never logged;
+  password reset routes disabled unless `IDENTITY_MAIL_ENABLED`).
+- Three Relay wrappers from Slice 0 as production code: absolute
+  30-day session cap on auth+identity routes (entry routes revoke
+  silently), TOTP step-up proof bound to session+user+org+role with
+  lifecycle clearing (revoke/sign-out/cap/org-switch/role change),
+  privileged owner/admin gate incl. Google sessions with
+  enroll-only restricted session. Route allowlist middleware 404s
+  every non-spec library route; device sessions list/revoke at
+  `/identity/sessions` (token-redacted).
+- Multi-tenant model: `organizations` (default KANSO seeded) +
+  `organization_members` tenant-scoped roles, `human_invites` /
+  `human_invite_grants` / `human_thread_grants` with composite FKs
+  and pending/active uniqueness, session active organization,
+  cross-tenant guard helpers, `tenant_id` on agents/threads
+  defaulting to KANSO. Thin `IdentityProvider` OIDC contract; core
+  code never touches library tables/API.
+- TypeORM migration `IdentityM9Slice120261218180000`
+  (synchronize off): Better Auth tables + Relay identity tables,
+  up/down. Tests: memory adapter + mock Google integration
+  (invite-only, linking, stranger rejection, gate, enroll-only,
+  step-up stale/isolation, revoke-immediate, absolute cap,
+  cross-tenant denial, route negatives, sink mail). No trial
+  deploy, no real Google/mail; PG16 + real Google + proxy chain
+  verification remain pre-deploy gates.
+
 ### Changed (M9 identity product direction — Owner chốt 2026-12-18, docs only)
 
 - M9 spec §3A/plan/ADR-0024 amended: embedded Better Auth 1.7.30 pinned
