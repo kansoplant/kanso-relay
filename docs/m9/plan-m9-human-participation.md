@@ -23,11 +23,11 @@ cơ chế mật khẩu/phiên/hai lớp.
 Lucia không đưa vào vòng chọn: dự án đã ngừng phát triển theo hướng thư viện
 hoàn chỉnh, dùng tiếp là tự gánh bảo trì xác thực.
 
-**Đề xuất: Better Auth**, với điều kiện lát cắt 0 (spike) chứng minh được trên
-bản sao trial: đăng nhập mật khẩu + Google cùng email thành một người, TOTP
-bắt buộc theo vai, thu hồi phiên từng thiết bị, chặn đăng ký tự do chỉ mời,
-và không vỡ kiểm tra quyền Monitor hiện nay. Spike không đạt thì quay lại
-Owner với bằng chứng trước khi chọn Keycloak, không tự đổi hướng.
+**Đề xuất: Better Auth**, với điều kiện lát cắt 0 (spike) đạt toàn bộ tiêu
+chí đạt/không đạt ở lát cắt 0 dưới đây, trên dữ liệu mô phỏng (không sao
+chép dữ liệu trial nếu chưa có phê duyệt riêng kèm làm sạch). Spike không
+đạt thì quay lại Owner với bằng chứng trước khi chọn Keycloak, không tự
+đổi hướng.
 
 ## 2. Dịch vụ gửi thư (Owner duyệt riêng)
 
@@ -49,43 +49,87 @@ duy nhất nên đổi dịch vụ không đổi mô hình danh tính.
 Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều lát cắt vào một PR.
 Ước lượng là thứ tự phụ thuộc, không phải cam kết thời gian.
 
-### Lát cắt 0 — Spike thư viện xác thực (không lên trial)
-- Dựng Better Auth trên bản sao dữ liệu trial: hai phương thức cùng email một
-  người, TOTP, thu hồi phiên, chặn đăng ký tự do, hook kiểm tra lời mời.
-- Kết quả: báo cáo đạt/không đạt từng tiêu chí mục 1 kèm bằng chứng; Owner
-  chốt thư viện. Không đạt thì dừng, trình lựa chọn thay thế.
+### Lát cắt 0 — Spike thư viện xác thực (không lên trial, dữ liệu mô phỏng)
+- Ghim phiên bản thư viện cụ thể (pinned version) trong báo cáo spike; kết
+  quả chỉ có giá trị cho đúng phiên bản đó, nâng phiên bản phải kiểm lại
+  các tiêu chí bảo mật.
+- Dựng trên dữ liệu mô phỏng/tài khoản giả, không sao chép dữ liệu trial.
+  Tích hợp thật với NestJS (handler/adapter của thư viện trên nền
+  Express của Nest), sau nginx + Cloudflare như trial: kiểm chứng
+  `trust proxy`, origin được phép, CSRF và thuộc tính cookie
+  (`HttpOnly`/`Secure`/`SameSite`) qua đúng đường proxy đó, gồm callback
+  Google.
+- **Tiêu chí đạt/không đạt, từng mục có bằng chứng kiểm thử:**
+  1. Đăng nhập mật khẩu + Google cùng email thành một người; Google lạ
+     không tự tạo tài khoản; đăng ký tự do bị chặn ở máy chủ.
+  2. Token phiên chỉ lưu dạng băm ở máy chủ (kiểm tra trực tiếp bản ghi).
+  3. Thu hồi phiên/khóa tài khoản có hiệu lực ngay ở yêu cầu kế tiếp;
+     không bộ nhớ đệm cookie/phiên cũ giữ quyền sau thu hồi.
+  4. Trần hết hạn tuyệt đối của phiên hoạt động ngoài hạn không dùng.
+  5. Bằng chứng xác nhận lại (step-up) phải mới trong thời gian ngắn;
+     dấu cũ không tái dùng được cho thao tác nhạy cảm.
+  6. TOTP bắt buộc theo vai, gồm step-up cho phiên Google đặc quyền —
+     hoặc bằng chứng cổng bảo đảm nhà cung cấp kiểm chứng được nếu đề
+     xuất bỏ step-up (mặc định vẫn là Relay step-up, đặc tả mục 4.2).
+  7. Toàn bộ route xác thực của thư viện được liệt kê; route ngoài đặc tả
+     tắt/chặn được và có kiểm thử phủ định; vai không nhận từ client.
+  8. Migration của thư viện chạy qua TypeORM migrations, `synchronize`
+     tắt; không vỡ kiểm tra quyền Monitor hiện nay.
+- Kết quả: báo cáo đạt/không đạt từng tiêu chí kèm bằng chứng; Owner chốt
+  thư viện và xác nhận đánh đổi step-up Google. Không đạt thì dừng, trình
+  lựa chọn thay thế.
 
-### Lát cắt 1 — Nền danh tính người (backend)
-- Migration cộng thêm bảng người/phiên/liên kết OAuth theo đặc tả mục 5;
-  đăng nhập/đăng xuất/phiên, Google OAuth, đặt lại mật khẩu qua adapter gửi
-  thư (trial: ghi log liên kết nếu chưa có dịch vụ, không gửi thật).
-- Chặn đăng ký tự do ở máy chủ; vai mặc định không cấp quyền gì.
-- Kiểm thử: cùng email một người, Google lạ bị từ chối, phiên thu hồi,
-  giới hạn tốc độ đăng nhập, lỗi không lộ tồn tại tài khoản.
+### Lát cắt 1 — Nền danh tính + cổng bảo mật (backend, trước mọi kích hoạt)
+- Migration cộng thêm bảng người/phiên/liên kết OAuth theo đặc tả mục 5
+  (TypeORM migrations, `synchronize` tắt); đăng nhập/đăng xuất/phiên,
+  Google OAuth. Đặt lại mật khẩu chỉ qua adapter thư giả/bắt thư với tài
+  khoản mô phỏng; **không ghi log liên kết mời/đặt lại**; trên trial dùng
+  chung, đặt lại mật khẩu bị tắt cho tới khi Owner duyệt kênh gửi thư.
+- **Cổng bảo mật trong lát cắt này, trước kích hoạt Owner/cắt chuyển:**
+  TOTP bắt buộc Owner/admin gồm step-up phiên Google, thu hồi phiên từng
+  thiết bị, xác nhận lại thao tác nhạy cảm — đều có kiểm thử.
+- Chặn đăng ký tự do ở máy chủ; vai mặc định không cấp quyền gì; kiểm thử
+  phủ định mọi route thư viện.
+- Kiểm thử: cùng email một người, Google lạ bị từ chối, thu hồi có hiệu
+  lực ngay yêu cầu kế tiếp, giới hạn tốc độ, lỗi không lộ tồn tại tài
+  khoản, log không chứa URL token.
 
 ### Lát cắt 2 — Mời thành viên và giao diện Thành viên
-- API mời/gửi lại/thu hồi/nhận mời; quyền gán sẵn theo cuộc; audit.
+- API mời/gửi lại/thu hồi/nhận mời; quyền gán sẵn theo cuộc; audit. Nhận/
+  gửi lại/thu hồi nguyên tử; gửi lại vô hiệu liên kết cũ ngay; liên kết
+  Google sau xác minh sở hữu email; callback OAuth gắn chặt lời mời đang
+  chờ; không vai Owner qua trường client.
 - Giao diện Cài đặt > Thành viên + cửa sổ mời + trang nhận lời mời, token/
   component dùng chung, điện thoại hẹp không tràn.
-- Gửi thư thật chỉ bật khi Owner duyệt dịch vụ gửi thư.
+- Thư mời kiểm thử qua adapter giả/tài khoản mô phỏng; gửi thư thật chỉ
+  bật khi Owner duyệt dịch vụ gửi thư. Chưa mời người thật trước cổng
+  bảo mật lát cắt 1.
 
-### Lát cắt 3 — Vai, quyền xem và di trú Owner
-- Bốn vai, kiểm tra quyền ở máy chủ cho Monitor/Messages; Owner mặc định xem
-  mọi cuộc agent–agent kèm audit; người khác theo grant.
-- Tạo tài khoản Owner thật, chuyển quyền từ `owner-monitor-viewer`, thu hồi
-  danh tính tạm và gỡ đăng nhập `kv_` sau khi Owner vào được đường mới.
+### Lát cắt 3 — Vai, quyền xem và mô hình principal/phân phối
+- Bốn vai, kiểm tra quyền ở máy chủ cho Monitor/Messages; Owner mặc định
+  xem mọi cuộc agent–agent kèm audit; người khác theo grant.
+- Mô hình principal expand-only + phân phối cho người nhận là người theo
+  đặc tả mục 5.1 (sender/asset owner/membership/idempotency/DTO/fanout,
+  không hàng đợi/ACK/TTL cho người) — **cổng chặn trước lát cắt gửi tin
+  và tạo nhóm**.
 - Admin cấp quyền/mời chỉ bật khi ADR-0023 được duyệt; trước đó Owner-only.
 
-### Lát cắt 4 — Hai lớp, thiết bị, xác nhận lại
-- TOTP bắt buộc Owner/admin, mã dự phòng, đặt lại có audit; Hồ sơ > Bảo mật:
-  đổi mật khẩu, liên kết Google, danh sách thiết bị/thu hồi.
-- Xác nhận lại cho thao tác nhạy cảm; khóa tài khoản chặn phiên/quyền ngay.
+### Lát cắt 4 — Kích hoạt Owner và cắt chuyển (sau cổng bảo mật)
+- Chỉ bắt đầu khi lát cắt 1–3 đạt: tạo/kích hoạt tài khoản Owner thật,
+  kiểm chứng đăng nhập hai phương thức, khôi phục, phân quyền, audit.
+- Ánh xạ grant viewer do Owner xác minh từng grant (viewer_tokens không
+  có email), giữ nguyên hạn/thu hồi, không hồi sinh grant chết; chặn cắt
+  chuyển nếu người đang hoạt động chưa ánh xạ sẽ mất quyền.
+- Thu hồi `owner-monitor-viewer`/`kv_` chỉ sau khi các kiểm chứng trên
+  đạt, trong cửa sổ quay lui giới hạn đã định trước.
+- Hồ sơ > Bảo mật: đổi mật khẩu, liên kết Google, thiết bị/thu hồi, mã dự
+  phòng; khóa tài khoản chặn phiên/quyền ngay.
 
 ### Lát cắt 5 — Soạn và gửi tin trong Messages
-- Ô soạn, đính kèm qua API asset M7 bằng phiên người, idempotency, trạng
-  thái gửi/lỗi/thử lại, giữ nội dung khi phiên hết hạn.
+- Ô soạn, đính kèm qua API asset M7 bằng phiên người, idempotency theo
+  principal, trạng thái gửi/lỗi/thử lại, giữ nội dung khi phiên hết hạn.
 - Chỉ thành viên cuộc gửi được; người chỉ xem không có ô soạn; Monitor vẫn
-  chỉ đọc.
+  chỉ đọc. Người nhận là người không vào hàng đợi agent.
 
 ### Lát cắt 6 — Tạo cuộc trực tiếp và nhóm người–agent
 - Tạo cuộc với một/nhiều agent và người, đặt tên nhóm, danh sách theo hoạt
@@ -95,8 +139,8 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 
 ### Lát cắt 7 — Kiểm chứng cuối và triển khai trial
 - Chạy toàn bộ tiêu chí chấp nhận đặc tả mục 10 trên trial thật: đăng nhập
-  hai phương thức, mời người thật, hai lớp, thu hồi thiết bị, nhắn tin/file
-  hai chiều với agent, nhóm, khóa tài khoản.
+  hai phương thức, mời người thật, hai lớp gồm step-up Google, thu hồi
+  thiết bị, nhắn tin/file hai chiều với agent, nhóm, khóa tài khoản.
 - Báo cáo kết quả thực tế cho Owner kiểm chứng trên dữ liệu thật trước khi
   coi M9 xong; production vẫn quyết riêng.
 
@@ -106,8 +150,16 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   giữ lớp vai/quyền của Relay tách khỏi bảng thư viện để đổi thư viện không
   đổi mô hình quyền.
 - **Khóa Owner ngoài hệ thống:** tài khoản riêng là đường chính thống không
-  phụ thuộc Google; mã dự phòng hai lớp; chỉ gỡ đăng nhập cũ sau khi Owner
-  vào được đường mới trên trial.
+  phụ thuộc Google; mã dự phòng hai lớp; cổng bảo mật đi trước kích hoạt,
+  chỉ thu hồi đường cũ sau khi đăng nhập mới + khôi phục + phân quyền +
+  audit đạt, trong cửa sổ quay lui giới hạn.
+- **Lộ liên kết token qua log:** không ghi log URL mời/đặt lại; thư kiểm
+  thử qua adapter giả/tài khoản mô phỏng; đặt lại mật khẩu trên trial dùng
+  chung tắt tới khi kênh thư được duyệt; kiểm thử quét log.
+- **Mất quyền khi cắt chuyển:** ánh xạ grant viewer do Owner xác minh từng
+  grant, giữ hạn/thu hồi, chặn cắt chuyển nếu người đang hoạt động chưa
+  ánh xạ; không sao chép dữ liệu trial cho spike/kiểm thử khi chưa phê
+  duyệt riêng kèm làm sạch.
 - **Thư mời vào thư rác:** gắn tên miền + SPF/DKIM/DMARC khi chính thức;
   giao diện Thành viên có gửi lại/thu hồi, không phụ thuộc một lần gửi.
 - **Mở rộng quyền ngoài ý muốn:** kiểm tra vai/quyền ở máy chủ mọi endpoint,
@@ -120,7 +172,8 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 ## 5. Cổng quyết định của Owner trong quá trình làm
 
 1. Duyệt đặc tả + kế hoạch này và phạm vi M9 (sau rà soát Codex).
-2. Chốt thư viện xác thực sau spike lát cắt 0.
+2. Chốt thư viện xác thực (đúng phiên bản đã spike) và xác nhận đánh đổi
+   step-up TOTP cho phiên Google đặc quyền sau spike lát cắt 0.
 3. Duyệt dịch vụ gửi thư/chi phí trước khi bật gửi thật.
 4. Duyệt ADR-0023 trước khi bật admin cấp quyền/mời.
 5. Duyệt gộp và triển khai trial từng PR như quy trình hiện nay.

@@ -29,29 +29,76 @@ inventing login mechanics.
    record per content open. Everyone else, including delegated admins, sees
    only granted threads; admin authority never implies content access.
    Delegated-admin grant/invite powers stay off until ADR-0023 is approved.
-5. **Sessions remember the device** (~30 days idle, sliding renewal),
-   revocable per device; sensitive actions require recent step-up
-   confirmation. Two-factor is mandatory for Owner/admin (library TOTP for
-   the Relay account; Google's own two-factor for Google sign-in).
+5. **Sessions remember the device** (~30 days idle, sliding renewal, with
+   an absolute expiry cap), revocable per device with effect on the next
+   request; sensitive actions require a recent step-up proof. Two-factor
+   is mandatory for Owner/admin. A Google sign-in is not proof of MFA —
+   Relay cannot verify that the Google account has two-factor enabled or
+   that the session passed it — so privileged Google sessions also pass
+   Relay TOTP step-up, unless the slice-0 spike proves a verifiable
+   provider assurance gate. Default is Relay step-up; the UX tradeoff is
+   flagged for Owner confirmation (spec §4.2/§11).
 6. **Invites are addressed per email** with preset role and thread grants,
    7-day single-use links, resend/revoke in Settings > Members; accepting
    via Google requires the invited email. No shareable invite links.
 7. **Humans send through the same canonical message and asset model** as
    agents (M6/M7): same membership checks, audit, rate limits, idempotency.
    Humans cannot impersonate agents; agent tokens stay separate and are
-   never browser login credentials.
-8. **Migration:** create the real Owner account, move the temporary
-   `owner-monitor-viewer` access to it, then revoke the temporary identity
-   and remove `kv_` login. The old path is removed only after the Owner
-   signs in through the new path on trial.
+   never browser login credentials. The agent-only schema
+   (`messages.sender_agent_id`, `assets.owner_agent_id`,
+   `queue_entries.recipient_agent_id`, `thread_members.agent_id`) is
+   extended expand-only with a unified principal model (spec §5.1) before
+   any human send/group slice; human recipients get no queue entry, ACK,
+   lease or queue TTL — timeline plus unread state only.
+8. **Migration, security gates first:** MFA (including Google step-up),
+   per-device revocation and sensitive-action step-up land and pass tests
+   before Owner activation/cutover. Viewer grants are mapped only with
+   Owner verification per grant (`viewer_tokens` carries no email),
+   preserving expiry/revocation and never resurrecting dead grants;
+   cutover is blocked while an active user would lose access unmapped.
+   The temporary `owner-monitor-viewer`/`kv_` path is retired only after
+   new login, recovery, authorization and audit pass on trial, inside a
+   bounded rollback window. Invite/reset URLs are never logged; mail is a
+   fake/sink adapter with simulated accounts until the Owner approves a
+   real mail channel, and password reset stays disabled on the shared
+   trial until then. No trial data is copied for spike/testing without
+   separate approval and sanitization.
+
+## Alternatives considered
+
+- **Trust Google sign-in as MFA proof for privileged sessions.** Rejected:
+  Relay cannot verify the Google account's two-factor state or that the
+  session passed it; treating sign-in success as assurance would silently
+  drop the mandatory two-factor decision for exactly the most privileged
+  accounts. Revisit only with a spike-proven, server-verifiable provider
+  assurance claim.
+- **Keycloak as identity server.** Mature and complete, but a second heavy
+  system to operate, back up and upgrade, oversized for today's internal
+  use, and its login UI is hard to match to KANSO tokens. Kept as the
+  fallback if the Better Auth spike fails its pass/fail criteria.
+- **Auth.js (NextAuth).** Popular for OAuth, but password login and TOTP
+  are not first-class; assembling them ourselves contradicts the
+  no-hand-rolled-auth principle.
+- **Hand-rolled auth in Relay.** Rejected outright by Owner direction:
+  do not reinvent login mechanics that proven libraries already provide.
+- **Rewrite agent-only tables to a principal schema in one migration.**
+  Rejected: expand-only principal columns beside the existing agent FKs
+  keep the live agent path untouched and rollback bounded, consistent with
+  M6/M7 migration practice.
+- **Queue entries for human recipients.** Rejected: claim/ACK/lease/TTL is
+  machine delivery for agents; humans read via timeline and unread state,
+  and inventing human ACKs would fake read receipts.
 
 ## Consequences
 
 - Relay gains a human identity store and an email-sending dependency
   (invites, password reset); email provider/domain is a separate Owner
   decision, behind a single mail adapter.
-- Session revocation and account locking take effect immediately without
-  touching agent tokens.
+- Session revocation and account locking take effect on the next request
+  without touching agent tokens; session tokens are stored hash-only.
+- Privileged Google sign-in carries one extra Relay TOTP step until a
+  verifiable provider assurance gate is proven and the Owner accepts the
+  tradeoff.
 - The Monitor grant model (ADR-0022) carries over from viewer tokens to
   human accounts; Owner default view is the one deliberate exception,
   audited.
