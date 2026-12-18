@@ -2,8 +2,9 @@
 
 **Trạng thái:** đặc tả để Codex rà soát và Owner duyệt phạm vi. Chưa triển khai.
 **Nguồn quyết định:** Owner chốt toàn bộ quyết định danh tính M9 ngày 2026-12-18
-(bản quyết định v0.2 + bổ sung cơ chế mời/giao diện). Mọi điểm dưới đây bám
-theo quyết định đó; điểm nào chưa chốt được ghi rõ ở mục 11.
+(bản quyết định v0.2 + bổ sung cơ chế mời/giao diện), và chốt bổ sung chuẩn
+thẻ quyết định (decision card) vào phạm vi M9 cùng ngày 2026-12-18. Mọi điểm
+dưới đây bám theo các quyết định đó; điểm nào chưa chốt được ghi rõ ở mục 11.
 **Nguồn chuẩn giao diện:** `docs/design/UI-CHOT-M8.md`, `global-tokens.css`,
 `color-tokens.css`, `screen-spec-m8.md`. KANSO Soft Neutral, iOS/macOS +
 Scandinavian Minimalism, một hệ line icon, không emoji, không giá trị thô
@@ -27,6 +28,9 @@ Trong phạm vi:
 - Xác thực hai lớp bắt buộc Owner/admin.
 - Mời thành viên đích danh qua email, giao diện Cài đặt > Thành viên.
 - Soạn/gửi tin nhắn và đính kèm file trong Messages; tạo nhóm người–agent.
+- Chuẩn thẻ quyết định (decision card) của Relay: agent hoặc người gửi yêu
+  cầu quyết định có cấu trúc, người/agent được ủy quyền bấm chọn một phương
+  án, kết quả là tin nhắn chuẩn nằm trong lịch sử (mục 4.8).
 - Chuyển quyền xem của danh tính tạm `owner-monitor-viewer` sang tài khoản
   Owner thật rồi thu hồi danh tính tạm.
 
@@ -171,13 +175,229 @@ không tạo tài khoản.
 - Tạo cuộc mới: nút tạo trong Messages, chọn một agent (trực tiếp) hoặc nhiều
   agent/người (nhóm), đặt tên nhóm; thành viên thấy cuộc trong danh sách
   theo hoạt động mới nhất như hiện nay.
-- Monitor giữ nguyên chỉ đọc: không ô soạn, không nút gửi, kể cả với Owner.
+- Monitor giữ nguyên chỉ đọc: không ô soạn, không nút gửi tự do, kể cả với
+  Owner. Ngoại lệ hẹp duy nhất là nút chọn trên thẻ quyết định (mục 4.8) khi
+  người xem chính là người được ủy quyền quyết định của thẻ đó.
 
 ### 4.7 Trạng thái chung
 
 Skeleton khi tải, trạng thái trống có hướng dẫn, lỗi có nút thử lại, không
 quyền nói rõ liên hệ Owner/Admin. Phiên hết hạn giữa chừng: giữ nội dung đang
 soạn, yêu cầu đăng nhập lại rồi tiếp tục, không mất tin chưa gửi.
+
+### 4.8 Thẻ quyết định (decision card) — chuẩn tương tác của Relay
+
+Thẻ quyết định là chuẩn giao tiếp riêng của agent trong Relay: bên yêu cầu
+gửi một tin nhắn canonical (M6) chứa phần dữ liệu chuẩn kiểu
+`decision_request`; giao diện Relay vẽ thành thẻ có nút chọn; bên được ủy
+quyền bấm một nút và **dịch vụ giải quyết nguyên tử phía máy chủ** ghi tin
+chuẩn `decision_response`. Chuẩn dùng chung người–agent và agent–agent, có
+phiên bản rõ ràng, là bằng chứng quyết định trong lịch sử. Đây là chuẩn
+của Relay; nối hệ ngoài (M10) thì dịch sang chuẩn của họ.
+
+**Yêu cầu quyết định (`decision_request`):**
+
+- Mỗi tin nhắn chứa **tối đa một** `decision_request`. Thẻ có `decision_id`
+  ổn định duy nhất (UUID do máy chủ cấp hoặc kiểm chứng duy nhất toàn hệ)
+  gắn cố định với tin yêu cầu và cuộc trò chuyện; mọi tham chiếu dùng
+  `decision_id`, không suy ra từ vị trí phần dữ liệu.
+- `schema_version` bắt đầu `1`; máy chủ từ chối phiên bản không hỗ trợ.
+- `question` văn bản thuần ≤ 2.000 ký tự; tóm tắt bối cảnh tùy chọn ≤ 4.000.
+- `options`: 2–8 phương án, `id` ổn định duy nhất trong thẻ (≤ 64 ký tự),
+  `label` ≤ 120 ký tự, mô tả tùy chọn ≤ 500 ký tự. **Phương án bất biến**
+  sau khi thẻ được gửi: không sửa/thêm/xóa; muốn đổi thì hủy và gửi thẻ mới.
+- `deciders`: 1–16 principal (người hoặc agent) được quyền quyết định.
+  Chỉ định người quyết định **không cấp quyền đọc nội dung hay gửi tin**:
+  người quyết định vẫn phải có quyền truy cập cuộc hợp lệ riêng (thành
+  viên, hoặc grant xem còn hiệu lực) tại thời điểm chọn; quyền bị thu hồi
+  thì bị từ chối chọn dù vẫn nằm trong `deciders`.
+- `expires_at` **bắt buộc**, trong tương lai và không quá 30 ngày kể từ lúc
+  gửi. Hết hạn theo **đồng hồ cơ sở dữ liệu** tại thời điểm giao dịch giải
+  quyết: chọn tại đúng `expires_at` coi như đã hết hạn (biên đóng phía hết
+  hạn), không dùng đồng hồ client. Hạn 30 ngày này chỉ hợp lệ khi lưu trữ
+  bảo đảm giữ được thẻ tới hạn đó cộng cửa sổ thử lại (mục "Lưu trữ thẻ"
+  dưới đây và mục 5.2); nếu chính sách lưu trữ Owner chốt ngắn hơn, máy
+  chủ từ chối `expires_at` vượt chân trời lưu trữ bảo đảm bằng
+  `decision_validation_failed` — không nhận thẻ rồi để dữ liệu bị xóa
+  trước hạn quyết định.
+- `correlation_id`/tham chiếu công việc gắn thẻ với công việc/PR gốc.
+- Văn bản dự phòng là **phần văn bản canonical thông thường** đi kèm trong
+  cùng tin nhắn (hoặc projection legacy của nó), tóm tắt câu hỏi + phương
+  án đánh số; không có trường fallback riêng ngoài chuẩn canonical.
+
+**Trả lời quyết định — chỉ dịch vụ giải quyết tạo được:**
+
+- `decision_response` chính thức **chỉ** do dịch vụ giải quyết nguyên tử
+  phía máy chủ tạo, qua endpoint resolve. Mọi đường nhập khác — gửi tin
+  REST/MCP thông thường, nhập/import dữ liệu, adapter ngoài — mà thân tin
+  chứa phần `decision_response` (hoặc tự xưng đã quyết định) đều bị từ
+  chối với mã lỗi ổn định `decision_response_forbidden`. Client không bao
+  giờ tự soạn được tin trả lời chính thức.
+- Endpoint resolve kiểm chứng trong **một giao dịch cơ sở dữ liệu**, theo
+  thứ tự: thẻ thuộc đúng cuộc trong đường dẫn (ràng buộc `thread_id`,
+  lệch cuộc là `decision_not_found`) và người gọi còn quyền truy cập
+  cuộc hiện tại hợp lệ (không có là `decision_forbidden`) — hai kiểm tra
+  này chạy **trước** mọi lỗi trạng thái cuối, kể cả với tombstone sau
+  khi hiện vật đã bị xóa — rồi mới tới `option_id` thuộc tập phương án
+  bất biến của thẻ, người chọn thuộc `deciders`, thẻ đang chờ và chưa
+  hết hạn theo đồng hồ DB. Sau đó nguyên tử ghi:
+  chuyển trạng thái thẻ, tin `decision_response` (mã hóa như mọi tin
+  canonical), phân phối (fanout) cho người/agent nhận, và bản ghi audit
+  metadata. Bất kỳ bước nào lỗi thì toàn bộ giao dịch hủy, không có trạng
+  thái nửa vời, không tin trả lời mồ côi.
+- Mỗi thẻ giải quyết đúng một lần: hai lần chọn đồng thời chỉ một giao
+  dịch thắng; bên thua nhận lỗi xung đột ổn định.
+- **Ngữ nghĩa thử lại (idempotency):** khóa idempotency bắt buộc, phạm vi
+  theo principal + thẻ. Bảo đảm trả lại **kết quả gốc** chỉ áp dụng trong
+  **cửa sổ thử lại đã cấu hình** (độ dài do chính sách lưu trữ Owner chốt,
+  mục lưu trữ thẻ dưới đây), tính từ thời điểm thẻ chốt/hủy hoặc
+  `expires_at`, mốc nào muộn hơn. Trong cửa sổ đó: cùng principal + cùng
+  khóa + cùng nội dung chọn trả lại kết quả gốc (kể cả khi thử lại sau khi
+  thẻ đã hết hạn hay đã chốt), không tạo quyết định thứ hai; cùng khóa
+  nhưng nội dung chọn khác: lỗi xung đột `decision_idempotency_conflict`;
+  khóa mới sau khi thẻ đã chốt/hết hạn: lỗi xung đột/hết hạn tương ứng,
+  không ghi đè.
+- **Sau cửa sổ thử lại:** bảo đảm trả kết quả gốc hết hiệu lực (bản ghi
+  idempotency/kết quả gốc có thể đã bị xóa theo chính sách lưu trữ), nhưng
+  cấm quyết định thứ hai vẫn giữ nguyên vô thời hạn. Cơ chế bảo đảm là
+  **tombstone tối thiểu** của thẻ ở trạng thái cuối, giữ vô thời hạn:
+  chỉ `decision_id`, `thread_id` mờ (opaque, chỉ để ràng buộc đường dẫn
+  và kiểm tra quyền truy cập cuộc), trạng thái cuối
+  (`resolved`/`expired`/`cancelled`) và các mốc thời gian (tạo,
+  `expires_at`, chốt/hủy/hết hạn) — không nội dung, không câu
+  hỏi/nhãn/phương án, không principal, không khóa idempotency.
+  Tombstone không bao giờ bị xóa theo chính sách lưu trữ nội dung, nên
+  lỗi trạng thái cuối dưới đây đúng ở mọi thời điểm cho người gọi đúng
+  cuộc còn quyền truy cập, kể cả sau khi tin yêu cầu/trả lời và bản ghi
+  idempotency đã bị xóa; không tồn tại thời điểm resolve như vậy trả
+  `decision_not_found` cho một thẻ từng tồn tại đã tới trạng thái cuối.
+  Thứ tự kiểm tra khi resolve không đổi theo tuổi của thẻ, kể cả khi
+  chỉ còn tombstone: **trước hết** ràng buộc đường dẫn — `thread_id`
+  trong đường dẫn phải trùng `thread_id` đã lưu của thẻ/tombstone, lệch
+  cuộc trả `decision_not_found` — **và** người gọi phải còn quyền truy
+  cập cuộc hiện tại hợp lệ (thành viên hoặc grant xem còn hiệu lực; chỉ
+  định `deciders` cũ không còn trong tombstone nên không thay thế được
+  quyền truy cập cuộc), không có quyền trả `decision_forbidden`. Chỉ
+  sau khi hai kiểm tra đó đạt mới được tiết lộ lỗi trạng thái cuối;
+  gọi chéo cuộc hoặc không còn quyền truy cập không bao giờ nhận được
+  mã trạng thái cuối (không rò rỉ sự tồn tại/trạng thái của thẻ).
+  Mọi lần gọi resolve sau cửa sổ đạt hai kiểm tra trên — bất kể
+  principal, khóa hay nội dung chọn, kể cả đúng principal + khóa + nội
+  dung của lần chốt gốc — đều bị từ chối bằng mã lỗi ổn định theo
+  trạng thái cuối của thẻ:
+  `decision_already_resolved` (đã chốt), `decision_expired` (hết hạn chưa
+  chốt) hoặc `decision_cancelled` (đã hủy); không trả kết quả gốc, không
+  tạo `decision_response` mới, không fanout, không đổi trạng thái.
+- Thẻ đã chốt hiển thị phương án đã chọn, ai chọn, lúc nào; nút còn lại vô
+  hiệu. Bên yêu cầu nhận `decision_response` như tin thường qua hàng
+  đợi/claim/ACK và làm tiếp theo `option_id`.
+
+**Bảo mật nội dung thẻ:**
+
+- Nội dung thẻ (câu hỏi, nhãn phương án, phương án đã chọn) chỉ tồn tại
+  trong tin nhắn canonical đã mã hóa, đọc được duy nhất qua quyền thành
+  viên cuộc hoặc grant xem còn hiệu lực — như mọi nội dung tin nhắn.
+- Bảng trạng thái thẻ, audit và Nhật ký hoạt động chỉ chứa dữ liệu mờ:
+  `decision_id`, id cuộc/tin, principal yêu cầu/quyết định, chuyển trạng
+  thái, thời điểm. **Không** cột văn bản thuần cho câu hỏi/nhãn/lựa chọn ở
+  bất kỳ bảng phụ, audit hay activity nào. Admin inspect vẫn metadata-only
+  và không thấy nội dung thẻ hay nhãn phương án.
+
+**Hiển thị, Monitor và chữ tự do:**
+
+- Component thẻ dùng chung Messages + Monitor, token KANSO, không emoji:
+  câu hỏi, nút phương án, trạng thái chờ/đã chốt/hết hạn/đã hủy, hạn trả
+  lời, người được quyết định.
+- Monitor vẫn chỉ đọc. Ngoại lệ ghi hẹp duy nhất: người xem bấm nút chọn
+  trên thẻ khi chính họ thuộc `deciders` và còn grant xem hợp lệ. Đây là
+  ngoại lệ có phạm vi rõ trong ADR-0022/0024 (quyền xem nội dung tách khỏi
+  quyền quản trị metadata-only); nó không mở ô soạn, gửi tin tự do, hay
+  bất kỳ quyền ghi nào khác trong Monitor. Thu hồi grant thì mất luôn khả
+  năng bấm chọn.
+- Chữ tự do: trong Messages người quyết định nhắn chữ được, nhưng tin chữ
+  **không** đóng thẻ và không suy diễn lựa chọn. Monitor không có ô soạn
+  nên **không hứa** đường chữ tự do trong Monitor; người xem Monitor muốn
+  trả lời khác phương án thì dùng Messages (nếu là thành viên) hoặc liên
+  hệ ngoài Relay. Đóng thẻ chỉ bằng chuyển trạng thái rõ ràng có audit:
+  bên yêu cầu **hủy** thẻ đang chờ (transition `cancelled`, ghi audit
+  metadata), hoặc để thẻ hết hạn rồi gửi thẻ mới thay thế. Không đóng thẻ
+  bằng câu chữ. Quyền hủy làm rõ: chỉ principal yêu cầu còn quyền truy
+  cập cuộc hợp lệ (thành viên hoặc grant còn hiệu lực) tại thời điểm hủy,
+  hoặc Owner; thuộc `deciders` không tự cho quyền hủy, quyền truy cập bị
+  thu hồi thì bị từ chối hủy (trừ Owner). Hủy đua với chọn đồng thời chỉ
+  một chuyển trạng thái thắng, bên thua nhận lỗi xung đột ổn định.
+
+**Client không hỗ trợ / phiên bản:**
+
+- Client không vẽ được thẻ hiển thị phần văn bản canonical dự phòng (câu
+  hỏi + phương án đánh số) và trả lời bằng chữ theo quy tắc trên, hoặc qua
+  API resolve nếu client hỗ trợ. Kiểm thử tương thích theo phiên bản schema
+  và năng lực client: phiên bản lạ bị từ chối phía máy chủ khi gửi; client
+  cũ vẫn đọc được fallback của thẻ phiên bản mới trong giới hạn canonical.
+  Không client nào tự chế định dạng thẻ riêng.
+
+**Mã lỗi ổn định** (không đổi theo ngôn ngữ hiển thị):
+`decision_not_found`, `decision_forbidden`, `decision_already_resolved`,
+`decision_expired`, `decision_cancelled`, `decision_option_invalid`,
+`decision_idempotency_conflict`, `decision_response_forbidden`,
+`decision_schema_unsupported`, `decision_validation_failed` (vượt giới
+hạn số lượng/độ dài, thiếu `expires_at`, trùng `id` phương án, hơn một
+`decision_request` trong một tin).
+
+**Lưu trữ thẻ — cổng bắt buộc của lát cắt 7:**
+
+- Xung đột phải chặn: hạn quyết định tối đa 30 ngày và ngữ nghĩa thử lại
+  cùng khóa (trả kết quả gốc kể cả sau hết hạn, trong cửa sổ thử lại đã
+  cấu hình) dài hơn TTL vận chuyển
+  agent–agent hiện nay (tin đã ACK bị xóa sau 24 giờ, tin chưa ACK hết
+  hạn sau 7 ngày). Nếu áp TTL đó cho tin yêu cầu/trả lời đã mã hóa, thẻ
+  agent–agent sẽ mất nội dung và kết quả gốc trước hạn quyết định hoặc
+  trước khi bên chọn thử lại — vi phạm chính đặc tả này.
+- **Cổng lát cắt 7:** thẻ quyết định chỉ bật sau khi chính sách lưu trữ
+  dùng chung của Owner (mục 5.2, cổng trước lát cắt 5) đã chốt **và** đã
+  mở rộng rõ cho hiện vật quyết định, gồm độ dài cửa sổ thử lại sau
+  chốt/hết hạn. Chưa có quyết định đó thì lát cắt 7 không triển khai,
+  không tự suy ra số ngày thay Owner.
+- **Bất biến lưu trữ:** tin `decision_request`, tin `decision_response`,
+  trạng thái thẻ đầy đủ và bản ghi idempotency/kết quả gốc được giữ ít
+  nhất tới `max(expires_at, thời điểm chốt/hủy) + cửa sổ thử lại`. TTL
+  vận chuyển chỉ được hết hạn mục hàng đợi (`queue_entries`); nó
+  **không** được xóa/thu gom hiện vật quyết định trước mốc trên, kể cả
+  cuộc agent–agent thuần, kể cả sau ACK 24 giờ hay mốc 7 ngày. Sau mốc
+  đó, chính sách lưu trữ Owner chốt được xóa tin yêu cầu/trả lời, bản
+  ghi idempotency/kết quả gốc và mọi trường trạng thái ngoài tombstone;
+  **tombstone tối thiểu** (`decision_id`, `thread_id` mờ, trạng thái
+  cuối, mốc thời gian — không nội dung/principal/khóa idempotency) là ngoại lệ duy nhất, giữ vô thời hạn và không
+  thuộc phạm vi xóa của chính sách lưu trữ nội dung. Thẻ hết hạn chưa
+  chốt chuyển sang trạng thái cuối `expired` (ghi tombstone) chậm nhất
+  khi hết cửa sổ thử lại, trước khi bất kỳ hiện vật nào của thẻ bị xóa,
+  để không có khoảng trống nào resolve không phân biệt được thẻ đã hết
+  hạn với thẻ chưa từng tồn tại.
+- **Phương án thay thế khi chính sách ngắn:** nếu Owner chốt lưu trữ
+  ngắn hơn 30 ngày + cửa sổ thử lại, hạn quyết định tối đa bị chặn
+  trong chân trời lưu trữ bảo đảm (máy chủ kiểm chứng khi gửi thẻ như
+  trên); không tồn tại thẻ có hạn vượt khả năng lưu trữ.
+- Kiểm thử đồng hồ giả (fake-clock) bắt buộc: thẻ agent–agent hạn 30
+  ngày, ACK xong, chạy retention qua mốc 24 giờ và 7 ngày — yêu cầu,
+  trạng thái và khả năng chọn vẫn còn; chốt ở ngày 29, thử lại cùng
+  principal+khóa+nội dung sau mốc ACK-purge và sau `expires_at` trong
+  cửa sổ thử lại vẫn trả kết quả gốc; thẻ hết hạn chưa chốt vẫn đọc
+  được trạng thái hết hạn trong cửa sổ thử lại; chỉ sau mốc lưu trữ
+  bảo đảm hiện vật nội dung/idempotency mới được xóa theo chính sách,
+  và sau khi xóa, tombstone vẫn còn: resolve ở thời điểm bất kỳ sau đó
+  qua đúng cuộc trong đường dẫn bởi người gọi còn quyền truy cập cuộc
+  (kể cả đúng principal + khóa + nội dung gốc, và với thẻ hết hạn chưa
+  chốt) vẫn trả đúng lỗi trạng thái cuối
+  (`decision_already_resolved`/`decision_expired`/`decision_cancelled`),
+  không bao giờ `decision_not_found`, không quyết định thứ hai; đồng
+  thời resolve chéo cuộc (đúng `decision_id`, sai `thread_id` trong
+  đường dẫn) sau khi xóa trả `decision_not_found` và resolve đúng cuộc
+  nhưng người gọi đã mất quyền truy cập cuộc trả `decision_forbidden`
+  — cả hai không tiết lộ mã trạng thái cuối.
+
+Thẻ quyết định không cấp thêm quyền: chọn phương án không tự thành phê
+duyệt merge/triển khai/chi phí ngoài phạm vi câu hỏi; các cổng quyết định
+riêng của Owner giữ nguyên.
 
 ## 5. Mô hình dữ liệu
 
@@ -198,6 +418,16 @@ Bảng mới (tên cuối cùng theo thư viện xác thực được chọn, á
   hồi/hết hạn. Thay thế dần grant của viewer token M8.
 - Thành viên cuộc của người nằm trong `thread_members` mở rộng theo
   principal (mục 5.1), không có bảng thành viên riêng cho người.
+- Thẻ quyết định (mục 4.8): yêu cầu và trả lời là tin nhắn canonical đã
+  mã hóa; bảng trạng thái thẻ chỉ chứa dữ liệu mờ (`decision_id`, id
+  cuộc/tin, principal, trạng thái, thời điểm, khóa idempotency và dấu vết
+  kết quả gốc để trả lại khi thử lại trong cửa sổ thử lại đã cấu hình) — không cột văn bản thuần cho câu
+  hỏi/nhãn/lựa chọn. Sau mốc lưu trữ bảo đảm, hàng trạng thái rút gọn
+  thành tombstone tối thiểu giữ vô thời hạn (`decision_id`, `thread_id`
+  mờ, trạng thái cuối, mốc thời gian; không nội dung/principal/khóa
+  idempotency) theo mục 4.8.
+  Chuyển trạng thái + tin trả lời + fanout + audit
+  metadata ghi trong một giao dịch.
 ### 5.1 Mô hình principal và phân phối tin (chốt trước lát cắt gửi tin/nhóm)
 
 Hiện trạng schema agent-only phải mở rộng kiểu expand-only, không viết lại
@@ -300,6 +530,17 @@ chấp nhận được.
   hết hạn kiểu hàng đợi; tin và asset giữ theo chính sách lưu trữ cuộc
   trò chuyện ở trên. Không có trạng thái "hết hạn phân phối" cho tin
   không có người nhận agent.
+- **Hiện vật quyết định (mục 4.8):** tin yêu cầu/trả lời thẻ quyết định,
+  trạng thái thẻ và bản ghi idempotency là ngoại lệ bắt buộc khỏi xóa
+  theo TTL vận chuyển: giữ ít nhất tới hạn quyết định (tối đa 30 ngày)
+  hoặc thời điểm chốt/hủy, cộng cửa sổ thử lại do chính sách lưu trữ
+  Owner chốt; đây là cổng bắt buộc của lát cắt 7, gắn với quyết định
+  chính sách lưu trữ ở trên. Nếu chính sách ngắn hơn, hạn thẻ bị chặn
+  trong chân trời lưu trữ bảo đảm thay vì để hiện vật bị xóa sớm. Sau
+  mốc bảo đảm, nội dung/idempotency được xóa theo chính sách nhưng
+  tombstone tối thiểu (`decision_id`, `thread_id` mờ, trạng thái cuối,
+  mốc thời gian; không nội dung/principal/khóa idempotency) giữ vô thời hạn để cấm quyết định thứ hai và lỗi
+  trạng thái cuối đúng mãi mãi (mục 4.8).
 - **Kiểm thử hồi quy bắt buộc:** cuộc hỗn hợp người–agent (agent ACK
   xong, qua mốc 24 giờ/7 ngày, tin + asset vẫn còn trên timeline người);
   cuộc chỉ có người, không người nhận agent (không hàng đợi, không hết
@@ -307,7 +548,15 @@ chấp nhận được.
   asset đính kèm tin hỗn hợp không bị thu gom theo TTL vận chuyển mà
   theo chính sách lưu trữ; tin agent–agent thuần vẫn hết hạn/xóa theo
   TTL vận chuyển như hiện nay nếu chính sách lưu trữ không quy định
-  khác.
+  khác; đồng hồ giả cho thẻ quyết định agent–agent hạn 30 ngày: qua mốc
+  ACK 24 giờ và 7 ngày yêu cầu/trạng thái vẫn còn và chọn được, thử lại
+  cùng khóa sau chốt/hết hạn trong cửa sổ thử lại trả kết quả gốc, hiện
+  vật nội dung/idempotency chỉ bị xóa sau mốc lưu trữ bảo đảm, và sau
+  khi xóa tombstone tối thiểu vẫn giữ lỗi trạng thái cuối vô thời hạn
+  cho người gọi đúng cuộc còn quyền truy cập (không
+  `decision_not_found`, không quyết định thứ hai), trong khi resolve
+  chéo cuộc trả `decision_not_found` và người gọi mất quyền truy cập
+  cuộc trả `decision_forbidden`, không tiết lộ trạng thái cuối.
 
 - `audit_events` mở rộng loại sự kiện: đăng nhập, đăng nhập thất bại, mời,
   nhận mời, đổi vai, cấp/thu hồi quyền, khóa tài khoản, thu hồi phiên, đặt
@@ -343,7 +592,16 @@ Nhóm nhắn tin người (phiên người, kiểm tra thành viên cuộc):
   bắt buộc, người gửi lấy từ phiên, không nhận từ thân yêu cầu.
 - Tải asset dùng lại API M7 với phiên người thay token agent, cùng kiểm tra
   thành viên/quyền và giới hạn.
-
+- Thẻ quyết định (mục 4.8): gửi yêu cầu qua đường gửi tin canonical hiện
+  nay với phần `decision_request` (tối đa một thẻ/tin, kiểm chứng giới hạn
+  và `expires_at` bắt buộc); chọn phương án **chỉ** qua
+  `POST /threads/:id/decisions/:decisionId/resolve` (phiên người hoặc token
+  agent), thân chỉ chứa `option_id` + idempotency key, người quyết định
+  lấy từ phiên/token. Hủy thẻ đang chờ qua
+  `POST /threads/:id/decisions/:decisionId/cancel` (principal yêu cầu còn
+  quyền truy cập cuộc hợp lệ, hoặc Owner; thuộc `deciders` không tự cho
+  quyền hủy; ghi audit). Gửi tin thông thường/REST/MCP/import chứa
+  `decision_response` bị từ chối `decision_response_forbidden` ở mọi đường nhập.
 Mọi endpoint ghi: kiểm tra vai + quyền ở máy chủ, giới hạn tốc độ riêng cho
 đăng nhập/mời/đặt lại mật khẩu, chống CSRF cho phiên cookie, thông báo lỗi
 không lộ thông tin tài khoản.
@@ -496,6 +754,43 @@ Thứ tự bắt buộc: cổng bảo mật đi trước kích hoạt Owner, thu
   cho người nhận là người, idempotency theo principal, DTO người gửi phân
   biệt người/agent không lộ email.
 
+- Thẻ quyết định (mục 4.8): agent gửi thẻ, người được ủy quyền bấm chọn
+  trong Messages, thẻ đã chốt hiện đúng phương án/người/thời điểm, nút còn
+  lại vô hiệu; agent nhận `decision_response` đúng `option_id`/
+  `correlation_id`. Agent–agent quyết định qua API resolve không cần giao
+  diện. Monitor chỉ người xem thuộc `deciders` còn grant hợp lệ mới bấm
+  được; thu hồi grant thì bị từ chối; Monitor không có đường chữ tự do.
+- Thẻ quyết định chống giả mạo: client tự gửi `decision_response` qua
+  REST/MCP/import bị từ chối; thẻ thuộc cuộc khác, `option_id` lạ, người
+  ngoài `deciders`, quyền truy cập đã thu hồi đều bị từ chối; lỗi giao dịch
+  giữa chừng không để lại trạng thái/tin/fanout/audit nửa vời. Nội dung thẻ
+  không xuất hiện ở bảng phụ/audit/activity/admin inspect.
+- Thẻ quyết định thử lại và biên: trong cửa sổ thử lại đã cấu hình, cùng
+  principal+khóa+nội dung trả kết quả gốc kể cả sau hết hạn; cùng khóa
+  khác nội dung và khóa mới sau chốt đều xung đột. Sau cửa sổ thử lại,
+  mọi lần resolve (kể cả đúng principal+khóa+nội dung gốc) bị từ chối
+  bằng mã lỗi ổn định theo trạng thái cuối
+  (`decision_already_resolved`/`decision_expired`/`decision_cancelled`),
+  không trả kết quả gốc, không tạo quyết định/`decision_response`/fanout
+  thứ hai. Chọn đồng thời một thắng; chọn đúng biên `expires_at` theo
+  đồng hồ DB bị coi hết hạn; thiếu `expires_at`, vượt giới hạn phương
+  án/người quyết định/độ dài, hai thẻ trong một tin đều bị từ chối với mã
+  lỗi ổn định. Hủy thẻ có audit; chữ tự do không đóng thẻ; client cũ thấy
+  fallback văn bản canonical và kiểm thử phiên bản/năng lực đạt.
+- Lưu trữ thẻ quyết định (mục 4.8/5.2) là cổng lát cắt 7 gắn với chính
+  sách lưu trữ Owner chốt: đồng hồ giả chứng minh thẻ agent–agent hạn 30
+  ngày không bị TTL vận chuyển (ACK 24 giờ/7 ngày) xóa yêu cầu, trạng
+  thái hay kết quả gốc trước hạn + cửa sổ thử lại; thử lại cùng khóa
+  trong cửa sổ đó trả kết quả gốc; hoặc hạn thẻ bị máy chủ chặn trong
+  chân trời lưu trữ bảo đảm khi chính sách ngắn hơn. Sau khi hiện vật
+  nội dung/idempotency bị xóa theo chính sách, tombstone tối thiểu
+  (`decision_id`, `thread_id` mờ, trạng thái cuối, mốc thời gian; không
+  nội dung/principal/khóa idempotency) vẫn
+  giữ vô thời hạn: resolve đúng cuộc bởi người còn quyền truy cập trả
+  đúng lỗi trạng thái cuối, không `decision_not_found`, không quyết định
+  thứ hai; resolve chéo cuộc trả `decision_not_found`, mất quyền truy
+  cập cuộc trả `decision_forbidden`, không tiết lộ trạng thái cuối.
+
 ## 11. Điểm còn mở (không chặn viết đặc tả, chặn triển khai liên quan)
 
 1. Chọn thư viện xác thực cụ thể — đánh giá và đề xuất trong kế hoạch M9,
@@ -509,5 +804,7 @@ Thứ tự bắt buộc: cổng bảo mật đi trước kích hoạt Owner, thu
    cổng bảo đảm nhà cung cấp trước khi nới lỏng.
 6. Chính sách lưu trữ tin/asset dùng chung (mục 5.2) — Owner chốt trước
    lát cắt 5; chặn bật gửi tin của người, không chặn các lát cắt trước.
+   Quyết định này phải mở rộng cho hiện vật thẻ quyết định và cửa sổ thử
+   lại (mục 4.8) trước lát cắt 7; chưa chốt thì thẻ quyết định không bật.
 7. Hiển thị trích dẫn trả lời trong timeline — thuộc lớp tương tác sau M9
    nếu chưa sẵn sàng; gửi kèm `reply_to` vẫn ghi dữ liệu.

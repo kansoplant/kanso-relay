@@ -28,6 +28,43 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   separate approval/sanitization; Owner-verified viewer-grant mapping
   preserving expiry/revocation. Docs only, not merged/deployed.
 
+### Added (M9 decision-card standard — spec/plan amendment, docs only)
+
+- Owner-approved (2026-12-18) decision-card standard added to M9 scope:
+  canonical typed `decision_request` part (one per message, stable
+  `decision_id`, bounded immutable options/deciders/lengths, required
+  expiry, correlation reference, schema version, canonical-text fallback),
+  shared decision-card UI in Messages and Monitor (Monitor write exception
+  scoped to the authorized decider with a live grant), authoritative
+  `decision_response` created only by the atomic server resolve service —
+  client-authored responses rejected on every ingress (REST/MCP/import) —
+  card content only in encrypted canonical messages behind membership/
+  grant, opaque audit/activity metadata, defined retry/conflict/expiry-
+  boundary semantics (the idempotent original-result retry guarantee is
+  scoped to the configured retry window; after that window every resolve
+  is rejected with the stable terminal-state error —
+  `decision_already_resolved`/`decision_expired`/`decision_cancelled` —
+  with no second resolution, response or fanout), audited cancel, stable
+  error codes, for human–agent
+  and agent–agent decisions. New plan slice 7 after
+  compose/send and group creation; final verification renumbered slice 8.
+  Decision artifacts (request/response/state/idempotency) are exempt from
+  transport-TTL purge until deadline/resolution plus the Owner-decided
+  retry window — mandatory slice-7 retention gate tied to the shared
+  retention decision, or the deadline is bounded within guaranteed
+  retention; fake-clock regression cases specified. Bounded retention
+  contract: after that point content/idempotency artifacts may be purged
+  per policy, but a minimal tombstone (`decision_id`, opaque `thread_id`, terminal
+  state, timestamps; no content, principal or idempotency key) is retained
+  indefinitely, so the terminal-state error and the no-second-resolution
+  guarantee hold forever for a caller on the correct thread route with
+  current thread access — route binding and current access are checked
+  before any terminal-state error, so cross-thread resolves return
+  `decision_not_found` and lost-access resolves `decision_forbidden`
+  without leaking terminal state — and a purged decision never degrades
+  to `decision_not_found` on its own thread. Docs only, not
+  merged/deployed.
+
 ### Fixed (M8.6 right-rail layout)
 
 - The right rail (Thông tin/Tài liệu/Hoạt động) is now height-bounded

@@ -149,10 +149,57 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 - Người ngoài cuộc không thấy/không gửi được; audit tạo cuộc và thêm thành
   viên.
 
-### Lát cắt 7 — Kiểm chứng cuối và triển khai trial
+### Lát cắt 7 — Thẻ quyết định (decision card)
+
+- **Cổng lưu trữ bắt buộc đầu lát cắt:** chính sách lưu trữ dùng chung
+  Owner đã chốt (mục 5.2) phải mở rộng rõ cho hiện vật quyết định và độ
+  dài cửa sổ thử lại sau chốt/hết hạn. Hạn thẻ tối đa 30 ngày + thử lại
+  cùng khóa dài hơn TTL vận chuyển agent–agent (ACK xóa 24 giờ, chưa ACK
+  7 ngày) nên TTL vận chuyển không được xóa tin yêu cầu/trả lời, trạng
+  thái thẻ hay bản ghi idempotency trước `max(expires_at, chốt/hủy) +
+  cửa sổ thử lại`; nếu chính sách Owner ngắn hơn, máy chủ chặn hạn thẻ
+  trong chân trời lưu trữ bảo đảm. Sau mốc bảo đảm, nội dung/idempotency
+  xóa theo chính sách nhưng tombstone tối thiểu (`decision_id`, `thread_id` mờ, trạng
+  thái cuối, mốc thời gian; không nội dung/principal/khóa idempotency)
+  giữ vô thời hạn — hợp đồng
+  lưu trữ đã chốt ở đặc tả mục 4.8, không phải lựa chọn triển khai.
+  Chưa chốt thì lát cắt này không bắt đầu triển khai.
+
+- Sau lát cắt 5 (soạn/gửi tin) và 6 (tạo cuộc): chuẩn `decision_request`
+  có phiên bản schema, tối đa một thẻ/tin, `decision_id` ổn định, giới hạn
+  phương án/người quyết định/độ dài, `expires_at` bắt buộc.
+- Dịch vụ giải quyết nguyên tử là đường duy nhất tạo `decision_response`
+  chính thức; mọi đường nhập (REST/MCP/import/adapter) từ chối tin trả lời
+  do client tự soạn. Một giao dịch ghi trạng thái + tin trả lời đã mã hóa
+  + fanout + audit metadata mờ; nội dung thẻ không nằm ở bảng phụ/audit/
+  activity. Ngữ nghĩa thử lại theo principal+khóa+nội dung, biên hết hạn
+  theo đồng hồ DB, hủy thẻ có audit, mã lỗi ổn định (đặc tả mục 4.8).
+- Component thẻ dùng chung Messages + Monitor đúng token KANSO; Monitor
+  chỉ cho bấm khi người xem thuộc `deciders` còn grant hợp lệ (ngoại lệ
+  ghi hẹp ADR-0022/0024), không ô soạn/chữ tự do trong Monitor.
+- Fallback là phần văn bản canonical thông thường; kiểm thử phiên bản
+  schema/năng lực client cũ.
+- Kiểm thử: giả mạo `decision_response`, chéo cuộc, phương án lạ, ngoài
+  `deciders`, quyền đã thu hồi, lỗi giao dịch, thử lại sau hết hạn trong cửa sổ thử lại đã cấu hình
+  (trả kết quả gốc) và sau cửa sổ (mã lỗi ổn định theo trạng thái cuối,
+  không quyết định thứ hai), xung đột khóa, chọn đồng thời, biên `expires_at`, giới hạn; đồng hồ giả lưu
+  trữ: thẻ agent–agent hạn 30 ngày qua mốc ACK 24 giờ/7 ngày vẫn còn yêu
+  cầu/trạng thái và chọn được, thử lại cùng khóa trong cửa sổ thử lại trả
+  kết quả gốc, hiện vật nội dung/idempotency chỉ xóa sau mốc bảo đảm và
+  sau khi xóa tombstone vẫn trả lỗi trạng thái cuối vô thời hạn cho
+  người gọi đúng cuộc còn quyền truy cập (không `decision_not_found`,
+  kể cả thẻ hết hạn chưa chốt), resolve chéo cuộc sau xóa trả
+  `decision_not_found` và mất quyền truy cập cuộc trả
+  `decision_forbidden` — ràng buộc `thread_id` + quyền truy cập hiện tại
+  kiểm tra trước lỗi trạng thái cuối, không rò rỉ trạng thái — hạn vượt
+  chân trời
+  lưu trữ bị từ chối; kiểm chứng trình duyệt thật desktop + điện thoại hẹp.
+
+### Lát cắt 8 — Kiểm chứng cuối và triển khai trial
 - Chạy toàn bộ tiêu chí chấp nhận đặc tả mục 10 trên trial thật: đăng nhập
   hai phương thức, mời người thật, hai lớp gồm step-up Google, thu hồi
-  thiết bị, nhắn tin/file hai chiều với agent, nhóm, khóa tài khoản.
+  thiết bị, nhắn tin/file hai chiều với agent, nhóm, thẻ quyết định
+  người–agent và agent–agent, khóa tài khoản.
 - Báo cáo kết quả thực tế cho Owner kiểm chứng trên dữ liệu thật trước khi
   coi M9 xong; production vẫn quyết riêng.
 
@@ -178,7 +225,13 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   kiểm thử từ chối người không quyền như M8; admin không tự thành quyền đọc.
 - **ACK của agent xóa mất timeline người:** tách TTL vận chuyển khỏi lưu
   trữ cuộc trò chuyện (đặc tả mục 5.2), cổng chính sách Owner trước lát
-  cắt 5, kiểm thử hồi quy hỗn hợp/chỉ-người/asset bắt buộc.
+  cắt 5, kiểm thử hồi quy hỗn hợp/chỉ-người/asset bắt buộc. Cùng rủi ro
+  cho thẻ quyết định agent–agent (hạn 30 ngày + thử lại so với ACK-purge
+  24 giờ/7 ngày): cổng lưu trữ bắt buộc đầu lát cắt 7, hiện vật quyết
+  định giữ tới hạn + cửa sổ thử lại hoặc hạn thẻ bị chặn trong chân trời
+  lưu trữ bảo đảm, tombstone tối thiểu (`decision_id`/`thread_id` mờ/trạng thái cuối/
+  mốc thời gian, không nội dung/principal/khóa idempotency) giữ vô thời hạn
+  sau khi hiện vật bị xóa, kiểm thử đồng hồ giả bắt buộc.
 - **Trùng tin khi gửi lại:** idempotency key bắt buộc, kiểm thử gửi trùng và
   mất mạng giữa chừng.
 - **Phạm vi phình:** lớp tương tác (reaction/forward/mention/read receipt),
