@@ -6,6 +6,14 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (Orca watcher Pool eligibility)
+
+- Stop accumulating watcher-side profile exclusions after runtime failures.
+  Each new launch checks Pool health and requests a lease with only explicit
+  operator exclusions, allowing Pool to reselect recovered profiles without
+  restarting the watcher. Failure reporting, bounded retries/rotation and
+  lease/terminal health checks remain in place. No runtime restart or deploy.
+
 ### Changed (Orca coordinator continuity — docs only)
 
 - Pinned the KANSO Relay Codex Coordinator to a clean `main` workspace, kept

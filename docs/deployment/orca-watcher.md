@@ -157,6 +157,14 @@ This probe sends real Relay work and requires separate Owner authorization.
 
 ## Troubleshooting
 
+Pool owns runtime profile eligibility. Before each new launch the watcher
+checks Pool health and requests a lease; only explicit operator-configured
+exclusions are sent. Failed profiles are reported to Pool, without retaining
+a watcher-side failure blacklist. Pool may select the same profile again
+after recovery. Existing backoff, rotation limits, lease reconciliation and
+terminal readiness checks still apply. This does not detect terminals opened
+outside Pool leases.
+
 | Symptom | Check / action |
 | --- | --- |
 | `runtime_access_denied` | The sandbox cannot reach the local Orca runtime. Re-run the same read-only Orca command with approved runtime access; do not restart or run `orca open`. |
