@@ -36,10 +36,16 @@ Bearer, set-cookie, password/auth-secret literals). Result:
 capturedStdoutLines=59, capturedStderrLines=2, betterAuthErrorLines=2
 (invalid-origin + signup_disabled — library lines proven inside the
 capture), leakedStdout=0, leakedStderr=0, patternHits=0. Captured
-streams are re-emitted only after a clean scan; any leak suppresses
-them, prints counts only, and exits 1 (fail path proven against a
-stub child leaking to stderr; scanner self-test with planted secrets
-runs every time). Old `spike*.mjs` scripts that printed session/OAuth
+streams are re-emitted only fail-closed: the fd 3 manifest must be
+received, parsed and validated (array of ≥10 distinct secret strings),
+the scan must be clean, and the child must exit 0. A missing,
+unparseable or invalid manifest, any leak, or a failed child suppresses
+the streams, prints counts only, and exits 1 — a pattern-only "clean"
+result without a manifest proves nothing. Proven every run by a
+self-test child that emits an unpatterned planted secret and closes
+without writing fd 3: scan stays pattern-clean yet re-emission is
+suppressed. Scanner self-test with planted secrets also runs every
+time. Old `spike*.mjs` scripts that printed session/OAuth
 material are stubbed out and throw if run.
 
 ## Verdict: CONDITIONAL GO — only with the three Relay wrappers (now proven) + Owner session-token exception
