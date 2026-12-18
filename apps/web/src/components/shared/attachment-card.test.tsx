@@ -40,10 +40,15 @@ describe('AttachmentCard (M8.6 PR2)', () => {
     expect(screen.getByText('ke-hoach.md')).toBeTruthy();
     expect(screen.getByText(/Markdown · 120 B/)).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/Kế hoạch Việc một/)).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Xem trước' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mở ke-hoach.md' })[0]);
     const dialog = await screen.findByRole('dialog', { name: 'ke-hoach.md' });
     expect(dialog.textContent).toContain('Việc');
     expect(dialog.querySelector('script')).toBeNull();
+    // 320px: tabs wrap to their own row instead of overflowing header.
+    const tablist = screen.getByRole('tablist', { name: 'Chế độ xem' });
+    expect(tablist.className).toContain('order-4');
+    expect(tablist.className).toContain('w-full');
+    expect(tablist.className).toContain('sm:w-auto');
     fireEvent.click(screen.getByRole('tab', { name: 'Mã nguồn' }));
     expect(dialog.textContent).toContain('# Kế hoạch');
     expect(dialog.textContent).toContain('<script>alert(1)</script>');
@@ -148,8 +153,103 @@ describe('AttachmentCard (M8.6 PR2)', () => {
       onDownload={onDownload} />);
     expect(screen.getAllByRole('button', { name: 'Tải xuống' })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Xem trước' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Phóng to' })).toBeNull();
     expect(screen.getByText(/Quá lớn để xem trước/)).toBeTruthy();
     expect(onDownload).not.toHaveBeenCalled();
+  });
+
+  it('clicking the image opens the modal; no crude primary buttons', async () => {
+    stubObjectUrls();
+    render(<AttachmentCard part={imagePart('a11', 'moss.png')} onDownload={async () => png()} />);
+    const img = await screen.findByRole('img', { name: 'moss.png' });
+    expect(screen.queryByRole('button', { name: 'Phóng to' })).toBeNull();
+    fireEvent.click(img);
+    const dialog = await screen.findByRole('dialog', { name: 'moss.png' });
+    expect(dialog.querySelector('img')?.getAttribute('src')).toBe('blob:mock-1');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('video loads only on card click and plays in the modal', async () => {
+    stubObjectUrls();
+    const onDownload = vi.fn(async () => new Blob(['mp4'], { type: 'video/mp4' }));
+    render(<AttachmentCard
+      part={{ type: 'file', assetId: 'a12', filename: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 4096, sha256: 'v' }}
+      onDownload={onDownload} />);
+    expect(onDownload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở clip.mp4' }));
+    const dialog = await screen.findByRole('dialog', { name: 'clip.mp4' });
+    await waitFor(() => expect(dialog.querySelector('video')).toBeTruthy());
+    expect(dialog.querySelector('video')?.getAttribute('src')).toBe('blob:mock-1');
+    expect(onDownload).toHaveBeenCalledTimes(1);
+  });
+
+  it('video card shows a play placeholder and fetches nothing until clicked', async () => {
+    stubObjectUrls();
+    const onDownload = vi.fn(async () => new Blob(['mp4'], { type: 'video/mp4' }));
+    render(<AttachmentCard
+      part={{ type: 'file', assetId: 'a15', filename: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 4096, sha256: 'v' }}
+      onDownload={onDownload} />);
+    expect(screen.getByRole('button', { name: 'Phát video clip.mp4' })).toBeTruthy();
+    expect(onDownload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Phát video clip.mp4' }));
+    const dialog = await screen.findByRole('dialog', { name: 'clip.mp4' });
+    await waitFor(() => expect(dialog.querySelector('video')).toBeTruthy());
+    expect(dialog.querySelector('video')?.hasAttribute('controls')).toBe(true);
+    expect(dialog.querySelector('video')?.hasAttribute('autoplay')).toBe(true);
+    expect(onDownload).toHaveBeenCalledTimes(1);
+  });
+
+  it('audio plays inline in the card, loads only on first play, no modal', async () => {
+    const { revoke } = stubObjectUrls();
+    const play = vi.fn(async () => undefined);
+    const pause = vi.fn();
+    vi.spyOn(window.HTMLMediaElement.prototype, 'play').mockImplementation(play);
+    vi.spyOn(window.HTMLMediaElement.prototype, 'pause').mockImplementation(pause);
+    const onDownload = vi.fn(async () => new Blob(['mp3'], { type: 'audio/mpeg' }));
+    const { container, unmount } = render(<AttachmentCard
+      part={{ type: 'file', assetId: 'a16', filename: 'voice.mp3', mimeType: 'audio/mpeg', sizeBytes: 8192, sha256: 'a' }}
+      onDownload={onDownload} />);
+    expect(onDownload).not.toHaveBeenCalled();
+    expect(container.querySelector('audio')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Phát voice.mp3' }));
+    await waitFor(() => expect(container.querySelector('audio')).toBeTruthy());
+    expect(container.querySelector('audio')?.getAttribute('src')).toBe('blob:mock-1');
+    await waitFor(() => expect(play).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onDownload).toHaveBeenCalledTimes(1);
+    // Progress/time UI present; header click must not open a modal.
+    expect(screen.getByLabelText('Tiến trình voice.mp3')).toBeTruthy();
+    expect(screen.getByText(/0:00 \/ 0:00/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'voice.mp3' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    unmount();
+    expect(revoke).toHaveBeenCalledWith('blob:mock-1');
+  });
+
+  it('other files open a metadata modal with download, no fetch', async () => {
+    const onDownload = vi.fn(async () => new Blob());
+    render(<AttachmentCard
+      part={{ type: 'file', assetId: 'a13', filename: 'data.zip', mimeType: 'application/zip', sizeBytes: 2048, sha256: 'z' }}
+      onDownload={onDownload} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mở data.zip' }));
+    const dialog = await screen.findByRole('dialog', { name: 'data.zip' });
+    expect(dialog.textContent).toContain('không xem trực tiếp được');
+    expect(onDownload).not.toHaveBeenCalled();
+  });
+
+  it('download is a subtle icon-button and media spacing uses tokens', async () => {
+    stubObjectUrls();
+    const { container } = render(
+      <AttachmentCard part={imagePart('a14', 'moss.png')} onDownload={async () => png()} />,
+    );
+    await screen.findByRole('img', { name: 'moss.png' });
+    const download = screen.getByRole('button', { name: 'Tải xuống' });
+    expect(download.textContent).toBe('');
+    expect(download.querySelector('svg')).toBeTruthy();
+    expect(download.className).not.toContain('underline');
+    expect(container.innerHTML).toContain('--attachment-card-media-gap');
+    expect(container.innerHTML).toContain('--attachment-card-padding');
   });
 
   it('falls back to download when the authorised fetch fails (e.g. grant revoked)', async () => {

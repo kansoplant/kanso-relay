@@ -456,7 +456,7 @@ server {
     # host with this server's own hostname if the dashboard is served
     # off-host). No other external origin is needed: the dashboard uses
     # no external fonts, scripts or CDNs and calls the API same-origin.
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://<relay-host>; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src blob:; connect-src 'self' https://<relay-host>; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
     add_header X-Frame-Options DENY always;
     add_header X-Content-Type-Options nosniff always;
     add_header Referrer-Policy no-referrer always;

@@ -56,6 +56,13 @@
 >    Tài liệu ghi rõ kết quả kỳ vọng của từng bước để Owner biết
 >    bước nào đạt, bước nào chưa.
 >
+> **Deploy các bản sau lần đầu:** dùng lệnh một chạm M8.6
+> `node scripts/deploy-trial.mjs --sha <sha-40-ky-tu-owner-duyet>` theo
+> `docs/deployment/deploy-trial.md` (khóa chạy, sao lưu `pg_dump`,
+> cổng migration mặc định dừng, health check, nhật ký deploy) thay cho
+> chuỗi lệnh Compose thủ công trong tài liệu này. Tài liệu này vẫn là
+> nguồn cho lần dựng stack đầu tiên, Tunnel và kiểm chứng §9–§10.
+>
 > Tài liệu liên quan: `docs/deployment/production.md` (bản production —
 > nguồn của các thủ tục token, backup, kiểm tra §11),
 > `docs/deployment/docker.md` (Compose dev),

@@ -13,8 +13,8 @@ export function RightRail({ tab, onTabChange, children }: {
   tab: RailTab; onTabChange: (t: RailTab) => void; children: ReactNode;
 }) {
   return (
-    <aside aria-label="Thông tin hội thoại" className="flex min-h-0 w-[var(--right-rail-width)] flex-col border-l border-[var(--border-default)] bg-[var(--bg-surface)]">
-      <div role="tablist" aria-label="Cột phải" className="flex border-b border-[var(--border-default)] px-2">
+    <aside aria-label="Thông tin hội thoại" className="flex h-full min-h-0 w-[min(var(--right-rail-width),var(--right-rail-sheet-max))] shrink-0 flex-col border-l border-[var(--border-default)] bg-[var(--bg-surface)]">
+      <div role="tablist" aria-label="Cột phải" className="flex shrink-0 border-b border-[var(--border-default)] px-2">
         {tabs.map((t) => (
           <button key={t.value} role="tab" aria-selected={tab === t.value} onClick={() => onTabChange(t.value)}
             className={cn('min-h-11 flex-1 border-b-2 border-transparent text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]',
@@ -23,7 +23,7 @@ export function RightRail({ tab, onTabChange, children }: {
           </button>
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+      <div data-rail-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{children}</div>
     </aside>
   );
 }

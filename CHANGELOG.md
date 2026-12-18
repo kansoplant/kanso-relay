@@ -14,6 +14,138 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   restarting the watcher. Failure reporting, bounded retries/rotation and
   lease/terminal health checks remain in place. No runtime restart or deploy.
 
+### Changed (Orca coordinator continuity — docs only)
+
+- Pinned the KANSO Relay Codex Coordinator to a clean `main` workspace, kept
+  Hanah communication on Relay and child supervision on Orca, and added
+  resumable local checkpoints for child/Coordinator work so quota or context
+  exhaustion can resume from verified evidence without repeating the task.
+  Stale wake notices (`stable_pane_required`/`terminal_handle_stale`) are
+  ignored by the Coordinator, which claims its Relay queue directly.
+
+### Changed (M9 identity product direction — Owner chốt 2026-12-18, docs only)
+
+- M9 spec §3A/plan/ADR-0024 amended: embedded Better Auth 1.7.30 pinned
+  (slice-0 spike conditional-go, three mandatory Relay wrappers),
+  multi-tenant (organization) data model tenant-scoped from slice 1 with
+  a single default KANSO tenant and cross-tenant tests, OIDC identity
+  boundary with external-IdP federation path and Keycloak attach-later
+  option (Zitadel rejected on AGPL-3.0), three deployment modes (shared
+  SaaS / dedicated / on-prem) on one core, and the Owner-accepted
+  plaintext session-token exception with mandatory mitigations and a
+  hard re-evaluation gate before production or external shared-SaaS
+  customers. Review fixes: hash-only scope is invite/reset tokens with
+  the session-token exception confined to spec §3A.4; one global human
+  identity with tenant-scoped memberships/roles/grants (no global role
+  on `human_users`); `human_invites.organization_id` plus tenant FK/
+  uniqueness constraints on invites and grants. Docs only, not
+  merged/deployed.
+
+### Added (M9 human participation — spec/plan/ADR draft, docs only)
+
+- M9 spec, sliced plan and ADR-0024 draft from the Owner-approved
+  identity decisions (2026-12-18): invite-only accounts, Relay account
+  (email + password) as the official main path plus Google OAuth, one
+  identity per email, four roles, Owner default Monitor view with audit,
+  Settings > Members invites, human compose/attachments/groups.
+- Review-hardened gates: Google sign-in is not MFA proof (privileged
+  Google sessions pass Relay TOTP step-up by default); MFA/device
+  revocation/step-up land before Owner activation and `kv_` retirement,
+  which waits for new login + recovery + authorization + audit inside a
+  bounded rollback window; invite/reset URLs are never logged, mail is a
+  fake/sink adapter with simulated accounts until a mail channel is
+  approved, password reset disabled on the shared trial until then;
+  expand-only principal/delivery model specified before human send/group
+  slices; spike pass/fail criteria pinned (version, hash-only session
+  storage, immediate invalidation, absolute expiry, recent step-up,
+  Nest/Express + proxy/origin/CSRF/cookie behind nginx/Cloudflare,
+  TypeORM migrations with `synchronize` off); no trial data copy without
+  separate approval/sanitization; Owner-verified viewer-grant mapping
+  preserving expiry/revocation. Docs only, not merged/deployed.
+
+### Added (M9 decision-card standard — spec/plan amendment, docs only)
+
+- Owner-approved (2026-12-18) decision-card standard added to M9 scope:
+  canonical typed `decision_request` part (one per message, stable
+  `decision_id`, bounded immutable options/deciders/lengths, required
+  expiry, correlation reference, schema version, canonical-text fallback),
+  shared decision-card UI in Messages and Monitor (Monitor write exception
+  scoped to the authorized decider with a live grant), authoritative
+  `decision_response` created only by the atomic server resolve service —
+  client-authored responses rejected on every ingress (REST/MCP/import) —
+  card content only in encrypted canonical messages behind membership/
+  grant, opaque audit/activity metadata, defined retry/conflict/expiry-
+  boundary semantics (the idempotent original-result retry guarantee is
+  scoped to the configured retry window; after that window every resolve
+  is rejected with the stable terminal-state error —
+  `decision_already_resolved`/`decision_expired`/`decision_cancelled` —
+  with no second resolution, response or fanout), audited cancel, stable
+  error codes, for human–agent
+  and agent–agent decisions. New plan slice 7 after
+  compose/send and group creation; final verification renumbered slice 8.
+  Decision artifacts (request/response/state/idempotency) are exempt from
+  transport-TTL purge until deadline/resolution plus the Owner-decided
+  retry window — mandatory slice-7 retention gate tied to the shared
+  retention decision, or the deadline is bounded within guaranteed
+  retention; fake-clock regression cases specified. Bounded retention
+  contract: after that point content/idempotency artifacts may be purged
+  per policy, but a minimal tombstone (`decision_id`, opaque `thread_id`, terminal
+  state, timestamps; no content, principal or idempotency key) is retained
+  indefinitely, so the terminal-state error and the no-second-resolution
+  guarantee hold forever for a caller on the correct thread route with
+  current thread access — route binding and current access are checked
+  before any terminal-state error, so cross-thread resolves return
+  `decision_not_found` and lost-access resolves `decision_forbidden`
+  without leaking terminal state — and a purged decision never degrades
+  to `decision_not_found` on its own thread. Docs only, not
+  merged/deployed.
+
+### Fixed (M8.6 right-rail layout)
+
+- The right rail (Thông tin/Tài liệu/Hoạt động) is now height-bounded
+  to the chat column: conversation grids use a single
+  `minmax(0,1fr)` row and the rail scrolls internally per tab
+  (`overscroll-contain`), so a long Activity list no longer
+  stretches the adjacent timeline. Desktop rail widened via tokens
+  (384px, compact/sheet 340px capped at 92vw); mobile sheet kept.
+
+### Fixed (M8.6 image preview + clickable card modal viewer)
+
+- Inline image previews were broken on trial: attachment content is
+  fetched with the auth header and rendered via object URLs, but the
+  nginx CSP `img-src 'self' data:` had no `blob:`, so the browser
+  blocked the image while Markdown text previews kept working. CSP
+  now allows `blob:` in `img-src`/`media-src`/`frame-src` (trial
+  conf + production doc mirror); blob URLs are same-origin and only
+  created from grant-checked responses, no external origin added.
+- Attachment cards are now clickable as a whole and open a modal
+  viewer (backdrop/Esc close): image inline → modal, Markdown/text
+  excerpt → modal with Xem trước/Mã nguồn toggle, video shows a
+  poster placeholder with play affordance and plays in the modal
+  (controls, autoplay on the click gesture), audio plays inline
+  in the card (play/pause, seek progress, elapsed/total; blob
+  fetched only on first play, revoked on unmount), PDF renders in
+  the modal, other types show a
+  metadata modal. Video/audio/PDF (≤50 MiB) fetch only on click.
+  The crude Phóng to/Xem trước primary buttons are removed;
+  Tải xuống stays a small secondary action in card and modal.
+- One shared component set for all attachment variants, reused by
+  the timeline and Documents rail: `AttachmentCard` +
+  `AttachmentViewerModal` (+ shared download icon-button/file icon),
+  spacing/radius from `--attachment-*` design tokens only. Download
+  is now a subtle icon-button (no underlined text); card/modal
+  header-to-media spacing is tokenised and roomier.
+
+### Fixed (M8.6 deploy canonical port validation)
+
+- `deploy:trial` canonical compose validation now also accepts the
+  short-form web port Docker Compose v5.8.1 renders
+  (`127.0.0.1:<published>:80`, optional `/tcp`, `WEB_HOST_PORT`
+  placeholder under `--no-interpolate`), not only the long-form
+  object. Only that exact loopback mapping passes; wildcard host,
+  wrong published/target, ranges, non-tcp protocols and extra
+  mappings are still refused before any mutation.
+
 ### Added (M8.6 PR2 display names + compact preview cards)
 
 - Viewer/participant projections now carry friendly display names
@@ -54,6 +186,36 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 - Sidebar labels no longer truncate (“Notifications”), Security
   tabs use KANSO selected tokens instead of black, avatar initials
   skip punctuation words, and pagination wraps on mobile.
+
+### Added (M8.6 PR1 — one-command trial deploy)
+
+- `scripts/deploy-trial.mjs` (`pnpm deploy:trial`): deploys the Windows
+  trial stack in one command from an Owner-approved SHA only — run lock,
+  clean-checkout/SHA verification, project-scoped Compose calls (the
+  Finance containers are never addressed; `down`/`prune`/`volume rm`
+  are refused by construction), `pg_dump` backup with SHA-256 before any
+  change, a migration gate that stops by default while migrations are
+  pending (`--allow-migrations` only with Owner approval), build +
+  restart of `api`/`web` only, health poll, and a JSON deploy log with
+  SHA, image IDs and backup hash. No automatic database rollback:
+  forward-fix or a manual restore. `--dry-run` is a read-only preflight.
+  Runbook: `docs/deployment/deploy-trial.md`. Trial only, not production.
+  Hardened after review: full 40-char approved SHA required; backups and
+  the deploy log live outside the repo (`~/.kanso-relay/trial-deploy`,
+  user-profile ACL, in-repo override refused); migration gate normalizes
+  TypeORM class-name/bigint renderings; preflight pins the trial network
+  and loopback-only web port; `--dry-run` surfaces `docker compose ps`
+  failures instead of reporting nothing running. Adversarial review
+  round: compose port/isolation validation is now two fail-closed
+  layers (strict static allowlist — exactly one `ports:` key, no
+  anchors/merge/extends/flow/long syntax, no `network_mode`/
+  `privileged`/`expose`/external/bind escapes — plus the canonical
+  `config --no-interpolate --format json` model parsed in memory and
+  never printed/logged); duplicate/malformed `WEB_HOST_PORT` refused;
+  every Docker call pins `--context default` and shell steering vars
+  (`DOCKER_*`/`COMPOSE_*`/`GIT_*`/`WEB_HOST_PORT`) are stripped from
+  the child env case-insensitively; deploy CLI tests also run on
+  `windows-latest` in CI.
 
 ### Added (M8.5 Slice 7-8 Profile preferences, metadata Search, Presence)
 

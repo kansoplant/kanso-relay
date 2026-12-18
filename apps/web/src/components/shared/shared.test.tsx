@@ -45,6 +45,18 @@ describe('shared UI components (M8.5 Slice 1)', () => {
     expect(screen.getByText('Message acked · Peter').className).toContain('leading-[var(--activity-title-leading)]');
     expect(screen.getByText('21:47').className).toContain('leading-[var(--activity-meta-leading)]');
   });
+  it('right rail is height-bounded with its own scroll and token width', () => {
+    const { container } = render(<RightRail tab="activity" onTabChange={() => undefined}><p>Hoạt động dài</p></RightRail>);
+    const rail = container.querySelector('aside');
+    expect(rail?.className).toContain('h-full');
+    expect(rail?.className).toContain('min-h-0');
+    expect(rail?.className).toContain('w-[min(var(--right-rail-width),var(--right-rail-sheet-max))]');
+    const scroller = container.querySelector('[data-rail-scroll]');
+    expect(scroller?.className).toContain('min-h-0');
+    expect(scroller?.className).toContain('flex-1');
+    expect(scroller?.className).toContain('overflow-y-auto');
+    expect(scroller?.className).toContain('overscroll-contain');
+  });
 
   it('right rail info shows real thread, permission and members', () => {
     const thread = { id: 't1', kind: 'group' as const, createdByAgentId: 'a1',

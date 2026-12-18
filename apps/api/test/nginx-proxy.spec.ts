@@ -74,6 +74,20 @@ describe('trial nginx proxy (apps/web/nginx.trial.conf)', () => {
     expect(body).not.toContain('proxy_pass');
   });
 
+  it('CSP allows blob: previews (grant-checked object URLs)', () => {
+    // Attachment previews fetch content with the auth header and
+    // render it via URL.createObjectURL. img-src without blob:
+    // silently breaks inline images (M8.6 trial, 2026-12-18) while
+    // text previews keep working; media/frame-src cover the modal
+    // video/audio/PDF viewer.
+    const csp = conf.match(/Content-Security-Policy "([^"]+)"/)?.[1];
+    expect(csp).toBeDefined();
+    expect(csp).toContain("img-src 'self' data: blob:");
+    expect(csp).toContain("media-src 'self' blob:");
+    expect(csp).toContain('frame-src blob:');
+    expect(csp).not.toContain('img-src *');
+  });
+
   it('allows /assets chunk bodies up to the API chunk cap', () => {
     const body = locationBody('/assets');
     const size = body?.match(/client_max_body_size\s+(\S+);/)?.[1];
