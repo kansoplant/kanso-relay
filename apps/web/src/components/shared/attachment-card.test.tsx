@@ -40,7 +40,7 @@ describe('AttachmentCard (M8.6 PR2)', () => {
     expect(screen.getByText('ke-hoach.md')).toBeTruthy();
     expect(screen.getByText(/Markdown · 120 B/)).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/Kế hoạch Việc một/)).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Xem trước' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mở ke-hoach.md' })[0]);
     const dialog = await screen.findByRole('dialog', { name: 'ke-hoach.md' });
     expect(dialog.textContent).toContain('Việc');
     expect(dialog.querySelector('script')).toBeNull();
@@ -148,7 +148,45 @@ describe('AttachmentCard (M8.6 PR2)', () => {
       onDownload={onDownload} />);
     expect(screen.getAllByRole('button', { name: 'Tải xuống' })).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Xem trước' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Phóng to' })).toBeNull();
     expect(screen.getByText(/Quá lớn để xem trước/)).toBeTruthy();
+    expect(onDownload).not.toHaveBeenCalled();
+  });
+
+  it('clicking the image opens the modal; no crude primary buttons', async () => {
+    stubObjectUrls();
+    render(<AttachmentCard part={imagePart('a11', 'moss.png')} onDownload={async () => png()} />);
+    const img = await screen.findByRole('img', { name: 'moss.png' });
+    expect(screen.queryByRole('button', { name: 'Phóng to' })).toBeNull();
+    fireEvent.click(img);
+    const dialog = await screen.findByRole('dialog', { name: 'moss.png' });
+    expect(dialog.querySelector('img')?.getAttribute('src')).toBe('blob:mock-1');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('video loads only on card click and plays in the modal', async () => {
+    stubObjectUrls();
+    const onDownload = vi.fn(async () => new Blob(['mp4'], { type: 'video/mp4' }));
+    render(<AttachmentCard
+      part={{ type: 'file', assetId: 'a12', filename: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 4096, sha256: 'v' }}
+      onDownload={onDownload} />);
+    expect(onDownload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Mở clip.mp4' }));
+    const dialog = await screen.findByRole('dialog', { name: 'clip.mp4' });
+    await waitFor(() => expect(dialog.querySelector('video')).toBeTruthy());
+    expect(dialog.querySelector('video')?.getAttribute('src')).toBe('blob:mock-1');
+    expect(onDownload).toHaveBeenCalledTimes(1);
+  });
+
+  it('other files open a metadata modal with download, no fetch', async () => {
+    const onDownload = vi.fn(async () => new Blob());
+    render(<AttachmentCard
+      part={{ type: 'file', assetId: 'a13', filename: 'data.zip', mimeType: 'application/zip', sizeBytes: 2048, sha256: 'z' }}
+      onDownload={onDownload} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mở data.zip' }));
+    const dialog = await screen.findByRole('dialog', { name: 'data.zip' });
+    expect(dialog.textContent).toContain('không xem trực tiếp được');
     expect(onDownload).not.toHaveBeenCalled();
   });
 

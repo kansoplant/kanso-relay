@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  IMAGE_PREVIEW_MAX_BYTES, TEXT_PREVIEW_MAX_BYTES,
+  IMAGE_PREVIEW_MAX_BYTES, MEDIA_PREVIEW_MAX_BYTES, TEXT_PREVIEW_MAX_BYTES,
   type AttachmentPart, type PreviewKind,
 } from './attachment-preview';
 
@@ -24,12 +24,16 @@ export function useAttachmentPreview(
   kind: PreviewKind,
   onDownload: (id: string) => Promise<Blob>,
 ) {
-  const previewable = kind !== 'download';
+  const previewable = kind === 'markdown' || kind === 'text' || kind === 'image';
   const [state, setState] = useState<AttachmentLoadState>('idle');
   const [text, setText] = useState<string | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [viewerUrl, setViewerUrl] = useState<string | null>(null);
+  const [viewerState, setViewerState] = useState<AttachmentLoadState>('idle');
   const blobRef = useRef<Blob | null>(null);
   const urlRef = useRef<string | null>(null);
+  const viewerUrlRef = useRef<string | null>(null);
+  const viewerStartedRef = useRef(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const startedRef = useRef(false);
   // Bumped on unmount; async work captures it and bails out if stale.
@@ -98,6 +102,9 @@ export function useAttachmentPreview(
     startedRef.current = false; // a StrictMode remount may load again
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
     urlRef.current = null;
+    if (viewerUrlRef.current) URL.revokeObjectURL(viewerUrlRef.current);
+    viewerUrlRef.current = null;
+    viewerStartedRef.current = false;
     blobRef.current = null;
   }, []);
 
@@ -117,5 +124,26 @@ export function useAttachmentPreview(
     }
   }, [onDownload, part.assetId, part.filename]);
 
-  return { state, text, imageUrl, rootRef, download };
+  // Video/audio/PDF: fetch only when the modal opens (click), never
+  // lazily inline — a 50 MiB clip must not download on scroll.
+  const loadViewer = useCallback(async () => {
+    if (viewerStartedRef.current) return;
+    viewerStartedRef.current = true;
+    const generation = generationRef.current;
+    setViewerState('loading');
+    try {
+      const blob = blobRef.current ?? await onDownload(part.assetId);
+      if (generation !== generationRef.current) return;
+      if (blob.size > MEDIA_PREVIEW_MAX_BYTES) throw new Error('oversize');
+      blobRef.current = blob;
+      const url = URL.createObjectURL(blob);
+      viewerUrlRef.current = url;
+      setViewerUrl(url);
+      setViewerState('ready');
+    } catch {
+      if (generation === generationRef.current) setViewerState('error');
+    }
+  }, [onDownload, part.assetId]);
+
+  return { state, text, imageUrl, viewerUrl, viewerState, loadViewer, rootRef, download };
 }
