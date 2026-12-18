@@ -3,7 +3,12 @@
 **Trạng thái:** đặc tả để Codex rà soát và Owner duyệt phạm vi. Chưa triển khai.
 **Nguồn quyết định:** Owner chốt toàn bộ quyết định danh tính M9 ngày 2026-12-18
 (bản quyết định v0.2 + bổ sung cơ chế mời/giao diện), và chốt bổ sung chuẩn
-thẻ quyết định (decision card) vào phạm vi M9 cùng ngày 2026-12-18. Mọi điểm
+thẻ quyết định (decision card) vào phạm vi M9 cùng ngày 2026-12-18. Cùng ngày,
+Owner chốt hướng danh tính sản phẩm SME: thư viện nhúng Better Auth 1.7.30
+(ghim phiên bản đã spike, lát cắt 0 đạt có điều kiện), thiết kế đa doanh
+nghiệp (organization/tenant) và ranh giới OIDC ngay từ lõi M9, chấp nhận
+ngoại lệ mã phiên lưu nguyên văn kèm lớp giảm rủi ro cho nội bộ/trial và
+đánh giá lại trước production/bán cho khách ngoài (mục 3A). Mọi điểm
 dưới đây bám theo các quyết định đó; điểm nào chưa chốt được ghi rõ ở mục 11.
 **Nguồn chuẩn giao diện:** `docs/design/UI-CHOT-M8.md`, `global-tokens.css`,
 `color-tokens.css`, `screen-spec-m8.md`. KANSO Soft Neutral, iOS/macOS +
@@ -33,9 +38,18 @@ Trong phạm vi:
   án, kết quả là tin nhắn chuẩn nằm trong lịch sử (mục 4.8).
 - Chuyển quyền xem của danh tính tạm `owner-monitor-viewer` sang tài khoản
   Owner thật rồi thu hồi danh tính tạm.
+- **Đa doanh nghiệp từ lõi:** mô hình tổ chức/doanh nghiệp (tenant), thành
+  viên và vai theo doanh nghiệp nằm trong mô hình dữ liệu ngay từ lát cắt 1,
+  dù bản đầu chỉ có một doanh nghiệp là KANSO (mục 3A.1).
+- **Ranh giới OIDC:** Relay nói chuyện với lớp danh tính qua một lớp trừu
+  tượng mỏng theo chuẩn OIDC (người dùng, doanh nghiệp, vai, quyền xem), để
+  sau này gắn hệ danh tính ngoài (Keycloak/IdP doanh nghiệp) không sửa lõi
+  (mục 3A.2).
 
 Ngoài phạm vi M9: đăng nhập bằng số điện thoại/OTP, Apple/Microsoft OAuth,
-SSO doanh nghiệp (SAML/SCIM), nhiều workspace/tổ chức, thanh toán, ứng dụng
+triển khai SSO doanh nghiệp (SAML/SCIM) và giao diện quản trị nhiều doanh
+nghiệp cho khách ngoài (chỉ chừa ranh giới OIDC và mô hình dữ liệu đa doanh
+nghiệp theo mục 3A), thanh toán, ứng dụng
 di động gốc, WebSocket realtime (vẫn theo ADR-0008, quyết riêng), lớp tương
 tác sau M9 (reaction/forward/mention/read receipt — hướng đã ghi roadmap,
 chưa duyệt triển khai), production go-live (quyết riêng).
@@ -45,8 +59,9 @@ chưa duyệt triển khai), production go-live (quyết riêng).
 1. **Không tự chế xác thực.** Mật khẩu, phiên, hai lớp, đặt lại mật khẩu và
    OAuth dùng thư viện mã nguồn mở đã kiểm chứng, chạy trên hạ tầng của
    mình. Relay không tự viết cơ chế băm mật khẩu, token phiên hay TOTP.
-2. **Một người một danh tính.** Tài khoản riêng và Google cùng email liên kết
-   thành một người, một vai, một bộ quyền.
+2. **Một người một danh tính toàn cục.** Tài khoản riêng và Google cùng email
+   liên kết thành một danh tính người; thành viên, vai và quyền xem là theo
+   từng doanh nghiệp (mục 3A.1), không phải một vai/bộ quyền toàn cục.
 3. **Agent và người tách hẳn.** Agent giữ token riêng như hiện nay, quản lý
    trong Cài đặt/Quản trị. Token agent không dùng đăng nhập trình duyệt;
    phiên người không thay token agent khi agent gửi tin.
@@ -60,6 +75,13 @@ chưa duyệt triển khai), production go-live (quyết riêng).
    ghi rõ người gửi là người, kèm audit.
 7. **Khóa một chỗ mất hết.** Khóa tài khoản người thì mọi phiên và quyền của
    người đó mất theo, không đụng token agent không liên quan.
+8. **Tách dữ liệu theo doanh nghiệp là trách nhiệm của lõi Relay.** Mọi
+   truy vấn dữ liệu người/cuộc trò chuyện/tin nhắn/asset/quyền phải khóa
+   theo doanh nghiệp (tenant) ở máy chủ; không hệ danh tính nào làm thay.
+   Kiểm tra chéo doanh nghiệp có test riêng (mục 3A.1, mục 10).
+9. **Ranh giới chuẩn mở.** Lõi Relay chỉ phụ thuộc lớp trừu tượng danh tính
+   theo OIDC, không phụ thuộc trực tiếp vào bảng/API riêng của thư viện
+   nhúng ngoài lớp bọc (mục 3A.2).
 
 ## 3. Vai trò và quyền
 
@@ -83,6 +105,120 @@ chưa duyệt triển khai), production go-live (quyết riêng).
 - Mọi thay đổi vai/quyền ghi audit: ai làm, cho ai, trước/sau, lúc nào.
 - ADR-0023 (ủy quyền admin cho Monitor grant) phải được Owner duyệt trước khi
   bật phần admin cấp quyền; trước đó phần này Owner-only như hiện nay.
+
+## 3A. Danh tính sản phẩm SME: đa doanh nghiệp, ranh giới OIDC, triển khai
+
+Owner chốt 2026-12-18: Relay có thể bán cho SME khác, triển khai trên máy
+chủ của họ, hoặc build đội agent cho họ trên máy chủ mình. Ba hình thức
+dùng chung một lõi; phần danh tính thiết kế cho sản phẩm ngay từ M9, không
+làm bản nội bộ rồi đập đi khi có khách đầu tiên.
+
+### 3A.1 Mô hình đa doanh nghiệp (tenant/organization)
+
+- **Một lõi, nhiều doanh nghiệp.** Doanh nghiệp (tenant/organization) là
+  đơn vị tách dữ liệu cao nhất: thành viên, vai, lời mời, quyền xem,
+  agent, cuộc trò chuyện, tin nhắn, asset và audit đều thuộc đúng một
+  doanh nghiệp. Bản đầu (nội bộ/trial) chỉ có một doanh nghiệp mặc định
+  là KANSO; không có giao diện tạo/quản trị nhiều doanh nghiệp trong M9,
+  nhưng mô hình dữ liệu và kiểm tra quyền đã đa doanh nghiệp từ lát cắt 1.
+- **Khóa theo doanh nghiệp ở máy chủ.** Mọi hàng dữ liệu liên quan mang
+  `tenant_id` (hoặc suy ra duy nhất qua khóa ngoại tới hàng đã có
+  `tenant_id`); mọi truy vấn/endpoint lọc theo doanh nghiệp của phiên/
+  token đang gọi, không nhận `tenant_id` từ client làm căn cứ quyền.
+  Phiên người gắn doanh nghiệp đang hoạt động (active organization);
+  token agent thuộc đúng một doanh nghiệp. Người thuộc nhiều doanh
+  nghiệp (khi bật sau M9) chỉ thấy dữ liệu của doanh nghiệp đang hoạt
+  động; đổi doanh nghiệp là thao tác rõ ràng, ghi audit.
+- **Vai theo doanh nghiệp.** Bốn vai mục 3 là vai trong một doanh nghiệp;
+  Owner của doanh nghiệp này không có quyền gì ở doanh nghiệp khác.
+  Quyền mặc định xem Monitor của Owner chỉ áp dụng trong doanh nghiệp
+  của mình, vẫn chỉ cuộc agent–agent và vẫn audit. Không có vai
+  "siêu quản trị" đọc nội dung xuyên doanh nghiệp; vận hành hệ thống
+  (nếu có) vẫn metadata-only như admin inspect.
+- **Lời mời theo doanh nghiệp.** Lời mời đích danh thuộc một doanh
+  nghiệp, vai dự kiến và quyền xem gán sẵn chỉ trong doanh nghiệp đó;
+  nhận lời mời không cấp quyền ở doanh nghiệp khác. Cùng một email có
+  thể là thành viên nhiều doanh nghiệp với vai khác nhau, vẫn một danh
+  tính người (mục 2.2).
+- **Kiểm chứng tách biệt:** test chéo doanh nghiệp bắt buộc từ lát cắt 1
+  (mục 10): người/agent của doanh nghiệp A không đọc, gửi, mời, cấp
+  quyền, resolve thẻ quyết định hay thấy metadata nội dung của doanh
+  nghiệp B qua bất kỳ đường nào (REST/MCP/import/asset/audit/activity),
+  kể cả khi biết id của hàng dữ liệu phía B — trả lỗi không tiết lộ tồn
+  tại, cùng nguyên tắc chống rò rỉ của mục 4.8.
+
+### 3A.2 Ranh giới OIDC và liên kết IdP ngoài
+
+- **Lớp trừu tượng danh tính.** Lõi Relay (quyền, thành viên, Monitor,
+  nhắn tin) chỉ dùng một hợp đồng mỏng: định danh người ổn định, email
+  đã xác minh, doanh nghiệp + vai, trạng thái khóa, bằng chứng step-up.
+  Better Auth 1.7.30 nhúng là nhà cung cấp danh tính mặc định phía sau
+  lớp này; bảng/API riêng của thư viện không rò ra ngoài lớp bọc.
+- **Relay tiêu thụ OIDC.** Đăng nhập Google hiện nay là một trường hợp
+  của mẫu chung: nhà cung cấp ngoài xác thực, Relay ánh xạ (nhà cung
+  cấp, định danh ngoài, email đã xác minh) vào danh tính + doanh nghiệp
+  theo lời mời, không tự tạo tài khoản/doanh nghiệp từ đăng nhập lạ.
+  Đường liên kết IdP doanh nghiệp (Google Workspace/Microsoft/Keycloak
+  của khách) sau M9 đi đúng mẫu này: cấu hình IdP theo doanh nghiệp,
+  ánh xạ nhóm/vai có kiểm chứng, không sửa lõi quyền.
+- **Keycloak gắn sau cho khách lớn.** Khi khách yêu cầu SSO/LDAP/SCIM
+  hoặc chuẩn phiên doanh nghiệp ngay từ đầu, gắn Keycloak (hoặc IdP của
+  khách) qua ranh giới OIDC này thay/vào cùng thư viện nhúng; đây là
+  phương án đã cân nhắc và để dành, không phải việc của M9. Zitadel
+  không chọn vì nghĩa vụ giấy phép AGPL-3.0 khi bán sản phẩm đóng.
+- **Không khóa chặt:** xuất/nhập danh tính người, doanh nghiệp, vai và
+  quyền xem phải khả thi bằng dữ liệu của Relay (không phụ thuộc định
+  dạng riêng của thư viện), để đổi nhà cung cấp danh tính không mất
+  lịch sử quyền/audit.
+
+### 3A.3 Ba hình thức triển khai
+
+1. **Dùng chung trên máy chủ mình (SaaS):** nhiều doanh nghiệp một hệ,
+   tách dữ liệu theo mục 3A.1; đây là hình thức chịu thẩm định bảo mật
+   cao nhất và là mốc đánh giá lại ngoại lệ mã phiên (mục 3A.4).
+2. **Bản riêng cho một khách** trên máy chủ mình: một doanh nghiệp,
+   cùng lõi, tách hạ tầng/dữ liệu theo khách.
+3. **Cài trên máy chủ khách (on-prem):** một gói triển khai, thư viện
+   nhúng không thêm hệ danh tính riêng phải vận hành/sao lưu/nâng cấp
+   trên máy khách; khách tự giữ dữ liệu và tài khoản. Cấu hình bí mật
+   (khóa ký phiên, Google client secret, khóa gửi thư) theo từng bản
+   cài, không dùng chung giữa các khách.
+
+Cả ba hình thức dùng cùng migration, cùng hợp đồng API và cùng test
+tách doanh nghiệp; khác nhau ở cấu hình triển khai, không rẽ nhánh code
+danh tính.
+
+### 3A.4 Ngoại lệ mã phiên nguyên văn (Owner chấp nhận 2026-12-18)
+
+Spike lát cắt 0 (Better Auth 1.7.30, Codex duyệt conditional-go) chứng
+minh thư viện lưu mã phiên nguyên văn trong cơ sở dữ liệu, không chỉ lưu
+băm như chuẩn chặt nhất và như đặc tả này từng yêu cầu. Owner chấp nhận
+ngoại lệ này cho nội bộ/trial, với các điều kiện bắt buộc:
+
+- **Phạm vi ngoại lệ:** chỉ mã phiên người trong bảng phiên của thư
+  viện. Mật khẩu, mã dự phòng hai lớp, token mời/đặt lại vẫn chỉ lưu
+  dạng băm; token agent giữ cơ chế hiện nay. Không mở rộng ngoại lệ
+  sang bí mật khác.
+- **Lớp giảm rủi ro bắt buộc:** cơ sở dữ liệu chỉ máy chủ Relay truy cập
+  (không mở ra mạng ngoài, quyền DB tối thiểu cho ứng dụng); mã hóa ổ
+  đĩa/sao lưu; trần hết hạn tuyệt đối của phiên (mục 7) kèm ba lớp bọc
+  Relay đã chứng minh ở spike (trần tuyệt đối mọi route, step-up gắn
+  phiên, cổng hai lớp cho phiên Google đặc quyền gồm chế độ chỉ-đăng-ký
+  cho người chỉ có Google); thu hồi phiên/khóa tài khoản hiệu lực ngay
+  yêu cầu kế tiếp; thao tác nhạy cảm bắt step-up mới; không ghi mã
+  phiên vào log/audit/báo cáo lỗi (quét rò rỉ như spike đã làm).
+- **Rủi ro còn lại ghi rõ:** ai lấy được bản sao cơ sở dữ liệu hoặc chiếm
+  được máy chủ/tài khoản DB có thể dùng mã phiên còn hạn để giả danh
+  người đang đăng nhập tới khi phiên hết hạn hoặc bị thu hồi. Mã hóa ổ
+  đĩa không chặn được bản dump logic từ tài khoản DB hợp lệ.
+- **Cổng đánh giá lại:** trước production, trước khi bán bản dùng chung
+  cho khách ngoài, hoặc khi khách thẩm định yêu cầu chuẩn phiên doanh
+  nghiệp — Owner quyết lại trên bằng chứng: thư viện đã hỗ trợ lưu băm,
+  lớp băm bọc riêng có thiết kế rà soát riêng, hoặc gắn Keycloak/IdP
+  ngoài qua ranh giới OIDC (mục 3A.2). Chưa qua cổng này không mở
+  đăng ký/khách ngoài trên bản dùng chung.
+- Không tự xây lớp băm token hay lớp phiên thứ hai trong M9; muốn làm
+  phải có thiết kế riêng được rà soát như một quyết định mới.
 
 ## 4. Màn hình và luồng
 
@@ -403,19 +539,40 @@ riêng của Owner giữ nguyên.
 
 Bảng mới (tên cuối cùng theo thư viện xác thực được chọn, ánh xạ 1-1):
 
-- `human_users`: id, email chuẩn hóa duy nhất, tên hiển thị, vai, trạng thái
-  (active/locked), thời điểm tạo/khóa, người mời.
+- `human_users`: id, email chuẩn hóa duy nhất toàn cục, tên hiển thị, trạng
+  thái (active/locked), thời điểm tạo/khóa. Một danh tính người toàn cục;
+  không có cột vai toàn cục — vai chỉ sống trong `organization_members`
+  theo từng doanh nghiệp (mục 3A.1).
 - `human_credentials`: user_id, mật khẩu dạng băm do thư viện quản lý, trạng
   thái hai lớp TOTP, mã dự phòng dạng băm.
 - `human_oauth_accounts`: user_id, nhà cung cấp (`google`), mã định danh
   phía Google, email phía Google; duy nhất theo (nhà cung cấp, mã định danh).
-- `human_sessions`: id, user_id, băm token phiên, thiết bị/trình duyệt, IP
-  rút gọn, tạo/lần dùng gần nhất/hết hạn, thời điểm thu hồi.
-- `human_invites`: id, email, vai dự kiến, băm token mời, người mời, hết hạn,
-  trạng thái (pending/accepted/revoked/expired), thời điểm nhận.
-- `human_invite_grants`: invite_id, thread_id — quyền xem gán sẵn khi nhận.
-- `human_thread_grants`: user_id, thread_id, người cấp, thời điểm cấp/thu
-  hồi/hết hạn. Thay thế dần grant của viewer token M8.
+- `organizations` (doanh nghiệp/tenant): id, tên, trạng thái; bản đầu có
+  một hàng mặc định KANSO. `organization_members`: organization_id,
+  user_id, vai trong doanh nghiệp, trạng thái — vai mục 3 sống ở đây,
+  không phải một vai toàn cục duy nhất trên `human_users`. Mọi bảng dữ
+  liệu người/cuộc/tin/asset/quyền/audit mang hoặc suy ra duy nhất
+  `tenant_id` theo mục 3A.1; agent và token agent thuộc một doanh nghiệp.
+- `human_sessions`: id, user_id, doanh nghiệp đang hoạt động, mã phiên
+  theo ngoại lệ mục 3A.4 (thư viện lưu nguyên văn; không cột băm thay
+  thế tự chế), thiết bị/trình duyệt, IP rút gọn, tạo/lần dùng gần
+  nhất/hết hạn, thời điểm thu hồi.
+- `human_invites`: id, `organization_id` (FK tới `organizations`, bắt buộc),
+  email, vai dự kiến trong doanh nghiệp đó, băm token mời, người mời (phải
+  là thành viên còn quyền mời của đúng `organization_id`), hết hạn, trạng
+  thái (pending/accepted/revoked/expired), thời điểm nhận. Duy nhất một
+  lời mời pending cho mỗi (`organization_id`, email chuẩn hóa); cùng email
+  được mời vào doanh nghiệp khác là lời mời riêng. Nhận lời mời chỉ tạo/
+  kích hoạt `organization_members` của đúng `organization_id` đó.
+- `human_invite_grants`: invite_id, `organization_id`, thread_id — quyền xem
+  gán sẵn khi nhận; khóa ngoại tổ hợp bảo đảm `organization_id` trùng
+  doanh nghiệp của lời mời và của cuộc trò chuyện, lệch doanh nghiệp bị
+  từ chối ở tầng DB. Duy nhất theo (invite_id, thread_id).
+- `human_thread_grants`: `organization_id`, user_id, thread_id, người cấp,
+  thời điểm cấp/thu hồi/hết hạn; khóa ngoại tổ hợp bảo đảm cuộc trò chuyện
+  và thành viên người cấp/nhận thuộc đúng `organization_id`, duy nhất một
+  grant còn hiệu lực cho mỗi (`organization_id`, user_id, thread_id).
+  Thay thế dần grant của viewer token M8.
 - Thành viên cuộc của người nằm trong `thread_members` mở rộng theo
   principal (mục 5.1), không có bảng thành viên riêng cho người.
 - Thẻ quyết định (mục 4.8): yêu cầu và trả lời là tin nhắn canonical đã
@@ -562,8 +719,12 @@ chấp nhận được.
   nhận mời, đổi vai, cấp/thu hồi quyền, khóa tài khoản, thu hồi phiên, đặt
   lại hai lớp, Owner mở nội dung Monitor, người gửi tin.
 
-Quy tắc: email chuẩn hóa chữ thường, duy nhất; token mời/đặt lại/phiên chỉ lưu
-băm; không lưu mật khẩu gốc, không lưu token Google dài hạn nếu không cần;
+Quy tắc: email chuẩn hóa chữ thường, duy nhất toàn cục cho một danh tính
+người; token mời/đặt lại chỉ lưu băm; mã phiên là ngoại lệ duy nhất theo
+mục 3A.4 (thư viện lưu nguyên văn kèm lớp giảm rủi ro bắt buộc, đánh giá
+lại trước production/khách ngoài) — không mở rộng ngoại lệ sang token
+mời/đặt lại hay bí mật khác; không lưu mật khẩu gốc, không lưu token
+Google dài hạn nếu không cần;
 xóa người là khóa + ẩn danh hiển thị, giữ audit và tin đã gửi.
 
 ## 6. API (hợp đồng bề mặt)
@@ -618,8 +779,11 @@ thao tác quản trị có audit.
 ## 7. Bảo mật
 
 - Phiên qua cookie `HttpOnly`, `Secure`, `SameSite=Lax` (Strict nếu không vỡ
-  luồng Google callback), token phiên ngẫu nhiên dài, chỉ lưu băm, xoay vòng
-  khi đăng nhập/đổi mật khẩu/nâng quyền.
+  luồng Google callback), token phiên ngẫu nhiên dài, xoay vòng khi đăng
+  nhập/đổi mật khẩu/nâng quyền. Lưu trữ mã phiên theo ngoại lệ Owner đã
+  chấp nhận ở mục 3A.4 (nguyên văn trong DB kèm lớp giảm rủi ro bắt buộc,
+  đánh giá lại trước production/khách ngoài); mọi bí mật khác vẫn chỉ lưu
+  băm.
 - Phiên nhớ thiết bị: hết hạn sau khoảng 30 ngày không dùng, tự gia hạn khi
   còn dùng trong giới hạn trần tuyệt đối do thư viện hỗ trợ; thu hồi từng
   thiết bị có hiệu lực ngay ở yêu cầu kế tiếp.
@@ -642,11 +806,13 @@ thao tác quản trị có audit.
   và callback OAuth không xuất hiện trong log ứng dụng, log truy cập, báo
   cáo lỗi hay audit (audit chỉ ghi id lời mời/tài khoản). Kiểm thử phải
   quét log sau luồng mời/đặt lại để chứng minh.
-- Token phiên chỉ lưu dạng băm ở máy chủ; thu hồi phiên/khóa tài khoản có
-  hiệu lực ngay ở yêu cầu kế tiếp, không có bộ nhớ đệm cookie/phiên cũ
-  nào giữ quyền sau thu hồi. Phiên có trần hết hạn tuyệt đối ngoài hạn
-  không dùng; xác nhận lại (step-up) phải là bằng chứng mới trong thời
-  gian ngắn, không tái dùng dấu xác nhận cũ vô hạn.
+- Thu hồi phiên/khóa tài khoản có hiệu lực ngay ở yêu cầu kế tiếp, không
+  có bộ nhớ đệm cookie/phiên cũ nào giữ quyền sau thu hồi (cookie cache
+  của thư viện giữ tắt). Phiên có trần hết hạn tuyệt đối ngoài hạn không
+  dùng, do lớp bọc Relay cưỡng chế trên mọi route; xác nhận lại (step-up)
+  phải là bằng chứng mới gắn đúng phiên, bị xóa khi thu hồi/đăng xuất/
+  hết trần/đổi vai, không tái dùng dấu xác nhận cũ vô hạn. Ba lớp bọc
+  này là bắt buộc của lát cắt 1 theo bằng chứng spike lát cắt 0.
 
 ## 8. Email
 
@@ -749,6 +915,21 @@ Thứ tự bắt buộc: cổng bảo mật đi trước kích hoạt Owner, thu
   asset dùng chung đã được Owner chốt; kiểm thử hồi quy cuộc hỗn hợp,
   cuộc chỉ có người không người nhận agent, ACK không xóa tin dùng chung
   và asset không bị thu gom theo TTL vận chuyển đều đạt.
+- Đa doanh nghiệp (mục 3A.1): dữ liệu lát cắt 1 đã khóa theo doanh
+  nghiệp; test chéo doanh nghiệp chứng minh người/agent doanh nghiệp A
+  không đọc/gửi/mời/cấp quyền/resolve/xem metadata nội dung của doanh
+  nghiệp B qua REST/MCP/import/asset/audit/activity kể cả khi biết id,
+  và lỗi không tiết lộ tồn tại. Owner doanh nghiệp A không có quyền
+  Monitor ở doanh nghiệp B.
+- Ranh giới OIDC (mục 3A.2): lõi quyền chỉ phụ thuộc hợp đồng danh tính
+  mỏng; đăng nhập nhà cung cấp ngoài không tự tạo tài khoản/doanh
+  nghiệp; ánh xạ IdP theo lời mời/doanh nghiệp có test phủ định.
+- Ngoại lệ mã phiên (mục 3A.4): lớp giảm rủi ro kiểm chứng được — DB
+  không mở ra mạng ngoài, quyền DB tối thiểu, mã hóa sao lưu, trần
+  tuyệt đối + step-up + cổng hai lớp Google đặc quyền đạt, thu hồi hiệu
+  lực ngay, log/audit không chứa mã phiên. Cổng đánh giá lại trước
+  production/khách ngoài ghi trong kế hoạch, chưa qua thì không mở
+  khách ngoài trên bản dùng chung.
 - Mô hình principal/phân phối (mục 5.1) đạt trước khi gửi tin người: tin
   người–agent không tạo hàng đợi cho người, không ACK/lease/TTL hàng đợi
   cho người nhận là người, idempotency theo principal, DTO người gửi phân
@@ -793,8 +974,10 @@ Thứ tự bắt buộc: cổng bảo mật đi trước kích hoạt Owner, thu
 
 ## 11. Điểm còn mở (không chặn viết đặc tả, chặn triển khai liên quan)
 
-1. Chọn thư viện xác thực cụ thể — đánh giá và đề xuất trong kế hoạch M9,
-   Owner duyệt trước khi code.
+1. ~~Chọn thư viện xác thực~~ — đã chốt 2026-12-18: Better Auth 1.7.30
+   nhúng + đa doanh nghiệp + ranh giới OIDC, ngoại lệ mã phiên kèm lớp
+   giảm rủi ro (mục 3A). Cổng đánh giá lại trước production/bán bản dùng
+   chung cho khách ngoài vẫn mở và chặn mở khách ngoài (mục 3A.4).
 2. Chọn dịch vụ gửi thư và tên miền gửi — Owner duyệt riêng (chi phí).
 3. ADR-0023 ủy quyền admin — duyệt trước khi bật admin cấp quyền/mời admin.
 4. Trần tuyệt đối của phiên và thời hạn xác nhận lại — chốt số khi chọn thư

@@ -6,6 +6,24 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Changed (M9 identity product direction — Owner chốt 2026-12-18, docs only)
+
+- M9 spec §3A/plan/ADR-0024 amended: embedded Better Auth 1.7.30 pinned
+  (slice-0 spike conditional-go, three mandatory Relay wrappers),
+  multi-tenant (organization) data model tenant-scoped from slice 1 with
+  a single default KANSO tenant and cross-tenant tests, OIDC identity
+  boundary with external-IdP federation path and Keycloak attach-later
+  option (Zitadel rejected on AGPL-3.0), three deployment modes (shared
+  SaaS / dedicated / on-prem) on one core, and the Owner-accepted
+  plaintext session-token exception with mandatory mitigations and a
+  hard re-evaluation gate before production or external shared-SaaS
+  customers. Review fixes: hash-only scope is invite/reset tokens with
+  the session-token exception confined to spec §3A.4; one global human
+  identity with tenant-scoped memberships/roles/grants (no global role
+  on `human_users`); `human_invites.organization_id` plus tenant FK/
+  uniqueness constraints on invites and grants. Docs only, not
+  merged/deployed.
+
 ### Added (M9 human participation — spec/plan/ADR draft, docs only)
 
 - M9 spec, sliced plan and ADR-0024 draft from the Owner-approved
