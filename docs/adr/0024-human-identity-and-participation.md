@@ -26,8 +26,11 @@ inventing login mechanics.
 3. **Four roles:** Owner, delegated admin, participant, monitor-only.
    Departments group people/agents; they are not permission roles.
 4. **Owner views all agent–agent conversations by default**, with an audit
-   record per content open. Everyone else, including delegated admins, sees
-   only granted threads; admin authority never implies content access.
+   record per content open. This default is agent–agent only: mixed
+   human–agent and human–human threads require membership or an explicit
+   per-thread grant, including for the Owner. Everyone else, including
+   delegated admins, sees only granted threads; admin authority never
+   implies content access, and admin inspect stays metadata-only.
    Delegated-admin grant/invite powers stay off until ADR-0023 is approved.
 5. **Sessions remember the device** (~30 days idle, sliding renewal, with
    an absolute expiry cap), revocable per device with effect on the next
@@ -48,8 +51,17 @@ inventing login mechanics.
    (`messages.sender_agent_id`, `assets.owner_agent_id`,
    `queue_entries.recipient_agent_id`, `thread_members.agent_id`) is
    extended expand-only with a unified principal model (spec §5.1) before
-   any human send/group slice; human recipients get no queue entry, ACK,
-   lease or queue TTL — timeline plus unread state only.
+   any human send/group slice, including a versioned expand migration
+   relaxing NOT NULL on `messages.sender_agent_id`,
+   `assets.owner_agent_id` and `thread_members.agent_id` with database
+   CHECK consistency between principal and legacy agent columns, plus a
+   tested deploy/coexistence/rollback matrix before human writes are
+   enabled. Human recipients get no queue entry, ACK, lease or queue
+   TTL — timeline plus unread state only. Agent transport TTL is
+   separated from shared conversation retention (spec §5.2): an agent
+   ACK completes only its queue entry and never deletes the shared
+   message or its assets; the shared retention policy is an
+   Owner-approved decision gate before the human-send slice.
 8. **Migration, security gates first:** MFA (including Google step-up),
    per-device revocation and sensitive-action step-up land and pass tests
    before Owner activation/cutover. Viewer grants are mapped only with
@@ -101,6 +113,13 @@ inventing login mechanics.
   tradeoff.
 - The Monitor grant model (ADR-0022) carries over from viewer tokens to
   human accounts; Owner default view is the one deliberate exception,
-  audited.
+  audited, and scoped to agent–agent threads only.
+- **Supersession:** ADR-0024 supersedes ADR-0022's temporary viewer-token
+  identity (`kv_` login, `owner-monitor-viewer`) and the M8-era rule that
+  every Monitor viewer, Owner included, needs a per-thread grant — for
+  agent–agent threads only. It does not supersede ADR-0022's dedicated
+  content-view permission separate from metadata-only admin inspect, nor
+  per-thread grants for everyone else or for threads with human
+  participants.
 - Out of scope: phone/OTP login, other OAuth providers, enterprise SSO,
   multi-workspace, realtime transport, post-M9 interaction layer.

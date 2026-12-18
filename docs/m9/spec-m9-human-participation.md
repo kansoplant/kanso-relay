@@ -61,11 +61,18 @@ chưa duyệt triển khai), production go-live (quyết riêng).
 
 | Vai | Đăng nhập | Nhắn tin | Xem Monitor | Mời/quản lý thành viên | Cấp quyền xem | Token agent |
 |---|---|---|---|---|---|---|
-| Owner | Có | Có | Mọi cuộc, audit mỗi lần mở | Có | Có | Có |
+| Owner | Có | Có | Mọi cuộc agent–agent, audit mỗi lần mở; cuộc có người chỉ khi là thành viên hoặc được cấp quyền | Có | Có | Có |
 | Admin được ủy quyền | Có | Có | Chỉ cuộc được cấp | Mời người tham gia/chỉ xem; không tạo admin/Owner | Trong phạm vi được ủy quyền (ADR-0023) | Không, trừ khi Owner ủy quyền riêng |
 | Người tham gia | Có | Cuộc mình là thành viên | Chỉ cuộc được cấp | Không | Không | Không |
 | Người chỉ xem | Có | Không | Chỉ cuộc được cấp | Không | Không | Không |
 
+- **Phạm vi Monitor chỉ gồm cuộc agent–agent.** Quyền mặc định của Owner
+  áp dụng đúng phạm vi đó, không mở rộng sang cuộc có người tham gia:
+  cuộc hỗn hợp người–agent và cuộc người–người chỉ xem được khi là thành
+  viên cuộc (hiện trong Messages) hoặc được cấp quyền rõ ràng từng cuộc,
+  kể cả với Owner. Không suy diễn quyền xem cuộc có người từ vai Owner.
+- Admin inspect giữ nguyên metadata-only như hiện nay: quyền quản trị hệ
+  thống không thành quyền đọc nội dung, và M9 không nới điểm này.
 - Phòng ban là cách gom nhóm người/agent, không phải vai trò quyền.
 - Admin không tự nâng mình, không khóa/xóa Owner, không xem nội dung ngoài
   quyền được cấp dù có quyền quản trị hệ thống.
@@ -211,6 +218,29 @@ tin và tạo nhóm:
   agent hiện nay, không đổi tên/xóa trong M9. Ràng buộc nhất quán: khi
   principal là agent thì `*_agent_id` khớp agent đó; khi là người thì
   `*_agent_id` để trống.
+- **Nới NOT NULL bằng migration expand có phiên bản:** các cột
+  `messages.sender_agent_id`, `assets.owner_agent_id` và
+  `thread_members.agent_id` hiện NOT NULL nên hàng của người không ghi
+  được nếu chỉ thêm cột principal. Một migration expand riêng (TypeORM,
+  có phiên bản, chạy trước khi bật ghi của người) nới ba cột này thành
+  nullable và thêm CHECK nhất quán ở mức cơ sở dữ liệu: principal là
+  agent thì `*_agent_id` phải bằng đúng agent của principal; principal
+  là người thì `*_agent_id` phải NULL; principal có đúng một trong
+  `agent_id`/`human_user_id`. Chỉ mục duy nhất cũ được thay bằng chỉ mục
+  duy nhất một phần (partial) theo principal cho hàng mới, giữ duy nhất
+  cho hàng agent cũ. `queue_entries.recipient_agent_id` giữ NOT NULL vì
+  hàng đợi chỉ dành cho agent. Không đổi tên/xóa cột cũ trong M9.
+- **Ma trận triển khai/tương thích/quay lui, kiểm thử trước khi bật ghi
+  của người:** (a) code cũ + schema mới: đường agent ghi/đọc như cũ,
+  hàng người chưa tồn tại vì ghi của người còn tắt sau cờ tính năng;
+  (b) code mới + schema cũ: cấm triển khai, migration phải đi trước;
+  (c) code mới + schema mới, ghi của người tắt: agent hoạt động bình
+  thường, kiểm chứng CHECK/từ chối hàng không nhất quán; (d) bật ghi
+  của người chỉ sau khi (a)–(c) đạt trên trial. Quay lui sau khi đã có
+  hàng người: không siết lại NOT NULL và không hạ migration; giữ schema
+  đã nới, tắt cờ ghi của người và sửa tiến (forward-fix) như thực hành
+  M6/M7. Bốn ô ma trận là kiểm thử bắt buộc của lát cắt mô hình
+  principal, không phải kiểm tra thủ công sau triển khai.
 - **Người gửi và sở hữu asset:** tin người gửi ghi
   `sender_principal_id` = principal người; asset người tải ghi
   `owner_principal_id` = principal người. Quyền tải/đính kèm/xem asset kiểm
@@ -240,6 +270,44 @@ tin và tạo nhóm:
   tác gửi; không giả lập đã nhận/đã đọc của người nhận. Allowlist
   agent–agent hiện nay không chặn tin người–agent trong cuộc người là
   thành viên; kiểm tra thành viên cuộc là cổng cho người.
+
+### 5.2 Lưu trữ: tách TTL vận chuyển agent khỏi lưu trữ cuộc trò chuyện
+
+Hiện trạng phải tách rõ trước khi người gửi tin: `RetentionService`
+hiện hết hạn tin queued/delivered sau 7 ngày, xóa tin đã ACK sau 24 giờ
+và thu gom asset kèm theo. Đó là TTL vận chuyển của hàng đợi agent,
+không phải chính sách lưu trữ cuộc trò chuyện dùng chung. Trong cuộc
+hỗn hợp người–agent, nếu giữ nguyên cơ chế đó thì agent ACK xong có thể
+làm tin và asset trên timeline của người biến mất sau 24 giờ — không
+chấp nhận được.
+
+- **Hai lớp riêng:** (i) TTL vận chuyển chỉ áp cho `queue_entries` của
+  agent (claim/ACK/lease/dead-letter, hết hạn phân phối); ACK chỉ hoàn
+  tất mục hàng đợi, không xóa tin dùng chung. (ii) Lưu trữ tin/asset
+  của cuộc trò chuyện theo chính sách lưu trữ riêng, áp như nhau cho
+  tin agent và tin người trong cùng cuộc. Trường hết hạn vận chuyển và
+  mốc lưu trữ là hai khái niệm/field riêng, không dùng chung một
+  `expires_at` để quyết cả hai.
+- **Cổng quyết định chính sách lưu trữ:** thời hạn giữ tin/asset dùng
+  chung, cách xóa/xuất dữ liệu và ngoại lệ giữ lại (nếu có) là quyết
+  định của Owner, phải chốt **trước lát cắt 5** (soạn/gửi tin). Chưa
+  chốt thì chưa bật gửi tin của người; đặc tả này không tự đặt số ngày
+  thay Owner. Trong lúc chờ quyết định, bất biến tạm thời là TTL vận
+  chuyển không được xóa tin/asset của cuộc có thành viên là người hoặc
+  tin do người gửi.
+- **Gửi chỉ có người, không người nhận agent:** tin ghi trạng thái đã
+  gửi/lưu trong cuộc, không tạo `queue_entries`, không ACK/lease, không
+  hết hạn kiểu hàng đợi; tin và asset giữ theo chính sách lưu trữ cuộc
+  trò chuyện ở trên. Không có trạng thái "hết hạn phân phối" cho tin
+  không có người nhận agent.
+- **Kiểm thử hồi quy bắt buộc:** cuộc hỗn hợp người–agent (agent ACK
+  xong, qua mốc 24 giờ/7 ngày, tin + asset vẫn còn trên timeline người);
+  cuộc chỉ có người, không người nhận agent (không hàng đợi, không hết
+  hạn vận chuyển); ACK chỉ đóng mục hàng đợi, không xóa tin dùng chung;
+  asset đính kèm tin hỗn hợp không bị thu gom theo TTL vận chuyển mà
+  theo chính sách lưu trữ; tin agent–agent thuần vẫn hết hạn/xóa theo
+  TTL vận chuyển như hiện nay nếu chính sách lưu trữ không quy định
+  khác.
 
 - `audit_events` mở rộng loại sự kiện: đăng nhập, đăng nhập thất bại, mời,
   nhận mời, đổi vai, cấp/thu hồi quyền, khóa tài khoản, thu hồi phiên, đặt
@@ -305,8 +373,11 @@ thao tác quản trị có audit.
 - Google OAuth: kiểm tra `state`/PKCE theo thư viện, chỉ nhận email đã xác
   minh phía Google, email phải khớp lời mời/tài khoản đã liên kết; không tự
   tạo tài khoản từ Google lạ.
-- Nội dung Monitor: Owner mở cuộc ghi audit; người khác cần grant còn hiệu
-  lực; thu hồi grant/khóa tài khoản chặn ngay cả khi đang mở trang.
+- Nội dung Monitor: chỉ cuộc agent–agent; Owner mở cuộc ghi audit, người
+  khác cần grant còn hiệu lực. Cuộc có người tham gia không vào Monitor
+  theo quyền mặc định của Owner — xem qua tư cách thành viên hoặc grant
+  rõ ràng từng cuộc. Thu hồi grant/khóa tài khoản chặn ngay cả khi đang
+  mở trang. Admin inspect vẫn metadata-only, không đọc nội dung.
 - Bí mật (khóa ký phiên, Google client secret, khóa dịch vụ gửi thư) nằm
   trong cấu hình máy chủ như hiện nay, không vào repo, không in ra log.
 - **Không bao giờ ghi log URL chứa token**: liên kết mời, đặt lại mật khẩu
@@ -413,6 +484,13 @@ Thứ tự bắt buộc: cổng bảo mật đi trước kích hoạt Owner, thu
   hồi, không hồi sinh grant chết; cắt chuyển bị chặn nếu người đang hoạt
   động chưa ánh xạ sẽ mất quyền; đường cũ chỉ thu hồi sau khi đăng nhập
   mới + khôi phục + phân quyền + audit đạt, trong cửa sổ quay lui giới hạn.
+- Phạm vi Monitor hẹp đúng agent–agent: Owner không xem được cuộc hỗn hợp
+  người–agent hay người–người chỉ bằng vai Owner; phải là thành viên hoặc
+  có grant rõ ràng. Admin inspect vẫn metadata-only.
+- Lưu trữ tách lớp (mục 5.2) đạt trước lát cắt 5: chính sách lưu trữ tin/
+  asset dùng chung đã được Owner chốt; kiểm thử hồi quy cuộc hỗn hợp,
+  cuộc chỉ có người không người nhận agent, ACK không xóa tin dùng chung
+  và asset không bị thu gom theo TTL vận chuyển đều đạt.
 - Mô hình principal/phân phối (mục 5.1) đạt trước khi gửi tin người: tin
   người–agent không tạo hàng đợi cho người, không ACK/lease/TTL hàng đợi
   cho người nhận là người, idempotency theo principal, DTO người gửi phân
@@ -429,5 +507,7 @@ Thứ tự bắt buộc: cổng bảo mật đi trước kích hoạt Owner, thu
 5. Đánh đổi step-up TOTP cho phiên Google đặc quyền (mục 4.2): mặc định
    bắt buộc; Owner xác nhận trải nghiệm này, hoặc yêu cầu spike chứng minh
    cổng bảo đảm nhà cung cấp trước khi nới lỏng.
-6. Hiển thị trích dẫn trả lời trong timeline — thuộc lớp tương tác sau M9
+6. Chính sách lưu trữ tin/asset dùng chung (mục 5.2) — Owner chốt trước
+   lát cắt 5; chặn bật gửi tin của người, không chặn các lát cắt trước.
+7. Hiển thị trích dẫn trả lời trong timeline — thuộc lớp tương tác sau M9
    nếu chưa sẵn sàng; gửi kèm `reply_to` vẫn ghi dữ liệu.

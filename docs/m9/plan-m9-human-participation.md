@@ -111,7 +111,16 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 - Mô hình principal expand-only + phân phối cho người nhận là người theo
   đặc tả mục 5.1 (sender/asset owner/membership/idempotency/DTO/fanout,
   không hàng đợi/ACK/TTL cho người) — **cổng chặn trước lát cắt gửi tin
-  và tạo nhóm**.
+  và tạo nhóm**. Gồm migration expand có phiên bản nới NOT NULL
+  `messages.sender_agent_id`/`assets.owner_agent_id`/
+  `thread_members.agent_id` + CHECK nhất quán principal/cột agent, và
+  kiểm thử đủ ma trận triển khai/tương thích/quay lui (code cũ+schema
+  mới, cấm code mới+schema cũ, ghi người tắt sau cờ, quay lui bằng tắt
+  cờ + forward-fix) trước khi bật ghi của người.
+- Tách lưu trữ theo đặc tả mục 5.2: TTL vận chuyển chỉ áp hàng đợi agent,
+  ACK không xóa tin/asset dùng chung; kiểm thử hồi quy cuộc hỗn hợp,
+  cuộc chỉ có người không người nhận agent và thu gom asset. Chính sách
+  lưu trữ dùng chung là cổng quyết định Owner trước lát cắt 5.
 - Admin cấp quyền/mời chỉ bật khi ADR-0023 được duyệt; trước đó Owner-only.
 
 ### Lát cắt 4 — Kích hoạt Owner và cắt chuyển (sau cổng bảo mật)
@@ -126,6 +135,9 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   phòng; khóa tài khoản chặn phiên/quyền ngay.
 
 ### Lát cắt 5 — Soạn và gửi tin trong Messages
+- **Cổng chặn đầu lát cắt:** chính sách lưu trữ tin/asset dùng chung
+  (đặc tả mục 5.2) đã được Owner chốt và kiểm thử hồi quy lưu trữ đạt;
+  chưa chốt thì chưa bật gửi tin của người.
 - Ô soạn, đính kèm qua API asset M7 bằng phiên người, idempotency theo
   principal, trạng thái gửi/lỗi/thử lại, giữ nội dung khi phiên hết hạn.
 - Chỉ thành viên cuộc gửi được; người chỉ xem không có ô soạn; Monitor vẫn
@@ -164,6 +176,9 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   giao diện Thành viên có gửi lại/thu hồi, không phụ thuộc một lần gửi.
 - **Mở rộng quyền ngoài ý muốn:** kiểm tra vai/quyền ở máy chủ mọi endpoint,
   kiểm thử từ chối người không quyền như M8; admin không tự thành quyền đọc.
+- **ACK của agent xóa mất timeline người:** tách TTL vận chuyển khỏi lưu
+  trữ cuộc trò chuyện (đặc tả mục 5.2), cổng chính sách Owner trước lát
+  cắt 5, kiểm thử hồi quy hỗn hợp/chỉ-người/asset bắt buộc.
 - **Trùng tin khi gửi lại:** idempotency key bắt buộc, kiểm thử gửi trùng và
   mất mạng giữa chừng.
 - **Phạm vi phình:** lớp tương tác (reaction/forward/mention/read receipt),
@@ -176,4 +191,5 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
    step-up TOTP cho phiên Google đặc quyền sau spike lát cắt 0.
 3. Duyệt dịch vụ gửi thư/chi phí trước khi bật gửi thật.
 4. Duyệt ADR-0023 trước khi bật admin cấp quyền/mời.
-5. Duyệt gộp và triển khai trial từng PR như quy trình hiện nay.
+5. Chốt chính sách lưu trữ tin/asset dùng chung trước lát cắt 5.
+6. Duyệt gộp và triển khai trial từng PR như quy trình hiện nay.
