@@ -12,6 +12,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   Hanah communication on Relay and child supervision on Orca, and added
   resumable local checkpoints for child/Coordinator work so quota or context
   exhaustion can resume from verified evidence without repeating the task.
+  Stale wake notices (`stable_pane_required`/`terminal_handle_stale`) are
+  ignored by the Coordinator, which claims its Relay queue directly.
 
 ### Changed (M9 identity product direction — Owner chốt 2026-12-18, docs only)
 

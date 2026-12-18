@@ -178,6 +178,12 @@ uses a different name, update this file in the same change).
   channel. The Coordinator claims/ACKs its own Relay queue, validates the
   instruction, dispatches children, independently checks their evidence, and
   sends the consolidated result back through Relay.
+- Stale wake notices: if an Orca wake/orchestration notice points at a
+  dead terminal (`stable_pane_required` / `terminal_handle_stale`, no live
+  pane or active Dispatch), the Coordinator ignores that notice and claims
+  its KANSO Relay queue directly. The Relay messages themselves are not
+  lost; do not wait for a re-wake, do not restart Orca blindly, and do
+  not treat the stale handle as the Coordinator's identity.
 - Orca hierarchy belongs to the workspace, not to a `codex-tk` terminal. For
   a real child, first create an Orca worktree with an explicit Coordinator
   parent, for example `orca worktree create --name <task> --parent-worktree
