@@ -9,12 +9,15 @@ import { markdownExcerpt } from './markdown-preview';
 import {
   AttachmentDownloadButton, AttachmentFileIcon, AttachmentViewerModal,
 } from './attachment-viewer-modal';
+import { AttachmentAudioPlayer } from './attachment-audio-player';
 
 /**
  * Shared attachment card (M8.6): the single component for every file
  * variant — image, video, audio, PDF, Markdown/text, other — reused
  * by the timeline and the Documents rail. The whole card preview is
- * clickable and opens the shared `AttachmentViewerModal`; download
+ * clickable and opens the shared `AttachmentViewerModal` (video:
+ * poster placeholder with play affordance, plays in the modal;
+ * audio plays inline in the card, no modal); download
  * is a subtle secondary icon-button. Content loading, object-URL
  * lifetime and the unmount guard live in `useAttachmentPreview`;
  * this component only displays. Spacing/radius come from the
@@ -41,7 +44,7 @@ function AttachmentCardInner({ part, onDownload }: AttachmentCardProps) {
   const [imgError, setImgError] = useState(false);
   const openViewer = () => {
     setOpen(true);
-    if (kind === 'video' || kind === 'audio' || kind === 'pdf') void loadViewer();
+    if (kind === 'video' || kind === 'pdf') void loadViewer();
   };
 
   const meta = `${attachmentTypeLabel(part)} · ${formatBytes(part.sizeBytes)}`;
@@ -53,7 +56,8 @@ function AttachmentCardInner({ part, onDownload }: AttachmentCardProps) {
     <div ref={rootRef}
       className="w-full min-w-0 max-w-[420px] rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--attachment-card-padding)] shadow-[var(--shadow-xs)]">
       <div className="flex items-center gap-[var(--attachment-card-header-gap)]">
-        <button type="button" onClick={openViewer} aria-label={`Mở ${part.filename}`}
+        <button type="button" onClick={kind === 'audio' ? undefined : openViewer}
+          aria-label={kind === 'audio' ? part.filename : `Mở ${part.filename}`}
           className="flex min-w-0 flex-1 items-center gap-[var(--attachment-card-header-gap)] rounded-[var(--radius-md)] text-left focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-md)] bg-[var(--action-secondary)] text-[var(--primary-900)]">
             <AttachmentFileIcon image={kind === 'image' || part.type === 'image'} />
@@ -79,6 +83,23 @@ function AttachmentCardInner({ part, onDownload }: AttachmentCardProps) {
             onError={() => setImgError(true)}
             className="max-h-64 w-full bg-[var(--bg-subtle)] object-contain" />
         </button>
+      ) : null}
+      {kind === 'video' ? (
+        <button type="button" onClick={openViewer} aria-label={`Phát video ${part.filename}`}
+          className="group relative mt-[var(--attachment-card-media-gap)] grid aspect-video w-full place-items-center overflow-hidden rounded-[var(--radius-md)] bg-[var(--primary-900)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+          <span aria-hidden className="grid size-14 place-items-center rounded-full bg-[var(--bg-surface)] text-[var(--primary-900)] shadow-[var(--shadow-md)] transition-transform group-hover:scale-105">
+            <svg viewBox="0 0 24 24" className="size-6 translate-x-[2px]" fill="currentColor">
+              <path d="M8 5.5v13l11-6.5z" />
+            </svg>
+          </span>
+          <span className="absolute bottom-[var(--space-3)] left-[var(--space-3)] max-w-[80%] truncate text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--bg-surface)]">
+            {part.filename}
+          </span>
+        </button>
+      ) : null}
+      {kind === 'audio' ? (
+        <AttachmentAudioPlayer filename={part.filename} viewerUrl={viewerUrl}
+          viewerState={viewerState} loadViewer={loadViewer} />
       ) : null}
       {imgError ? (
         <p role="alert" className="mt-[var(--attachment-card-excerpt-gap)] text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--status-error)]">

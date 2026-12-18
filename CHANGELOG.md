@@ -17,8 +17,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   created from grant-checked responses, no external origin added.
 - Attachment cards are now clickable as a whole and open a modal
   viewer (backdrop/Esc close): image inline → modal, Markdown/text
-  excerpt → modal with Xem trước/Mã nguồn toggle, video/audio play
-  in the modal, PDF renders in the modal, other types show a
+  excerpt → modal with Xem trước/Mã nguồn toggle, video shows a
+  poster placeholder with play affordance and plays in the modal
+  (controls, autoplay on the click gesture), audio plays inline
+  in the card (play/pause, seek progress, elapsed/total; blob
+  fetched only on first play, revoked on unmount), PDF renders in
+  the modal, other types show a
   metadata modal. Video/audio/PDF (≤50 MiB) fetch only on click.
   The crude Phóng to/Xem trước primary buttons are removed;
   Tải xuống stays a small secondary action in card and modal.

@@ -80,7 +80,7 @@ export function AttachmentViewerModal(props: AttachmentViewerModalProps) {
       onClick={props.onClose}>
       <div className="flex max-h-[85dvh] w-full max-w-3xl flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] shadow-[var(--shadow-lg)]"
         onClick={(event) => event.stopPropagation()}>
-        <header className="flex items-center gap-[var(--space-3)] border-b border-[var(--border-default)] px-[var(--attachment-modal-padding-x)] py-[var(--attachment-modal-header-padding-y)]">
+        <header className="flex flex-wrap items-center gap-[var(--space-3)] border-b border-[var(--border-default)] px-[var(--attachment-modal-padding-x)] py-[var(--attachment-modal-header-padding-y)]">
           <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-md)] bg-[var(--action-secondary)] text-[var(--primary-900)]">
             <AttachmentFileIcon image={kind === 'image' || part.type === 'image'} />
           </span>
@@ -94,7 +94,7 @@ export function AttachmentViewerModal(props: AttachmentViewerModalProps) {
             </small>
           </span>
           {(kind === 'markdown' || kind === 'text') ? (
-            <span role="tablist" aria-label="Chế độ xem" className="flex shrink-0 rounded-full bg-[var(--bg-subtle)] p-1">
+            <span role="tablist" aria-label="Chế độ xem" className="order-4 flex w-full shrink-0 justify-center rounded-full bg-[var(--bg-subtle)] p-1 sm:order-none sm:w-auto">
               {(['preview', 'source'] as const).map((value) => (
                 <button key={value} type="button" role="tab" aria-selected={tab === value}
                   onClick={() => setTab(value)}

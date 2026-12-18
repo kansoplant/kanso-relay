@@ -44,6 +44,11 @@ describe('AttachmentCard (M8.6 PR2)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'ke-hoach.md' });
     expect(dialog.textContent).toContain('Việc');
     expect(dialog.querySelector('script')).toBeNull();
+    // 320px: tabs wrap to their own row instead of overflowing header.
+    const tablist = screen.getByRole('tablist', { name: 'Chế độ xem' });
+    expect(tablist.className).toContain('order-4');
+    expect(tablist.className).toContain('w-full');
+    expect(tablist.className).toContain('sm:w-auto');
     fireEvent.click(screen.getByRole('tab', { name: 'Mã nguồn' }));
     expect(dialog.textContent).toContain('# Kế hoạch');
     expect(dialog.textContent).toContain('<script>alert(1)</script>');
@@ -177,6 +182,49 @@ describe('AttachmentCard (M8.6 PR2)', () => {
     await waitFor(() => expect(dialog.querySelector('video')).toBeTruthy());
     expect(dialog.querySelector('video')?.getAttribute('src')).toBe('blob:mock-1');
     expect(onDownload).toHaveBeenCalledTimes(1);
+  });
+
+  it('video card shows a play placeholder and fetches nothing until clicked', async () => {
+    stubObjectUrls();
+    const onDownload = vi.fn(async () => new Blob(['mp4'], { type: 'video/mp4' }));
+    render(<AttachmentCard
+      part={{ type: 'file', assetId: 'a15', filename: 'clip.mp4', mimeType: 'video/mp4', sizeBytes: 4096, sha256: 'v' }}
+      onDownload={onDownload} />);
+    expect(screen.getByRole('button', { name: 'Phát video clip.mp4' })).toBeTruthy();
+    expect(onDownload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Phát video clip.mp4' }));
+    const dialog = await screen.findByRole('dialog', { name: 'clip.mp4' });
+    await waitFor(() => expect(dialog.querySelector('video')).toBeTruthy());
+    expect(dialog.querySelector('video')?.hasAttribute('controls')).toBe(true);
+    expect(dialog.querySelector('video')?.hasAttribute('autoplay')).toBe(true);
+    expect(onDownload).toHaveBeenCalledTimes(1);
+  });
+
+  it('audio plays inline in the card, loads only on first play, no modal', async () => {
+    const { revoke } = stubObjectUrls();
+    const play = vi.fn(async () => undefined);
+    const pause = vi.fn();
+    vi.spyOn(window.HTMLMediaElement.prototype, 'play').mockImplementation(play);
+    vi.spyOn(window.HTMLMediaElement.prototype, 'pause').mockImplementation(pause);
+    const onDownload = vi.fn(async () => new Blob(['mp3'], { type: 'audio/mpeg' }));
+    const { container, unmount } = render(<AttachmentCard
+      part={{ type: 'file', assetId: 'a16', filename: 'voice.mp3', mimeType: 'audio/mpeg', sizeBytes: 8192, sha256: 'a' }}
+      onDownload={onDownload} />);
+    expect(onDownload).not.toHaveBeenCalled();
+    expect(container.querySelector('audio')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Phát voice.mp3' }));
+    await waitFor(() => expect(container.querySelector('audio')).toBeTruthy());
+    expect(container.querySelector('audio')?.getAttribute('src')).toBe('blob:mock-1');
+    await waitFor(() => expect(play).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(onDownload).toHaveBeenCalledTimes(1);
+    // Progress/time UI present; header click must not open a modal.
+    expect(screen.getByLabelText('Tiến trình voice.mp3')).toBeTruthy();
+    expect(screen.getByText(/0:00 \/ 0:00/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'voice.mp3' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    unmount();
+    expect(revoke).toHaveBeenCalledWith('blob:mock-1');
   });
 
   it('other files open a metadata modal with download, no fetch', async () => {
