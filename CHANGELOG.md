@@ -8,6 +8,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Fixed (M9 Slice 2 review round — tenant/lock/expired/password/ES-22)
 
+- Mail-outbox expiry no longer deadlocks against the outbox
+  worker: `claimDueMail`'s exhausted-mail update locks rows in
+  outbox-id order with `SKIP LOCKED` (was a blocking scan-order
+  UPDATE), and the expiry sweep cancels mail in one batch
+  locking outbox rows in outbox-id order instead of
+  invite-by-invite. Cancellation stays blocking so it still
+  wins over a concurrent claim; the worker never waits.
 - Org-wide lazy-expiry sweep no longer deadlocks after a
   per-invite lock: candidates lock in id order with
   `SKIP LOCKED`, so concurrent expired resends (plus list/create

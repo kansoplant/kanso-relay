@@ -129,7 +129,7 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
         )) as [Row[], number];
         await manager.query(
           'DELETE FROM identity_invite_bindings WHERE invite_id = $1', [invite.id]);
-        await this.cancelMail(manager, invite.id);
+        await this.cancelMail(manager, [invite.id]);
         const next = toInvite(updated[0]);
         await this.addMail(manager, next, input.outboxPayloadCiphertext, input.now);
         await this.auditTx(manager, inviteAudit(next,
@@ -169,7 +169,7 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
           'DELETE FROM human_invite_grants WHERE invite_id = $1', [invite.id]);
         await manager.query(
           'DELETE FROM identity_invite_bindings WHERE invite_id = $1', [invite.id]);
-        await this.cancelMail(manager, invite.id);
+        await this.cancelMail(manager, [invite.id]);
         await this.auditTx(manager, inviteAudit(invite,
           `human:${input.actorUserId}`, 'identity.invite_revoked',
           { role: invite.role }, input.now));
@@ -275,11 +275,26 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
 
   async claimDueMail(now: Date, limit: number): Promise<MailOutboxRecord[]> {
     return this.dataSource.transaction(async (manager) => {
+      // Lock order: the exhausted phase locks outbox rows in
+      // outbox-id order — the same global order cancelMail
+      // uses — and both phases lock SKIP LOCKED, so the worker
+      // never waits on a row a cancel/sweep holds. A plain
+      // blocking exhausted UPDATE locked in scan order and
+      // deadlocked (40P01) against an expiry sweep cancelling
+      // the same rows in invite order. A skipped row is
+      // mid-cancel/mid-claim in another transaction; if that
+      // transaction rolls back, the next drain settles it.
       const [exhausted] = (await manager.query(
         `UPDATE identity_mail_outbox
             SET status = 'failed', payload_ciphertext = NULL,
                 last_error_code = 'mail_attempts_exhausted', updated_at = $1
-          WHERE status = 'sending' AND next_attempt_at <= $1
+          WHERE id IN (
+            SELECT id FROM identity_mail_outbox
+             WHERE status = 'sending' AND next_attempt_at <= $1
+               AND attempts >= max_attempts
+             ORDER BY id
+             FOR UPDATE SKIP LOCKED)
+            AND status = 'sending' AND next_attempt_at <= $1
             AND attempts >= max_attempts
           RETURNING invite_id, organization_id`,
         [now],
@@ -301,7 +316,7 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
             SELECT id FROM identity_mail_outbox
              WHERE status IN ('pending', 'sending')
                AND next_attempt_at <= $1 AND attempts < max_attempts
-             ORDER BY next_attempt_at LIMIT $2
+             ORDER BY next_attempt_at, id LIMIT $2
              FOR UPDATE SKIP LOCKED)
           RETURNING *`,
         [now, limit],

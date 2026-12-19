@@ -169,7 +169,14 @@ export abstract class PgInviteStoreBase {
         'DELETE FROM human_invite_grants WHERE invite_id = $1', [invite.id]);
       await manager.query(
         'DELETE FROM identity_invite_bindings WHERE invite_id = $1', [invite.id]);
-      await this.cancelMail(manager, invite.id);
+    }
+    // One batch cancel for the whole sweep: cancelMail locks
+    // outbox rows in outbox-id order, not invite-id order (the
+    // two orders disagree for random UUIDs, which inverted
+    // against claimDueMail and deadlocked — see cancelMail).
+    await this.cancelMail(manager, rows.map((r) => String(r.id)));
+    for (const row of rows) {
+      const invite = toInvite(row);
       await this.auditTx(manager, inviteAudit(invite, 'system',
         'identity.invite_expired', { role: invite.role }, now));
     }
@@ -243,12 +250,40 @@ export abstract class PgInviteStoreBase {
     return this.meta(manager, invite);
   }
 
-  protected async cancelMail(manager: EntityManager, inviteId: string): Promise<void> {
+  /**
+   * Cancel active mail for one or more invites.
+   *
+   * Locking: outbox rows lock in outbox-id order (the global
+   * order every multi-row outbox mutation uses), blocking —
+   * cancellation must win over a concurrent claim, and resend
+   * inserts a replacement row under the active-mail unique
+   * index, so skipping a locked row is not an option. This
+   * cannot deadlock against claimDueMail: the worker locks
+   * SKIP LOCKED (never waits on a row held here) and wants no
+   * invite/grant/binding rows, so a cancel waiting on a
+   * worker-held row always progresses once the worker commits.
+   * Ordered locking also keeps two concurrent sweeps/cancels
+   * from inverting against each other.
+   */
+  protected async cancelMail(
+    manager: EntityManager, inviteIds: string[],
+  ): Promise<void> {
+    if (inviteIds.length === 0) return;
+    const locked = (await manager.query(
+      `SELECT id FROM identity_mail_outbox
+        WHERE invite_id = ANY($1::uuid[])
+          AND status IN ('pending', 'sending')
+        ORDER BY id
+        FOR UPDATE`,
+      [inviteIds],
+    )) as Row[];
+    if (locked.length === 0) return;
     await manager.query(
       `UPDATE identity_mail_outbox
           SET status = 'cancelled', payload_ciphertext = NULL, updated_at = now()
-        WHERE invite_id = $1 AND status IN ('pending', 'sending')`,
-      [inviteId],
+        WHERE id = ANY($1::uuid[])
+          AND status IN ('pending', 'sending')`,
+      [locked.map((r) => String(r.id))],
     );
   }
 
@@ -303,7 +338,7 @@ export abstract class PgInviteStoreBase {
       'DELETE FROM human_invite_grants WHERE invite_id = $1', [invite.id]);
     await manager.query(
       'DELETE FROM identity_invite_bindings WHERE invite_id = $1', [invite.id]);
-    await this.cancelMail(manager, invite.id);
+    await this.cancelMail(manager, [invite.id]);
     const [updated] = (await manager.query(
       `UPDATE human_invites
           SET status = 'accepted', accepted_at = $1,
