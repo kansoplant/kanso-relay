@@ -103,6 +103,26 @@ describe('RelayApiClient', () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
+  it('withoutBearerAuth: no token sent, 401 does not fire onUnauthorized', async () => {
+    const onUnauthorized = vi.fn();
+    const fetchImpl = vi.fn(() =>
+      Promise.resolve(errorResponse('UNAUTHORIZED', 'no cookie session', 401)),
+    );
+    const client = new RelayApiClient({
+      baseUrl: 'https://relay.example.test', onUnauthorized,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    client.setToken('kv_viewer');
+    await expect(
+      client.withoutBearerAuth().request('/identity/threads/t1/viewers', { credentials: 'include' }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('https://relay.example.test/identity/threads/t1/viewers');
+    expect(new Headers(init.headers).get('Authorization')).toBeNull();
+    expect(client.hasToken).toBe(true); // source client untouched
+  });
+
   it('maps a 429 to RATE_LIMITED with isRateLimited', async () => {
     const fetchImpl = vi.fn(() =>
       Promise.resolve(errorResponse('RATE_LIMITED', 'slow down', 429)),

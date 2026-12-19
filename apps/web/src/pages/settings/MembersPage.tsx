@@ -204,6 +204,7 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
         canInviteAdmin={canInviteAdmin}
         canPreassignGrants={canManageGrants}
         api={api}
+        stepUp={state.stepUp}
         initialEmail={invitePreset?.email ?? ''}
         initialRole={invitePreset?.role ?? 'participant'}
         onClose={() => setInviteOpen(false)}

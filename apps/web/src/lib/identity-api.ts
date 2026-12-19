@@ -196,7 +196,18 @@ function normalizeAccept(payload: unknown): AcceptInviteResult {
   };
 }
 
-export function createIdentityApi(client: RelayApiClient): IdentityApi {
+export function createIdentityApi(source: RelayApiClient): IdentityApi {
+  // Identity endpoints are cookie-session only, so never ride the
+  // caller's token client: a kv_/kr_ session has no identity cookie
+  // and its 401 (or a capability 403) must not fire the token
+  // client's onUnauthorized logout. Derive a cookie-only client
+  // (same base URL/fetch, no Bearer, no hook) — lazily, so merely
+  // constructing this api never touches the source client.
+  let cookie: RelayApiClient | null = null;
+  const client = {
+    request: <T>(path: string, init?: RequestInit): Promise<T> =>
+      (cookie ??= source.withoutBearerAuth()).request<T>(path, init),
+  } as RelayApiClient;
   return {
     ...createMemberAdminApi(client),
     async listMembers() {

@@ -136,21 +136,58 @@ export class MemberAdminService {
     userId: string, body: unknown) {
     const actor = await this.requireManager(session);
     const dto = parseReasonBody(body);
-    // Intent first: the store locks actor+target, revalidates
-    // authority (active owner/admin, canManageMember, not self)
-    // and audits the intent in that transaction. Provider sessions
-    // are touched only after it commits — a failed intent (lost
-    // race, audit failure) revokes zero sessions.
-    const { intentId } = await this.store.beginSessionRevoke({
+    // Durable operation first: the store locks actor+target,
+    // revalidates authority (active owner/admin, canManageMember,
+    // not self) and creates — or, on a retry POST, resumes — the
+    // pending operation with its intent audit in that transaction.
+    // Provider sessions are touched only after it commits — a
+    // failed begin (lost race, audit failure) revokes zero sessions.
+    const operation = await this.store.beginSessionRevoke({
       actor, userId, reason: dto.reason, now: this.now(),
     });
-    const revoked = await this.revokeAllSessions(userId);
+    // Revoke whatever sessions remain (on a resumed operation the
+    // earlier attempts already took some), recording each provider
+    // revoke onto the operation as it lands so the count survives
+    // a later failure. A provider error marks the operation failed
+    // and surfaces; the next POST resumes the same operation
+    // instead of stranding a half-revoked member with no record.
+    let unrecorded = 0;
+    try {
+      const sessions = await this.provider.listDeviceSessions(userId, '');
+      for (const device of sessions) {
+        if (await this.provider.revokeDeviceSession(userId,
+          device.sessionId)) {
+          unrecorded += 1;
+          this.identityStore.clearStepUp(device.sessionId);
+          await this.store.recordSessionRevokeProgress({
+            actor, userId, intentId: operation.intentId,
+            revokedCount: unrecorded, now: this.now(),
+          });
+          unrecorded = 0;
+        }
+      }
+    } catch (error) {
+      // Best effort: if marking failed also fails, the operation
+      // stays pending and is still resumed by the next POST; the
+      // provider error is the one that must surface.
+      await this.store.failSessionRevoke({
+        actor, userId, intentId: operation.intentId,
+        revokedCount: unrecorded,
+        error: error instanceof Error
+          ? `${error.name}: ${error.message}` : String(error),
+        now: this.now(),
+      }).catch(() => undefined);
+      throw error;
+    }
     this.identityStore.clearUserStepUps(userId);
-    await this.store.completeSessionRevoke({
-      actor, userId, intentId, revokedCount: revoked,
+    // Idempotent completion: if this audit transaction fails, the
+    // operation stays open with its recorded count and a retry
+    // completes it once, returning the recorded total.
+    const { revokedCount } = await this.store.completeSessionRevoke({
+      actor, userId, intentId: operation.intentId, revokedCount: 0,
       reason: dto.reason, now: this.now(),
     });
-    return { userId, revokedSessions: revoked };
+    return { userId, revokedSessions: revokedCount };
   }
 
   private async revokeAllSessions(userId: string): Promise<number> {

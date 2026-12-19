@@ -6,7 +6,9 @@ import { ThreadViewersPanel } from '@/components/shared/thread-viewers-panel';
 import type {
   HumanGrant, IdentityApi, Member, ThreadOption, ThreadViewer,
 } from '@/lib/identity-api';
-import { InviteDialog } from './InviteDialog';
+import { InviteDialog, type InviteDialogProps } from './InviteDialog';
+import { StepUpDialog } from './StepUpDialog';
+import { useStepUpCoordinator } from './use-step-up-coordinator';
 import { MemberDetailDialog } from './MemberDetailDialog';
 import { ThreadPicker } from './ThreadPicker';
 
@@ -42,8 +44,29 @@ function PickerHarness({ api, max, disabledIds }: {
   api: IdentityApi; max?: number; disabledIds?: Set<string>;
 }) {
   const [selected, setSelected] = useState<Map<string, ThreadOption>>(new Map());
-  return <ThreadPicker api={api} selected={selected} onChange={setSelected}
-    max={max} disabledIds={disabledIds} required />;
+  const stepUp = useStepUpCoordinator(
+    api.stepUp ? (code) => api.stepUp!(code) : undefined);
+  return (
+    <>
+      <ThreadPicker api={api} stepUp={stepUp} selected={selected}
+        onChange={setSelected} max={max} disabledIds={disabledIds} required />
+      <StepUpDialog open={stepUp.open} onClose={stepUp.cancel}
+        onSubmit={stepUp.submit} />
+    </>
+  );
+}
+
+/** InviteDialog with its own coordinator + dialog, as MembersPage wires it. */
+function InviteHarness(props: Omit<InviteDialogProps, 'stepUp'>) {
+  const stepUp = useStepUpCoordinator(
+    props.api?.stepUp ? (code) => props.api!.stepUp!(code) : undefined);
+  return (
+    <>
+      <InviteDialog {...props} stepUp={stepUp} />
+      <StepUpDialog open={stepUp.open} onClose={stepUp.cancel}
+        onSubmit={stepUp.submit} />
+    </>
+  );
 }
 
 describe('Slice 3 thread picker', () => {
@@ -95,7 +118,7 @@ describe('Slice 3 thread picker', () => {
 describe('Slice 3 invite dialog', () => {
   it('monitor requires a selected thread and sends grant expiry', async () => {
     const onInvite = vi.fn(async () => true);
-    render(<InviteDialog open canInviteAdmin canPreassignGrants api={baseApi()}
+    render(<InviteHarness open canInviteAdmin canPreassignGrants api={baseApi()}
       onClose={() => undefined} onInvite={onInvite} />);
     const dialog = await screen.findByRole('dialog', { name: 'Mời thành viên' });
     fireEvent.change(within(dialog).getByLabelText('Email người được mời'),
@@ -112,7 +135,7 @@ describe('Slice 3 invite dialog', () => {
   });
 
   it('admin cannot invite monitor (Owner-only grants until ADR-0023)', async () => {
-    render(<InviteDialog open canInviteAdmin={false} canPreassignGrants={false}
+    render(<InviteHarness open canInviteAdmin={false} canPreassignGrants={false}
       api={baseApi()} onClose={() => undefined}
       onInvite={vi.fn(async () => true)} />);
     const dialog = await screen.findByRole('dialog', { name: 'Mời thành viên' });

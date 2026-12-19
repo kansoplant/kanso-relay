@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MembersPage } from './MembersPage';
-import type { HumanGrant, IdentityApi, Member } from '@/lib/identity-api';
+import type {
+  HumanGrant, IdentityApi, Member, ThreadOption,
+} from '@/lib/identity-api';
 
 const MEMBERS: Member[] = [
   { id: 'u1', name: 'Owner One', email: 'owner@example.com', role: 'owner', joinedAt: '2026-12-01T00:00:00Z', isSelf: true },
@@ -60,6 +62,54 @@ async function submitStepUpCode(code = '123456') {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
   });
   return dialog;
+}
+
+/**
+ * 25 threads; the initial page (offset 0) succeeds, the first
+ * load-more (offset 20) fails step_up_required (proof expired
+ * mid-paging), the retry succeeds.
+ */
+function expiringPickerApi(overrides: Partial<IdentityApi> = {}) {
+  const many = Array.from({ length: 25 }, (_, i): ThreadOption => ({
+    id: `t${i}`, kind: 'dm', title: `Thread ${i}`, memberCount: 2,
+    members: [], updatedAt: '2026-12-19T00:00:00Z',
+  }));
+  let loadMoreAttempts = 0;
+  const listGrantThreads = vi.fn(async (q) => {
+    const offset = q.offset ?? 0;
+    if (offset > 0) {
+      loadMoreAttempts += 1;
+      if (loadMoreAttempts === 1) throw stepUpError();
+    }
+    return {
+      threads: many.slice(offset, offset + (q.limit ?? 20)),
+      total: many.length, limit: q.limit ?? 20, offset,
+    };
+  });
+  return { api: fakeApi({ listGrantThreads, ...overrides }), listGrantThreads };
+}
+
+/** After submitting the code: page 2 appended exactly once. */
+async function expectLoadMoreAppendedOnce(
+  api: IdentityApi,
+  listGrantThreads: ReturnType<typeof expiringPickerApi>['listGrantThreads'],
+) {
+  expect(await screen.findByLabelText('Chọn hội thoại Thread 24'))
+    .toBeInTheDocument();
+  // Appended once: no duplicated rows from the parked retry.
+  expect(screen.getAllByLabelText('Chọn hội thoại Thread 20')).toHaveLength(1);
+  expect(screen.getAllByLabelText('Chọn hội thoại Thread 24')).toHaveLength(1);
+  expect(screen.getAllByLabelText('Chọn hội thoại Thread 0')).toHaveLength(1);
+  // Initial page once, load-more failed once + retried once.
+  expect(listGrantThreads.mock.calls.map(([q]) => q.offset))
+    .toEqual([0, 20, 20]);
+  expect(api.stepUp).toHaveBeenCalledTimes(1);
+  expect(api.stepUp).toHaveBeenCalledWith('123456');
+  await waitFor(() => expect(
+    screen.queryByRole('dialog', { name: 'Xác nhận lại danh tính' }),
+  ).not.toBeInTheDocument());
+  expect(screen.queryByRole('button', { name: /Tải thêm/ }))
+    .not.toBeInTheDocument();
 }
 
 describe('Members step-up coordinator', () => {
@@ -138,5 +188,38 @@ describe('Members step-up coordinator', () => {
     await waitFor(() => expect(
       screen.queryByRole('dialog', { name: 'Xác nhận lại danh tính' }),
     ).not.toBeInTheDocument());
+  });
+  it('invite thread picker load-more step-up retries via shared coordinator, appends once', async () => {
+    const { api, listGrantThreads } = expiringPickerApi();
+    render(<MembersPage api={api} />);
+
+    fireEvent.click(await screen.findByRole('button',
+      { name: 'Mời thành viên' }));
+    // Initial page loads fine (proof still fresh).
+    expect(await screen.findByLabelText('Chọn hội thoại Thread 0'))
+      .toBeInTheDocument();
+    expect(listGrantThreads).toHaveBeenCalledTimes(1);
+    // Proof expires on load-more: shared dialog opens, code retries.
+    fireEvent.click(screen.getByRole('button', { name: /Tải thêm \(20\/25\)/ }));
+    await submitStepUpCode();
+    await expectLoadMoreAppendedOnce(api, listGrantThreads);
+  });
+
+  it('member grants thread picker load-more step-up retries via shared coordinator, appends once', async () => {
+    const { api, listGrantThreads } = expiringPickerApi({
+      listMemberGrants: vi.fn(async () => []),
+    });
+    render(<MembersPage api={api} />);
+
+    fireEvent.click(await screen.findByRole('button',
+      { name: 'Chi tiết thành viên Monitor Two' }));
+    fireEvent.click(await screen.findByRole('button',
+      { name: 'Cấp quyền xem' }));
+    expect(await screen.findByLabelText('Chọn hội thoại Thread 0'))
+      .toBeInTheDocument();
+    expect(listGrantThreads).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /Tải thêm \(20\/25\)/ }));
+    await submitStepUpCode();
+    await expectLoadMoreAppendedOnce(api, listGrantThreads);
   });
 });

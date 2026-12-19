@@ -7,7 +7,6 @@
  * carries ids/roles/reason/expiry only — never content or tokens.
  * Cross-tenant ids look exactly like missing ids.
  */
-import { randomUUID } from 'node:crypto';
 import { HttpStatus } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import type { AuditService } from '../audit/audit.service';
@@ -16,8 +15,11 @@ import { threadNotFound } from './invite-store';
 import { InviteError } from './invite.types';
 import {
   canManageMember, grantForbidden, grantNotFound, memberForbidden,
-  sessionSelfForbidden, type MemberAdminActor, type MemberAdminStore,
+  type MemberAdminActor, type MemberAdminStore,
 } from './member-admin-store';
+import {
+  PgSessionRevokeOperation,
+} from './pg-session-revoke-operation';
 import {
   GRANT_COLS, PgMemberAdminBase, type MemberRow, type Row,
 } from './pg-member-admin-base';
@@ -31,10 +33,15 @@ export class PgMemberAdminStore extends PgMemberAdminBase
   implements MemberAdminStore {
   readonly kind = 'postgres' as const;
 
+  private readonly sessionRevoke: PgSessionRevokeOperation;
+
   constructor(
     private readonly dataSource: DataSource,
     audit: AuditService | null = null,
-  ) { super(audit); }
+  ) {
+    super(audit);
+    this.sessionRevoke = new PgSessionRevokeOperation(dataSource, audit);
+  }
 
   auditLog() { return []; }
 
@@ -359,35 +366,25 @@ export class PgMemberAdminStore extends PgMemberAdminBase
 
   async beginSessionRevoke(
     input: Parameters<MemberAdminStore['beginSessionRevoke']>[0],
-  ): Promise<{ intentId: string }> {
-    return this.dataSource.transaction(async (manager) => {
-      // Same lock order as every member mutation: actor + target
-      // rows in user-id order (lockMembers), before any audit row.
-      const members = await this.lockMembers(manager,
-        input.actor.organizationId, [input.actor.userId, input.userId]);
-      const actorRow = this.actorRow(members, input.actor);
-      const target = this.targetRow(members, input.userId);
-      if (input.userId === input.actor.userId) throw sessionSelfForbidden();
-      if (!canManageMember(actorRow.role, target.role)) {
-        throw memberForbidden();
-      }
-      const intentId = randomUUID();
-      await this.auditTx(manager, input.actor,
-        'identity.member_sessions_revoke_requested', 'member', input.userId,
-        { intentId, reason: input.reason,
-          actorRole: actorRow.role, targetRole: target.role });
-      return { intentId };
-    });
+  ): ReturnType<MemberAdminStore['beginSessionRevoke']> {
+    return this.sessionRevoke.beginSessionRevoke(input);
+  }
+
+  async recordSessionRevokeProgress(
+    input: Parameters<MemberAdminStore['recordSessionRevokeProgress']>[0],
+  ): ReturnType<MemberAdminStore['recordSessionRevokeProgress']> {
+    return this.sessionRevoke.recordSessionRevokeProgress(input);
+  }
+
+  async failSessionRevoke(
+    input: Parameters<MemberAdminStore['failSessionRevoke']>[0],
+  ): Promise<void> {
+    return this.sessionRevoke.failSessionRevoke(input);
   }
 
   async completeSessionRevoke(
     input: Parameters<MemberAdminStore['completeSessionRevoke']>[0],
-  ): Promise<void> {
-    await this.dataSource.transaction(async (manager) => {
-      await this.auditTx(manager, input.actor,
-        'identity.member_sessions_revoked', 'member', input.userId,
-        { intentId: input.intentId, revokedCount: input.revokedCount,
-          reason: input.reason });
-    });
+  ): ReturnType<MemberAdminStore['completeSessionRevoke']> {
+    return this.sessionRevoke.completeSessionRevoke(input);
   }
 }

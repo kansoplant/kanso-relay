@@ -13,8 +13,8 @@ import { ViewerWorkspace } from '@/pages/ViewerWorkspace';
 import { AcceptInvitePage } from '@/pages/AcceptInvitePage';
 import { GoogleCompletePage } from '@/pages/GoogleCompletePage';
 import {
-  createIdentityApi, inviteTokenFromLocation, isGoogleCompletePath,
-  isInvitePath, stripInviteTokenFromHistory,
+  inviteTokenFromLocation, isGoogleCompletePath, isInvitePath,
+  publicIdentityApi, stripInviteTokenFromHistory,
 } from '@/lib/identity-api';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -28,8 +28,11 @@ function Dashboard() {
   const api = useApi();
   // Identity client for the Monitor observer UI (Slice 3): the
   // server capability (canManageViewers) gates the people button /
-  // viewers panel, so viewer sessions get the client too.
-  const identityApi = useMemo(() => createIdentityApi(api), [api]);
+  // viewers panel, so viewer sessions get the client too. Cookie-only
+  // (publicIdentityApi), NOT built from the kv_ token client: a kv_
+  // session has no identity cookie, so its viewers call 401/403s —
+  // that must not fire the token client's onUnauthorized logout.
+  const identityApi = useMemo(() => publicIdentityApi(), []);
   const [route, setRoute] = useState<Route>('messages');
   const [notificationUnread, setNotificationUnread] = useState(0);
   const [threadRequest, setThreadRequest] = useState<{ threadId: string; nonce: number } | null>(null);

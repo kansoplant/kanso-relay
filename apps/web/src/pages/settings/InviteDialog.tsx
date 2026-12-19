@@ -7,6 +7,7 @@ import {
   type IdentityApi, type InviteRole, type ThreadOption,
 } from '@/lib/identity-api';
 import { GRANT_EXPIRY_OPTIONS, ThreadPicker, grantExpiryIso } from './ThreadPicker';
+import type { StepUpCoordinator } from './use-step-up-coordinator';
 
 export interface InviteDialogProps {
   open: boolean;
@@ -15,6 +16,11 @@ export interface InviteDialogProps {
   /** Pre-assigned grants are Owner-only until ADR-0023. */
   canPreassignGrants?: boolean;
   api?: IdentityApi;
+  /**
+   * Shared Members step-up coordinator (MembersPage renders its
+   * StepUpDialog); forwarded to the thread picker.
+   */
+  stepUp: StepUpCoordinator;
   initialEmail?: string;
   initialRole?: InviteRole;
   onClose: () => void;
@@ -31,7 +37,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * because grants are Owner-only until ADR-0023.
  */
 export function InviteDialog({
-  open, canInviteAdmin, canPreassignGrants = false, api,
+  open, canInviteAdmin, canPreassignGrants = false, api, stepUp,
   initialEmail = '', initialRole = 'participant', onClose, onInvite,
 }: InviteDialogProps) {
   const [email, setEmail] = useState(initialEmail);
@@ -145,7 +151,7 @@ export function InviteDialog({
         </fieldset>
         {canPreassignGrants && api?.listGrantThreads && role !== 'admin' && (
           <>
-            <ThreadPicker api={api} selected={selected} onChange={setSelected}
+            <ThreadPicker api={api} stepUp={stepUp} selected={selected} onChange={setSelected}
               required={role === 'monitor'} />
             {selected.size > 0 && (
               <label className="flex flex-col gap-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-primary)]">

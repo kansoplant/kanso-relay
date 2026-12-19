@@ -366,6 +366,168 @@ describe('member admin integration', () => {
     expect(after).toBe(before);
   });
 
+  const sessionAuditsFor = (userId: string, action: string) =>
+    h.memberAdminStore.auditLog().filter((a) =>
+      a.action === action && a.targetId === userId);
+
+  it('partial provider failure: retry resumes and completes once',
+    async () => {
+      for (let i = 0; i < 2; i += 1) {
+        await req('POST', '/api/auth/sign-in/email', {
+          body: { email: 'part@example.test', password: 'PartPass123!' },
+        });
+      }
+      const total = (await h.provider.listDeviceSessions(partId, '')).length;
+      expect(total).toBeGreaterThanOrEqual(2);
+      const intentsBefore = sessionAuditsFor(partId,
+        'identity.member_sessions_revoke_requested').length;
+      const doneBefore = sessionAuditsFor(partId,
+        'identity.member_sessions_revoked').length;
+      // Provider revokes the first session, then dies mid-loop.
+      const original = h.provider.revokeDeviceSession.bind(h.provider);
+      let calls = 0;
+      const spy = jest.spyOn(h.provider, 'revokeDeviceSession')
+        .mockImplementation(async (userId: string, sessionId: string) => {
+          calls += 1;
+          if (calls === 2) throw new Error('simulated provider failure');
+          return original(userId, sessionId);
+        });
+      try {
+        const failed = await req('POST',
+          `/identity/members/${partId}/sessions/revoke`, {
+            cookie: ownerCookie, body: { reason: 'Thu hồi phiên cũ' },
+          });
+        expect(failed.status).toBe(500);
+      } finally {
+        spy.mockRestore();
+      }
+      // One session gone, the rest remain; intent + failure recorded,
+      // no completion yet — the operation is open for reconcile.
+      expect((await h.provider.listDeviceSessions(partId, '')).length)
+        .toBe(total - 1);
+      expect(sessionAuditsFor(partId,
+        'identity.member_sessions_revoke_requested'))
+        .toHaveLength(intentsBefore + 1);
+      expect(sessionAuditsFor(partId,
+        'identity.member_sessions_revoke_failed')).toHaveLength(1);
+      expect(sessionAuditsFor(partId, 'identity.member_sessions_revoked'))
+        .toHaveLength(doneBefore);
+      // Retry POST resumes the same operation: revokes only what
+      // remains, completes once, reports the full recorded total.
+      const retried = await req('POST',
+        `/identity/members/${partId}/sessions/revoke`, {
+          cookie: ownerCookie, body: { reason: 'Thu hồi phiên cũ' },
+        });
+      expect(retried.status).toBe(200);
+      expect(Number(retried.body.revokedSessions)).toBe(total);
+      expect((await h.provider.listDeviceSessions(partId, '')).length)
+        .toBe(0);
+      const intents = sessionAuditsFor(partId,
+        'identity.member_sessions_revoke_requested');
+      const completions = sessionAuditsFor(partId,
+        'identity.member_sessions_revoked');
+      expect(intents).toHaveLength(intentsBefore + 1);
+      expect(completions).toHaveLength(doneBefore + 1);
+      expect(completions[completions.length - 1].metadata?.intentId)
+        .toBe(intents[intents.length - 1].metadata?.intentId);
+      expect(Number(completions[completions.length - 1]
+        .metadata?.revokedCount)).toBe(total);
+    });
+
+  it('completion audit failure: retry completes once, no duplicate',
+    async () => {
+      await req('POST', '/api/auth/sign-in/email', {
+        body: { email: 'part@example.test', password: 'PartPass123!' },
+      });
+      expect((await h.provider.listDeviceSessions(partId, '')).length)
+        .toBe(1);
+      const intentsBefore = sessionAuditsFor(partId,
+        'identity.member_sessions_revoke_requested').length;
+      const doneBefore = sessionAuditsFor(partId,
+        'identity.member_sessions_revoked').length;
+      const spy = jest.spyOn(h.memberAdminStore, 'completeSessionRevoke')
+        .mockRejectedValueOnce(new Error('simulated audit failure'));
+      try {
+        const failed = await req('POST',
+          `/identity/members/${partId}/sessions/revoke`, {
+            cookie: ownerCookie, body: { reason: 'Thu hồi phiên cũ' },
+          });
+        expect(failed.status).toBe(500);
+      } finally {
+        spy.mockRestore();
+      }
+      // Provider effect happened and its count was recorded on the
+      // still-open operation; only the completion audit is missing.
+      expect((await h.provider.listDeviceSessions(partId, '')).length)
+        .toBe(0);
+      expect(sessionAuditsFor(partId, 'identity.member_sessions_revoked'))
+        .toHaveLength(doneBefore);
+      const retried = await req('POST',
+        `/identity/members/${partId}/sessions/revoke`, {
+          cookie: ownerCookie, body: { reason: 'Thu hồi phiên cũ' },
+        });
+      expect(retried.status).toBe(200);
+      // Recorded count survives even though no sessions remained.
+      expect(Number(retried.body.revokedSessions)).toBe(1);
+      const intents = sessionAuditsFor(partId,
+        'identity.member_sessions_revoke_requested');
+      const completions = sessionAuditsFor(partId,
+        'identity.member_sessions_revoked');
+      expect(intents).toHaveLength(intentsBefore + 1);
+      expect(completions).toHaveLength(doneBefore + 1);
+      expect(completions[completions.length - 1].metadata?.intentId)
+        .toBe(intents[intents.length - 1].metadata?.intentId);
+      expect(Number(completions[completions.length - 1]
+        .metadata?.revokedCount)).toBe(1);
+    });
+
+  it('store: begin resumes open operation, complete is idempotent',
+    async () => {
+      const store = h.memberAdminStore;
+      const actor = { organizationId: DEFAULT_ORGANIZATION_ID,
+        userId: ownerId, role: 'owner' as const };
+      const first = await store.beginSessionRevoke({
+        actor, userId: monitorId, reason: 'Kiểm tra idempotent',
+        now: new Date(),
+      });
+      expect(first).toMatchObject({ revokedCount: 0, resumed: false });
+      const resumed = await store.beginSessionRevoke({
+        actor, userId: monitorId, reason: 'Kiểm tra idempotent',
+        now: new Date(),
+      });
+      expect(resumed).toMatchObject({ intentId: first.intentId,
+        resumed: true });
+      expect(sessionAuditsFor(monitorId,
+        'identity.member_sessions_revoke_requested')).toHaveLength(1);
+      await store.recordSessionRevokeProgress({
+        actor, userId: monitorId, intentId: first.intentId,
+        revokedCount: 2, now: new Date(),
+      });
+      const completed = await store.completeSessionRevoke({
+        actor, userId: monitorId, intentId: first.intentId,
+        revokedCount: 1, reason: 'Kiểm tra idempotent', now: new Date(),
+      });
+      expect(completed).toEqual({ revokedCount: 3 });
+      const again = await store.completeSessionRevoke({
+        actor, userId: monitorId, intentId: first.intentId,
+        revokedCount: 5, reason: 'Kiểm tra idempotent', now: new Date(),
+      });
+      expect(again).toEqual({ revokedCount: 3 });
+      expect(sessionAuditsFor(monitorId,
+        'identity.member_sessions_revoked')).toHaveLength(1);
+      // A completed operation is not resumed: next begin is fresh.
+      const fresh = await store.beginSessionRevoke({
+        actor, userId: monitorId, reason: 'Kiểm tra idempotent',
+        now: new Date(),
+      });
+      expect(fresh.resumed).toBe(false);
+      expect(fresh.intentId).not.toBe(first.intentId);
+      await store.completeSessionRevoke({
+        actor, userId: monitorId, intentId: fresh.intentId,
+        revokedCount: 0, reason: 'Kiểm tra idempotent', now: new Date(),
+      });
+    });
+
   it('race: admin session-revoke vs owner promote-to-admin invariant',
     async () => {
       const signIn = await req('POST', '/api/auth/sign-in/email', {

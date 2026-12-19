@@ -6,6 +6,19 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M9 Slice 3 review round 2 — viewer logout, picker step-up, durable revoke)
+
+- Identity API client is cookie-only (no Bearer, no unauthorized
+  logout hook): a viewer-token session probing identity endpoints
+  gets 401/403 without being logged out of Monitor.
+- Thread picker load/load-more/retry run through the shared
+  Members step-up coordinator; an expired proof mid-pagination
+  opens the dialog and retries the page exactly once.
+- Session revoke is a durable operation (org+actor+target):
+  partial provider failure or completion-audit failure leaves it
+  open with the recorded count; a retry POST resumes and
+  completes it idempotently with one completion audit.
+
 ### Fixed (M9 Slice 3 review — session-revoke audit invariant, Owner grant)
 
 - Session revoke is now two-phase: a locked transaction revalidates

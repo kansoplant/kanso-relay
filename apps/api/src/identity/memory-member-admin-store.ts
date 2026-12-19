@@ -12,9 +12,12 @@ import { threadNotFound } from './invite-store';
 import { InviteError } from './invite.types';
 import {
   canManageMember, grantForbidden, grantNotFound, memberForbidden,
-  memberNotFound, sessionSelfForbidden,
+  memberNotFound,
   type MemberAdminActor, type MemberAdminStore,
 } from './member-admin-store';
+import {
+  MemorySessionRevokeOperation,
+} from './memory-session-revoke-operation';
 import type { ThreadPickerQuery } from './member-admin.dto';
 import type {
   GrantRevokeResult, HumanGrantDto, MemberMutationResult,
@@ -27,6 +30,13 @@ type GrantRow = MemoryInviteStore['activatedGrants'][number];
 export class MemoryMemberAdminStore implements MemberAdminStore {
   readonly kind = 'memory' as const;
   private audits: ReturnType<MemberAdminStore['auditLog']> = [];
+  private readonly sessionRevoke = new MemorySessionRevokeOperation({
+    runExclusive: (fn) => this.inviteStore.runExclusive(fn),
+    actorMembership: (actor) => this.actorMembership(actor),
+    target: (actor, userId) => this.target(actor, userId),
+    audit: (actor, action, targetType, targetId, metadata, now) =>
+      this.audit(actor, action, targetType, targetId, metadata, now),
+  });
 
   constructor(
     private readonly identityStore: IdentityStoreService,
@@ -314,33 +324,25 @@ export class MemoryMemberAdminStore implements MemberAdminStore {
 
   async beginSessionRevoke(
     input: Parameters<MemberAdminStore['beginSessionRevoke']>[0],
-  ): Promise<{ intentId: string }> {
-    // Mutex mirrors the PG row locks: authority is re-read and the
-    // intent audited atomically w.r.t. role/lock/grant mutations.
-    return this.inviteStore.runExclusive(async () => {
-      const actor = await this.actorMembership(input.actor);
-      const target = await this.target(input.actor, input.userId);
-      if (input.userId === input.actor.userId) throw sessionSelfForbidden();
-      if (!canManageMember(actor.role, target.role)) {
-        throw memberForbidden();
-      }
-      const intentId = randomUUID();
-      this.audit(input.actor, 'identity.member_sessions_revoke_requested',
-        'member', input.userId,
-        { intentId, reason: input.reason,
-          actorRole: actor.role, targetRole: target.role }, input.now);
-      return { intentId };
-    });
+  ): ReturnType<MemberAdminStore['beginSessionRevoke']> {
+    return this.sessionRevoke.beginSessionRevoke(input);
+  }
+
+  async recordSessionRevokeProgress(
+    input: Parameters<MemberAdminStore['recordSessionRevokeProgress']>[0],
+  ): ReturnType<MemberAdminStore['recordSessionRevokeProgress']> {
+    return this.sessionRevoke.recordSessionRevokeProgress(input);
+  }
+
+  async failSessionRevoke(
+    input: Parameters<MemberAdminStore['failSessionRevoke']>[0],
+  ): Promise<void> {
+    return this.sessionRevoke.failSessionRevoke(input);
   }
 
   async completeSessionRevoke(
     input: Parameters<MemberAdminStore['completeSessionRevoke']>[0],
-  ): Promise<void> {
-    return this.inviteStore.runExclusive(async () => {
-      this.audit(input.actor, 'identity.member_sessions_revoked', 'member',
-        input.userId,
-        { intentId: input.intentId, revokedCount: input.revokedCount,
-          reason: input.reason }, input.now);
-    });
+  ): ReturnType<MemberAdminStore['completeSessionRevoke']> {
+    return this.sessionRevoke.completeSessionRevoke(input);
   }
 }

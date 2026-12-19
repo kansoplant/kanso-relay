@@ -7,6 +7,7 @@ import type {
 import {
   GRANT_EXPIRY_OPTIONS, ThreadPicker, grantExpiryIso,
 } from './ThreadPicker';
+import type { StepUpCoordinator } from './use-step-up-coordinator';
 
 const metaCls = 'text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]';
 
@@ -18,6 +19,12 @@ function formatDate(iso: string | null | undefined): string {
 
 export interface MemberGrantsSectionProps {
   api: IdentityApi;
+  /**
+   * Effective step-up coordinator from MemberDetailDialog (the
+   * shared Members one, or the dialog's own standalone one);
+   * forwarded to the thread picker.
+   */
+  stepUp: StepUpCoordinator;
   member: Member;
   grants: HumanGrant[];
   loading: boolean;
@@ -30,7 +37,8 @@ export interface MemberGrantsSectionProps {
 
 /** Per-thread view grants of one member + grant form (Slice 3). */
 export function MemberGrantsSection({
-  api, member, grants, loading, busy, canManageGrants, onRevoke, run, setError,
+  api, stepUp, member, grants, loading, busy, canManageGrants,
+  onRevoke, run, setError,
 }: MemberGrantsSectionProps) {
   const [grantOpen, setGrantOpen] = useState(false);
   const [selected, setSelected] = useState<Map<string, ThreadOption>>(new Map());
@@ -98,7 +106,7 @@ export function MemberGrantsSection({
   )}
   {grantOpen && canManageGrants && (
     <div className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-md)] border border-[var(--border-default)] p-[var(--space-3)]">
-      <ThreadPicker api={api} selected={selected} onChange={setSelected}
+      <ThreadPicker api={api} stepUp={stepUp} selected={selected} onChange={setSelected}
         disabledIds={new Set(activeGrants.map((g) => g.threadId))} />
       <label className="flex flex-col gap-[var(--space-1)] font-medium text-[var(--text-primary)]">
         Lý do cấp quyền

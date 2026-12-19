@@ -4,9 +4,16 @@ import { Button } from '@/components/ui/button';
 import { Checkbox, Input } from '@/components/ui/input';
 import type { IdentityApi, ThreadOption } from '@/lib/identity-api';
 import { useThreadPicker, type PickerKind } from './use-thread-picker';
+import type { StepUpCoordinator } from './use-step-up-coordinator';
 
 export interface ThreadPickerProps {
   api: IdentityApi;
+  /**
+   * Shared Members step-up coordinator (the page/dialog that owns
+   * it renders the StepUpDialog). Required so picker loads park
+   * on that same dialog instead of surfacing step_up_required.
+   */
+  stepUp: StepUpCoordinator;
   /** Selected threads kept across search/pages (id -> option). */
   selected: Map<string, ThreadOption>;
   onChange: (next: Map<string, ThreadOption>) => void;
@@ -22,9 +29,9 @@ export interface ThreadPickerProps {
  * complete (native checkboxes). Selection survives paging/search.
  */
 export function ThreadPicker({
-  api, selected, onChange, max = 50, disabledIds, required,
+  api, stepUp, selected, onChange, max = 50, disabledIds, required,
 }: ThreadPickerProps) {
-  const picker = useThreadPicker(api, true);
+  const picker = useThreadPicker(api, true, stepUp);
   const toggle = (thread: ThreadOption, checked: boolean) => {
     const next = new Map(selected);
     if (checked) {

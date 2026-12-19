@@ -90,7 +90,8 @@ export function MemberDetailDialog({
         {state.notice && <p role="status" className="rounded-[var(--radius-md)] bg-[var(--status-success-bg)] p-[var(--space-3)] text-[var(--status-success)]">{state.notice}</p>}
         {state.error && <p role="alert" className="rounded-[var(--radius-md)] bg-[var(--status-error-bg)] p-[var(--space-3)] text-[var(--status-error)]">{state.error}</p>}
 
-        <MemberGrantsSection api={api} member={member} grants={state.grants}
+        <MemberGrantsSection api={api} stepUp={state.stepUp}
+          member={member} grants={state.grants}
           loading={state.loading} busy={state.busy}
           canManageGrants={canManageGrants}
           onRevoke={setRevokeTarget} run={state.run} setError={state.setError} />
