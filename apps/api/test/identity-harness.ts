@@ -17,6 +17,15 @@ import {
   type OrganizationRole,
 } from '../src/identity/identity.types';
 import { SinkMailAdapter } from '../src/identity/sink-mail.adapter';
+import { INVITE_STORE } from '../src/identity/identity.module';
+import type { InviteStore } from '../src/identity/invite-store';
+import { InviteService } from '../src/identity/invite.service';
+import { InviteAcceptService } from '../src/identity/invite-accept.service';
+import {
+  MailOutboxService,
+  type MailSender,
+} from '../src/identity/mail-outbox.service';
+import { MemoryInviteStore } from '../src/identity/memory-invite-store';
 
 jest.setTimeout(60000);
 
@@ -34,6 +43,10 @@ export interface IdentityHarness {
   provider: IdentityProvider;
   store: IdentityStoreService;
   mail: SinkMailAdapter;
+  invites: InviteService;
+  accept: InviteAcceptService;
+  mailOutbox: MailOutboxService;
+  inviteStore: MemoryInviteStore;
   clock: ReturnType<typeof makeFakeClock>;
   setMockEmail(email: string): void;
   seedUser(input: {
@@ -43,6 +56,10 @@ export interface IdentityHarness {
     organizationId?: string;
   }): Promise<string>;
   oauthFlow(): Promise<{ status: number; cookie: string; signupDisabled: boolean }>;
+  /** Sign in + enroll TOTP if needed + step-up; returns cookie. */
+  managerCookie(email: string, password: string): Promise<string>;
+  /** Fresh step-up on an existing manager session cookie. */
+  stepUp(cookie: string, email: string): Promise<string>;
   close(): Promise<void>;
 }
 
@@ -74,9 +91,12 @@ export function generateTotp(secretBase32: string, at = Date.now()): string {
   return String(code % 1_000_000).padStart(6, '0');
 }
 
-export async function createIdentityHarness(options: {
-  mailEnabled?: boolean;
-} = {}): Promise<IdentityHarness> {
+/** Mock OIDC provider simulating Google (loopback, simulated). */
+export async function createMockOAuth(): Promise<{
+  base: string;
+  setEmail(email: string): void;
+  close(): void;
+}> {
   let mockEmail = 'owner@example.test';
   const mock = express();
   mock.use(urlencoded({ extended: true }), json());
@@ -106,10 +126,23 @@ export async function createIdentityHarness(options: {
       name: 'Sim User',
     });
   });
-  const mockServer = mock.listen(0, '127.0.0.1');
-  await new Promise<void>((resolve) => mockServer.once('listening', resolve));
-  const mockPort = (mockServer.address() as { port: number }).port;
-  const mockBase = `http://127.0.0.1:${mockPort}`;
+  const server = mock.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => server.once('listening', resolve));
+  const port = (server.address() as { port: number }).port;
+  return {
+    base: `http://127.0.0.1:${port}`,
+    setEmail(email: string) { mockEmail = email; },
+    close() { server.close(); },
+  };
+}
+
+export async function createIdentityHarness(options: {
+  mailEnabled?: boolean;
+  mailSender?: MailSender;
+} = {}): Promise<IdentityHarness> {
+  const inviteStore = new MemoryInviteStore();
+  const mockOAuth = await createMockOAuth();
+  const mockBase = mockOAuth.base;
 
   const db: Record<string, Array<Record<string, unknown>>> = {
     user: [],
@@ -119,6 +152,7 @@ export async function createIdentityHarness(options: {
     twoFactor: [],
   };
   const clock = makeFakeClock();
+  const totpSecrets = new Map<string, string>();
 
   @Module({
     imports: [
@@ -130,10 +164,14 @@ export async function createIdentityHarness(options: {
           trustedOrigins: [ORIGIN],
           mailEnabled: options.mailEnabled ?? false,
           oauthProviderId: 'mockgoogle',
+          // Simulated test key only (64 hex), never a real secret.
+          outboxKey: 'ab'.repeat(32),
         },
         databaseMode: 'memory',
         memoryDb: db,
         clock,
+        inviteStore,
+        mailSender: options.mailSender,
         mockOAuth: {
           providerId: 'mockgoogle',
           authorizationUrl: `${mockBase}/authorize`,
@@ -165,6 +203,10 @@ export async function createIdentityHarness(options: {
   const provider = nest.get<IdentityProvider>(IDENTITY_PROVIDER);
   const store = nest.get(IdentityStoreService);
   const mail = nest.get(SinkMailAdapter);
+  const invites = nest.get(InviteService);
+  const accept = nest.get(InviteAcceptService);
+  const mailOutbox = nest.get(MailOutboxService);
+  void nest.get<InviteStore>(INVITE_STORE);
 
   return {
     base,
@@ -172,9 +214,13 @@ export async function createIdentityHarness(options: {
     provider,
     store,
     mail,
+    invites,
+    accept,
+    mailOutbox,
+    inviteStore,
     clock,
     setMockEmail(email: string) {
-      mockEmail = email;
+      mockOAuth.setEmail(email);
     },
     async seedUser({ email, password, role, organizationId }) {
       const { userId } = await provider.createInvitedUser({
@@ -213,9 +259,53 @@ export async function createIdentityHarness(options: {
         signupDisabled: location.includes('signup_disabled'),
       };
     },
+    async managerCookie(email, password) {
+      let res = await fetch(`${base}/api/auth/sign-in/email`, {
+        method: 'POST', headers: HEADERS,
+        body: JSON.stringify({ email, password }),
+      });
+      let cookie = cookieJar(res);
+      const me = await (await fetch(`${base}/identity/me`, {
+        headers: { ...HEADERS, cookie },
+      })).json() as { gate: string; totpVerified: boolean };
+      if (!me.totpVerified) {
+        const enable = await fetch(`${base}/api/auth/two-factor/enable`, {
+          method: 'POST', headers: { ...HEADERS, cookie },
+          body: JSON.stringify({ password }),
+        });
+        const body = (await enable.json()) as { totpURI: string };
+        const secret = new URL(body.totpURI).searchParams.get('secret') as string;
+        res = await fetch(`${base}/identity/step-up`, {
+          method: 'POST', headers: { ...HEADERS, cookie },
+          body: JSON.stringify({ code: generateTotp(secret) }),
+        });
+        cookie = cookieJar(res) || cookie;
+        // Remember the secret for later step-ups in this harness.
+        totpSecrets.set(email, secret);
+      } else if (me.gate !== 'ok') {
+        const secret = totpSecrets.get(email) as string;
+        res = await fetch(`${base}/identity/step-up`, {
+          method: 'POST', headers: { ...HEADERS, cookie },
+          body: JSON.stringify({ code: generateTotp(secret) }),
+        });
+        cookie = cookieJar(res) || cookie;
+      }
+      return cookie;
+    },
+    async stepUp(cookie, email) {
+      const secret = totpSecrets.get(email) as string;
+      const res = await fetch(`${base}/identity/step-up`, {
+        method: 'POST', headers: { ...HEADERS, cookie },
+        body: JSON.stringify({ code: generateTotp(secret) }),
+      });
+      if (res.status !== 200) {
+        throw new Error(`step-up failed with ${res.status}`);
+      }
+      return cookieJar(res) || cookie;
+    },
     async close() {
       await nest.close();
-      mockServer.close();
+      mockOAuth.close();
     },
   };
 }

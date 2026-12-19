@@ -765,6 +765,57 @@ trả `200` với `{ "removed": false }` (idempotent, không ghi audit).
 Audit `allowlist.remove` khi xóa thật.
 Lỗi: `403 FORBIDDEN`, `422 VALIDATION_ERROR` (id không phải UUID).
 
+### 5.12 Human identity invites & members (M9 Slice 2, flag-gated)
+
+Chỉ tồn tại khi `IDENTITY_ENABLED=true` (mặc định tắt). Xác thực bằng
+cookie phiên người; mọi thao tác quản lý qua cổng đặc quyền (TOTP đã
+xác minh + step-up mới). Owner mời admin/participant/monitor; Admin
+được ủy quyền chỉ mời participant/monitor; vai `owner` không bao giờ
+nhận từ client; grant xem gán sẵn chỉ Owner (chờ ADR-0023). Token mời
+chỉ lưu dạng băm, không xuất hiện trong response/log/audit; thư mời
+qua outbox giao dịch (trạng thái `mailStatus` hiện trên invite,
+`delivery: "sink"` cho tới khi kênh thư thật được duyệt).
+
+- `POST /identity/invites` `{email, role, threadIds?, grantExpiresAt?}`
+  → `201 InviteDto` (không token). Lỗi ổn định qua
+  `error.details.identityCode`: `invite_role_forbidden`,
+  `grant_forbidden`, `invite_already_pending` (409),
+  `already_member` (409), `thread_not_found` (404, kể cả chéo tenant),
+  `step_up_required`/`totp_enrollment_required` (403),
+  `csrf_origin_rejected` (403), `rate_limited` (429 + `Retry-After`).
+- `GET /identity/invites?status=pending|accepted|revoked|expired|all`
+  (mặc định `pending`), `GET /identity/invites/:id` — chéo tenant là
+  `404 invite_not_found`.
+- `POST /identity/invites/:id/resend` — xoay token, hạn mới +7 ngày,
+  liên kết cũ mất hiệu lực ngay. `DELETE /identity/invites/:id` —
+  thu hồi (idempotent khi đã thu hồi/hết hạn; đã nhận là 409
+  `invite_already_accepted`).
+- `GET /identity/members` — danh sách thành viên chỉ đọc:
+  `{members: [{userId, email, displayName, role, status, providers,
+  totpVerified, memberSince, isSelf}], currentRole}` (`isSelf` chỉ
+  đúng cho người gọi, `currentRole` là vai của người gọi).
+- Nhận lời mời (token trong body, không qua URL API; liên kết thư
+  `/invite#token=...`, web đọc fragment rồi xoá khỏi history):
+  `POST /identity/invites/accept/preview` `{token}` →
+  `{email, role, organizationId, status, expiresAt, googleAvailable}`;
+  `POST /identity/invites/accept/password`
+  `{token, password, displayName?, email?}` — email nếu gửi phải khớp
+  đúng email được mời (`invite_email_mismatch`) →
+  `{accepted, organizationId, role, grantCount, signedIn}`;
+  `POST /identity/invites/accept/google/start` `{token}` — đặt cookie
+  ràng buộc một lần (HttpOnly, 10 phút) →
+  `{providerId, email, role, bindingExpiresInSeconds}` (không có
+  `signInUrl`; client tự gọi `POST /api/auth/sign-in/social`
+  `{provider: providerId, callbackURL: <origin>/accept-invite/google-complete}`);
+  `POST /identity/invites/accept/google/complete` (không body, phiên
+  Google + cookie ràng buộc) → `{accepted, organizationId, role,
+  grantCount}` — phiên Google phải đúng email được mời, ràng buộc bị
+  tiêu thụ nguyên tử cùng lúc nhận.
+  Trạng thái cuối: `invite_expired` (410), `invite_revoked` (409),
+  `invite_already_accepted` (409), `invite_binding_expired` (410),
+  token lạ `invite_not_found` (404).
+
+
 ## 6. Retention (job nội bộ + trigger thủ công cho admin)
 
 Job chạy mỗi ngày (M2):

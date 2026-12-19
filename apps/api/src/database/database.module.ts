@@ -23,6 +23,8 @@ import {
   HumanInvite,
   HumanInviteGrant,
   HumanThreadGrant,
+  IdentityMailOutbox,
+  IdentityInviteBinding,
 } from './entities';
 
 /**
@@ -83,6 +85,8 @@ import {
             HumanInvite,
             HumanInviteGrant,
             HumanThreadGrant,
+            IdentityMailOutbox,
+            IdentityInviteBinding,
             Message,
             QueueEntry,
             ProcessedEvent,
@@ -113,6 +117,8 @@ import {
       HumanInvite,
       HumanInviteGrant,
       HumanThreadGrant,
+      IdentityMailOutbox,
+      IdentityInviteBinding,
       Message,
       QueueEntry,
       ProcessedEvent,

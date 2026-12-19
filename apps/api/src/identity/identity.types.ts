@@ -31,6 +31,8 @@ export interface OrganizationMembership {
   userId: string;
   role: OrganizationRole;
   status: MembershipStatus;
+  /** ISO timestamp when known (member lists); null in memory seeds. */
+  createdAt?: string | null;
 }
 
 /**

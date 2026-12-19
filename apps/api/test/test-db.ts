@@ -43,6 +43,20 @@ import { DirectoryDepartments20261217120000 } from '../src/database/migrations/2
 import { NotificationReads20261217130000 } from '../src/database/migrations/20261217130000-NotificationReads';
 import { ProfilePreferences20261217140000 } from '../src/database/migrations/20261217140000-ProfilePreferences';
 import { IdentityM9Slice120261218180000 } from '../src/database/migrations/20261218180000-IdentityM9Slice1';
+import { IdentityM9Slice220261219120000 } from '../src/database/migrations/20261219120000-IdentityM9Slice2';
+import {
+  Department,
+  DepartmentMember,
+  HumanInvite,
+  HumanInviteGrant,
+  HumanThreadGrant,
+  IdentityInviteBinding,
+  IdentityMailOutbox,
+  NotificationRead,
+  Organization,
+  OrganizationMember,
+  ProfilePreference,
+} from '../src/database/entities';
 
 export const TEST_DB_HOST = process.env.TEST_DATABASE_HOST ?? 'localhost';
 export const TEST_DB_PORT = Number(process.env.TEST_DATABASE_PORT ?? 5432);
@@ -59,6 +73,17 @@ export const TEST_DB_NAME =
   process.env.TEST_DATABASE_NAME ?? 'kanso_relay_test';
 
 export const TEST_ENTITIES = [
+  Department,
+  DepartmentMember,
+  NotificationRead,
+  ProfilePreference,
+  Organization,
+  OrganizationMember,
+  HumanInvite,
+  HumanInviteGrant,
+  HumanThreadGrant,
+  IdentityMailOutbox,
+  IdentityInviteBinding,
   Agent,
   AgentToken,
   Asset,
@@ -87,6 +112,7 @@ export const TEST_MIGRATIONS = [
   NotificationReads20261217130000,
   ProfilePreferences20261217140000,
   IdentityM9Slice120261218180000,
+  IdentityM9Slice220261219120000,
 ];
 
 export function testDbOptions(): {

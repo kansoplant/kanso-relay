@@ -6,6 +6,52 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M9 Slice 2 — invites/members FE+BE, flag-gated, not deployed)
+
+- Invite/member backend behind `IDENTITY_ENABLED` (default off):
+  `POST/GET /identity/invites`, resend (token rotation, +7d),
+  revoke, read-only `GET /identity/members`, and accept endpoints
+  (preview, password, Google start/complete). Owner invites
+  admin/participant/monitor through the privileged step-up gate;
+  delegated Admin invites/manages participant/monitor only; role
+  `owner` is never accepted from a client; pre-assigned thread
+  grants stay Owner-only until ADR-0023 and activate atomically
+  on accept (expire/revoke with the invite).
+- Transactional mail outbox (`identity_mail_outbox`): invite +
+  token hash + grants + encrypted mail payload + audit commit in
+  one DB transaction. The action URL is AES-256-GCM-encrypted
+  under `IDENTITY_OUTBOX_KEY` (required when identity is enabled;
+  tokens remain hash-only, URL token in the fragment), wiped on
+  sent/failed/cancelled, bounded retry (5 attempts, backoff,
+  visible `mailStatus`), sink delivery by default until a real
+  mail channel is approved.
+- Atomic acceptance: password accept writes Better Auth
+  user/account and Relay membership/grants/invite/audit in one
+  PostgreSQL transaction (existing accounts reused, passwords
+  never overwritten); Google accept uses a one-time server-bound
+  binding cookie (hash stored, 10-minute TTL) and requires the
+  OAuth session email to match the invited email exactly.
+  Strict DTOs (unknown fields rejected), stable
+  `details.identityCode` errors, rate limits, CSRF origin checks,
+  audit without email/token, log-scan tests.
+- Migration `IdentityM9Slice220261219120000` (outbox, bindings,
+  grant expiry, token-hash unique index; synchronize off).
+  Tests: unit (crypto/DTO/authority/outbox retry/state machine),
+  memory + mock-Google HTTP integration (password + Google
+  accept, cross-tenant negatives, expiry, rate limit, log scan),
+  and a PostgreSQL e2e suite (concurrency, composite-FK
+  rejection, migration down/up) for CI. No trial deploy, no real
+  mail/Google.
+- Web UI aligned to that contract: Settings > Members (read-only
+  list with `currentRole`/`isSelf`, invite/resend/`DELETE` revoke)
+  and public accept-invite page — token read from the mail-link
+  fragment (`/invite#token=...`, older URL shapes still accepted)
+  and stripped from history; preview/password POST bodies; Google
+  via `google/start` (binding cookie, `providerId` dto — no
+  `signInUrl`) + social sign-in returning to
+  `/accept-invite/google-complete`, which consumes the binding via
+  `google/complete` exactly once.
+
 ### Fixed (M9 Slice 1 review round 3 — remaining tenant surfaces)
 - Removed 11 stray U+0002 bytes across 9 E2E files that broke lint/compile.
 - `GET /presence`, `GET /directory` and `GET /admin/health` are tenant-scoped end-to-end; departments/department members gain `tenant_id` (department code unique per tenant, composite tenant FKs, no runtime default), so cross-tenant departments, member counts and avatar IDs never leak.

@@ -42,6 +42,8 @@ export default defineConfig({
       '/queue': 'http://localhost:3000',
       '/assets': 'http://localhost:3000',
       '/viewer': 'http://localhost:3000',
+      '/identity': 'http://localhost:3000',
+      '/api': 'http://localhost:3000',
     },
   },
 });

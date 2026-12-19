@@ -1,0 +1,221 @@
+/**
+ * PostgreSQL invite store base (Slice 2): row mapping, audit,
+ * lazy expiry, mail helpers, accept finalization. The store
+ * class in pg-invite-store.ts holds the public operations. Every mutation is one
+ * transaction: invite + token hash + grants + mail outbox +
+ * audit commit or roll back together. Invite rows lock FOR
+ * UPDATE so concurrent accept/resend/revoke serialize on the row
+ * and exactly one transition wins; the partial unique indexes
+ * (pending per org+email, active outbox per invite, active grant
+ * per org+user+thread) are the DB backstops. Cross-tenant ids
+ * look exactly like missing ids (404, no existence leak).
+ */
+import type { DataSource, EntityManager } from 'typeorm';
+import type { AuditService } from '../audit/audit.service';
+import {
+  inviteAudit,
+  type AcceptOutcome,
+  type InviteWithMeta,
+} from './invite-store';
+import {
+  type InviteAuditRecord,
+  type InviteRecord,
+  type InviteStatus,
+  type MailOutboxRecord,
+} from './invite.types';
+
+export type Row = Record<string, unknown>;
+
+export function toInvite(row: Row): InviteRecord {
+  return {
+    id: String(row.id),
+    organizationId: String(row.organization_id),
+    email: String(row.email),
+    role: row.role as InviteRecord['role'],
+    tokenHash: String(row.token_hash),
+    invitedByUserId: (row.invited_by_user_id as string | null) ?? null,
+    status: row.status as InviteStatus,
+    expiresAt: new Date(row.expires_at as string),
+    acceptedAt: row.accepted_at ? new Date(row.accepted_at as string) : null,
+    acceptedUserId: (row.accepted_user_id as string | null) ?? null,
+    createdAt: new Date(row.created_at as string),
+    updatedAt: new Date(row.updated_at as string),
+  };
+}
+
+export function toMail(row: Row): MailOutboxRecord {
+  return {
+    id: String(row.id),
+    organizationId: String(row.organization_id),
+    inviteId: String(row.invite_id),
+    kind: 'invite',
+    recipientEmail: String(row.recipient_email),
+    payloadCiphertext: (row.payload_ciphertext as string | null) ?? null,
+    status: row.status as MailOutboxRecord['status'],
+    attempts: Number(row.attempts),
+    maxAttempts: Number(row.max_attempts),
+    nextAttemptAt: new Date(row.next_attempt_at as string),
+    lastErrorCode: (row.last_error_code as string | null) ?? null,
+    createdAt: new Date(row.created_at as string),
+    updatedAt: new Date(row.updated_at as string),
+    sentAt: row.sent_at ? new Date(row.sent_at as string) : null,
+  };
+}
+
+export const INVITE_COLS = `id, organization_id, email, role, token_hash,
+  invited_by_user_id, status, expires_at, accepted_at,
+  accepted_user_id, created_at, updated_at`;
+
+export abstract class PgInviteStoreBase {
+  constructor(
+    protected readonly dataSource: DataSource,
+    private readonly audit: AuditService | null = null,
+  ) {}
+
+  protected async auditTx(manager: EntityManager, record: InviteAuditRecord): Promise<void> {
+    if (this.audit) {
+      await this.audit.record(
+        {
+          tenantId: record.tenantId, actor: record.actor,
+          action: record.action, targetType: record.targetType,
+          targetId: record.targetId, metadata: record.metadata,
+        },
+        manager,
+      );
+      return;
+    }
+    await manager.query(
+      `INSERT INTO audit_logs (tenant_id, actor, action, target_type, target_id, metadata)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+      [record.tenantId, record.actor, record.action, record.targetType,
+       record.targetId, JSON.stringify(record.metadata)],
+    );
+  }
+
+  protected async meta(manager: EntityManager, invite: InviteRecord): Promise<InviteWithMeta> {
+    const grants = (await manager.query(
+      `SELECT thread_id, expires_at FROM human_invite_grants
+        WHERE invite_id = $1 ORDER BY created_at`,
+      [invite.id],
+    )) as Row[];
+    const mail = (await manager.query(
+      `SELECT status, attempts FROM identity_mail_outbox
+        WHERE invite_id = $1 ORDER BY created_at DESC LIMIT 1`,
+      [invite.id],
+    )) as Row[];
+    return {
+      invite,
+      grantThreadIds: grants.map((g) => String(g.thread_id)),
+      grantExpiresAt: grants[0]?.expires_at
+        ? new Date(grants[0].expires_at as string) : null,
+      mailStatus: (mail[0]?.status as InviteWithMeta['mailStatus']) ?? null,
+      mailAttempts: mail[0] ? Number(mail[0].attempts) : 0,
+    };
+  }
+
+  /** Expire stale pending invites of one org (or one invite). */
+  protected async expireStale(
+    manager: EntityManager, now: Date,
+    scope: { organizationId?: string; inviteId?: string },
+  ): Promise<void> {
+    const rows = (await manager.query(
+      `UPDATE human_invites SET status = 'expired', updated_at = $1
+        WHERE status = 'pending' AND expires_at <= $1
+          AND ($2::uuid IS NULL OR organization_id = $2)
+          AND ($3::uuid IS NULL OR id = $3)
+        RETURNING ${INVITE_COLS}`,
+      [now, scope.organizationId ?? null, scope.inviteId ?? null],
+    )) as Row[];
+    for (const row of rows) {
+      const invite = toInvite(row);
+      await manager.query(
+        'DELETE FROM human_invite_grants WHERE invite_id = $1', [invite.id]);
+      await manager.query(
+        'DELETE FROM identity_invite_bindings WHERE invite_id = $1', [invite.id]);
+      await this.cancelMail(manager, invite.id);
+      await this.auditTx(manager, inviteAudit(invite, 'system',
+        'identity.invite_expired', { role: invite.role }, now));
+    }
+  }
+
+  protected async cancelMail(manager: EntityManager, inviteId: string): Promise<void> {
+    await manager.query(
+      `UPDATE identity_mail_outbox
+          SET status = 'cancelled', payload_ciphertext = NULL, updated_at = now()
+        WHERE invite_id = $1 AND status IN ('pending', 'sending')`,
+      [inviteId],
+    );
+  }
+
+  protected async addMail(
+    manager: EntityManager, invite: InviteRecord, payload: string, now: Date,
+  ): Promise<void> {
+    await manager.query(
+      `INSERT INTO identity_mail_outbox
+         (organization_id, invite_id, kind, recipient_email,
+          payload_ciphertext, status, attempts, max_attempts, next_attempt_at)
+       VALUES ($1, $2, 'invite', $3, $4, 'pending', 0, 5, $5)`,
+      [invite.organizationId, invite.id, invite.email, payload, now],
+    );
+  }
+
+  /** Membership + grants + accepted + cleanup + audit, in-tx. */
+  protected async finalizeAccept(
+    manager: EntityManager, invite: InviteRecord, userId: string,
+    method: 'password' | 'google', now: Date,
+  ): Promise<AcceptOutcome> {
+    const member = (await manager.query(
+      `INSERT INTO organization_members (organization_id, user_id, role, status)
+       VALUES ($1, $2, $3, 'active')
+       ON CONFLICT (organization_id, user_id) DO UPDATE SET
+         role = CASE WHEN organization_members.role = 'owner'
+                     THEN 'owner' ELSE EXCLUDED.role END,
+         status = 'active', updated_at = now()
+       RETURNING role`,
+      [invite.organizationId, userId, invite.role],
+    )) as Row[];
+    const grants = (await manager.query(
+      `INSERT INTO human_thread_grants
+         (organization_id, user_id, thread_id, granted_by_user_id, expires_at)
+       SELECT g.organization_id, $2, g.thread_id,
+              CASE WHEN EXISTS (
+                SELECT 1 FROM organization_members m
+                 WHERE m.organization_id = g.organization_id
+                   AND m.user_id = $3)
+              THEN $3 ELSE NULL END,
+              g.expires_at
+         FROM human_invite_grants g WHERE g.invite_id = $1
+       ON CONFLICT (organization_id, user_id, thread_id)
+         WHERE revoked_at IS NULL DO NOTHING
+       RETURNING id`,
+      [invite.id, userId, invite.invitedByUserId],
+    )) as Row[];
+    const grantTotal = (await manager.query(
+      'SELECT count(*)::int AS n FROM human_invite_grants WHERE invite_id = $1',
+      [invite.id],
+    )) as Row[];
+    await manager.query(
+      'DELETE FROM human_invite_grants WHERE invite_id = $1', [invite.id]);
+    await manager.query(
+      'DELETE FROM identity_invite_bindings WHERE invite_id = $1', [invite.id]);
+    await this.cancelMail(manager, invite.id);
+    const updated = (await manager.query(
+      `UPDATE human_invites
+          SET status = 'accepted', accepted_at = $1,
+              accepted_user_id = $2, updated_at = $1
+        WHERE id = $3 RETURNING ${INVITE_COLS}`,
+      [now, userId, invite.id],
+    )) as Row[];
+    const accepted = toInvite(updated[0]);
+    await this.auditTx(manager, inviteAudit(accepted, `human:${userId}`,
+      'identity.invite_accepted',
+      { role: invite.role, method, grantCount: Number(grantTotal[0].n) },
+      now));
+    void grants;
+    return {
+      invite: accepted, userId,
+      membershipRole: member[0].role as AcceptOutcome['membershipRole'],
+      grantCount: Number(grantTotal[0].n),
+    };
+  }
+}

@@ -825,7 +825,19 @@ Việt, liên kết một lần có hạn, không chứa nội dung cuộc trò 
 
 Trước khi Owner duyệt kênh gửi thư thật: chỉ dùng adapter thư giả/bắt thư
 (fake/sink) với tài khoản mô phỏng trong môi trường kiểm thử; **không ghi
-liên kết mời/đặt lại vào log** thay cho gửi thư. Trên trial dùng chung,
+liên kết mời/đặt lại vào log** thay cho gửi thư.
+
+Hợp đồng outbox (lát cắt 2): lời mời, băm token, grant gán sẵn, hàng thư
+và audit ghi trong **một giao dịch DB** (`identity_mail_outbox`). Token
+mời chỉ lưu dạng băm nên URL hành động trong outbox được mã hóa
+AES-256-GCM bằng khóa môi trường riêng `IDENTITY_OUTBOX_KEY`, xóa bản mã
+khi gửi xong/thất bại cuối/hủy, thử lại có giới hạn (5 lần, giãn cách
+tăng dần) và trạng thái thư hiện rõ trên lời mời để gửi lại/thu hồi
+không phụ thuộc một lần gửi. Token nằm ở fragment của URL để không vào
+log truy cập. Ràng buộc nhận mời Google (`identity_invite_bindings`):
+bí mật một lần phía máy chủ (chỉ lưu băm, hạn 10 phút, cookie HttpOnly)
+gắn callback OAuth với đúng một lời mời đang chờ; email Google phải khớp
+đúng email được mời và ràng buộc bị tiêu thụ nguyên tử cùng lúc nhận. Trên trial dùng chung,
 đặt lại mật khẩu qua email bị tắt cho tới khi kênh gửi thư được duyệt —
 Owner khôi phục bằng mã dự phòng hai lớp và thao tác quản trị có audit,
 không qua liên kết ghi log.

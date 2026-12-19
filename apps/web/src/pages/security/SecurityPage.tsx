@@ -4,17 +4,24 @@ import { AllowlistPage } from './AllowlistPage';
 import { AuditLogPage } from './AuditLogPage';
 import { MonitorGrantsPage } from './MonitorGrantsPage';
 import { ConnectionsPage } from '../ConnectionsPage';
+import { MembersPage } from '../settings/MembersPage';
 import type { ViewerRelayApiClient } from '@/lib/viewer-api';
+import { createIdentityApi, type IdentityApi, type MemberRole } from '@/lib/identity-api';
 import { useApi } from '@/lib/auth';
 
 export interface SecurityPageProps {
   /** Injected client for tests; defaults to the session client. */
   client?: Pick<ViewerRelayApiClient, 'listAgents' | 'listAgentTokens' | 'issueToken' | 'rotateToken' | 'revokeToken' | 'listAllowlist' | 'addAllowlist' | 'removeAllowlist' | 'listAuditLogs' | 'listAdminThreads' | 'listViewerTokens' | 'issueViewerToken' | 'revokeViewerToken' | 'listViewerGrants' | 'grantViewerThread' | 'revokeViewerGrant'>;
+  /** Injected identity client for the Members tab (tests). */
+  identityApi?: IdentityApi;
+  /** Caller tenant role when known; gates the Admin invite option. */
+  currentRole?: MemberRole;
 }
 
-type SecurityTab = 'agents' | 'tokens' | 'monitor' | 'allowlist' | 'audit';
+type SecurityTab = 'members' | 'agents' | 'tokens' | 'monitor' | 'allowlist' | 'audit';
 
 const TABS: { id: SecurityTab; label: string }[] = [
+  { id: 'members', label: 'Members' },
   { id: 'agents', label: 'Agents' },
   { id: 'tokens', label: 'Tokens' },
   { id: 'monitor', label: 'Monitor grants' },
@@ -33,8 +40,9 @@ const TABS: { id: SecurityTab; label: string }[] = [
  * `POST /admin/messages/:id/inspect` exists only as an API endpoint
  * (rest.md §5.8) and M4 intentionally ships no dashboard button for it.
  */
-export function SecurityPage({ client }: SecurityPageProps) {
+export function SecurityPage({ client, identityApi, currentRole }: SecurityPageProps) {
   const api = client ?? useApi();
+  const membersApi = identityApi ?? createIdentityApi(api as ViewerRelayApiClient);
   const [tab, setTab] = useState<SecurityTab>('tokens');
 
   return (
@@ -64,6 +72,7 @@ export function SecurityPage({ client }: SecurityPageProps) {
         ))}
       </nav>
       <main className="min-w-0 flex-1 p-4 sm:p-6">
+        {tab === 'members' && <MembersPage api={membersApi} currentRole={currentRole} />}
         {tab === 'agents' && <ConnectionsPage />}
         {tab === 'tokens' && <TokensPage client={api} />}
         {tab === 'monitor' && <MonitorGrantsPage client={api} />}

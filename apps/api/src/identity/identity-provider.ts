@@ -49,6 +49,16 @@ export interface TotpVerifyResult {
   session: IdentitySession | null;
 }
 
+export interface IdentityUserSummary {
+  userId: string;
+  email: string;
+  displayName: string | null;
+  emailVerified: boolean;
+  totpVerified: boolean;
+  /** Linked login methods, e.g. ['credential', 'google']. */
+  providers: string[];
+}
+
 export interface CreateInvitedUserInput {
   email: string;
   displayName: string;
@@ -81,6 +91,40 @@ export interface IdentityProvider {
    * free registration is disabled in the library and 404-allowlisted.
    */
   createInvitedUser(input: CreateInvitedUserInput): Promise<{ userId: string }>;
+  /** Exact-email lookup (normalized); null when no such account. */
+  findUserByEmail(email: string): Promise<IdentityUserSummary | null>;
+  /** Summaries for member lists; unknown ids are omitted. */
+  listUsersByIds(userIds: string[]): Promise<IdentityUserSummary[]>;
+  /**
+   * Create-or-reuse the invited user inside the caller's acceptance
+   * transaction (Slice 2 atomic acceptance). `handle` is an opaque
+   * transaction handle owned by the Relay store (PostgreSQL: the
+   * TypeORM QueryRunner of the acceptance transaction, so library
+   * user/account rows and Relay membership/grants/invite/audit
+   * commit or roll back together; memory: null). An existing user
+   * is reused; a credential is added only when none exists (an
+   * existing password is never overwritten by invite acceptance).
+   */
+  createInvitedUserTx(
+    handle: unknown,
+    input: CreateInvitedUserInput,
+  ): Promise<{ userId: string; created: boolean }>;
+  /**
+   * Compensation for memory mode only: remove a user created by
+   * createInvitedUserTx when the Relay side then failed. No-op in
+   * PostgreSQL mode, where the transaction rollback already did it.
+   */
+  rollbackCreatedUser(userId: string): Promise<void>;
+  /**
+   * Sign in with email+password after password acceptance so the
+   * invitee lands signed in. Null when credentials do not match
+   * (e.g. existing account with a different password); acceptance
+   * itself is unaffected.
+   */
+  signInWithPassword(
+    email: string,
+    password: string,
+  ): Promise<{ setCookies: string[] } | null>;
 }
 
 /** Provider used when IDENTITY_ENABLED is off: everything inert. */
@@ -108,5 +152,18 @@ export class DisabledIdentityProvider implements IdentityProvider {
   async setActiveOrganization(): Promise<void> {}
   async createInvitedUser(): Promise<{ userId: string }> {
     throw new Error('identity is disabled');
+  }
+  async findUserByEmail(): Promise<null> {
+    return null;
+  }
+  async listUsersByIds(): Promise<IdentityUserSummary[]> {
+    return [];
+  }
+  async createInvitedUserTx(): Promise<{ userId: string; created: boolean }> {
+    throw new Error('identity is disabled');
+  }
+  async rollbackCreatedUser(): Promise<void> {}
+  async signInWithPassword(): Promise<null> {
+    return null;
   }
 }

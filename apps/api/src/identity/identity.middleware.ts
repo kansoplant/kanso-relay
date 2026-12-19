@@ -118,6 +118,11 @@ export class IdentityMiddleware implements NestMiddleware {
     path: string,
   ): Promise<string | null> {
     if (isEntryAuthRoute(path)) return null;
+    // Invite acceptance grants no authority in the current org;
+    // the binding + exact-email checks govern it. An enroll-only
+    // or locked member of one org may still accept another org's
+    // invite (the gate then applies to the new membership).
+    if (path.startsWith('/identity/invites/accept/')) return null;
     const memberships = await this.store.listMemberships(session.userId);
     const membership = resolveActiveMembership(
       memberships,

@@ -128,6 +128,15 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
   gửi lại/thu hồi nguyên tử; gửi lại vô hiệu liên kết cũ ngay; liên kết
   Google sau xác minh sở hữu email; callback OAuth gắn chặt lời mời đang
   chờ; không vai Owner qua trường client.
+- **Backend đã làm (2026-12-19, chưa gộp/triển khai):** API
+  `/identity/invites` + `/identity/members` (chỉ đọc) + nhận mời mật
+  khẩu/Google, outbox thư giao dịch (payload mã hóa AES-256-GCM bằng
+  `IDENTITY_OUTBOX_KEY`, token chỉ lưu băm, thử lại có giới hạn, trạng
+  thái thư hiện trên invite, adapter sink mặc định), Owner mời mọi vai
+  qua cổng step-up, Admin được ủy quyền chỉ participant/monitor, grant
+  gán sẵn chỉ Owner tới khi ADR-0023 được duyệt. Chi tiết hợp đồng:
+  `docs/api/rest.md` §5.12. Giao diện Thành viên/nhận mời là phần còn
+  lại của lát cắt này.
 - Giao diện Cài đặt > Thành viên + cửa sổ mời + trang nhận lời mời, token/
   component dùng chung, điện thoại hẹp không tràn.
 - Thư mời kiểm thử qua adapter giả/tài khoản mô phỏng; gửi thư thật chỉ
