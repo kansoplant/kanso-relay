@@ -88,7 +88,24 @@ export function parseCreateInvite(body: unknown, now: Date): CreateInviteDto {
       throw validation('grantExpiresAt', 'grantExpiresAt requires threadIds');
     }
   }
-  return { email, role: record.role as InvitableRole, threadIds, grantExpiresAt };
+  const role = record.role as InvitableRole;
+  // Owner chốt Slice 3: a monitor must hold at least one view
+  // grant, so a monitor invite requires >=1 pre-assigned thread
+  // (server invariant; the picker enforces it in the UI too).
+  if (role === 'monitor' && threadIds.length === 0) {
+    throw new InviteError(HttpStatus.UNPROCESSABLE_ENTITY,
+      'monitor_grant_required',
+      'A monitor invite requires at least one thread grant',
+      { field: 'threadIds' });
+  }
+  // The grant must still be active when the invite is accepted:
+  // its expiry must outlive the 7-day invite window.
+  if (role === 'monitor' && grantExpiresAt !== null &&
+      grantExpiresAt.getTime() <= now.getTime() + 7 * 24 * 3600 * 1000) {
+    throw validation('grantExpiresAt',
+      'monitor grant expiry must outlive the invite window');
+  }
+  return { email, role, threadIds, grantExpiresAt };
 }
 
 export function parseToken(value: unknown): string {

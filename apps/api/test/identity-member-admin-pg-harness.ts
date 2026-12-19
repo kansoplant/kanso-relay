@@ -1,0 +1,285 @@
+/**
+ * Shared setup for the PostgreSQL member-admin suites (Slice 3):
+ * scratch database (test-db.ts), real Nest app + IdentityModule,
+ * simulated owner/admin/monitor/participant members and threads.
+ * Each suite gets a fresh database and app, so suites must run
+ * --runInBand (they share the scratch database name). Simulated
+ * accounts only.
+ */
+import 'reflect-metadata';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import express, { json, urlencoded } from 'express';
+import type { DataSource } from 'typeorm';
+import {
+  IDENTITY_PROVIDER, type IdentityProvider,
+} from '../src/identity/identity-provider';
+import { IdentityModule } from '../src/identity/identity.module';
+import { DEFAULT_ORGANIZATION_ID } from '../src/identity/identity.types';
+import {
+  HEADERS, ORIGIN, cookieJar, createMockOAuth, generateTotp,
+} from './identity-harness';
+import {
+  TEST_ENTITIES, dropTestDb, resetTestDb, testDbOptions,
+} from './test-db';
+
+export const ORG_B = '00000000-0000-4000-8000-000000000002';
+type Json = Record<string, never>;
+
+export interface MemberAdminPgContext {
+  ds: DataSource;
+  ownerCookie: string;
+  adminCookie: string;
+  ownerId: string;
+  owner2Id: string;
+  adminId: string;
+  ownerBId: string;
+  monitorId: string;
+  partId: string;
+  raceId: string;
+  threadA: string;
+  foreignThread: string;
+  req: (method: string, path: string,
+    options?: { cookie?: string; body?: unknown }) => Promise<{
+      status: number;
+      body: Json & { error?: { details?: { identityCode?: string } } };
+      res: Response;
+    }>;
+  code: (r: {
+    body: { error?: { details?: { identityCode?: string } } };
+  }) => string | undefined;
+  expiry: () => string;
+  signInCookie: (email: string, password: string) => Promise<string>;
+  sessionAudits: (userId: string) => Promise<Array<{
+    action: string;
+    metadata: { intentId?: string; revokedCount?: number;
+      originatorUserId?: string };
+    created_at: string;
+  }>>;
+  close: () => Promise<void>;
+}
+
+export async function setupMemberAdminPg(
+  options: { checkMigrations?: boolean } = {},
+): Promise<MemberAdminPgContext> {
+  const savedDatabaseUrl = process.env.DATABASE_URL;
+
+  const ds = await resetTestDb();
+  if (options.checkMigrations) {
+    // Reconcile + session-revoke operations + Slice 3 migrations
+    // down/up before any data exists (newest first).
+    await ds.undoLastMigration();
+    const hashesGone = await ds.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'identity_session_revoke_operations'
+          AND column_name = 'session_id_hashes'`);
+    expect(hashesGone).toHaveLength(0);
+    await ds.undoLastMigration();
+    const opsGone = await ds.query(
+      `SELECT table_name FROM information_schema.tables
+        WHERE table_name = 'identity_session_revoke_operations'`);
+    expect(opsGone).toHaveLength(0);
+    await ds.undoLastMigration();
+    const gone = await ds.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'human_thread_grants' AND column_name = 'reason'`);
+    expect(gone).toHaveLength(0);
+    await ds.runMigrations();
+    const back = await ds.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'human_thread_grants'
+          AND column_name IN ('reason', 'revoked_by_user_id')`);
+    expect(back).toHaveLength(2);
+    const opsBack = await ds.query(
+      `SELECT table_name FROM information_schema.tables
+        WHERE table_name = 'identity_session_revoke_operations'`);
+    expect(opsBack).toHaveLength(1);
+    const hashesBack = await ds.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'identity_session_revoke_operations'
+          AND column_name = 'session_id_hashes'`);
+    expect(hashesBack).toHaveLength(1);
+  }
+  const dbOptions = testDbOptions();
+  process.env.DATABASE_URL =
+    `postgres://${encodeURIComponent(dbOptions.username)}:` +
+    `${encodeURIComponent(dbOptions.password)}@${dbOptions.host}:` +
+    `${dbOptions.port}/${dbOptions.database}`;
+  const mockOAuth = await createMockOAuth();
+
+  @Module({
+    imports: [
+      TypeOrmModule.forRoot({
+        type: 'postgres', ...dbOptions,
+        entities: TEST_ENTITIES, synchronize: false,
+      }),
+      IdentityModule.register({
+        config: {
+          enabled: true,
+          secret: 'test-identity-secret-at-least-32-chars-long',
+          baseUrl: ORIGIN,
+          trustedOrigins: [ORIGIN],
+          oauthProviderId: 'mockgoogle',
+          outboxKey: 'ab'.repeat(32),
+        },
+        databaseMode: 'postgres',
+        mockOAuth: {
+          providerId: 'mockgoogle',
+          authorizationUrl: `${mockOAuth.base}/authorize`,
+          tokenUrl: `${mockOAuth.base}/token`,
+          userInfoUrl: `${mockOAuth.base}/userinfo`,
+        },
+        mailSender: { async send() { /* sink */ } },
+      }),
+    ],
+  })
+  class TestAppModule {}
+
+  const nest = await NestFactory.create(TestAppModule, {
+    bodyParser: false, logger: false,
+  });
+  const expressApp = nest.getHttpAdapter().getInstance();
+  expressApp.set('trust proxy', 1);
+  const jsonParser = json({ limit: '1mb' });
+  const urlParser = urlencoded({ extended: true, limit: '1mb' });
+  expressApp.use((req: express.Request, res: express.Response,
+    next: express.NextFunction) => {
+    if (req.path.startsWith('/api/auth/')) return next();
+    return jsonParser(req, res, (err?: unknown) =>
+      err ? next(err) : urlParser(req, res, next));
+  });
+  await nest.listen(0, '127.0.0.1');
+  const base = `http://127.0.0.1:${(nest.getHttpServer().address() as { port: number }).port}`;
+  const provider = nest.get<IdentityProvider>(IDENTITY_PROVIDER);
+  const closeApp = async () => { await nest.close(); };
+
+  const req = async (method: string, path: string,
+    options: { cookie?: string; body?: unknown } = {}) => {
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: { ...HEADERS,
+        ...(options.cookie ? { cookie: options.cookie } : {}) },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+    const body = (await res.json().catch(() => ({}))) as Json & {
+      error?: { details?: { identityCode?: string } };
+    };
+    return { status: res.status, body, res };
+  };
+  const code = (r: { body: { error?: { details?: { identityCode?: string } } } }) =>
+    r.body.error?.details?.identityCode;
+  const expiry = () => new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+  const signInCookie = async (email: string, password: string) => {
+    const res = await req('POST', '/api/auth/sign-in/email', {
+      body: { email, password },
+    });
+    expect(res.status).toBe(200);
+    return cookieJar(res.res);
+  };
+  const sessionAudits = async (userId: string) => ds.query(
+    `SELECT action, metadata, created_at FROM audit_logs
+      WHERE target_id = $1
+        AND action IN ('identity.member_sessions_revoke_requested',
+                       'identity.member_sessions_revoked')
+      ORDER BY created_at`, [userId]) as Promise<Array<{
+        action: string;
+        metadata: { intentId?: string; revokedCount?: number;
+      originatorUserId?: string };
+        created_at: string;
+      }>>;
+
+  const managerCookie = async (email: string, password: string) => {
+    let res = await fetch(`${base}/api/auth/sign-in/email`, {
+      method: 'POST', headers: HEADERS,
+      body: JSON.stringify({ email, password }),
+    });
+    const cookie = cookieJar(res);
+    const enable = await fetch(`${base}/api/auth/two-factor/enable`, {
+      method: 'POST', headers: { ...HEADERS, cookie },
+      body: JSON.stringify({ password }),
+    });
+    const enableBody = (await enable.json()) as { totpURI: string };
+    const secret = new URL(enableBody.totpURI).searchParams.get('secret') as string;
+    res = await fetch(`${base}/identity/step-up`, {
+      method: 'POST', headers: { ...HEADERS, cookie },
+      body: JSON.stringify({ code: generateTotp(secret) }),
+    });
+    // Step-up rotates the session: keep only the newest cookie
+    // per name, or the revoked first token shadows the live one.
+    const jar = new Map<string, string>();
+    for (const part of `${cookie}; ${cookieJar(res)}`.split(';')) {
+      const [name, ...rest] = part.trim().split('=');
+      if (name) jar.set(name, rest.join('='));
+    }
+    return [...jar].map(([n, v]) => `${n}=${v}`).join('; ');
+  };
+
+  const seedMember = async (email: string, password: string,
+    role: string, orgId: string) => {
+    const { userId } = await provider.createInvitedUser({
+      email, displayName: 'Sim User', password,
+    });
+    await ds.query(
+      `INSERT INTO organization_members (organization_id, user_id, role, status)
+       VALUES ($1, $2, $3, 'active')`, [orgId, userId, role]);
+    return userId;
+  };
+
+  const seedThread = async (orgId: string, handle: string, kind = 'dm') => {
+    const mkAgent = async (h: string) => (await ds.query(
+      `INSERT INTO agents (handle, display_name, tenant_id)
+       VALUES ($1, $2, $3) RETURNING id`, [h, h, orgId]))[0].id as string;
+    const a = await mkAgent(handle);
+    const b = await mkAgent(`${handle}-peer`);
+    const [lo, hi] = [a, b].sort();
+    const thread = await ds.query(
+      kind === 'dm'
+        ? `INSERT INTO threads (tenant_id, kind, dm_agent_a_id, dm_agent_b_id)
+           VALUES ($1, $2, $3, $4) RETURNING id`
+        : `INSERT INTO threads (tenant_id, kind) VALUES ($1, $2) RETURNING id`,
+      kind === 'dm' ? [orgId, kind, lo, hi] : [orgId, kind]);
+    await ds.query(
+      `INSERT INTO thread_members (thread_id, agent_id) VALUES ($1, $2), ($1, $3)`,
+      [thread[0].id, a, b]);
+    return String(thread[0].id);
+  };
+
+  const ownerId = await seedMember('owner@example.test', 'OwnerPass123!',
+    'owner', DEFAULT_ORGANIZATION_ID);
+  const owner2Id = await seedMember('owner2@example.test', 'Owner2Pass123!',
+    'owner', DEFAULT_ORGANIZATION_ID);
+  const adminId = await seedMember('admin@example.test', 'AdminPass123!',
+    'admin', DEFAULT_ORGANIZATION_ID);
+  const monitorId = await seedMember('mon@example.test', 'MonPass123!',
+    'monitor', DEFAULT_ORGANIZATION_ID);
+  const partId = await seedMember('part@example.test', 'PartPass123!',
+    'participant', DEFAULT_ORGANIZATION_ID);
+  const raceId = await seedMember('race@example.test', 'RacePass123!',
+    'participant', DEFAULT_ORGANIZATION_ID);
+  await ds.query(
+    `INSERT INTO organizations (id, name, slug) VALUES ($1, 'Org B', 'org-b')`,
+    [ORG_B]);
+  const ownerBId = await seedMember('owner-b@example.test', 'OwnerBPass123!',
+    'owner', ORG_B);
+  const threadA = await seedThread(DEFAULT_ORGANIZATION_ID, 'sim-hanah');
+  await seedThread(DEFAULT_ORGANIZATION_ID, 'sim-komorebi', 'group');
+  const foreignThread = await seedThread(ORG_B, 'sim-foreign');
+  const ownerCookie = await managerCookie('owner@example.test', 'OwnerPass123!');
+  const adminCookie = await managerCookie('admin@example.test', 'AdminPass123!');
+
+  const close = async (): Promise<void> => {
+    await closeApp();
+    mockOAuth.close();
+    await ds.destroy();
+    await dropTestDb();
+    if (savedDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = savedDatabaseUrl;
+  };
+
+  return {
+    ds, ownerCookie, adminCookie, ownerId, owner2Id, adminId, ownerBId,
+    monitorId, partId, raceId, threadA, foreignThread,
+    req, code, expiry, signInCookie, sessionAudits, close,
+  };
+}

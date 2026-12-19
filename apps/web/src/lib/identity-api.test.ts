@@ -158,6 +158,36 @@ describe('identity api client (M9 Slice 2 contract)', () => {
     expect(bodyOf(calls[1]).provider).toBe('mockgoogle');
   });
 
+  it.each([401, 403])(
+    'is cookie-only: identity %s sends no Bearer and never fires onUnauthorized',
+    async (status) => {
+      const onUnauthorized = vi.fn();
+      const calls: { url: string; init?: RequestInit }[] = [];
+      const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, init });
+        return new Response(
+          JSON.stringify({ error: { code: 'FORBIDDEN', message: 'no identity session' } }),
+          { status, headers: { 'Content-Type': 'application/json' } },
+        );
+      });
+      const client = new RelayApiClient({
+        baseUrl: '', onUnauthorized, fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      client.setToken('kv_viewer');
+      const api = createIdentityApi(client);
+      await expect(api.listThreadViewers?.('t1')).rejects.toMatchObject({ status });
+      await expect(api.listMembers()).rejects.toMatchObject({ status });
+      expect(onUnauthorized).not.toHaveBeenCalled();
+      expect(calls.map((c) => c.url)).toEqual([
+        '/identity/threads/t1/viewers', '/identity/members',
+      ]);
+      for (const call of calls) {
+        expect(call.init?.credentials).toBe('include');
+        expect(new Headers(call.init?.headers).get('Authorization')).toBeNull();
+      }
+    },
+  );
+
   it('parses the mail hash shape plus existing URL shapes only', () => {
     // Canonical mail actionUrl: /invite#token=...
     expect(inviteTokenFromLocation('/invite', '', '#token=abc123')).toBe('abc123');

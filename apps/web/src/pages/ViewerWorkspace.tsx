@@ -12,12 +12,16 @@ import { AttachmentCard } from '@/components/shared/attachment-card';
 import { memberLabelList, personLabel, senderLabel } from '@/lib/display-name';
 import { NAV_ITEMS, type Route } from '@/lib/routes';
 import { cn } from '@/lib/utils';
+import type { IdentityApi } from '@/lib/identity-api';
+import { ConversationHeader, PeopleButton } from '@/components/shared/conversation-header';
+import { AddObserverDialog, ThreadViewersPanel } from '@/components/shared/thread-viewers-panel';
+import { useThreadViewers } from '@/components/shared/use-thread-viewers'; import { WorkspaceMobileNav } from '@/components/shared/workspace-nav';
 
 type Kind = 'all' | 'dm' | 'group';
 interface ModeState { threads: ThreadDto[]; selected: string | null; pinned: string | null; kind: Kind; loaded: boolean }
 const emptyMode = (): ModeState => ({ threads: [], selected: null, pinned: null, kind: 'all', loaded: false });
 
-export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: { agentId: string; handle: string; displayName?: string | null; onLogout: () => void }) {
+export function ViewerWorkspace({ agentId, handle, displayName, onLogout, identityApi = null }: { agentId: string; handle: string; displayName?: string | null; onLogout: () => void; identityApi?: IdentityApi | null }) {
   const api = useApi();
   const [route, setRoute] = useState<Route>('monitor'); // viewer login lands on Monitor
   const mode: ViewerMode = route === 'monitor' ? 'monitor' : 'messages';
@@ -27,9 +31,8 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: { ag
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [railTab, setRailTab] = useState<RailTab>('info');
-  const [railOpen, setRailOpen] = useState(false);
-  const [notificationUnread, setNotificationUnread] = useState(0);
-  const [unreadByThread, setUnreadByThread] = useState<Record<string, number>>({});
+  const [railOpen, setRailOpen] = useState(false); const [addObserverOpen, setAddObserverOpen] = useState(false); // Slice 3
+  const [notificationUnread, setNotificationUnread] = useState(0); const [unreadByThread, setUnreadByThread] = useState<Record<string, number>>({});
   const timelineRef = useRef<HTMLDivElement>(null); // bounded chat box, opens at newest
   useEffect(() => { listNotifications(api, 'unread', 200).then((p) => { setNotificationUnread(p.unreadCount); const counts: Record<string, number> = {}; for (const n of p.data) if (n.threadId && !n.readAt) counts[n.threadId] = (counts[n.threadId] ?? 0) + 1; setUnreadByThread(counts); }).catch(() => undefined); }, [api, route]);
   const listSeq = useRef(0);
@@ -74,6 +77,7 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: { ag
   }, [api, mode, state.selected]);
 
   const { activity, activityState, activityError } = useThreadActivity(api, state.selected, railTab === 'activity', mode);
+  const viewersState = useThreadViewers(identityApi, state.selected, mode === 'monitor');
   useEffect(() => { const el = timelineRef.current; if (el) el.scrollTop = el.scrollHeight; }, [conversation, state.selected, mode]);
 
   const thread = state.threads.find((t) => t.id === state.selected);
@@ -166,18 +170,15 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: { ag
             className={`min-h-0 flex-col bg-[var(--bg-canvas)] ${state.selected ? 'flex' : 'hidden lg:flex'}`}>
             {state.selected ? (
               <>
-                <header className="flex items-center gap-3 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
-                  <button type="button" aria-label="Back to conversations" className="min-h-11 lg:hidden"
-                    onClick={() => patch(mode, { selected: null, pinned: null })}>‹</button>
-                  <div className="min-w-0 flex-1">
-                    <h2 className="truncate font-semibold">{memberLabelList(members).join(', ') || 'Conversation'}</h2>
-                    <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
-                      {mode === 'monitor' ? 'Monitor · Chỉ xem' : 'Messages'} · {members.length} participants
-                    </p>
-                  </div>
-                  <button type="button" aria-expanded={railOpen} aria-label="Conversation information"
-                    className="min-h-11 xl:hidden" onClick={() => setRailOpen(true)}>Thông tin</button>
-                </header>
+                <ConversationHeader
+                  title={memberLabelList(members).join(', ') || 'Conversation'}
+                  subtitle={`${mode === 'monitor' ? 'Monitor · Chỉ xem' : 'Messages'} · ${members.length} participants`}
+                  onBack={() => patch(mode, { selected: null, pinned: null })}
+                  railOpen={railOpen} onOpenRail={() => setRailOpen(true)}
+                  actions={mode === 'monitor' && viewersState.canManageViewers
+                    ? <PeopleButton label="Thêm người quan sát" onClick={() => setAddObserverOpen(true)} />
+                    : undefined}
+                />
                 <div ref={timelineRef} aria-live="polite" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
                   {!activeConversation && !error && <p role="status">Loading messages…</p>}
                   {activeConversation?.messages.data.map((message) => {
@@ -221,6 +222,13 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: { ag
                 documents={documents}
                 activity={activity} activityState={activityState} activityError={activityError}
                 onDownload={(id) => downloadViewerAsset(api, id)} />
+              {mode === 'monitor' && railTab === 'info' && identityApi && (
+                <div className="mt-6 border-t border-[var(--border-default)] pt-4">
+                  <ThreadViewersPanel api={identityApi} viewers={viewersState.viewers}
+                    canManageViewers={viewersState.canManageViewers} loading={viewersState.loading}
+                    error={viewersState.error} onChanged={viewersState.load}
+                    onAdd={() => setAddObserverOpen(true)} />
+                </div>)}
               <div className="mt-6 flex items-center gap-3 border-t border-[var(--border-default)] pt-4">
                 <Avatar name={personLabel({ handle, displayName })} size="sm" />
                 <span><strong className="block">{personLabel({ handle, displayName })}</strong>
@@ -231,19 +239,12 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: { ag
         </div>
       )}
 
-      <nav aria-label="Chính" className="flex border-t border-[var(--border-default)] bg-[var(--bg-surface)] md:hidden">
-        {NAV_ITEMS.map((item) => (
-          <button key={item.route} type="button" aria-label={item.label}
-            aria-current={route === item.route ? 'page' : undefined} onClick={() => setRoute(item.route)}
-            className={cn('flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-0.5 text-[var(--text-secondary)]',
-              route === item.route && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]')}>
-            <span className="relative"><NavIcon route={item.route} />{item.route === 'notifications' && notificationUnread ? <span aria-label={`${notificationUnread} thông báo chưa đọc`} className="absolute -right-2 -top-2 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold text-[var(--text-inverse)]">{notificationUnread}</span> : null}</span>
-            <span className="max-w-full truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]">
-              {item.label}
-            </span>
-          </button>
-        ))}
-      </nav>
+      {identityApi && state.selected && (
+        <AddObserverDialog api={identityApi} open={addObserverOpen} threadId={state.selected}
+          threadTitle={memberLabelList(members).join(', ') || 'Conversation'}
+          viewers={viewersState.viewers} onClose={() => setAddObserverOpen(false)}
+          onChanged={viewersState.load} />)}
+      <WorkspaceMobileNav route={route} unread={notificationUnread} onRoute={setRoute} />
     </main>
   );
 }

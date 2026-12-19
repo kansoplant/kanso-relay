@@ -100,6 +100,14 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
         const invite = await this.lockInvite(manager,
           'id = $1 AND organization_id = $2',
           [input.inviteId, input.organizationId], input.now);
+        if (invite.status === 'expired' && invite.role === 'monitor') {
+          // Slice 3 invariant: a monitor invite needs >=1 thread
+          // grant; expired grants are not carried over, so the
+          // Owner must issue a fresh invite with the picker.
+          throw new InviteError(HttpStatus.CONFLICT,
+            'monitor_grant_required',
+            'Re-invite this monitor with at least one thread grant');
+        }
         if (invite.status === 'expired') {
           // Boundary recovery, decided under the row lock with
           // the mutation clock: the invite may have crossed

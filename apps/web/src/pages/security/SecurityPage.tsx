@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { TokensPage } from './TokensPage';
 import { AllowlistPage } from './AllowlistPage';
 import { AuditLogPage } from './AuditLogPage';
@@ -42,7 +42,12 @@ const TABS: { id: SecurityTab; label: string }[] = [
  */
 export function SecurityPage({ client, identityApi, currentRole }: SecurityPageProps) {
   const api = client ?? useApi();
-  const membersApi = identityApi ?? createIdentityApi(api as ViewerRelayApiClient);
+  // Memoized: a fresh identity client per render would retrigger
+  // MembersPage's initial load on every parent re-render.
+  const membersApi = useMemo(
+    () => identityApi ?? createIdentityApi(api as ViewerRelayApiClient),
+    [identityApi, api],
+  );
   const [tab, setTab] = useState<SecurityTab>('tokens');
 
   return (

@@ -765,7 +765,7 @@ trả `200` với `{ "removed": false }` (idempotent, không ghi audit).
 Audit `allowlist.remove` khi xóa thật.
 Lỗi: `403 FORBIDDEN`, `422 VALIDATION_ERROR` (id không phải UUID).
 
-### 5.12 Human identity invites & members (M9 Slice 2, flag-gated)
+### 5.12 Human identity invites & members (M9 Slice 2+3, flag-gated)
 
 Chỉ tồn tại khi `IDENTITY_ENABLED=true` (mặc định tắt). Xác thực bằng
 cookie phiên người; mọi thao tác quản lý qua cổng đặc quyền (TOTP đã
@@ -790,7 +790,12 @@ qua outbox giao dịch (trạng thái `mailStatus` hiện trên invite,
   liên kết cũ mất hiệu lực ngay. `DELETE /identity/invites/:id` —
   thu hồi (idempotent khi đã thu hồi/hết hạn; đã nhận là 409
   `invite_already_accepted`).
-- `GET /identity/members` — danh sách thành viên chỉ đọc:
+- Mời Monitor bắt buộc `threadIds` ≥1 và `grantExpiresAt` dài hơn cửa sổ
+  mời 7 ngày, nếu không `422 monitor_grant_required` (Owner chốt
+  2026-12-19). Lời mời Monitor đã hết hạn không gửi lại được (grant đã hết
+  theo lời mời) — mời lại kèm bộ chọn cuộc (`409 monitor_grant_required`
+  khi resend).
+- `GET /identity/members` — danh sách thành viên:
   `{members: [{userId, email, displayName, role, status, providers,
   totpVerified, memberSince, isSelf}], currentRole}` (`isSelf` chỉ
   đúng cho người gọi, `currentRole` là vai của người gọi).
@@ -814,6 +819,55 @@ qua outbox giao dịch (trạng thái `mailStatus` hiện trên invite,
   Trạng thái cuối: `invite_expired` (410), `invite_revoked` (409),
   `invite_already_accepted` (409), `invite_binding_expired` (410),
   token lạ `invite_not_found` (404).
+
+**Slice 3 — quản lý thành viên & grant xem (2026-12-19).** Mọi endpoint
+dưới đây qua cùng cổng đặc quyền (TOTP + step-up), phạm vi tenant, ghi +
+audit cùng một transaction; audit chỉ chứa id/vai/lý do/hạn, không nội
+dung/token/email. Grant quản trị **Owner-only tới khi ADR-0023 được
+duyệt** (`delegatedGrantAdmin: false`); Admin quản lý participant/monitor
+(đổi vai/khoá/thu hồi phiên), không chạm Admin/Owner, không tự đổi vai/
+khoá chính mình, vai `owner` không bao giờ nhận từ client, Owner cuối
+không bị hạ vai/khoá. Thay đổi có hiệu lực ngay yêu cầu kế tiếp; đổi vai/
+khoá xoá step-up proof của người bị tác động; khoá thu hồi mọi grant +
+phiên, mở khoá không hồi sinh grant.
+
+- `GET /identity/capabilities` → `{role, organizationId, canManageMembers,
+  canInviteAdmin, canManageGrants, delegatedGrantAdmin}` — UI chỉ hiện
+  điều khiển theo capability này, không suy từ token scope.
+- `GET /identity/threads?query=&kind=dm|group&limit=1..50&offset=` —
+  bộ chọn cuộc cho grant, Owner-only, tìm theo handle/tên agent, lọc loại,
+  mới hoạt động trước, phân trang phía máy chủ; chỉ cuộc cùng tenant.
+- `GET /identity/members/:userId/grants`,
+  `GET /identity/threads/:threadId/viewers` (kèm `canManageViewers`) —
+  chéo tenant là 404 như không tồn tại.
+- `POST /identity/members/:userId/grants {threadId, reason, expiresAt}` →
+  `201` grant. Lý do bắt buộc 8–500 ký tự, hạn bắt buộc trong tương lai
+  ≤365 ngày. Cấp grant tường minh cho Owner khác được phép (cần cho
+  luồng người; với agent-agent là thừa nhưng vẫn audit + có hạn);
+  tự cấp cho mình vẫn cấm. Lỗi: `grant_forbidden` (không phải Owner),
+  `grant_self_forbidden`,
+  `member_locked` (409), `grant_already_active` (409),
+  `thread_not_found`/`member_not_found` (404, kể cả chéo tenant).
+- `DELETE /identity/members/:userId/grants/:grantId {reason,
+  acknowledgeLastGrant?}` — thu hồi grant cuối của Monitor mà chưa xác
+  nhận là `409 last_grant_confirmation_required`.
+- `POST /identity/members/:userId/role {role, reason?}` — đổi sang Monitor
+  cần grant còn hiệu lực (`422 monitor_grant_required`); `role: "owner"`
+  là `403 role_forbidden`.
+- `POST /identity/members/:userId/lock|unlock {reason?}`,
+  `POST /identity/members/:userId/sessions/revoke {reason?}` (chỉ người
+  khác) → `{revokedSessions}`. Thu hồi phiên hai pha: transaction đầu
+  khoá hàng actor+đích (thứ tự user-id), kiểm tra lại quyền
+  (owner/admin đang active, quản lý được đích, không tự thu hồi) và ghi
+  audit ý định `identity.member_sessions_revoke_requested`
+  (metadata `intentId`) cùng transaction; chỉ khi commit mới thu hồi
+  phiên phía provider, rồi ghi audit hoàn tất
+  `identity.member_sessions_revoked` (cùng `intentId` + số phiên).
+  Pha ý định thất bại (thua đua đổi vai/khoá, lỗi audit) thì không
+  phiên nào bị thu hồi.
+- Migration `IdentityM9Slice320261219180000`: `human_thread_grants.reason`
+  (+CHECK 8–500 khi có), `revoked_by_user_id` FK composite cùng tổ chức,
+  index org+thread; reversible.
 
 
 ## 6. Retention (job nội bộ + trigger thủ công cho admin)

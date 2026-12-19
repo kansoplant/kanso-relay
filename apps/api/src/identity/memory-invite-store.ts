@@ -1,10 +1,7 @@
 /**
- * Memory invite store (tests only). A promise-chain mutex
- * serializes every mutation, mirroring the PostgreSQL row-lock +
- * transaction semantics of PgInviteStore: concurrent accept /
- * resend / revoke observe one winner and stable errors for the
- * rest. Threads are seeded by tests; unknown or cross-tenant
- * thread ids are a non-disclosing 404, same as PostgreSQL.
+ * Memory invite store (tests only). Promise-chain mutex mirrors
+ * PgInviteStore row-lock semantics; seeded threads, cross-tenant
+ * ids are a non-disclosing 404, same as PostgreSQL.
  */
 import { randomUUID } from 'node:crypto';
 import { HttpStatus } from '@nestjs/common';
@@ -29,13 +26,13 @@ import {
   type MailOutboxRecord,
 } from './invite.types';
 import { normalizeEmail } from './identity.types';
+import {
+  buildSeedThreadMeta, type ActivatedGrant, type SeedThreadMeta,
+} from './memory-invite-seed';
 
 interface Binding {
-  id: string;
-  inviteId: string;
-  secretHash: string;
-  expiresAt: Date;
-  consumedAt: Date | null;
+  id: string; inviteId: string; secretHash: string;
+  expiresAt: Date; consumedAt: Date | null;
 }
 
 export class MemoryInviteStore implements InviteStore {
@@ -45,20 +42,23 @@ export class MemoryInviteStore implements InviteStore {
   private outbox: MailOutboxRecord[] = [];
   private bindings: Binding[] = [];
   private threads = new Map<string, string>(); // threadId -> orgId
+  readonly threadMeta = new Map<string, SeedThreadMeta>();
   private audits: InviteAuditRecord[] = [];
   private chain: Promise<unknown> = Promise.resolve();
-  /** Activated grants, exposed for tests: org:user:thread. */
-  readonly activatedGrants: Array<{
-    organizationId: string;
-    userId: string;
-    threadId: string;
-    expiresAt: Date | null;
-    grantedByUserId: string | null;
-  }> = [];
+  readonly activatedGrants: ActivatedGrant[] = [];
 
-  seedThread(organizationId: string, threadId: string = randomUUID()): string {
+  seedThread(
+    organizationId: string,
+    threadId: string = randomUUID(),
+    meta?: Partial<SeedThreadMeta>,
+  ): string {
     this.threads.set(threadId, organizationId);
+    this.threadMeta.set(threadId, buildSeedThreadMeta(meta));
     return threadId;
+  }
+
+  threadOrganization(threadId: string): string | null {
+    return this.threads.get(threadId) ?? null;
   }
 
   runExclusive<T>(fn: () => Promise<T>): Promise<T> {
@@ -71,12 +71,10 @@ export class MemoryInviteStore implements InviteStore {
     return [...this.audits];
   }
 
-  /** Test inspection: raw invite rows (hash-only assertions). */
   inviteRows(): InviteRecord[] {
     return [...this.invites.values()].map((i) => ({ ...i }));
   }
 
-  /** Test inspection: raw outbox rows (ciphertext assertions). */
   outboxRows(): MailOutboxRecord[] {
     return this.outbox.map((m) => ({ ...m }));
   }
@@ -191,6 +189,11 @@ export class MemoryInviteStore implements InviteStore {
   async resendInvite(input: Parameters<InviteStore['resendInvite']>[0]): Promise<InviteWithMeta> {
     return this.runExclusive(async () => {
       const invite = this.lockedInvite(input.organizationId, input.inviteId, input.now);
+      if (invite.status === 'expired' && invite.role === 'monitor') {
+        throw new InviteError(HttpStatus.CONFLICT,
+          'monitor_grant_required',
+          'Re-invite this monitor with at least one thread grant');
+      }
       if (invite.status === 'expired') {
         // Boundary recovery under the mutex with the mutation
         // clock (mirrors PgInviteStore): expired is terminal,
@@ -257,12 +260,15 @@ export class MemoryInviteStore implements InviteStore {
     for (const grant of grants) {
       const active = this.activatedGrants.some((g) =>
         g.organizationId === invite.organizationId && g.userId === userId &&
-        g.threadId === grant.threadId);
+        g.threadId === grant.threadId && g.revokedAt === null);
       if (!active) {
         this.activatedGrants.push({
+          id: randomUUID(),
           organizationId: invite.organizationId, userId,
           threadId: grant.threadId, expiresAt: grant.expiresAt,
           grantedByUserId: invite.invitedByUserId,
+          reason: null, revokedAt: null, revokedByUserId: null,
+          createdAt: now,
         });
       }
     }

@@ -9,6 +9,8 @@ export interface AccessibleDialogProps {
   children: ReactNode;
   /** Element to focus first; defaults to the first focusable control. */
   initialFocusRef?: React.RefObject<HTMLElement>;
+  /** Panel width; mobile stays a bottom sheet either way. */
+  size?: 'md' | 'lg';
 }
 
 const FOCUSABLE =
@@ -27,6 +29,7 @@ export function AccessibleDialog({
   onClose,
   children,
   initialFocusRef,
+  size = 'md',
 }: AccessibleDialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<Element | null>(null);
@@ -91,7 +94,7 @@ export function AccessibleDialog({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className="max-h-[calc(100dvh-var(--space-8))] w-full max-w-md overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-5)] shadow-[var(--shadow-lg)] outline-none"
+        className={`max-h-[calc(100dvh-var(--space-8))] w-full ${size === 'lg' ? 'max-w-2xl' : 'max-w-md'} overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-5)] shadow-[var(--shadow-lg)] outline-none`}
       >
         <div className="flex items-start justify-between gap-[var(--space-3)]">
           <div className="min-w-0">

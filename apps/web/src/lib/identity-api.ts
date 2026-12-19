@@ -30,6 +30,8 @@
  * to these endpoints — never logged, never stored.
  */
 import { getApiBaseUrl, RelayApiClient } from './api';
+import { createMemberAdminApi, type MemberAdminApi } from './member-admin-api';
+export type { HumanGrant, MemberCapabilities, ThreadOption, ThreadViewer } from './member-admin-api';
 
 export type MemberRole = 'owner' | 'admin' | 'participant' | 'monitor';
 export type InviteRole = Exclude<MemberRole, 'owner'>;
@@ -46,6 +48,8 @@ export interface Member {
   status?: string;
   joinedAt?: string | null;
   isSelf: boolean;
+  providers?: string[];
+  totpVerified?: boolean;
 }
 
 export interface Invite {
@@ -56,6 +60,9 @@ export interface Invite {
   expiresAt: string | null;
   createdAt: string | null;
   invitedByName?: string | null;
+  grantThreadIds?: string[];
+  grantExpiresAt?: string | null;
+  mailStatus?: string | null;
 }
 
 export interface MembersResult {
@@ -88,10 +95,10 @@ export interface AcceptInviteResult {
   redirectTo: string | null;
 }
 
-export interface IdentityApi {
+export interface IdentityApi extends Partial<MemberAdminApi> {
   listMembers(): Promise<MembersResult>;
   listInvites(): Promise<Invite[]>;
-  createInvite(body: { email: string; role: InviteRole; threadIds?: string[] }): Promise<Invite>;
+  createInvite(body: { email: string; role: InviteRole; threadIds?: string[]; grantExpiresAt?: string }): Promise<Invite>;
   resendInvite(id: string): Promise<void>;
   revokeInvite(id: string): Promise<void>;
   previewInvite(token: string): Promise<InvitePreview>;
@@ -149,6 +156,8 @@ function normalizeMember(row: Rec): Member {
     status: str(row.status) ?? undefined,
     joinedAt: str(row.joinedAt) ?? str(row.memberSince) ?? str(row.createdAt),
     isSelf: row.isSelf === true || row.current === true || row.isCurrentUser === true,
+    providers: Array.isArray(row.providers) ? row.providers.filter((v): v is string => typeof v === 'string') : [],
+    totpVerified: row.totpVerified === true,
   };
 }
 
@@ -168,6 +177,10 @@ function normalizeInvite(row: Rec): Invite {
     expiresAt,
     createdAt: str(row.createdAt),
     invitedByName: str(row.invitedByName) ?? str(invitedBy.name) ?? str(invitedBy.email),
+    grantThreadIds: Array.isArray(row.grantThreadIds)
+      ? row.grantThreadIds.filter((v): v is string => typeof v === 'string') : [],
+    grantExpiresAt: str(row.grantExpiresAt),
+    mailStatus: str(row.mailStatus),
   };
 }
 
@@ -183,10 +196,22 @@ function normalizeAccept(payload: unknown): AcceptInviteResult {
   };
 }
 
-export function createIdentityApi(client: RelayApiClient): IdentityApi {
+export function createIdentityApi(source: RelayApiClient): IdentityApi {
+  // Identity endpoints are cookie-session only, so never ride the
+  // caller's token client: a kv_/kr_ session has no identity cookie
+  // and its 401 (or a capability 403) must not fire the token
+  // client's onUnauthorized logout. Derive a cookie-only client
+  // (same base URL/fetch, no Bearer, no hook) — lazily, so merely
+  // constructing this api never touches the source client.
+  let cookie: RelayApiClient | null = null;
+  const client = {
+    request: <T>(path: string, init?: RequestInit): Promise<T> =>
+      (cookie ??= source.withoutBearerAuth()).request<T>(path, init),
+  } as RelayApiClient;
   return {
+    ...createMemberAdminApi(client),
     async listMembers() {
-      const payload: unknown = await client.request('/identity/members');
+      const payload: unknown = await client.request('/identity/members', { credentials: 'include' });
       const body = rec(payload);
       const org = rec(body.organization);
       const members = rows(payload, 'members').map(normalizeMember);
@@ -200,12 +225,12 @@ export function createIdentityApi(client: RelayApiClient): IdentityApi {
     async listInvites() {
       // status=all: expired invites stay visible so they can be
       // re-issued; the hook filters to pending + expired.
-      const payload: unknown = await client.request('/identity/invites?status=all');
+      const payload: unknown = await client.request('/identity/invites?status=all', { credentials: 'include' });
       return rows(payload, 'invites').map(normalizeInvite);
     },
     async createInvite(body) {
       const payload: unknown = await client.request('/identity/invites', {
-        method: 'POST',
+        method: 'POST', credentials: 'include',
         body: JSON.stringify(body),
       });
       const row = rec(rec(payload).invite ?? rec(payload).data ?? payload);
@@ -213,10 +238,10 @@ export function createIdentityApi(client: RelayApiClient): IdentityApi {
       return normalizeInvite({ email: body.email, role: body.role, status: 'pending', ...row });
     },
     async resendInvite(id) {
-      await client.request(`/identity/invites/${encodeURIComponent(id)}/resend`, { method: 'POST' });
+      await client.request(`/identity/invites/${encodeURIComponent(id)}/resend`, { method: 'POST', credentials: 'include' });
     },
     async revokeInvite(id) {
-      await client.request(`/identity/invites/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      await client.request(`/identity/invites/${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'include' });
     },
     async previewInvite(token) {
       const payload: unknown = await client.request('/identity/invites/accept/preview', {
