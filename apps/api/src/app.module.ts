@@ -21,6 +21,7 @@ import { DirectoryModule } from './directory/directory.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ActivityModule } from './activity/activity.module';
 import { ProfileSearchModule } from './profile-search/profile-search.module';
+import { IdentityModule } from './identity/identity.module';
 
 /**
  * AppModule — wires all M2 modules, including the REST controllers
@@ -54,6 +55,8 @@ import { ProfileSearchModule } from './profile-search/profile-search.module';
     NotificationsModule,
     ActivityModule,
     ProfileSearchModule,
+    // M9 Slice 1 human identity; inert unless IDENTITY_ENABLED=true.
+    IdentityModule.register(),
   ],
   providers: [AppService],
 })

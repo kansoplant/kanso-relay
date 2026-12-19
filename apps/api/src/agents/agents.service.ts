@@ -40,6 +40,7 @@ export interface AgentDto {
 }
 
 export interface CreateAgentInput {
+  tenantId: string;
   handle: string;
   displayName?: string;
   /** Acting admin (handle) for the audit row. */
@@ -48,6 +49,7 @@ export interface CreateAgentInput {
 }
 
 export interface UpdateAgentInput {
+  tenantId: string;
   displayName?: string;
   status?: AgentStatus;
   /** Acting admin (handle) for the audit row. */
@@ -56,6 +58,7 @@ export interface UpdateAgentInput {
 }
 
 export interface ListAgentsFilters {
+  tenantId?: string;
   status?: string;
   limit?: unknown;
   offset?: unknown;
@@ -97,6 +100,7 @@ export class AgentsService {
       handle: input.handle,
       displayName: input.displayName ?? null,
       status: AgentStatus.Active,
+      tenantId: input.tenantId,
     });
     let saved: Agent;
     try {
@@ -117,6 +121,7 @@ export class AgentsService {
       targetType: 'agent',
       targetId: saved.id,
       metadata: { handle: saved.handle },
+      tenantId: saved.tenantId,
     });
     return toAgentDto(saved);
   }
@@ -135,7 +140,7 @@ export class AgentsService {
       });
     }
     const [rows, total] = await this.agents.findAndCount({
-      where: filters.status !== undefined ? { status: filters.status as AgentStatus } : {},
+      where: { ...(filters.status !== undefined ? { status: filters.status as AgentStatus } : {}), ...(filters.tenantId ? { tenantId: filters.tenantId } : {}) },
       order: { createdAt: 'ASC' },
       take: limit,
       skip: offset,
@@ -143,9 +148,8 @@ export class AgentsService {
     return paginate(rows.map(toAgentDto), total, { limit, offset });
   }
 
-  async getAgent(id: string): Promise<AgentDto> {
-    const agent = await this.findAgentOrThrow(id);
-    return toAgentDto(agent);
+  async getAgent(id: string, tenantId: string): Promise<AgentDto> {
+    return toAgentDto(await this.findAgentOrThrow(id, tenantId));
   }
 
   /**
@@ -173,7 +177,7 @@ export class AgentsService {
   }
 
   async updateAgent(id: string, input: UpdateAgentInput): Promise<AgentDto> {
-    const agent = await this.findAgentOrThrow(id);
+    const agent = await this.findAgentOrThrow(id, input.tenantId);
     if (input.status !== undefined && input.status !== AgentStatus.Active && input.status !== AgentStatus.Suspended) {
       throw new ValidationError('Invalid status: must be active or suspended', {
         field: 'status',
@@ -204,6 +208,7 @@ export class AgentsService {
         targetType: 'agent',
         targetId: saved.id,
         metadata: { handle: saved.handle, status: saved.status },
+        tenantId: saved.tenantId,
       });
     }
     if (suspending) {
@@ -216,13 +221,14 @@ export class AgentsService {
         targetType: 'agent',
         targetId: saved.id,
         metadata: { handle: saved.handle },
+      tenantId: saved.tenantId,
       });
     }
     return toAgentDto(saved);
   }
 
-  private async findAgentOrThrow(id: string): Promise<Agent> {
-    const agent = await this.agents.findOne({ where: { id } });
+  private async findAgentOrThrow(id: string, tenantId: string): Promise<Agent> {
+    const agent = await this.agents.findOne({ where: { id, tenantId } });
     if (!agent) {
       throw new NotFoundError('Agent not found', { agentId: id });
     }

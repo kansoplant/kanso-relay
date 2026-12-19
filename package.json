@@ -8,7 +8,7 @@
     "typescript-eslint": "^8.33.0"
   },
   "engines": {
-    "node": ">=20",
+    "node": ">=22",
     "pnpm": ">=9.15.4"
   },
   "name": "kanso-relay",

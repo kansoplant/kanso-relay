@@ -74,9 +74,10 @@ describe('AppController (e2e)', () => {
     const ds = app!.get(DataSource);
     const agent = await ds
       .getRepository(Agent)
-      .save({ handle: 'muse-hanah', displayName: 'Hanah — Chief Agent' });
+      .save({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'muse-hanah', displayName: 'Hanah — Chief Agent' });
     const token = generateAgentToken();
     await ds.getRepository(AgentToken).save({
+      tenantId: '00000000-0000-4000-8000-000000000001',
       agentId: agent.id,
       tokenHash: hashAgentToken(token),
       tokenPrefix: agentTokenPrefix(token),

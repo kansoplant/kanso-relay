@@ -3,6 +3,8 @@ import type { AdminHealthResponse, HealthResponse } from '@kanso-relay/shared';
 import { AppService } from './app.service';
 import { AdminGuard } from './auth/admin.guard';
 import { BearerAuthGuard } from './auth/bearer-auth.guard';
+import { CurrentAgent } from './auth/current-agent.decorator';
+import type { AuthenticatedAgent } from './auth/authenticated-agent';
 
 @Controller()
 export class AppController {
@@ -22,7 +24,7 @@ export class AppController {
    */
   @Get('admin/health')
   @UseGuards(BearerAuthGuard, AdminGuard)
-  getAdminHealth(): Promise<AdminHealthResponse> {
-    return this.appService.getAdminHealth();
+  getAdminHealth(@CurrentAgent() admin: AuthenticatedAgent): Promise<AdminHealthResponse> {
+    return this.appService.getAdminHealth(admin.tenantId);
   }
 }

@@ -10,9 +10,12 @@ import { Asset, AssetStatus } from '../database/entities/asset.entity';
 import { Message } from '../database/entities/message.entity';
 import { MessageAsset } from '../database/entities/message-asset.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
+import { Agent } from '../database/entities/agent.entity';
+import { assertAgentTenant } from '../identity/identity-tenant';
 import { AssetCryptoService } from './asset-crypto.service';
 import { ASSET_STORAGE, AssetStorageAdapter } from './asset-storage';
 import { detectMime, mimeMatches } from './mime-detector';
+import { toAssetDto, validateUploadInput } from './asset-dto';
 import {
   AssetCleanupResult, cleanupExpiredAssets, deleteAssetChunks,
 } from './asset-cleanup';
@@ -49,26 +52,12 @@ export class AssetsService {
   }
 
   async createUpload(ownerAgentId: string, input: CreateAssetUploadInput): Promise<AssetDto> {
-    if (!input.filename?.trim() || input.filename.length > 255 || /[\0/\\]/.test(input.filename)) {
-      throw new UnprocessableEntityException('filename is invalid');
-    }
-    if (!/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/i.test(input.mimeType ?? '')) {
-      throw new UnprocessableEntityException('mimeType is invalid');
-    }
-    if (!Number.isSafeInteger(input.sizeBytes) || input.sizeBytes < 1 ||
-        input.sizeBytes > ASSET_LIMITS.maxFileBytes) {
-      throw new UnprocessableEntityException(`sizeBytes must be 1..${ASSET_LIMITS.maxFileBytes}`);
-    }
-    if (!/^[0-9a-f]{64}$/i.test(input.sha256 ?? '')) {
-      throw new UnprocessableEntityException('sha256 must be 64 hex chars');
-    }
-    const chunkSizeBytes = input.chunkSizeBytes ?? ASSET_LIMITS.defaultChunkBytes;
-    if (!Number.isSafeInteger(chunkSizeBytes) || chunkSizeBytes < ASSET_LIMITS.minChunkBytes ||
-        chunkSizeBytes > ASSET_LIMITS.maxChunkBytes) {
-      throw new UnprocessableEntityException('chunkSizeBytes is out of range');
-    }
+    const chunkSizeBytes = validateUploadInput(input);
+    const owner = await this.dataSource.getRepository(Agent).findOne({ where: { id: ownerAgentId } });
+    if (!owner) throw new NotFoundException('Agent not found');
     const asset = await this.repo().save(this.repo().create({
       ownerAgentId,
+      tenantId: owner.tenantId,
       filename: input.filename,
       declaredMimeType: input.mimeType.toLowerCase(),
       detectedMimeType: null,
@@ -95,6 +84,8 @@ export class AssetsService {
     if (asset.ownerAgentId !== ownerAgentId) {
       throw new ForbiddenException('Asset is not owned by this agent');
     }
+    const owner = await this.dataSource.getRepository(Agent).findOne({ where: { id: ownerAgentId } });
+    if (owner) { try { assertAgentTenant(asset.tenantId, owner.tenantId); } catch { throw new NotFoundException('Asset not found'); } }
     return asset;
   }
 
@@ -317,33 +308,13 @@ export class AssetsService {
     throw new ForbiddenException('Agent cannot access this asset');
   }
 
-  async cleanupExpired(now = new Date()): Promise<AssetCleanupResult> {
-    return cleanupExpiredAssets(this.dataSource, this.storage, now);
+  async cleanupExpired(now = new Date(), tenantId?: string): Promise<AssetCleanupResult> {
+    return cleanupExpiredAssets(this.dataSource, this.storage, now, tenantId);
   }
 
-  async expireUnattached(now = new Date()): Promise<number> {
-    return (await this.cleanupExpired(now)).expiredAssets;
+  async expireUnattached(now = new Date(), tenantId?: string): Promise<number> {
+    return (await this.cleanupExpired(now, tenantId)).expiredAssets;
   }
 
-  toDto(asset: Asset): AssetDto {
-    return {
-      id: asset.id,
-      ownerAgentId: asset.ownerAgentId,
-      filename: asset.filename,
-      mimeType: asset.declaredMimeType,
-      detectedMimeType: asset.detectedMimeType,
-      sizeBytes: Number(asset.sizeBytes),
-      sha256: asset.sha256,
-      status: asset.status,
-      chunkSizeBytes: asset.chunkSizeBytes,
-      totalChunks: asset.totalChunks,
-      receivedChunks: asset.receivedChunks,
-      width: asset.width,
-      height: asset.height,
-      attachedAt: asset.attachedAt?.toISOString() ?? null,
-      expiresAt: asset.expiresAt?.toISOString() ?? null,
-      createdAt: asset.createdAt.toISOString(),
-      updatedAt: asset.updatedAt.toISOString(),
-    };
-  }
+  toDto(asset: Asset): AssetDto { return toAssetDto(asset); }
 }

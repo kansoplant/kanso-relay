@@ -48,7 +48,7 @@ describe('DM thread concurrency (e2e, real PostgreSQL)', () => {
   /** Insert an agent directly (bootstrap, before any service call). */
   async function seedAgent(handle: string): Promise<string> {
     const agentRepo = seedDs.getRepository(Agent);
-    const agent = await agentRepo.save(agentRepo.create({ handle }));
+    const agent = await agentRepo.save(agentRepo.create({ tenantId: '00000000-0000-4000-8000-000000000001', handle }));
     return agent.id;
   }
 

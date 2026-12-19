@@ -13,6 +13,6 @@ export class DirectoryController {
   const kind=assertEnum(q.kind,['human','agent','department'] as const,'kind');
   const status=assertEnum(q.status,['active','inactive'] as const,'status');
   if(q.search!==undefined&&(typeof q.search!=='string'||q.search.length>100)) throw new ValidationError('Invalid search');
-  return this.directory.list({kind,status,search:q.search as string|undefined});
+  return this.directory.list({kind,status,search:q.search as string|undefined,tenantId:user.tenantId});
  }
 }

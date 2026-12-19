@@ -5,6 +5,7 @@ import { ThreadMember } from '../database/entities/thread-member.entity';
 import { Message } from '../database/entities/message.entity';
 import { IAgentResolver } from '../ports/policy-audit.port';
 import { ThreadDto, ThreadDtoOptions, toIso } from './messaging.types';
+import { assertAgentTenant } from '../identity/identity-tenant';
 
 /** Thread membership, handle resolution and DTO loading. */
 export class ThreadLookup {
@@ -22,6 +23,9 @@ export class ThreadLookup {
       .getRepository(Thread)
       .findOne({ where: { id: threadId } });
     if (!thread) throw new NotFoundException('Thread not found');
+    const agent = await this.agents.findById(agentId);
+    if (!agent) throw new NotFoundException('Thread not found');
+    try { assertAgentTenant(thread.tenantId, agent.tenantId); } catch { throw new NotFoundException('Thread not found'); }
     const member = await this.dataSource
       .getRepository(ThreadMember)
       .findOne({ where: { threadId, agentId } });
@@ -29,7 +33,7 @@ export class ThreadLookup {
     return thread;
   }
 
-  async resolveHandles(handles: string[]) {
+  async resolveHandles(handles: string[], tenantId?: string) {
     const resolved: { id: string; handle: string }[] = [];
     for (const handle of handles) {
       const agent = await this.agents.findByHandle(handle);
@@ -38,6 +42,7 @@ export class ThreadLookup {
           `Unknown agent handle: ${handle}`,
         );
       }
+      if (tenantId) { try { assertAgentTenant(agent.tenantId ?? tenantId, tenantId); } catch { throw new UnprocessableEntityException(`Unknown agent handle: ${handle}`); } }
       resolved.push(agent);
     }
     return resolved;

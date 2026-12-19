@@ -1,0 +1,358 @@
+/**
+ * Better Auth 1.7.30 (pinned) behind the IdentityProvider contract.
+ *
+ * Invite-only: email sign-up and Google sign-up are both disabled in
+ * the library (strangers create nothing), same-email Google links to
+ * the existing Relay account, TOTP allows passwordless enrollment
+ * for Google-only privileged users while credential users still must
+ * present their password (Slice 0, criterion 6). Cookie cache is off
+ * so revocation is immediate; cookies are Secure/HttpOnly/SameSite
+ * Lax. Session tokens at rest are verbatim under the Owner exception
+ * (spec §3A.4) — never log session objects from here.
+ */
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Pool } from 'pg';
+import type { IdentityConfig } from './identity-config';
+import type {
+  CreateInvitedUserInput,
+  DeviceSession,
+  IdentityProvider,
+  IdentitySession,
+  TotpVerifyResult,
+} from './identity-provider';
+import { normalizeEmail } from './identity.types';
+import type { SinkMailAdapter } from './sink-mail.adapter';
+
+export interface MockOAuthProvider {
+  providerId: string;
+  authorizationUrl: string;
+  tokenUrl: string;
+  userInfoUrl: string;
+}
+
+export interface BetterAuthAdapterOptions {
+  config: IdentityConfig;
+  mail: SinkMailAdapter;
+  /** Production: pg Pool. Tests: memory-adapter tables object. */
+  database: Pool | Record<string, unknown[]>;
+  databaseKind: 'postgres' | 'memory';
+  /** Test-only mock OIDC provider simulating Google. */
+  mockOAuth?: MockOAuthProvider;
+  trustForwardedFor?: boolean;
+}
+
+// Better Auth ships ESM only; the API compiles to CommonJS. The
+// library is loaded lazily via dynamic import (require(esm) on the
+// pinned Node 22 runtime; Jest transforms the ESM deps, see the
+// jest config in package.json), so flag-off startup never loads it.
+// Types stay compile-time only via typeof import().
+type Auth = ReturnType<typeof import('better-auth').betterAuth>;
+type FromNodeHeaders = typeof import('better-auth/node').fromNodeHeaders;
+type HashPassword = typeof import('better-auth/crypto').hashPassword;
+
+async function loadBetterAuth(): Promise<{
+  betterAuth: typeof import('better-auth').betterAuth;
+  memoryAdapter: typeof import('better-auth/adapters/memory').memoryAdapter;
+  hashPassword: HashPassword;
+  fromNodeHeaders: FromNodeHeaders;
+  toNodeHandler: typeof import('better-auth/node').toNodeHandler;
+  genericOAuth: typeof import('better-auth/plugins').genericOAuth;
+  twoFactor: typeof import('better-auth/plugins').twoFactor;
+}> {
+  const [core, memory, crypto, node, plugins] = await Promise.all([
+    import('better-auth'),
+    import('better-auth/adapters/memory'),
+    import('better-auth/crypto'),
+    import('better-auth/node'),
+    import('better-auth/plugins'),
+  ]);
+  return {
+    betterAuth: core.betterAuth,
+    memoryAdapter: memory.memoryAdapter,
+    hashPassword: crypto.hashPassword,
+    fromNodeHeaders: node.fromNodeHeaders,
+    toNodeHandler: node.toNodeHandler,
+    genericOAuth: plugins.genericOAuth,
+    twoFactor: plugins.twoFactor,
+  };
+}
+type Headers = Record<string, string | string[] | undefined>;
+
+interface SessionRow {
+  id: string;
+  token: string;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+}
+
+export class BetterAuthAdapter implements IdentityProvider {
+  readonly enabled = true;
+  private auth!: Auth;
+  private handler!: (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+  private fromNodeHeaders!: FromNodeHeaders;
+  private hashPassword!: HashPassword;
+  private readonly readyPromise: Promise<void>;
+
+  constructor(options: BetterAuthAdapterOptions) {
+    this.readyPromise = this.init(options);
+  }
+
+  private async init(options: BetterAuthAdapterOptions): Promise<void> {
+    const lib = await loadBetterAuth();
+    this.fromNodeHeaders = lib.fromNodeHeaders;
+    this.hashPassword = lib.hashPassword;
+    const { config } = options;
+    const trustedProviders = ['google'];
+    const plugins: unknown[] = [
+      lib.twoFactor({ issuer: 'KANSO Relay', allowPasswordless: true }),
+    ];
+    if (options.mockOAuth) {
+      trustedProviders.push(options.mockOAuth.providerId);
+      plugins.push(
+        lib.genericOAuth({
+          config: [
+            {
+              providerId: options.mockOAuth.providerId,
+              clientId: 'mock',
+              clientSecret: 'mock',
+              authorizationUrl: options.mockOAuth.authorizationUrl,
+              tokenUrl: options.mockOAuth.tokenUrl,
+              userInfoUrl: options.mockOAuth.userInfoUrl,
+              scopes: ['openid', 'email', 'profile'],
+              disableSignUp: true,
+            },
+          ],
+        }),
+      );
+    }
+    this.auth = lib.betterAuth({
+      appName: 'KANSO Relay',
+      baseURL: config.baseUrl,
+      secret: config.secret,
+      database:
+        options.databaseKind === 'memory'
+          ? lib.memoryAdapter(options.database as Record<string, unknown[]>)
+          : (options.database as Pool),
+      trustedOrigins: config.trustedOrigins,
+      emailAndPassword: {
+        enabled: true,
+        disableSignUp: true,
+        requireEmailVerification: false,
+        // Reset mail only via the sink adapter, URL never logged;
+        // route itself is allowlisted only when mail is enabled.
+        ...(config.mailEnabled
+          ? {
+              sendResetPassword: async ({ user, url }: { user: { email: string }; url: string }) => {
+                await options.mail.send({
+                  to: user.email,
+                  kind: 'password-reset',
+                  actionUrl: url,
+                });
+              },
+            }
+          : {}),
+      },
+      ...(config.googleClientId && config.googleClientSecret
+        ? {
+            socialProviders: {
+              google: {
+                clientId: config.googleClientId,
+                clientSecret: config.googleClientSecret,
+                disableSignUp: true,
+              },
+            },
+          }
+        : {}),
+      account: {
+        accountLinking: {
+          enabled: true,
+          trustedProviders,
+          allowDifferentEmails: false,
+        },
+      },
+      session: {
+        expiresIn: 30 * 24 * 3600,
+        updateAge: 3600,
+        freshAge: 300,
+        cookieCache: { enabled: false },
+        additionalFields: {
+          activeOrganizationId: { type: 'string', required: false, input: false },
+        },
+      },
+      rateLimit: {
+        enabled: true,
+        window: 60,
+        max: 100,
+        customRules: {
+          '/sign-in/email': { window: 60, max: 10 },
+          '/sign-in/social': { window: 60, max: 30 },
+        },
+      },
+      advanced: {
+        useSecureCookies: true,
+        ...(options.trustForwardedFor
+          ? { ipAddress: { ipAddressHeaders: ['x-forwarded-for'] } }
+          : {}),
+      },
+      plugins: plugins as never[],
+    } as never) as unknown as Auth;
+    this.handler = lib.toNodeHandler(this.auth as never) as typeof this.handler;
+  }
+
+  async handleAuthRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    await this.readyPromise;
+    await this.handler(req, res);
+  }
+
+  async getSession(headers: Headers): Promise<IdentitySession | null> {
+    await this.readyPromise;
+    const result = await this.auth.api
+      .getSession({ headers: this.fromNodeHeaders(headers) })
+      .catch(() => null);
+    if (!result?.session || !result?.user) return null;
+    return this.mapSession(result.session, result.user);
+  }
+
+  async verifyTotp(
+    headers: Headers,
+    code: string,
+    method: 'totp' | 'backup-code',
+  ): Promise<TotpVerifyResult> {
+    await this.readyPromise;
+    const api = this.auth.api as unknown as Record<
+      string,
+      (input: unknown) => Promise<Response>
+    >;
+    const fn = method === 'totp' ? api.verifyTOTP : api.verifyBackupCode;
+    let response: Response;
+    try {
+      response = await fn({
+        body: { code },
+        headers: this.fromNodeHeaders(headers),
+        asResponse: true,
+      });
+    } catch {
+      return { ok: false, status: 401, setCookies: [], session: null };
+    }
+    const setCookies = response.headers.getSetCookie?.() ?? [];
+    if (!response.ok) {
+      return { ok: false, status: response.status, setCookies, session: null };
+    }
+    // Verify rotates the session; proof must bind to the new id.
+    let session: IdentitySession | null = null;
+    if (setCookies.length > 0) {
+      const cookie = setCookies.map((c) => c.split(';')[0]).join('; ');
+      session = await this.getSession({ ...headers, cookie });
+    }
+    session ??= await this.getSession(headers);
+    return { ok: true, status: response.status, setCookies, session };
+  }
+
+  async listDeviceSessions(
+    userId: string,
+    currentSessionId: string,
+  ): Promise<DeviceSession[]> {
+    const sessions = (await (await this.internal()).listSessions(userId)) as SessionRow[];
+    const now = Date.now();
+    return sessions
+      .filter((s) => new Date(s.expiresAt).getTime() > now)
+      .map((s) => ({
+        sessionId: s.id,
+        createdAt: new Date(s.createdAt).toISOString(),
+        expiresAt: new Date(s.expiresAt).toISOString(),
+        updatedAt: new Date(s.updatedAt).toISOString(),
+        ipAddress: s.ipAddress ?? null,
+        userAgent: s.userAgent ?? null,
+        current: s.id === currentSessionId,
+      }));
+  }
+
+  async revokeDeviceSession(userId: string, sessionId: string): Promise<boolean> {
+    const sessions = (await (await this.internal()).listSessions(userId)) as SessionRow[];
+    const target = sessions.find((s) => s.id === sessionId);
+    if (!target) return false;
+    await (await this.internal()).deleteSession(target.token);
+    return true;
+  }
+
+  async revokeOtherSessions(
+    userId: string,
+    currentSessionId: string,
+  ): Promise<number> {
+    const sessions = (await (await this.internal()).listSessions(userId)) as SessionRow[];
+    const others = sessions.filter((s) => s.id !== currentSessionId);
+    for (const other of others) {
+      await (await this.internal()).deleteSession(other.token);
+    }
+    return others.length;
+  }
+
+  async revokeSessionToken(sessionToken: string): Promise<void> {
+    await (await this.internal()).deleteSession(sessionToken).catch(() => undefined);
+  }
+
+  async setActiveOrganization(
+    sessionToken: string,
+    organizationId: string,
+  ): Promise<void> {
+    await (await this.internal()).updateSession(sessionToken, {
+      activeOrganizationId: organizationId,
+    });
+  }
+
+  async createInvitedUser(
+    input: CreateInvitedUserInput,
+  ): Promise<{ userId: string }> {
+    const email = normalizeEmail(input.email);
+    const internal = await this.internal();
+    const existing = await internal.findUserByEmail(email).catch(() => null);
+    const existingUser = (existing as { user?: { id: string } } | null)?.user;
+    if (existingUser) return { userId: existingUser.id };
+    const user = await internal.createUser({
+      email,
+      name: input.displayName,
+      emailVerified: true,
+    });
+    if (input.password) {
+      await internal.createAccount({
+        userId: user.id,
+        providerId: 'credential',
+        accountId: user.id,
+        password: await this.hashPassword(input.password),
+      });
+    }
+    return { userId: user.id };
+  }
+
+  private mapSession(
+    session: Record<string, unknown>,
+    user: Record<string, unknown>,
+  ): IdentitySession {
+    return {
+      sessionId: String(session.id),
+      sessionToken: String(session.token),
+      userId: String(user.id),
+      email: String(user.email),
+      emailVerified: user.emailVerified === true,
+      displayName: typeof user.name === 'string' ? user.name : null,
+      totpVerified: user.twoFactorEnabled === true,
+      activeOrganizationId:
+        typeof session.activeOrganizationId === 'string'
+          ? session.activeOrganizationId
+          : null,
+      createdAt: new Date(session.createdAt as string),
+      expiresAt: new Date(session.expiresAt as string),
+    };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private async internal(): Promise<any> {
+    await this.readyPromise;
+    const ctx = await (this.auth as unknown as { $context: Promise<unknown> })
+      .$context;
+    return (ctx as { internalAdapter: unknown }).internalAdapter;
+  }
+}

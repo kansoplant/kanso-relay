@@ -110,13 +110,13 @@ export class MessagingService {
   }
 
   listAllThreads(
-    query: ListQuery & { kind?: ThreadKind },
+    query: ListQuery & { kind?: ThreadKind; tenantId: string },
   ): Promise<Paginated<ThreadDto>> {
     return this.threads.listAllThreads(query);
   }
 
-  getThreadAsAdmin(threadId: string): Promise<ThreadDto> {
-    return this.threads.getThreadAsAdmin(threadId);
+  getThreadAsAdmin(threadId: string, tenantId: string): Promise<ThreadDto> {
+    return this.threads.getThreadAsAdmin(threadId, tenantId);
   }
 
   addMember(
@@ -184,7 +184,7 @@ export class MessagingService {
 
   listMessagesAsAdmin(
     threadId: string,
-    query: ListMessagesQuery,
+    query: ListMessagesQuery & { tenantId: string },
   ): Promise<Paginated<MessageDto>> {
     return this.messages.listMessagesAsAdmin(threadId, query);
   }

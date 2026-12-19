@@ -17,6 +17,7 @@ export interface AuthenticatedAgent {
   scope: TokenScope | 'viewer';
   status: AgentStatus;
   tokenId: string;
+  tenantId: string;
 }
 
 /** HTTP request carrying a verified agent (set by `BearerAuthGuard`). */

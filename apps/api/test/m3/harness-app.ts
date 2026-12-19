@@ -95,11 +95,12 @@ export async function bootTestApp(): Promise<TestApp> {
   const agentRepo = seedDs.getRepository(Agent);
   const tokenRepo = seedDs.getRepository(AgentToken);
   const admin = await agentRepo.save(
-    agentRepo.create({ handle: 'muse-hanah', displayName: 'Hanah — Chief Agent' }),
+    agentRepo.create({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'muse-hanah', displayName: 'Hanah — Chief Agent' }),
   );
   const adminToken = generateAgentToken();
   await tokenRepo.save(
     tokenRepo.create({
+      tenantId: '00000000-0000-4000-8000-000000000001',
       agentId: admin.id,
       tokenHash: hashAgentToken(adminToken),
       tokenPrefix: agentTokenPrefix(adminToken),

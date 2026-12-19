@@ -62,6 +62,7 @@ export function sanitizeAuditMetadata(
 }
 
 export interface RecordAuditInput {
+  tenantId: string;
   /** Who acted: agent handle (e.g. `muse-hanah`), `admin`, or `system`. */
   actor: string;
   /** Acting agent id, when the actor is an agent. Null for `system`. */
@@ -88,6 +89,7 @@ export interface AuditLogDto {
 }
 
 export interface ListAuditFilters {
+  tenantId?: string;
   actor?: string;
   action?: string;
   targetType?: string;
@@ -137,6 +139,7 @@ export class AuditService {
       targetType: input.targetType ?? null,
       targetId: input.targetId ?? null,
       metadata: sanitizeAuditMetadata(input.metadata),
+      tenantId: input.tenantId,
     });
     return repo.save(row);
   }
@@ -147,6 +150,7 @@ export class AuditService {
   ): Promise<PaginatedResult<AuditLogDto>> {
     const { limit, offset } = normalizePagination(filters);
     const where: Record<string, unknown> = {};
+    if (filters.tenantId !== undefined) where.tenantId = filters.tenantId;
     if (filters.actor !== undefined) where.actor = filters.actor;
     if (filters.action !== undefined) where.action = filters.action;
     if (filters.targetType !== undefined) where.targetType = filters.targetType;
@@ -175,13 +179,12 @@ export class AuditService {
    * Called by the retention job (Worker B); this module owns no scheduler.
    * Returns the number of rows deleted.
    */
-  async purgeExpired(now: Date = new Date()): Promise<number> {
+  async purgeExpired(now: Date = new Date(), tenantId?: string): Promise<number> {
     const cutoff = new Date(now.getTime() - AUDIT_LOG_TTL_DAYS * 24 * 60 * 60 * 1000);
-    const result = await this.auditLogs
-      .createQueryBuilder()
-      .delete()
-      .where('created_at < :cutoff', { cutoff })
-      .execute();
+    const qb = this.auditLogs.createQueryBuilder().delete()
+      .where('created_at < :cutoff', { cutoff });
+    if (tenantId) qb.andWhere('tenant_id = :tenantId', { tenantId });
+    const result = await qb.execute();
     return result.affected ?? 0;
   }
 }

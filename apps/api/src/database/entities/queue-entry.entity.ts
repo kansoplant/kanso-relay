@@ -56,6 +56,9 @@ export class QueueEntry {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId!: string;
+
   @Column({ name: 'message_id', type: 'uuid' })
   messageId!: string;
 

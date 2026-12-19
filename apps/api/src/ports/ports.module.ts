@@ -32,7 +32,7 @@ import {
       provide: AUDIT_LOGGER,
       useFactory: (audit: AuditService): IAuditLogger => ({
         log: (input) => audit.record(input).then(() => undefined),
-        purgeExpired: (now) => audit.purgeExpired(now),
+        purgeExpired: (now, tenantId) => audit.purgeExpired(now, tenantId),
       }),
       inject: [AuditService],
     },

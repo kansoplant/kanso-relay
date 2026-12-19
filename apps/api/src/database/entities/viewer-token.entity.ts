@@ -17,6 +17,9 @@ export class ViewerToken {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId!: string;
+
   @Column({ name: 'agent_id', type: 'uuid' })
   agentId!: string;
 

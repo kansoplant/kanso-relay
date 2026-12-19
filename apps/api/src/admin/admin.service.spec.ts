@@ -25,7 +25,7 @@ import { Message, MessageStatus } from '../database/entities/message.entity';
 import type { DataSource } from 'typeorm';
 
 describe('AdminService (break-glass atomicity)', () => {
-  const actor = { handle: 'muse-hanah', agentId: 'agent-hanah' } as never;
+  const actor = { handle: 'muse-hanah', agentId: 'agent-hanah', tenantId: 'tenant-a' } as never;
   const messageId = 'msg-1';
 
   /** Minimal message row: only the fields purge/inspect touch. */
@@ -110,9 +110,17 @@ describe('AdminService (break-glass atomicity)', () => {
       agents as unknown as AgentsService,
       retention as unknown as RetentionService,
     );
-    return { service, calls, store, audit, dataSource, messageRepo };
+    return { service, calls, store, audit, dataSource, messageRepo, retention };
   }
 
+  describe('runRetention', () => {
+    it('tenant admin trigger scopes deletion/counts to actor tenant', async () => {
+      const { service, retention, audit } = setup();
+      await service.runRetention(actor);
+      expect(retention.runOnce).toHaveBeenCalledWith(expect.any(Date), 'tenant-a');
+      expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ tenantId: 'tenant-a' }));
+    });
+  });
   describe('purgeMessage', () => {
     it('audit failure: throws AND the message row still exists (rollback)', async () => {
       const { service, store, audit } = setup();

@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { Asset, AssetStatus } from '../database/entities/asset.entity';
+import { Agent } from '../database/entities/agent.entity';
 import { AssetCryptoService } from './asset-crypto.service';
 import { AssetsService } from './assets.service';
 import { detectMime } from './mime-detector';
@@ -57,8 +58,12 @@ function harness() {
       rows.find((row) => row.id === where.id) ?? null,
     find: async () => rows,
   };
+  const agentRepo = {
+    findOne: async ({ where }: { where: { id: string } }) =>
+      ({ id: where.id, tenantId: '00000000-0000-4000-8000-000000000001' }),
+  };
   const dataSource = {
-    getRepository: () => repo,
+    getRepository: (entity: unknown) => (entity === Agent ? agentRepo : repo),
     transaction: async (callback: (manager: unknown) => Promise<unknown>) =>
       callback({ getRepository: () => repo }),
   };

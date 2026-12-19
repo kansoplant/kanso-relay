@@ -132,10 +132,11 @@ export function createFakeAudit() {
 
 /** Fake agent resolver backed by a handle -> agent map. */
 export function createFakeAgents(
-  agents: { id: string; handle: string }[],
+  agents: { id: string; handle: string; tenantId?: string }[],
 ) {
-  const byHandle = new Map(agents.map((a) => [a.handle, a]));
-  const byId = new Map(agents.map((a) => [a.id, a]));
+  const withTenant = agents.map((a) => ({ tenantId: '00000000-0000-4000-8000-000000000001', ...a }));
+  const byHandle = new Map(withTenant.map((a) => [a.handle, a]));
+  const byId = new Map(withTenant.map((a) => [a.id, a]));
   return {
     findByHandle: jest.fn(async (handle: string) => byHandle.get(handle) ?? null),
     findById: jest.fn(async (id: string) => byId.get(id) ?? null),

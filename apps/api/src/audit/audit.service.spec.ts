@@ -64,6 +64,7 @@ describe('AuditService', () => {
   describe('record', () => {
     it('writes a metadata-only row, sanitised', async () => {
       await service.record({
+        tenantId: '00000000-0000-4000-8000-000000000001',
         actor: 'muse-hanah',
         actorAgentId: 'agent-1',
         action: 'token.issue',
@@ -87,6 +88,7 @@ describe('AuditService', () => {
       };
       await service.record(
         {
+          tenantId: '00000000-0000-4000-8000-000000000001',
           actor: 'muse-hanah',
           actorAgentId: 'agent-1',
           action: 'message.purge',
@@ -171,6 +173,13 @@ describe('AuditService', () => {
       expect(deleted).toBe(3);
       const cutoff = qb.where.mock.calls[0][1].cutoff as Date;
       expect(cutoff.toISOString()).toBe('2026-11-07T00:00:00.000Z');
+    });
+    it('tenant-scoped purge adds tenant predicate', async () => {
+      const qb = { delete: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(), execute: jest.fn().mockResolvedValue({ affected: 1 }) };
+      repo.createQueryBuilder.mockReturnValue(qb);
+      await expect(service.purgeExpired(new Date(), 'tenant-a')).resolves.toBe(1);
+      expect(qb.andWhere).toHaveBeenCalledWith('tenant_id = :tenantId', { tenantId: 'tenant-a' });
     });
   });
 });

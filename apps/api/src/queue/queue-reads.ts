@@ -68,8 +68,8 @@ export class QueueReads {
     return { messages, total: page.total, limit: page.limit, offset: page.offset };
   }
 
-  /** Queue depth for the whole system + per agent (admin/health). */
-  async queueDepth(): Promise<QueueDepth> {
+  /** Queue depth for one tenant + its agents (admin/health). */
+  async queueDepth(tenantId: string): Promise<QueueDepth> {
     const rows: {
       agentId: string;
       handle: string;
@@ -83,8 +83,11 @@ export class QueueReads {
               COUNT(*) FILTER (WHERE qe.status = 'dead_letter') AS "deadLetter"
          FROM agents a
          LEFT JOIN queue_entries qe ON qe.recipient_agent_id = a.id
+            AND qe.tenant_id = a.tenant_id
+        WHERE a.tenant_id = $1
         GROUP BY a.id, a.handle
         ORDER BY a.handle ASC`,
+      [tenantId],
     );
     const byAgent = rows.map((r) => ({
       agentId: r.agentId,
@@ -102,11 +105,11 @@ export class QueueReads {
   }
 
   /** Dead-letter entries (metadata only, admin). */
-  async listDeadLetter(query: ListQuery): Promise<Paginated<QueueEntryDto>> {
+  async listDeadLetter(query: ListQuery & { tenantId: string }): Promise<Paginated<QueueEntryDto>> {
     const { limit, offset } = normalizePaging(query);
     const repo = this.dataSource.getRepository(QueueEntry);
     const [rows, total] = await repo.findAndCount({
-      where: { status: QueueEntryStatus.DeadLetter },
+      where: { status: QueueEntryStatus.DeadLetter, tenantId: query.tenantId },
       order: { createdAt: 'DESC' },
       skip: offset,
       take: limit,

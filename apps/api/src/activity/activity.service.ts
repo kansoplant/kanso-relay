@@ -43,7 +43,7 @@ export class ActivityService {
     const now = new Date();
     const [thread, members, grants] = await Promise.all([
       this.threads.findOne({
-        where: { id: threadId },
+        where: { id: threadId, tenantId: user.tenantId },
         select: { id: true, createdByAgentId: true, createdAt: true },
       }),
       this.members.find({
@@ -68,7 +68,7 @@ export class ActivityService {
 
     const [messages, queue, agents, membershipAuditRows] = await Promise.all([
       this.messages.find({
-        where: { threadId }, order: { createdAt: 'DESC' }, take: MAX_ROWS,
+        where: { threadId, tenantId: user.tenantId }, order: { createdAt: 'DESC' }, take: MAX_ROWS,
         select: { id: true, threadId: true, senderAgentId: true, createdAt: true },
       }),
       this.queue.find({

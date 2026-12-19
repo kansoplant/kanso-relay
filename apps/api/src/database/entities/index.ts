@@ -19,3 +19,9 @@ export { Department, DepartmentStructureState, DepartmentActivationState } from 
 export { DepartmentMember, DepartmentMembershipState, DepartmentAppointmentState } from './department-member.entity';
 export { NotificationRead } from './notification-read.entity';
 export { ProfilePreference } from './profile-preference.entity';
+export { Organization } from './organization.entity';
+export type { OrganizationStatus } from './organization.entity';
+export { OrganizationMember } from './organization-member.entity';
+export { HumanInvite } from './human-invite.entity';
+export type { HumanInviteStatus } from './human-invite.entity';
+export { HumanThreadGrant, HumanInviteGrant } from './human-thread-grant.entity';

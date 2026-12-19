@@ -32,6 +32,9 @@ export class AllowlistEntry {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId!: string;
+
   @Column({ name: 'sender_agent_id', type: 'uuid' })
   senderAgentId!: string;
 

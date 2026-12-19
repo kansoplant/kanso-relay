@@ -31,6 +31,7 @@ export interface IPolicyChecker {
 /** Minimal audit surface: append a metadata-only row; purge old rows. */
 export interface IAuditLogger {
   log(input: {
+    tenantId: string;
     actor: string;
     actorAgentId?: string | null;
     action: string;
@@ -43,7 +44,7 @@ export interface IAuditLogger {
    * to `now`; returns rows deleted. Signature matches Worker A
    * `AuditService.purgeExpired(now)` (it computes the cutoff itself).
    */
-  purgeExpired(now?: Date): Promise<number>;
+  purgeExpired(now?: Date, tenantId?: string): Promise<number>;
 }
 
 /** Minimal agent lookup: resolve handles/ids without the agents module. */

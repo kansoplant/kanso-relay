@@ -36,13 +36,13 @@ export class AppService {
     };
   }
 
-  async getAdminHealth(): Promise<AdminHealthResponse> {
+  async getAdminHealth(tenantId: string): Promise<AdminHealthResponse> {
     const database = await this.probeDatabase();
 
     let queueDepth = 0;
     let deadLetterCount = 0;
     try {
-      const depth = await this.queue.queueDepth();
+      const depth = await this.queue.queueDepth(tenantId);
       queueDepth = depth.totalPending + depth.totalClaimed;
       deadLetterCount = depth.totalDeadLetter;
     } catch {

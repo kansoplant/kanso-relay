@@ -306,7 +306,7 @@ describe('QueueService (mocked repositories)', () => {
       // second raw query in the same transaction.
       db.manager.query.mockImplementation(async (sql: string) => {
         if (sql.includes('UPDATE queue_entries')) {
-          return [[{ id: ENTRY_ID, message_id: MESSAGE_ID }], 1];
+          return [[{ id: ENTRY_ID, message_id: MESSAGE_ID, tenant_id: '00000000-0000-4000-8000-000000000001' }], 1];
         }
         return [[], 0];
       });
@@ -462,7 +462,7 @@ describe('QueueService (mocked repositories)', () => {
       // computed in SQL, so the fake asserts the counts here; the SQL
       // itself is covered by the e2e suite.
       db.manager.query
-        .mockResolvedValueOnce([[{ id: ENTRY_ID, message_id: MESSAGE_ID }], 1])
+        .mockResolvedValueOnce([[{ id: ENTRY_ID, message_id: MESSAGE_ID, tenant_id: '00000000-0000-4000-8000-000000000001' }], 1])
         .mockResolvedValueOnce([[], 0]);
       const res = await service.requeueExpired(PETER.id);
       expect(res).toEqual({ requeued: 1, deadLettered: 0 });
@@ -473,7 +473,7 @@ describe('QueueService (mocked repositories)', () => {
       const { db, service, audit } = buildService();
       db.manager.query
         .mockResolvedValueOnce([[], 0])
-        .mockResolvedValueOnce([[{ id: ENTRY_ID, message_id: MESSAGE_ID }], 1]);
+        .mockResolvedValueOnce([[{ id: ENTRY_ID, message_id: MESSAGE_ID, tenant_id: '00000000-0000-4000-8000-000000000001' }], 1]);
       const res = await service.requeueExpired(PETER.id);
       expect(res).toEqual({ requeued: 0, deadLettered: 1 });
       expect(audit.log).toHaveBeenCalledWith(

@@ -28,8 +28,9 @@ export class AdminOperationsController {
   ) {}
 
   @Get('audit-logs')
-  listAuditLogs(@Query() query: Record<string, unknown>) {
+  listAuditLogs(@CurrentAgent() admin: AuthenticatedAgent, @Query() query: Record<string, unknown>) {
     return this.audit.list({
+      tenantId: admin.tenantId,
       actor: typeof query.actor === 'string' ? query.actor : undefined,
       action: typeof query.action === 'string' ? query.action : undefined,
       targetType:
