@@ -25,12 +25,13 @@ describe('M8 Monitor thread listing (integration, real PostgreSQL)', () => {
   it('paginates granted non-participant threads ordered by thread creation', async () => {
     const agents = ds.getRepository(Agent);
     const [viewerAgent, participant] = await agents.save([
-      agents.create({ handle: 'monitor-viewer', displayName: 'Viewer' }),
-      agents.create({ handle: 'monitor-participant', displayName: 'Participant' }),
+      agents.create({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'monitor-viewer', displayName: 'Viewer' }),
+      agents.create({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'monitor-participant', displayName: 'Participant' }),
     ]);
     const tokens = ds.getRepository(ViewerToken);
     const token = await tokens.save(tokens.create({
-      agentId: viewerAgent.id,
+      tenantId: '00000000-0000-4000-8000-000000000001',
+agentId: viewerAgent.id,
       tokenHash: 'a'.repeat(64),
       tokenPrefix: 'kv_test',
       revokedAt: null,
@@ -38,12 +39,13 @@ describe('M8 Monitor thread listing (integration, real PostgreSQL)', () => {
       lastUsedAt: null,
     }));
     const threads = ds.getRepository(Thread);
-    const thread = await threads.save(threads.create({ kind: ThreadKind.Group }));
+    const thread = await threads.save(threads.create({ tenantId: '00000000-0000-4000-8000-000000000001', kind: ThreadKind.Group }));
     const members = ds.getRepository(ThreadMember);
     await members.save(members.create({ threadId: thread.id, agentId: participant.id }));
     const grants = ds.getRepository(ViewerThreadGrant);
     await grants.save(grants.create({
-      viewerTokenId: token.id,
+      tenantId: '00000000-0000-4000-8000-000000000001',
+viewerTokenId: token.id,
       threadId: thread.id,
       grantedByAgentId: viewerAgent.id,
       reason: 'Monitor regression test',

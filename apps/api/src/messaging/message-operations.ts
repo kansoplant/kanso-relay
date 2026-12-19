@@ -243,11 +243,11 @@ export class MessageOperations {
    */
   async listMessagesAsAdmin(
     threadId: string,
-    query: ListMessagesQuery,
+    query: ListMessagesQuery & { tenantId: string },
   ): Promise<Paginated<MessageDto>> {
     const thread = await this.dataSource
       .getRepository(Thread)
-      .findOne({ where: { id: threadId } });
+      .findOne({ where: { id: threadId, tenantId: query.tenantId } });
     if (!thread) throw new NotFoundException('Thread not found');
     return this.listMessagesInThread(threadId, query);
   }
@@ -258,7 +258,7 @@ export class MessageOperations {
     query: ListMessagesQuery,
   ): Promise<Paginated<MessageDto>> {
     const { limit, offset } = normalizePaging(query);
-    const where: { threadId: string; status?: MessageStatus } = { threadId };
+    const where: { threadId: string; tenantId?: string; status?: MessageStatus } = { threadId, ...(query.tenantId ? { tenantId: query.tenantId } : {}) };
     if (query.status) where.status = query.status;
     const repo = this.dataSource.getRepository(Message);
     const [rows, total] = await repo.findAndCount({

@@ -55,6 +55,7 @@ describe('AgentsService', () => {
   describe('createAgent', () => {
     it('creates an active agent and audits agent.create', async () => {
       const dto = await service.createAgent({
+        tenantId: '00000000-0000-4000-8000-000000000001',
         handle: 'muse-peter',
         displayName: 'Peter',
         actor: 'muse-hanah',
@@ -75,23 +76,24 @@ describe('AgentsService', () => {
     it('rejects a duplicate handle with 409 DUPLICATE_REQUEST', async () => {
       agentsRepo.findOne.mockResolvedValue(agentRow());
       await expect(
-        service.createAgent({ handle: 'muse-peter', actor: 'muse-hanah' }),
+        service.createAgent({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'muse-peter', actor: 'muse-hanah' }),
       ).rejects.toBeInstanceOf(DuplicateError);
       await expect(
-        service.createAgent({ handle: 'muse-peter', actor: 'muse-hanah' }),
+        service.createAgent({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'muse-peter', actor: 'muse-hanah' }),
       ).rejects.toMatchObject({ code: 'DUPLICATE_REQUEST', status: 409 });
     });
 
     it('rejects invalid handles with 422', async () => {
       for (const bad of ['Muse-Peter', 'muse peter', 'muse.peter', '', 'a'.repeat(65)]) {
         await expect(
-          service.createAgent({ handle: bad, actor: 'muse-hanah' }),
+          service.createAgent({ tenantId: '00000000-0000-4000-8000-000000000001', handle: bad, actor: 'muse-hanah' }),
         ).rejects.toBeInstanceOf(ValidationError);
       }
     });
 
     it('accepts handles with digits, dash and underscore', async () => {
       const dto = await service.createAgent({
+        tenantId: '00000000-0000-4000-8000-000000000001',
         handle: 'muse-peter_2',
         actor: 'muse-hanah',
       });
@@ -132,15 +134,16 @@ describe('AgentsService', () => {
 
   describe('getAgent / updateAgent', () => {
     it('returns 404 for an unknown agent', async () => {
-      await expect(service.getAgent('nope')).rejects.toBeInstanceOf(NotFoundError);
+      await expect(service.getAgent('nope', '00000000-0000-4000-8000-000000000001')).rejects.toBeInstanceOf(NotFoundError);
       await expect(
-        service.updateAgent('nope', { status: AgentStatus.Suspended, actor: 'muse-hanah' }),
+        service.updateAgent('nope', { tenantId: '00000000-0000-4000-8000-000000000001', status: AgentStatus.Suspended, actor: 'muse-hanah' }),
       ).rejects.toBeInstanceOf(NotFoundError);
     });
 
     it('suspending writes agent.suspend (not agent.update)', async () => {
       agentsRepo.findOne.mockResolvedValue(agentRow());
       const dto = await service.updateAgent('agent-1', {
+        tenantId: '00000000-0000-4000-8000-000000000001',
         status: AgentStatus.Suspended,
         actor: 'muse-hanah',
       });
@@ -154,6 +157,7 @@ describe('AgentsService', () => {
     it('updating displayName writes agent.update', async () => {
       agentsRepo.findOne.mockResolvedValue(agentRow());
       await service.updateAgent('agent-1', {
+        tenantId: '00000000-0000-4000-8000-000000000001',
         displayName: 'Peter — Content',
         actor: 'muse-hanah',
       });
@@ -166,6 +170,7 @@ describe('AgentsService', () => {
       agentsRepo.findOne.mockResolvedValue(agentRow());
       await expect(
         service.updateAgent('agent-1', {
+        tenantId: '00000000-0000-4000-8000-000000000001',
           status: 'deleted' as AgentStatus,
           actor: 'muse-hanah',
         }),

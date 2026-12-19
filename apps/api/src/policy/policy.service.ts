@@ -104,7 +104,7 @@ export class PolicyService {
     if (!recipient || !sender || recipient.tenantId !== sender.tenantId || recipient.status !== AgentStatus.Active) {
       return false;
     }
-    const rows = await this.allowlist.find({ where: { senderAgentId: senderId } });
+    const rows = await this.allowlist.find({ where: { senderAgentId: senderId, tenantId: sender.tenantId } });
     if (rows.length === 0) {
       return true;
     }
@@ -145,7 +145,8 @@ export class PolicyService {
     senderId: string,
     recipientId: string,
     actor: string,
-    actorAgentId?: string | null,
+    actorAgentId: string | null | undefined,
+    tenantId: string,
   ): Promise<AllowlistEntryDto> {
     if (senderId === recipientId) {
       throw new ValidationError('An agent cannot allowlist itself', {
@@ -153,8 +154,8 @@ export class PolicyService {
       });
     }
     const [sender, recipient] = await Promise.all([
-      this.agents.findOne({ where: { id: senderId } }),
-      this.agents.findOne({ where: { id: recipientId } }),
+      this.agents.findOne({ where: { id: senderId, tenantId } }),
+      this.agents.findOne({ where: { id: recipientId, tenantId } }),
     ]);
     if (!sender) {
       throw new NotFoundError('Sender agent not found', { agentId: senderId });
@@ -163,6 +164,7 @@ export class PolicyService {
       throw new NotFoundError('Recipient agent not found', { agentId: recipientId });
     }
     const row = this.allowlist.create({
+      tenantId,
       senderAgentId: sender.id,
       recipientAgentId: recipient.id,
       createdByAgentId: actorAgentId ?? null,
@@ -191,6 +193,7 @@ export class PolicyService {
         recipientAgentId: recipient.id,
         recipientHandle: recipient.handle,
       },
+      tenantId,
     });
     return toAllowlistEntryDto(saved, sender.handle, recipient.handle);
   }
@@ -203,17 +206,18 @@ export class PolicyService {
     senderId: string,
     recipientId: string,
     actor: string,
-    actorAgentId?: string | null,
+    actorAgentId: string | null | undefined,
+    tenantId: string,
   ): Promise<{ removed: boolean }> {
     const existing = await this.allowlist.findOne({
-      where: { senderAgentId: senderId, recipientAgentId: recipientId },
+      where: { senderAgentId: senderId, recipientAgentId: recipientId, tenantId },
     });
     if (!existing) {
       return { removed: false };
     }
     const [sender, recipient] = await Promise.all([
-      this.agents.findOne({ where: { id: senderId } }),
-      this.agents.findOne({ where: { id: recipientId } }),
+      this.agents.findOne({ where: { id: senderId, tenantId } }),
+      this.agents.findOne({ where: { id: recipientId, tenantId } }),
     ]);
     await this.allowlist.remove(existing);
     await this.audit.record({
@@ -228,6 +232,7 @@ export class PolicyService {
         recipientAgentId: recipientId,
         recipientHandle: recipient?.handle ?? null,
       },
+      tenantId,
     });
     return { removed: true };
   }
@@ -235,11 +240,11 @@ export class PolicyService {
   /** Liệt kê các dòng allowlist (toàn hệ khi không lọc theo sender). */
   async listAllowlist(
     senderId: string | undefined,
-    query: { limit?: unknown; offset?: unknown },
+    query: { limit?: unknown; offset?: unknown; tenantId: string },
   ): Promise<PaginatedResult<AllowlistEntryDto>> {
     const { limit, offset } = normalizePagination(query);
     const [rows, total] = await this.allowlist.findAndCount({
-      where: senderId !== undefined ? { senderAgentId: senderId } : {},
+      where: senderId !== undefined ? { senderAgentId: senderId, tenantId: query.tenantId } : { tenantId: query.tenantId },
       relations: { sender: true, recipient: true },
       order: { createdAt: 'ASC' },
       take: limit,

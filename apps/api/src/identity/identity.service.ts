@@ -26,6 +26,7 @@ import {
 
 export interface IdentityAuditPort {
   record(input: {
+    tenantId: string;
     actor: string;
     action: string;
     targetType?: string | null;
@@ -129,6 +130,7 @@ export class IdentityService {
       targetType: 'organization',
       targetId: principal.membership.organizationId,
       metadata: { method },
+      tenantId: principal.membership.organizationId,
     }).catch(() => undefined);
     return { setCookies: result.setCookies };
   }
@@ -156,6 +158,7 @@ export class IdentityService {
       action: 'identity.session_revoke',
       targetType: 'organization',
       targetId: principal.membership?.organizationId ?? null,
+      tenantId: principal.membership!.organizationId,
     }).catch(() => undefined);
     return { revoked: true };
   }
@@ -198,6 +201,7 @@ export class IdentityService {
       action: 'identity.active_organization_switch',
       targetType: 'organization',
       targetId: organizationId,
+      tenantId: organizationId,
     }).catch(() => undefined);
     return { organizationId, role: membership.role };
   }

@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { IAuditLogger } from '../ports/policy-audit.port';
 
 export interface QueueAuditInput {
+  tenantId: string;
   actor: string;
   actorAgentId?: string | null;
   action: string;

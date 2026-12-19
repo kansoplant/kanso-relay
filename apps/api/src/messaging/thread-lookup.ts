@@ -5,7 +5,6 @@ import { ThreadMember } from '../database/entities/thread-member.entity';
 import { Message } from '../database/entities/message.entity';
 import { IAgentResolver } from '../ports/policy-audit.port';
 import { ThreadDto, ThreadDtoOptions, toIso } from './messaging.types';
-import { Agent } from '../database/entities/agent.entity';
 import { assertAgentTenant } from '../identity/identity-tenant';
 
 /** Thread membership, handle resolution and DTO loading. */

@@ -56,6 +56,7 @@ export class AdminIdentityController {
     @Body() dto: UpdateAgentDto,
   ) {
     return this.agents.updateAgent(assertUuid(id, 'id'), {
+      tenantId: admin.tenantId,
       displayName: dto.displayName,
       status: dto.status,
       actor: admin.handle,
@@ -72,6 +73,7 @@ export class AdminIdentityController {
     @Body() dto: IssueTokenDto,
   ) {
     return this.tokens.issueToken(assertUuid(agentId, 'agentId'), {
+      tenantId: admin.tenantId,
       scope: dto.scope,
       expiresAt: dto.expiresAt,
       actor: admin.handle,
@@ -81,11 +83,13 @@ export class AdminIdentityController {
 
   @Get('agents/:agentId/tokens')
   listTokens(
+    @CurrentAgent() admin: AuthenticatedAgent,
     @Param('agentId') agentId: string,
     @Query() query: Record<string, unknown>,
   ) {
     return this.tokens.listTokens(assertUuid(agentId, 'agentId'), {
       ...normalizePagination(query),
+      tenantId: admin.tenantId,
     });
   }
 
@@ -98,6 +102,7 @@ export class AdminIdentityController {
       assertUuid(tokenId, 'tokenId'),
       admin.handle,
       admin.agentId,
+      admin.tenantId,
     );
   }
 
@@ -111,6 +116,7 @@ export class AdminIdentityController {
       assertUuid(tokenId, 'tokenId'),
       admin.handle,
       admin.agentId,
+      admin.tenantId,
     );
   }
 

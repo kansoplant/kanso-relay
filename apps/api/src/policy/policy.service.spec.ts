@@ -134,7 +134,7 @@ describe('PolicyService', () => {
 
   describe('addAllowlistEntry', () => {
     it('adds an entry and audits allowlist.add', async () => {
-      const dto = await service.addAllowlistEntry('agent-hanah', 'agent-peter', 'muse-hanah', 'agent-hanah');
+      const dto = await service.addAllowlistEntry('agent-hanah', 'agent-peter', 'muse-hanah', 'agent-hanah', '00000000-0000-4000-8000-000000000001');
       expect(dto.senderHandle).toBe('muse-hanah');
       expect(dto.recipientHandle).toBe('muse-peter');
       expect(audit.record).toHaveBeenCalledWith(
@@ -147,19 +147,19 @@ describe('PolicyService', () => {
         new QueryFailedError('insert', [], { code: '23505' } as never),
       );
       await expect(
-        service.addAllowlistEntry('agent-hanah', 'agent-peter', 'muse-hanah'),
+        service.addAllowlistEntry('agent-hanah', 'agent-peter', 'muse-hanah', null, '00000000-0000-4000-8000-000000000001'),
       ).rejects.toBeInstanceOf(DuplicateError);
     });
 
     it('rejects self-allowlisting with 422', async () => {
       await expect(
-        service.addAllowlistEntry('agent-hanah', 'agent-hanah', 'muse-hanah'),
+        service.addAllowlistEntry('agent-hanah', 'agent-hanah', 'muse-hanah', null, '00000000-0000-4000-8000-000000000001'),
       ).rejects.toBeInstanceOf(ValidationError);
     });
 
     it('rejects an unknown agent with 404', async () => {
       await expect(
-        service.addAllowlistEntry('agent-hanah', 'agent-ghost', 'muse-hanah'),
+        service.addAllowlistEntry('agent-hanah', 'agent-ghost', 'muse-hanah', null, '00000000-0000-4000-8000-000000000001'),
       ).rejects.toBeInstanceOf(NotFoundError);
     });
   });
@@ -171,7 +171,7 @@ describe('PolicyService', () => {
         senderAgentId: 'agent-hanah',
         recipientAgentId: 'agent-peter',
       });
-      const result = await service.removeAllowlistEntry('agent-hanah', 'agent-peter', 'muse-hanah');
+      const result = await service.removeAllowlistEntry('agent-hanah', 'agent-peter', 'muse-hanah', null, '00000000-0000-4000-8000-000000000001');
       expect(result).toEqual({ removed: true });
       expect(allowlistRepo.remove).toHaveBeenCalled();
       expect(audit.record).toHaveBeenCalledWith(
@@ -180,7 +180,7 @@ describe('PolicyService', () => {
     });
 
     it('is idempotent: removing a missing entry returns removed:false, no audit', async () => {
-      const result = await service.removeAllowlistEntry('agent-hanah', 'agent-ethan', 'muse-hanah');
+      const result = await service.removeAllowlistEntry('agent-hanah', 'agent-ethan', 'muse-hanah', null, '00000000-0000-4000-8000-000000000001');
       expect(result).toEqual({ removed: false });
       expect(audit.record).not.toHaveBeenCalled();
     });

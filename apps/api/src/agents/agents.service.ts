@@ -40,7 +40,7 @@ export interface AgentDto {
 }
 
 export interface CreateAgentInput {
-  tenantId?: string;
+  tenantId: string;
   handle: string;
   displayName?: string;
   /** Acting admin (handle) for the audit row. */
@@ -49,6 +49,7 @@ export interface CreateAgentInput {
 }
 
 export interface UpdateAgentInput {
+  tenantId: string;
   displayName?: string;
   status?: AgentStatus;
   /** Acting admin (handle) for the audit row. */
@@ -147,10 +148,8 @@ export class AgentsService {
     return paginate(rows.map(toAgentDto), total, { limit, offset });
   }
 
-  async getAgent(id: string, tenantId?: string): Promise<AgentDto> {
-    const agent = await this.findAgentOrThrow(id);
-    if (tenantId && agent.tenantId !== tenantId) throw new NotFoundError('Agent not found');
-    return toAgentDto(agent);
+  async getAgent(id: string, tenantId: string): Promise<AgentDto> {
+    return toAgentDto(await this.findAgentOrThrow(id, tenantId));
   }
 
   /**
@@ -178,7 +177,7 @@ export class AgentsService {
   }
 
   async updateAgent(id: string, input: UpdateAgentInput): Promise<AgentDto> {
-    const agent = await this.findAgentOrThrow(id);
+    const agent = await this.findAgentOrThrow(id, input.tenantId);
     if (input.status !== undefined && input.status !== AgentStatus.Active && input.status !== AgentStatus.Suspended) {
       throw new ValidationError('Invalid status: must be active or suspended', {
         field: 'status',
@@ -209,6 +208,7 @@ export class AgentsService {
         targetType: 'agent',
         targetId: saved.id,
         metadata: { handle: saved.handle, status: saved.status },
+        tenantId: saved.tenantId,
       });
     }
     if (suspending) {
@@ -227,8 +227,8 @@ export class AgentsService {
     return toAgentDto(saved);
   }
 
-  private async findAgentOrThrow(id: string): Promise<Agent> {
-    const agent = await this.agents.findOne({ where: { id } });
+  private async findAgentOrThrow(id: string, tenantId: string): Promise<Agent> {
+    const agent = await this.agents.findOne({ where: { id, tenantId } });
     if (!agent) {
       throw new NotFoundError('Agent not found', { agentId: id });
     }

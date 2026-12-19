@@ -204,7 +204,7 @@ export class ThreadOperations {
    * `/admin/threads`); never call this for an agent token.
    */
   async listAllThreads(
-    query: ListQuery & { kind?: ThreadKind },
+    query: ListQuery & { kind?: ThreadKind; tenantId: string },
   ): Promise<Paginated<ThreadDto>> {
     const { limit, offset } = normalizePaging(query);
     if (query.kind && query.kind !== ThreadKind.Direct && query.kind !== ThreadKind.Group) {
@@ -212,7 +212,8 @@ export class ThreadOperations {
     }
     const qb = this.dataSource
       .getRepository(Thread)
-      .createQueryBuilder('t');
+      .createQueryBuilder('t')
+      .where('t.tenant_id = :tenantId', { tenantId: query.tenantId });
     if (query.kind) qb.andWhere('t.kind = :kind', { kind: query.kind });
     const total = await qb.getCount();
     const threads = await qb
@@ -231,7 +232,10 @@ export class ThreadOperations {
    * Admin single-thread metadata (M5, ADR-0013) — no membership check.
    * 404 only when the thread does not exist.
    */
-  async getThreadAsAdmin(threadId: string): Promise<ThreadDto> {
+  async getThreadAsAdmin(threadId: string, tenantId: string): Promise<ThreadDto> {
+    const thread = await this.dataSource.getRepository(Thread)
+      .findOne({ where: { id: threadId, tenantId } });
+    if (!thread) throw new NotFoundException('Thread not found');
     return this.lookup.loadThreadDto(threadId);
   }
 
@@ -279,6 +283,7 @@ export class ThreadOperations {
       targetType: 'thread',
       targetId: threadId,
       metadata: { addedAgentId: agent.id },
+      tenantId: thread.tenantId,
     });
     return {
       id: row.id,
@@ -312,6 +317,7 @@ export class ThreadOperations {
       targetType: 'thread',
       targetId: threadId,
       metadata: { removedAgentId: memberAgentId },
+      tenantId: thread.tenantId,
     });
     // Idempotent: removing someone who already left still returns 200.
     return { removed: true };

@@ -62,7 +62,7 @@ export function sanitizeAuditMetadata(
 }
 
 export interface RecordAuditInput {
-  tenantId?: string;
+  tenantId: string;
   /** Who acted: agent handle (e.g. `muse-hanah`), `admin`, or `system`. */
   actor: string;
   /** Acting agent id, when the actor is an agent. Null for `system`. */
@@ -139,7 +139,7 @@ export class AuditService {
       targetType: input.targetType ?? null,
       targetId: input.targetId ?? null,
       metadata: sanitizeAuditMetadata(input.metadata),
-      tenantId: input.tenantId ?? '00000000-0000-4000-8000-000000000001',
+      tenantId: input.tenantId,
     });
     return repo.save(row);
   }

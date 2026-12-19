@@ -52,9 +52,9 @@ export class ViewerTokensService {
   async issue(
     agentId: string,
     expiresAtInput: string | undefined,
-    actor: { handle: string; agentId: string },
+    actor: { handle: string; agentId: string; tenantId: string },
   ): Promise<IssuedViewerToken> {
-    const agent = await this.agents.findOne({ where: { id: agentId } });
+    const agent = await this.agents.findOne({ where: { id: agentId, tenantId: actor.tenantId } });
     if (!agent) throw new NotFoundError('Agent not found', { agentId });
     if (agent.status !== 'active') {
       throw new ValidationError('Viewer token requires an active agent', { agentId });
@@ -62,6 +62,7 @@ export class ViewerTokensService {
     const expiresAt = parseExpiry(expiresAtInput);
     const plaintext = generateViewerToken();
     const saved = await this.tokens.save(this.tokens.create({
+      tenantId: agent.tenantId,
       agentId,
       tokenHash: hashAgentToken(plaintext),
       tokenPrefix: viewerTokenPrefix(plaintext),
@@ -77,6 +78,7 @@ export class ViewerTokensService {
         targetType: 'viewer_token',
         targetId: saved.id,
         metadata: { viewerAgentId: agentId, viewerHandle: agent.handle, expiresAt: expiresAt?.toISOString() ?? null },
+        tenantId: agent.tenantId,
       });
     } catch (error) {
       saved.revokedAt = new Date();
@@ -86,9 +88,11 @@ export class ViewerTokensService {
     return { ...toViewerTokenDto({ ...saved, agent }), token: plaintext };
   }
 
-  async list(agentId: string): Promise<ViewerTokenDto[]> {
+  async list(agentId: string, tenantId: string): Promise<ViewerTokenDto[]> {
+    const agent = await this.agents.findOne({ where: { id: agentId, tenantId } });
+    if (!agent) throw new NotFoundError('Agent not found', { agentId });
     const rows = await this.tokens.find({
-      where: { agentId },
+      where: { agentId, tenantId },
       relations: { agent: true },
       order: { createdAt: 'DESC' },
     });
@@ -97,10 +101,10 @@ export class ViewerTokensService {
 
   async revoke(
     tokenId: string,
-    actor: { handle: string; agentId: string },
+    actor: { handle: string; agentId: string; tenantId: string },
   ): Promise<ViewerTokenDto> {
     const token = await this.tokens.findOne({
-      where: { id: tokenId },
+      where: { id: tokenId, tenantId: actor.tenantId },
       relations: { agent: true },
     });
     if (!token) throw new NotFoundError('Viewer token not found', { tokenId });
@@ -114,6 +118,7 @@ export class ViewerTokensService {
       targetType: 'viewer_token',
       targetId: token.id,
       metadata: { viewerAgentId: token.agentId },
+      tenantId: token.tenantId,
     });
     return toViewerTokenDto(saved);
   }

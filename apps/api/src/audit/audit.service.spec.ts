@@ -64,6 +64,7 @@ describe('AuditService', () => {
   describe('record', () => {
     it('writes a metadata-only row, sanitised', async () => {
       await service.record({
+        tenantId: '00000000-0000-4000-8000-000000000001',
         actor: 'muse-hanah',
         actorAgentId: 'agent-1',
         action: 'token.issue',
@@ -87,6 +88,7 @@ describe('AuditService', () => {
       };
       await service.record(
         {
+          tenantId: '00000000-0000-4000-8000-000000000001',
           actor: 'muse-hanah',
           actorAgentId: 'agent-1',
           action: 'message.purge',

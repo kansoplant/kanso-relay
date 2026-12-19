@@ -25,7 +25,7 @@ import { MessagingService } from '../messaging/messaging.service';
 import { ViewerContentReader } from '../messaging/viewer-content-reader';
 import type { AuthenticatedAgent } from '../auth/authenticated-agent';
 
-type AdminActor = Pick<AuthenticatedAgent, 'agentId' | 'handle'>;
+type AdminActor = Pick<AuthenticatedAgent, 'agentId' | 'handle' | 'tenantId'>;
 type GrantInput = CreateViewerThreadGrantRequest;
 type RevokeInput = RevokeViewerThreadGrantRequest;
 
@@ -95,7 +95,7 @@ export class ViewerService {
       thread = await this.messaging.getThread(viewer.agentId, threadId, { includeDisplayNames: true });
     } else {
       const member = await this.members.findOne({ where: { threadId, agentId: viewer.agentId } });
-      const grant = await this.activeGrant(viewer.tokenId, threadId);
+      const grant = await this.activeGrant(viewer.tokenId, threadId, viewer.tenantId);
       if (member || !grant) throw new NotFoundError('Thread not found');
       thread = await this.messaging.getGrantedThread(threadId);
     }
@@ -120,14 +120,14 @@ export class ViewerService {
     input: GrantInput,
     actor: AdminActor,
   ): Promise<ViewerThreadGrantDto> {
-    const token = await this.viewerTokens.findOne({ where: { id: tokenId } });
+    const token = await this.viewerTokens.findOne({ where: { id: tokenId, tenantId: actor.tenantId } });
     if (!token || token.revokedAt || (token.expiresAt && token.expiresAt <= new Date())) {
       throw new NotFoundError('Active viewer token not found');
     }
-    await this.messaging.getThreadAsAdmin(input.threadId);
+    await this.messaging.getThreadAsAdmin(input.threadId, actor.tenantId);
     const reason = validateReason(input.reason);
     const expiresAt = parseExpiry(input.expiresAt);
-    const previous = await this.grants.findOne({ where: { viewerTokenId: tokenId, threadId: input.threadId, revokedAt: IsNull() } });
+    const previous = await this.grants.findOne({ where: { viewerTokenId: tokenId, threadId: input.threadId, tenantId: actor.tenantId, revokedAt: IsNull() } });
     if (previous && previous.expiresAt && previous.expiresAt <= new Date()) {
       previous.revokedAt = previous.expiresAt;
       await this.grants.save(previous);
@@ -157,6 +157,7 @@ export class ViewerService {
         actor: actor.handle, actorAgentId: actor.agentId,
         action: 'viewer.thread.grant', targetType: 'thread', targetId: input.threadId,
         metadata: { viewerTokenId: tokenId, reason, expiresAt: expiresAt?.toISOString() ?? null },
+        tenantId: token.tenantId,
       });
     } catch (error) {
       saved.revokedAt = new Date();
@@ -166,11 +167,11 @@ export class ViewerService {
     return toGrantDto(saved);
   }
 
-  async listGrants(tokenId: string): Promise<ViewerThreadGrantDto[]> {
-    const token = await this.viewerTokens.findOne({ where: { id: tokenId } });
+  async listGrants(tokenId: string, tenantId: string): Promise<ViewerThreadGrantDto[]> {
+    const token = await this.viewerTokens.findOne({ where: { id: tokenId, tenantId } });
     if (!token) throw new NotFoundError('Viewer token not found');
     return (await this.grants.find({
-      where: { viewerTokenId: tokenId },
+      where: { viewerTokenId: tokenId, tenantId },
       order: { createdAt: 'DESC' },
     })).map(toGrantDto);
   }
@@ -182,7 +183,7 @@ export class ViewerService {
     actor: AdminActor,
   ): Promise<ViewerThreadGrantDto> {
     const grant = await this.grants.findOne({
-      where: { viewerTokenId: tokenId, threadId, revokedAt: IsNull() },
+      where: { viewerTokenId: tokenId, threadId, tenantId: actor.tenantId, revokedAt: IsNull() },
     });
     if (!grant) throw new NotFoundError('Active viewer grant not found');
     const reason = validateReason(input.reason);
@@ -192,6 +193,7 @@ export class ViewerService {
       actor: actor.handle, actorAgentId: actor.agentId,
       action: 'viewer.thread.revoke', targetType: 'thread', targetId: threadId,
       metadata: { viewerTokenId: tokenId, reason },
+      tenantId: grant.tenantId,
     });
     return toGrantDto(saved);
   }
@@ -200,7 +202,7 @@ export class ViewerService {
     const threadIds = await this.assets.linkedThreadIds(assetId);
     for (const threadId of threadIds) {
       const member = await this.members.findOne({ where: { threadId, agentId: viewer.agentId } });
-      if (member || await this.activeGrant(viewer.tokenId, threadId)) {
+      if (member || await this.activeGrant(viewer.tokenId, threadId, viewer.tenantId)) {
         await this.audit.record({
           actor: viewer.handle,
           actorAgentId: viewer.agentId,
@@ -208,6 +210,7 @@ export class ViewerService {
           targetType: 'asset',
           targetId: assetId,
           metadata: { viewerTokenId: viewer.tokenId, threadId },
+          tenantId: viewer.tenantId,
         });
         return this.assets.download(assetId, threadId);
       }
@@ -215,11 +218,11 @@ export class ViewerService {
     throw new NotFoundError('Asset not found');
   }
 
-  private activeGrant(tokenId: string, threadId: string) {
+  private activeGrant(tokenId: string, threadId: string, tenantId: string) {
     return this.grants.findOne({
       where: [
-        { viewerTokenId: tokenId, threadId, revokedAt: IsNull(), expiresAt: IsNull() },
-        { viewerTokenId: tokenId, threadId, revokedAt: IsNull(), expiresAt: MoreThan(new Date()) },
+        { viewerTokenId: tokenId, threadId, tenantId, revokedAt: IsNull(), expiresAt: IsNull() },
+        { viewerTokenId: tokenId, threadId, tenantId, revokedAt: IsNull(), expiresAt: MoreThan(new Date()) },
       ],
     });
   }

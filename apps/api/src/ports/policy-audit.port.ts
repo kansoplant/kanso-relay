@@ -31,6 +31,7 @@ export interface IPolicyChecker {
 /** Minimal audit surface: append a metadata-only row; purge old rows. */
 export interface IAuditLogger {
   log(input: {
+    tenantId: string;
     actor: string;
     actorAgentId?: string | null;
     action: string;

@@ -63,6 +63,7 @@ export interface ListQuery {
 }
 
 export interface ListMessagesQuery extends ListQuery {
+  tenantId?: string;
   status?: MessageStatus;
 }
 

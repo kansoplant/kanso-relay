@@ -9,9 +9,10 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * (default KANSO seeded), organization_members (tenant-scoped
  * roles), human_invites + human_invite_grants, human_thread_grants
  * with composite FKs binding thread/members to one organization.
- * agents/threads gain tenant_id defaulting to KANSO (existing rows
- * and inserts land in the default tenant; tenant_id on agents/threads/messages/assets/audit/permissions/queue;
- * app-level scoping enforced in services).
+ * Existing rows are backfilled to KANSO via the column default,
+ * then the default is dropped: runtime writes must name their
+ * tenant explicitly (no silent KANSO fallback). Composite FKs pin
+ * every tenant-bearing relation to one organization.
  *
  * synchronize stays off; this migration is the only schema path.
  * PostgreSQL 16 compatible (partial indexes, SET NULL column list).
@@ -200,9 +201,73 @@ const UP: string[] = [
      WHERE "revoked_at" IS NULL`,
   `CREATE INDEX "IDX_human_thread_grants_org_user"
      ON "human_thread_grants" ("organization_id", "user_id")`,
+
+  // ---- No runtime tenant default + composite tenant FKs --------------
+  `ALTER TABLE "agent_tokens" ADD COLUMN "tenant_id" uuid`,
+  `UPDATE "agent_tokens" t SET "tenant_id" = a."tenant_id"
+     FROM "agents" a WHERE a."id" = t."agent_id"`,
+  `ALTER TABLE "agent_tokens" ALTER COLUMN "tenant_id" SET NOT NULL`,
+  `ALTER TABLE "agent_tokens" ADD CONSTRAINT "FK_agent_tokens_tenant"
+     FOREIGN KEY ("tenant_id") REFERENCES "organizations"("id")`,
+  `CREATE INDEX "IDX_agent_tokens_tenant" ON "agent_tokens" ("tenant_id")`,
+  `ALTER TABLE "agents" ALTER COLUMN "tenant_id" DROP DEFAULT`,
+  `ALTER TABLE "threads" ALTER COLUMN "tenant_id" DROP DEFAULT`,
+  `ALTER TABLE "messages" ALTER COLUMN "tenant_id" DROP DEFAULT`,
+  `ALTER TABLE "assets" ALTER COLUMN "tenant_id" DROP DEFAULT`,
+  `ALTER TABLE "audit_logs" ALTER COLUMN "tenant_id" DROP DEFAULT`,
+  `ALTER TABLE "viewer_tokens" ALTER COLUMN "tenant_id" DROP DEFAULT`,
+  `ALTER TABLE "viewer_thread_grants" ALTER COLUMN "tenant_id" DROP DEFAULT`,
+  `ALTER TABLE "allowlist_entries" ALTER COLUMN "tenant_id" DROP DEFAULT`,
+  `ALTER TABLE "queue_entries" ALTER COLUMN "tenant_id" DROP DEFAULT`,
+  `ALTER TABLE "agents" ADD CONSTRAINT "UQ_agents_id_tenant" UNIQUE ("id", "tenant_id")`,
+  `ALTER TABLE "messages" ADD CONSTRAINT "UQ_messages_id_tenant" UNIQUE ("id", "tenant_id")`,
+  `ALTER TABLE "viewer_tokens" ADD CONSTRAINT "UQ_viewer_tokens_id_tenant" UNIQUE ("id", "tenant_id")`,
+  `ALTER TABLE "agent_tokens" ADD CONSTRAINT "UQ_agent_tokens_id_tenant" UNIQUE ("id", "tenant_id")`,
+  `ALTER TABLE "allowlist_entries" ADD CONSTRAINT "FK_allowlist_sender_tenant"
+     FOREIGN KEY ("sender_agent_id", "tenant_id") REFERENCES "agents"("id", "tenant_id") ON DELETE CASCADE`,
+  `ALTER TABLE "allowlist_entries" ADD CONSTRAINT "FK_allowlist_recipient_tenant"
+     FOREIGN KEY ("recipient_agent_id", "tenant_id") REFERENCES "agents"("id", "tenant_id") ON DELETE CASCADE`,
+  `ALTER TABLE "viewer_tokens" ADD CONSTRAINT "FK_viewer_tokens_agent_tenant"
+     FOREIGN KEY ("agent_id", "tenant_id") REFERENCES "agents"("id", "tenant_id") ON DELETE CASCADE`,
+  `ALTER TABLE "agent_tokens" ADD CONSTRAINT "FK_agent_tokens_agent_tenant"
+     FOREIGN KEY ("agent_id", "tenant_id") REFERENCES "agents"("id", "tenant_id") ON DELETE CASCADE`,
+  `ALTER TABLE "viewer_thread_grants" ADD CONSTRAINT "FK_viewer_grants_token_tenant"
+     FOREIGN KEY ("viewer_token_id", "tenant_id") REFERENCES "viewer_tokens"("id", "tenant_id") ON DELETE CASCADE`,
+  `ALTER TABLE "viewer_thread_grants" ADD CONSTRAINT "FK_viewer_grants_thread_tenant"
+     FOREIGN KEY ("thread_id", "tenant_id") REFERENCES "threads"("id", "tenant_id") ON DELETE CASCADE`,
+  `ALTER TABLE "messages" ADD CONSTRAINT "FK_messages_thread_tenant"
+     FOREIGN KEY ("thread_id", "tenant_id") REFERENCES "threads"("id", "tenant_id") ON DELETE CASCADE`,
+  `ALTER TABLE "messages" ADD CONSTRAINT "FK_messages_sender_tenant"
+     FOREIGN KEY ("sender_agent_id", "tenant_id") REFERENCES "agents"("id", "tenant_id") ON DELETE CASCADE`,
+  `ALTER TABLE "queue_entries" ADD CONSTRAINT "FK_queue_message_tenant"
+     FOREIGN KEY ("message_id", "tenant_id") REFERENCES "messages"("id", "tenant_id") ON DELETE CASCADE`,
+  `ALTER TABLE "queue_entries" ADD CONSTRAINT "FK_queue_recipient_tenant"
+     FOREIGN KEY ("recipient_agent_id", "tenant_id") REFERENCES "agents"("id", "tenant_id") ON DELETE CASCADE`,
+  `ALTER TABLE "assets" ADD CONSTRAINT "FK_assets_owner_tenant"
+     FOREIGN KEY ("owner_agent_id", "tenant_id") REFERENCES "agents"("id", "tenant_id") ON DELETE CASCADE`,
+  `ALTER TABLE "audit_logs" ADD CONSTRAINT "FK_audit_actor_tenant"
+     FOREIGN KEY ("actor_agent_id", "tenant_id") REFERENCES "agents"("id", "tenant_id")
+     ON DELETE SET NULL ("actor_agent_id")`,
+  `ALTER TABLE "threads" ADD CONSTRAINT "FK_threads_creator_tenant"
+     FOREIGN KEY ("created_by_agent_id", "tenant_id") REFERENCES "agents"("id", "tenant_id")
+     ON DELETE SET NULL ("created_by_agent_id")`,
 ];
 
 const DOWN: string[] = [
+  `ALTER TABLE "allowlist_entries" DROP CONSTRAINT IF EXISTS "FK_allowlist_sender_tenant"`,
+  `ALTER TABLE "allowlist_entries" DROP CONSTRAINT IF EXISTS "FK_allowlist_recipient_tenant"`,
+  `ALTER TABLE "viewer_tokens" DROP CONSTRAINT IF EXISTS "FK_viewer_tokens_agent_tenant"`,
+  `ALTER TABLE "agent_tokens" DROP CONSTRAINT IF EXISTS "FK_agent_tokens_agent_tenant"`,
+  `ALTER TABLE "viewer_thread_grants" DROP CONSTRAINT IF EXISTS "FK_viewer_grants_token_tenant"`,
+  `ALTER TABLE "viewer_thread_grants" DROP CONSTRAINT IF EXISTS "FK_viewer_grants_thread_tenant"`,
+  `ALTER TABLE "messages" DROP CONSTRAINT IF EXISTS "FK_messages_thread_tenant"`,
+  `ALTER TABLE "messages" DROP CONSTRAINT IF EXISTS "FK_messages_sender_tenant"`,
+  `ALTER TABLE "queue_entries" DROP CONSTRAINT IF EXISTS "FK_queue_message_tenant"`,
+  `ALTER TABLE "queue_entries" DROP CONSTRAINT IF EXISTS "FK_queue_recipient_tenant"`,
+  `ALTER TABLE "assets" DROP CONSTRAINT IF EXISTS "FK_assets_owner_tenant"`,
+  `ALTER TABLE "audit_logs" DROP CONSTRAINT IF EXISTS "FK_audit_actor_tenant"`,
+  `ALTER TABLE "threads" DROP CONSTRAINT IF EXISTS "FK_threads_creator_tenant"`,
+  `ALTER TABLE "agent_tokens" DROP COLUMN IF EXISTS "tenant_id"`,
   `ALTER TABLE "messages" DROP COLUMN IF EXISTS "tenant_id"`,
   `ALTER TABLE "assets" DROP COLUMN IF EXISTS "tenant_id"`,
   `ALTER TABLE "audit_logs" DROP COLUMN IF EXISTS "tenant_id"`,

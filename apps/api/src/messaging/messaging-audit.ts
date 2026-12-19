@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { IAuditLogger } from '../ports/policy-audit.port';
 
 export interface MessagingAuditInput {
-  tenantId?: string;
+  tenantId: string;
   actor: string;
   actorAgentId?: string | null;
   action: string;

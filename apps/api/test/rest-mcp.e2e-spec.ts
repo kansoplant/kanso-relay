@@ -59,12 +59,13 @@ describe('REST + MCP (e2e, real PostgreSQL)', () => {
     const agentRepo = seedDs.getRepository(Agent);
     const tokenRepo = seedDs.getRepository(AgentToken);
     const agent = await agentRepo.save(
-      agentRepo.create({ handle, displayName }),
+      agentRepo.create({ tenantId: '00000000-0000-4000-8000-000000000001', handle, displayName }),
     );
     const token = generateAgentToken();
     await tokenRepo.save(
       tokenRepo.create({
-        agentId: agent.id,
+        tenantId: '00000000-0000-4000-8000-000000000001',
+agentId: agent.id,
         tokenHash: hashAgentToken(token),
         tokenPrefix: agentTokenPrefix(token),
         scope,

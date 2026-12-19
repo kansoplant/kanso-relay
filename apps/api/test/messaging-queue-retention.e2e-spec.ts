@@ -46,9 +46,9 @@ describe('Messaging + Queue + Retention (integration, real PostgreSQL)', () => {
     seedDs = await resetTestDb();
     const agentRepo = seedDs.getRepository(Agent);
     [hanah, peter, ethan] = await agentRepo.save([
-      agentRepo.create({ handle: 'muse-hanah', displayName: 'Hanah' }),
-      agentRepo.create({ handle: 'muse-peter', displayName: 'Peter' }),
-      agentRepo.create({ handle: 'muse-ethan', displayName: 'Ethan' }),
+      agentRepo.create({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'muse-hanah', displayName: 'Hanah' }),
+      agentRepo.create({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'muse-peter', displayName: 'Peter' }),
+      agentRepo.create({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'muse-ethan', displayName: 'Ethan' }),
     ]);
 
     moduleRef = await Test.createTestingModule({

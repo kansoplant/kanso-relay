@@ -68,7 +68,7 @@ describe('TokensService', () => {
 
   describe('issueToken', () => {
     it('returns the plaintext exactly once and stores only its hash', async () => {
-      const issued = await service.issueToken('agent-1', { actor: 'muse-hanah' });
+      const issued = await service.issueToken('agent-1', { tenantId: '00000000-0000-4000-8000-000000000001', actor: 'muse-hanah' });
       expect(issued.token.startsWith('kr_')).toBe(true);
       expect(issued.token).toHaveLength(67);
       expect(issued.tokenPrefix).toBe(issued.token.slice(0, 7));
@@ -85,13 +85,14 @@ describe('TokensService', () => {
     it('rejects an unknown agent with 404', async () => {
       agentsRepo.findOne.mockResolvedValue(null);
       await expect(
-        service.issueToken('no-such-agent', { actor: 'muse-hanah' }),
+        service.issueToken('no-such-agent', { tenantId: '00000000-0000-4000-8000-000000000001', actor: 'muse-hanah' }),
       ).rejects.toBeInstanceOf(NotFoundError);
     });
 
     it('rejects an expiry in the past with 422', async () => {
       await expect(
         service.issueToken('agent-1', {
+        tenantId: '00000000-0000-4000-8000-000000000001',
           actor: 'muse-hanah',
           expiresAt: '2020-01-01T00:00:00.000Z',
         }),
@@ -101,6 +102,7 @@ describe('TokensService', () => {
     it('rejects an invalid scope with 422', async () => {
       await expect(
         service.issueToken('agent-1', {
+        tenantId: '00000000-0000-4000-8000-000000000001',
           actor: 'muse-hanah',
           scope: 'superuser' as TokenScope,
         }),
@@ -111,7 +113,7 @@ describe('TokensService', () => {
   describe('listTokens', () => {
     it('returns metadata + prefix only, never hash or plaintext', async () => {
       tokensRepo.findAndCount.mockResolvedValue([[tokenRow()], 1]);
-      const page = await service.listTokens('agent-1', {});
+      const page = await service.listTokens('agent-1', { tenantId: '00000000-0000-4000-8000-000000000001' });
       expect(page.total).toBe(1);
       expect(page.data[0]).toEqual({
         id: 'token-1',
@@ -130,7 +132,7 @@ describe('TokensService', () => {
 
     it('rejects an unknown agent with 404', async () => {
       agentsRepo.findOne.mockResolvedValue(null);
-      await expect(service.listTokens('no-such-agent', {})).rejects.toBeInstanceOf(
+      await expect(service.listTokens('no-such-agent', { tenantId: '00000000-0000-4000-8000-000000000001' })).rejects.toBeInstanceOf(
         NotFoundError,
       );
     });
@@ -158,7 +160,7 @@ describe('TokensService', () => {
         );
         return result;
       });
-      const rotated = await service.rotateToken('token-1', 'muse-hanah');
+      const rotated = await service.rotateToken('token-1', 'muse-hanah', null, '00000000-0000-4000-8000-000000000001');
       expect(rotated.token.startsWith('kr_')).toBe(true);
       expect(rotated.tokenId).toBe('token-2');
       expect(rotated.rotatedTokenId).toBe('token-1');
@@ -174,14 +176,14 @@ describe('TokensService', () => {
 
     it('rejects rotating an already-revoked token with 409', async () => {
       tokensRepo.findOne.mockResolvedValue(tokenRow({ revokedAt: new Date() }));
-      await expect(service.rotateToken('token-1', 'muse-hanah')).rejects.toBeInstanceOf(
+      await expect(service.rotateToken('token-1', 'muse-hanah', null, '00000000-0000-4000-8000-000000000001')).rejects.toBeInstanceOf(
         DuplicateError,
       );
     });
 
     it('rejects an unknown token with 404', async () => {
       tokensRepo.findOne.mockResolvedValue(null);
-      await expect(service.rotateToken('nope', 'muse-hanah')).rejects.toBeInstanceOf(
+      await expect(service.rotateToken('nope', 'muse-hanah', null, '00000000-0000-4000-8000-000000000001')).rejects.toBeInstanceOf(
         NotFoundError,
       );
     });
@@ -190,7 +192,7 @@ describe('TokensService', () => {
   describe('revokeToken', () => {
     it('revokes immediately and audits', async () => {
       tokensRepo.findOne.mockResolvedValue(tokenRow());
-      const revoked = await service.revokeToken('token-1', 'muse-hanah');
+      const revoked = await service.revokeToken('token-1', 'muse-hanah', null, '00000000-0000-4000-8000-000000000001');
       expect(revoked.revokedAt).not.toBeNull();
       expect(audit.record).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'token.revoke' }),
@@ -201,7 +203,7 @@ describe('TokensService', () => {
       tokensRepo.findOne.mockResolvedValue(
         tokenRow({ revokedAt: new Date('2026-12-07T01:00:00.000Z') }),
       );
-      const revoked = await service.revokeToken('token-1', 'muse-hanah');
+      const revoked = await service.revokeToken('token-1', 'muse-hanah', null, '00000000-0000-4000-8000-000000000001');
       expect(revoked.revokedAt).toBe('2026-12-07T01:00:00.000Z');
       expect(audit.record).not.toHaveBeenCalled();
       expect(tokensRepo.save).not.toHaveBeenCalled();
@@ -209,7 +211,7 @@ describe('TokensService', () => {
 
     it('rejects an unknown token with 404', async () => {
       tokensRepo.findOne.mockResolvedValue(null);
-      await expect(service.revokeToken('nope', 'muse-hanah')).rejects.toBeInstanceOf(
+      await expect(service.revokeToken('nope', 'muse-hanah', null, '00000000-0000-4000-8000-000000000001')).rejects.toBeInstanceOf(
         NotFoundError,
       );
     });

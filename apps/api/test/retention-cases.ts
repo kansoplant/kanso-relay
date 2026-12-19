@@ -94,7 +94,8 @@ export function registerRetentionCases(ctx: RetentionContext): void {
     // Audit row 31 days old.
     const auditRepo = ctx.ds.getRepository(AuditLog);
     const oldRow = auditRepo.create({
-      actor: 'system',
+      tenantId: '00000000-0000-4000-8000-000000000001',
+actor: 'system',
       actorAgentId: null,
       action: 'test.old',
       targetType: null,
