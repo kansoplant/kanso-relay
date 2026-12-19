@@ -123,7 +123,14 @@ describe('identity invites (PostgreSQL)', () => {
     }
     ds = await resetTestDb();
     // Migration down/up for Slice 2 before any data exists.
-    await ds.undoLastMigration();
+    // Undo by name: later slices (Slice 3+) sit on top.
+    const executed = (await ds.query(
+      `SELECT name FROM migrations ORDER BY id DESC`,
+    )) as Array<{ name: string }>;
+    for (const { name } of executed) {
+      await ds.undoLastMigration();
+      if (name === 'IdentityM9Slice220261219120000') break;
+    }
     const gone = await ds.query(
       `SELECT to_regclass('identity_mail_outbox') AS t`);
     expect(gone[0].t).toBeNull();
