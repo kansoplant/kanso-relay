@@ -37,9 +37,7 @@ import { Thread } from '../src/database/entities/thread.entity';
 import { ThreadMember } from '../src/database/entities/thread-member.entity';
 import { ViewerToken } from '../src/database/entities/viewer-token.entity';
 import { ViewerThreadGrant } from '../src/database/entities/viewer-thread-grant.entity';
-import { Init20261207210000 } from '../src/database/migrations/20261207210000-Init';
-import { Allowlist20261207220000 } from '../src/database/migrations/20261207220000-Allowlist';
-import { ViewerAccess20261216120000 } from '../src/database/migrations/20261216120000-ViewerAccess';
+import { TEST_MIGRATIONS } from './test-db';
 import { AuthModule } from '../src/auth/auth.module';
 import { AgentsModule } from '../src/agents/agents.module';
 import { AuditModule } from '../src/audit/audit.module';
@@ -130,17 +128,18 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
       password: DB_PASSWORD,
       database: DB_NAME,
       entities: ALL_ENTITIES,
-      migrations: [Init20261207210000, Allowlist20261207220000, ViewerAccess20261216120000],
+      migrations: TEST_MIGRATIONS,
       synchronize: false,
     });
     await dataSource.initialize();
     await dataSource.runMigrations();
 
-    // 3. The latest viewer migration and the allowlist migration both
-    //    revert cleanly on an empty scratch database, then re-apply.
-    await dataSource.undoLastMigration();
+    // 3. Every migration after allowlist (incl. viewer + M9 identity)
+    //    reverts cleanly on an empty scratch database, then re-applies.
+    for (let i = 0; i < TEST_MIGRATIONS.length - 1; i++) {
+      await dataSource.undoLastMigration();
+    }
     expect((await dataSource.query(`SELECT to_regclass('public.viewer_tokens') AS tbl`))[0].tbl).toBeNull();
-    await dataSource.undoLastMigration();
     const afterRevert = await dataSource.query(
       `SELECT to_regclass('public.allowlist_entries') AS tbl`,
     );
@@ -352,6 +351,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
     it('suspending an agent locks auth immediately; reactivating restores it', async () => {
       await agentsService.updateAgent(peterId, {
         status: AgentStatus.Suspended,
+        tenantId: '00000000-0000-4000-8000-000000000001',
         actor: 'muse-hanah',
         actorAgentId: hanahId,
       });
@@ -360,6 +360,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
       );
       await agentsService.updateAgent(peterId, {
         status: AgentStatus.Active,
+        tenantId: '00000000-0000-4000-8000-000000000001',
         actor: 'muse-hanah',
         actorAgentId: hanahId,
       });
@@ -369,7 +370,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
     });
 
     it('listTokens returns metadata + prefix only', async () => {
-      const page = await tokensService.listTokens(peterId, {});
+      const page = await tokensService.listTokens(peterId, { tenantId: '00000000-0000-4000-8000-000000000001' });
       expect(page.total).toBeGreaterThanOrEqual(1);
       for (const dto of page.data) {
         expect(dto).not.toHaveProperty('tokenHash');
@@ -430,19 +431,20 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
     });
 
     it('once rows exist for a sender, only listed recipients are allowed', async () => {
-      await policyService.addAllowlistEntry(hanahId, peterId, 'muse-hanah', hanahId);
+      await policyService.addAllowlistEntry(hanahId, peterId, 'muse-hanah', hanahId, '00000000-0000-4000-8000-000000000001');
       expect(await policyService.canMessage(hanahId, peterId)).toBe(true);
       expect(await policyService.canMessage(hanahId, ethanId)).toBe(false);
       // Other senders are unaffected by Hanah's rows.
       expect(await policyService.canMessage(peterId, ethanId)).toBe(true);
       await expect(
-        policyService.addAllowlistEntry(hanahId, peterId, 'muse-hanah', hanahId),
+        policyService.addAllowlistEntry(hanahId, peterId, 'muse-hanah', hanahId, '00000000-0000-4000-8000-000000000001'),
       ).rejects.toMatchObject({ code: 'DUPLICATE_REQUEST', status: 409 });
       const removed = await policyService.removeAllowlistEntry(
         hanahId,
         peterId,
         'muse-hanah',
         hanahId,
+        '00000000-0000-4000-8000-000000000001',
       );
       expect(removed).toEqual({ removed: true });
       expect(await policyService.canMessage(hanahId, ethanId)).toBe(true);
@@ -451,6 +453,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
         peterId,
         'muse-hanah',
         hanahId,
+        '00000000-0000-4000-8000-000000000001',
       );
       expect(again).toEqual({ removed: false });
     });
@@ -484,6 +487,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
 
     it('never stores token plaintext or content in metadata, even if asked', async () => {
       await auditService.record({
+        tenantId: '00000000-0000-4000-8000-000000000001',
         actor: 'muse-hanah',
         action: 'token.issue',
         targetType: 'token',

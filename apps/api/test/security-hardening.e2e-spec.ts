@@ -72,7 +72,7 @@ describe('Security hardening 4.7 (e2e, real PostgreSQL)', () => {
     await tokenRepo.save(
       tokenRepo.create({
         tenantId: '00000000-0000-4000-8000-000000000001',
-agentId: agent.id,
+        agentId: agent.id,
         tokenHash: hashAgentToken(token),
         tokenPrefix: agentTokenPrefix(token),
         scope,

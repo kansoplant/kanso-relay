@@ -26,10 +26,20 @@ export class DirectoryService {
   @InjectRepository(Department) private readonly departments:Repository<Department>,
   @InjectRepository(DepartmentMember) private readonly members:Repository<DepartmentMember>,
  ){}
- async list(query:{kind?:DirectoryKind;search?:string;status?:'active'|'inactive';tenantId?:string}={}):Promise<DirectoryEntry[]>{
-  const [agents,agentTokens,viewerTokens,departments,members]=await Promise.all([
-   this.agents.find({where:query.tenantId?{tenantId:query.tenantId}:{},order:{handle:'ASC'}}),this.agentTokens.find(),this.viewerTokens.find({where:query.tenantId?{tenantId:query.tenantId}:{}}),
-   this.departments.find({order:{name:'ASC'}}),this.members.find({relations:{department:true}})]);
+ async list(query:{kind?:DirectoryKind;search?:string;status?:'active'|'inactive';tenantId:string}):Promise<DirectoryEntry[]>{
+  const tenantId=query.tenantId;
+  const [agentRows,agentTokenRows,viewerTokenRows,departmentRows,memberRows]=await Promise.all([
+   this.agents.find({where:{tenantId},order:{handle:'ASC'}}),this.agentTokens.find({where:{tenantId}}),
+   this.viewerTokens.find({where:{tenantId}}),this.departments.find({where:{tenantId},order:{name:'ASC'}}),
+   this.members.find({where:{tenantId},relations:{department:true}})]);
+  // Defense in depth against cross-tenant departments, counts and
+  // avatar member IDs if a repository ignores its tenant predicate.
+  const agents=agentRows.filter(a=>a.tenantId===tenantId);
+  const agentTokens=agentTokenRows.filter(t=>t.tenantId===tenantId);
+  const viewerTokens=viewerTokenRows.filter(t=>t.tenantId===tenantId);
+  const departments=departmentRows.filter(d=>d.tenantId===tenantId);
+  const agentIds=new Set(agents.map(a=>a.id)); const departmentIds=new Set(departments.map(d=>d.id));
+  const members=memberRows.filter(m=>m.tenantId===tenantId&&agentIds.has(m.agentId)&&departmentIds.has(m.departmentId));
   const now=new Date(); const deptById=new Map(departments.map(d=>[d.id,d]));
   // Preserve every membership state end to end: a current membership wins
   // over former/not-member links, but former/not-member links are still

@@ -14,7 +14,7 @@ export class ProfileSearchController {
   }
   @Get('presence') presence(@CurrentAgent() user: AuthenticatedAgent) {
     if (user.scope === 'viewer') throw new ForbiddenError('Presence is not available to Monitor-only viewers');
-    return this.svc.presence();
+    return this.svc.presence(user.tenantId);
   }
   @Get('search') search(@CurrentAgent() user: AuthenticatedAgent, @Query() q: Record<string, unknown>) {
     if (typeof q.q !== 'string' || q.q.length > 100) throw new ValidationError('Invalid q');

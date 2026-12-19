@@ -179,13 +179,12 @@ export class AuditService {
    * Called by the retention job (Worker B); this module owns no scheduler.
    * Returns the number of rows deleted.
    */
-  async purgeExpired(now: Date = new Date()): Promise<number> {
+  async purgeExpired(now: Date = new Date(), tenantId?: string): Promise<number> {
     const cutoff = new Date(now.getTime() - AUDIT_LOG_TTL_DAYS * 24 * 60 * 60 * 1000);
-    const result = await this.auditLogs
-      .createQueryBuilder()
-      .delete()
-      .where('created_at < :cutoff', { cutoff })
-      .execute();
+    const qb = this.auditLogs.createQueryBuilder().delete()
+      .where('created_at < :cutoff', { cutoff });
+    if (tenantId) qb.andWhere('tenant_id = :tenantId', { tenantId });
+    const result = await qb.execute();
     return result.affected ?? 0;
   }
 }

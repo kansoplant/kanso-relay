@@ -174,5 +174,12 @@ describe('AuditService', () => {
       const cutoff = qb.where.mock.calls[0][1].cutoff as Date;
       expect(cutoff.toISOString()).toBe('2026-11-07T00:00:00.000Z');
     });
+    it('tenant-scoped purge adds tenant predicate', async () => {
+      const qb = { delete: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(), execute: jest.fn().mockResolvedValue({ affected: 1 }) };
+      repo.createQueryBuilder.mockReturnValue(qb);
+      await expect(service.purgeExpired(new Date(), 'tenant-a')).resolves.toBe(1);
+      expect(qb.andWhere).toHaveBeenCalledWith('tenant_id = :tenantId', { tenantId: 'tenant-a' });
+    });
   });
 });

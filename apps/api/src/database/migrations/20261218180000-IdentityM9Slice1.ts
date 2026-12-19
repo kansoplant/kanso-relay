@@ -9,7 +9,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * (default KANSO seeded), organization_members (tenant-scoped
  * roles), human_invites + human_invite_grants, human_thread_grants
  * with composite FKs binding thread/members to one organization.
- * Existing rows are backfilled to KANSO via the column default,
+ * Departments/department members are tenantized too (code unique
+ * per tenant). Existing rows are backfilled to KANSO via the column default,
  * then the default is dropped: runtime writes must name their
  * tenant explicitly (no silent KANSO fallback). Composite FKs pin
  * every tenant-bearing relation to one organization.
@@ -251,9 +252,48 @@ const UP: string[] = [
   `ALTER TABLE "threads" ADD CONSTRAINT "FK_threads_creator_tenant"
      FOREIGN KEY ("created_by_agent_id", "tenant_id") REFERENCES "agents"("id", "tenant_id")
      ON DELETE SET NULL ("created_by_agent_id")`,
+
+  // ---- Departments are tenant data, not global directory data -------
+  `ALTER TABLE "departments" ADD COLUMN "tenant_id" uuid NOT NULL DEFAULT '${KANSO_ORG}'`,
+  `ALTER TABLE "departments" ALTER COLUMN "tenant_id" DROP DEFAULT`,
+  `ALTER TABLE "departments" ADD CONSTRAINT "FK_departments_tenant"
+     FOREIGN KEY ("tenant_id") REFERENCES "organizations"("id")`,
+  `CREATE INDEX "IDX_departments_tenant" ON "departments" ("tenant_id")`,
+  `DROP INDEX IF EXISTS "UQ_departments_code"`,
+  `ALTER TABLE "departments" ADD CONSTRAINT "UQ_departments_tenant_code"
+     UNIQUE ("tenant_id", "code")`,
+  `ALTER TABLE "departments" ADD CONSTRAINT "UQ_departments_id_tenant"
+     UNIQUE ("id", "tenant_id")`,
+  `ALTER TABLE "department_members" ADD COLUMN "tenant_id" uuid`,
+  `UPDATE "department_members" m SET "tenant_id" = d."tenant_id"
+     FROM "departments" d WHERE d."id" = m."department_id"`,
+  `ALTER TABLE "department_members" ALTER COLUMN "tenant_id" SET NOT NULL`,
+  `ALTER TABLE "department_members" ADD CONSTRAINT "FK_department_members_tenant"
+     FOREIGN KEY ("tenant_id") REFERENCES "organizations"("id")`,
+  `CREATE INDEX "IDX_department_members_tenant" ON "department_members" ("tenant_id")`,
+  `ALTER TABLE "department_members" ADD CONSTRAINT "UQ_department_members_id_tenant"
+     UNIQUE ("id", "tenant_id")`,
+  `ALTER TABLE "department_members" ADD CONSTRAINT "FK_department_members_department_tenant"
+     FOREIGN KEY ("department_id", "tenant_id") REFERENCES "departments"("id", "tenant_id") ON DELETE CASCADE`,
+  `ALTER TABLE "department_members" ADD CONSTRAINT "FK_department_members_agent_tenant"
+     FOREIGN KEY ("agent_id", "tenant_id") REFERENCES "agents"("id", "tenant_id") ON DELETE CASCADE`,
 ];
 
 const DOWN: string[] = [
+  // Non-KANSO departments cannot exist in the pre-tenant schema
+  // (globally unique code); remove them so down stays reversible.
+  `DELETE FROM "department_members" WHERE "tenant_id" <> '${KANSO_ORG}'`,
+  `DELETE FROM "departments" WHERE "tenant_id" <> '${KANSO_ORG}'`,
+  `ALTER TABLE "department_members" DROP CONSTRAINT IF EXISTS "FK_department_members_agent_tenant"`,
+  `ALTER TABLE "department_members" DROP CONSTRAINT IF EXISTS "FK_department_members_department_tenant"`,
+  `ALTER TABLE "department_members" DROP CONSTRAINT IF EXISTS "UQ_department_members_id_tenant"`,
+  `ALTER TABLE "department_members" DROP CONSTRAINT IF EXISTS "FK_department_members_tenant"`,
+  `ALTER TABLE "department_members" DROP COLUMN IF EXISTS "tenant_id"`,
+  `ALTER TABLE "departments" DROP CONSTRAINT IF EXISTS "UQ_departments_id_tenant"`,
+  `ALTER TABLE "departments" DROP CONSTRAINT IF EXISTS "UQ_departments_tenant_code"`,
+  `ALTER TABLE "departments" DROP CONSTRAINT IF EXISTS "FK_departments_tenant"`,
+  `ALTER TABLE "departments" DROP COLUMN IF EXISTS "tenant_id"`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS "UQ_departments_code" ON "departments" ("code")`,
   `ALTER TABLE "allowlist_entries" DROP CONSTRAINT IF EXISTS "FK_allowlist_sender_tenant"`,
   `ALTER TABLE "allowlist_entries" DROP CONSTRAINT IF EXISTS "FK_allowlist_recipient_tenant"`,
   `ALTER TABLE "viewer_tokens" DROP CONSTRAINT IF EXISTS "FK_viewer_tokens_agent_tenant"`,

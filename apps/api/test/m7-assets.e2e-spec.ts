@@ -46,7 +46,7 @@ describe('M7 assets (live REST, real PostgreSQL)', () => {
     await seedDs.getRepository(AgentToken).save(
       seedDs.getRepository(AgentToken).create({
         tenantId: '00000000-0000-4000-8000-000000000001',
-agentId: agent.id,
+        agentId: agent.id,
         tokenHash: hashAgentToken(token),
         tokenPrefix: agentTokenPrefix(token),
         scope: TokenScope.Messaging,

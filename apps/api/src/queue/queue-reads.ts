@@ -68,8 +68,8 @@ export class QueueReads {
     return { messages, total: page.total, limit: page.limit, offset: page.offset };
   }
 
-  /** Queue depth for the whole system + per agent (admin/health). */
-  async queueDepth(tenantId?: string): Promise<QueueDepth> {
+  /** Queue depth for one tenant + its agents (admin/health). */
+  async queueDepth(tenantId: string): Promise<QueueDepth> {
     const rows: {
       agentId: string;
       handle: string;
@@ -84,10 +84,10 @@ export class QueueReads {
          FROM agents a
          LEFT JOIN queue_entries qe ON qe.recipient_agent_id = a.id
             AND qe.tenant_id = a.tenant_id
-        WHERE ($1::uuid IS NULL OR a.tenant_id = $1)
+        WHERE a.tenant_id = $1
         GROUP BY a.id, a.handle
         ORDER BY a.handle ASC`,
-      [tenantId ?? null],
+      [tenantId],
     );
     const byAgent = rows.map((r) => ({
       agentId: r.agentId,

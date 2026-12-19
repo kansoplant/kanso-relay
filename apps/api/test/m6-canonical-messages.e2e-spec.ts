@@ -207,7 +207,7 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
     await ds.getRepository(QueueEntry).save(
       ds.getRepository(QueueEntry).create({
         tenantId: '00000000-0000-4000-8000-000000000001',
-messageId: legacyId,
+        messageId: legacyId,
         recipientAgentId: peter.id,
       }),
     );
@@ -372,7 +372,7 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
       await messageRepo.save(
         messageRepo.create({
           tenantId: '00000000-0000-4000-8000-000000000001',
-id: bad.id,
+          id: bad.id,
           threadId,
           senderAgentId: hanah.id,
           idempotencyKey: randomUUID(),
@@ -444,9 +444,9 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
   });
 
   it('migration down refuses canonical rows, then reverts/reapplies on legacy-only data', async () => {
-    // Remove M8 viewer tables and M7 assets before testing the M6 migration.
-    await seedDs.undoLastMigration();
-    await seedDs.undoLastMigration();
+    // Remove post-M6 migrations (identity/profile/notification/
+    // directory/viewer/assets) before testing the M6 migration.
+    for (let i = 0; i < 6; i++) await seedDs.undoLastMigration();
     await expect(seedDs.undoLastMigration()).rejects.toThrow(
       /canonical_v1 rows exist/,
     );

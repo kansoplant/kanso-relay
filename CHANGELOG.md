@@ -6,6 +6,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M9 Slice 1 review round 3 — remaining tenant surfaces)
+- Removed 11 stray U+0002 bytes across 9 E2E files that broke lint/compile.
+- `GET /presence`, `GET /directory` and `GET /admin/health` are tenant-scoped end-to-end; departments/department members gain `tenant_id` (department code unique per tenant, composite tenant FKs, no runtime default), so cross-tenant departments, member counts and avatar IDs never leak.
+- Tenant-admin retention trigger only marks/deletes/counts its own tenant (messages, audit, assets); the internal system timer remains global with counts unexposed. Cross-tenant tests per surface.
+
 ### Fixed (M9 Slice 1 review round 2 — admin tenant bypass)
 - Admin/owner UUID surfaces tenant-scoped end-to-end (agents, agent/viewer tokens, allowlist, viewer grants, admin threads/messages, queues/dead-letter, break-glass purge/inspect): other-tenant UUIDs return 404 with no existence leak; cross-tenant negative tests per surface.
 - Runtime writes must name their tenant: audit/allowlist/viewer-token/agent-token/identity writes carry actor/target tenant; migration drops the KANSO column default after backfill (insert without tenant fails) and adds composite tenant FKs pinning every tenant-bearing relation to one organization; `agent_tokens` gains `tenant_id` backfilled from its agent. PG 16.16 up/down/up verified incl. cross-tenant insert rejection.

@@ -24,14 +24,15 @@ describe('ProfileSearchService', () => {
   });
   it('presence: processing from unexpired claim, active TTL, stale offline, unseen unknown', async () => {
     const now = new Date('2026-12-17T07:00:00Z');
-    const agent = (id: string) => ({ id, handle: id, displayName: id, status: AgentStatus.Active });
-    const s = svc({ agents: repo([agent('busy'), agent('fresh'), agent('stale'), agent('never')]),
+    const T='00000000-0000-4000-8000-000000000001'; const OTHER='00000000-0000-4000-8000-000000000002';
+    const agent = (id: string, tenantId=T) => ({ id, tenantId, handle: id, displayName: id, status: AgentStatus.Active });
+    const s = svc({ agents: repo([agent('busy'), agent('fresh'), agent('stale'), agent('never'), agent('theirs',OTHER)]),
       tokens: repo([
-        { agentId: 'fresh', revokedAt: null, expiresAt: null, lastUsedAt: new Date('2026-12-17T06:55:00Z') },
-        { agentId: 'stale', revokedAt: null, expiresAt: null, lastUsedAt: new Date('2026-12-17T06:00:00Z') }]),
-      queue: repo([{ recipientAgentId: 'busy', status: QueueEntryStatus.Claimed,
+        { agentId: 'fresh', tenantId: T, revokedAt: null, expiresAt: null, lastUsedAt: new Date('2026-12-17T06:55:00Z') },
+        { agentId: 'stale', tenantId: T, revokedAt: null, expiresAt: null, lastUsedAt: new Date('2026-12-17T06:00:00Z') }]),
+      queue: repo([{ recipientAgentId: 'busy', tenantId: T, status: QueueEntryStatus.Claimed,
         claimedAt: new Date('2026-12-17T06:59:00Z'), leasedUntil: new Date('2026-12-17T07:04:00Z') }]) });
-    const rows = await s.presence(now);
+    const rows = await s.presence(T, now);
     expect(rows.map((r) => [r.agentId, r.presence.status])).toEqual(
       [['busy', 'processing'], ['fresh', 'active'], ['stale', 'offline'], ['never', 'unknown']]);
   });
@@ -40,7 +41,7 @@ describe('ProfileSearchService', () => {
     const s = svc({
       members: repo([{ threadId: 't1', agentId: 'me' }, { threadId: 't1', agentId: 'peter' }]),
       threads: repo([{ id: 't1', kind: 'dm', createdAt: new Date(), updatedAt: new Date('2026-12-17T07:00:00Z') }]),
-      agents: repo([{ id: 'me', handle: 'me', displayName: 'Me' }, { id: 'peter', handle: 'peter', displayName: 'Peter' }]),
+      agents: repo([{ id: 'me', tenantId: '00000000-0000-4000-8000-000000000001', handle: 'me', displayName: 'Me' }, { id: 'peter', tenantId: '00000000-0000-4000-8000-000000000001', handle: 'peter', displayName: 'Peter' }]),
       messages, messageAssets: repo([{ messageId: 'm1', assetId: 'a1' }]),
       assets: repo([{ id: 'a1', filename: 'peter-report.pdf', detectedMimeType: 'application/pdf',
         declaredMimeType: 'application/pdf', sizeBytes: '123', updatedAt: new Date('2026-12-17T07:00:00Z') }]),
@@ -72,7 +73,7 @@ describe('ProfileSearchService', () => {
       threads: repo([
         { id: 't2', kind: 'dm', createdAt: new Date(), updatedAt: new Date() },
         { id: 't3', kind: 'dm', createdAt: new Date(), updatedAt: new Date() }]),
-      agents: repo([{ id: 'peter', handle: 'peter', displayName: 'Peter' }]),
+      agents: repo([{ id: 'peter', tenantId: '00000000-0000-4000-8000-000000000001', handle: 'peter', displayName: 'Peter' }]),
       messages: repo([{ id: 'm2', threadId: 't2' }]),
       messageAssets: repo([{ messageId: 'm2', assetId: 'a2' }]),
       assets: repo([{ id: 'a2', filename: 'peter-note.pdf', detectedMimeType: 'application/pdf',

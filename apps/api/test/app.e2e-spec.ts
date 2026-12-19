@@ -78,7 +78,7 @@ describe('AppController (e2e)', () => {
     const token = generateAgentToken();
     await ds.getRepository(AgentToken).save({
       tenantId: '00000000-0000-4000-8000-000000000001',
-agentId: agent.id,
+      agentId: agent.id,
       tokenHash: hashAgentToken(token),
       tokenPrefix: agentTokenPrefix(token),
       scope: TokenScope.Admin,

@@ -31,7 +31,7 @@ describe('M8 Monitor thread listing (integration, real PostgreSQL)', () => {
     const tokens = ds.getRepository(ViewerToken);
     const token = await tokens.save(tokens.create({
       tenantId: '00000000-0000-4000-8000-000000000001',
-agentId: viewerAgent.id,
+      agentId: viewerAgent.id,
       tokenHash: 'a'.repeat(64),
       tokenPrefix: 'kv_test',
       revokedAt: null,
@@ -45,7 +45,7 @@ describe('M8 Monitor thread listing (integration, real PostgreSQL)', () => {
     const grants = ds.getRepository(ViewerThreadGrant);
     await grants.save(grants.create({
       tenantId: '00000000-0000-4000-8000-000000000001',
-viewerTokenId: token.id,
+      viewerTokenId: token.id,
       threadId: thread.id,
       grantedByAgentId: viewerAgent.id,
       reason: 'Monitor regression test',
@@ -73,6 +73,7 @@ describe('M8 Monitor thread listing (integration, real PostgreSQL)', () => {
         scope: 'viewer',
         status: viewerAgent.status,
         tokenId: token.id,
+        tenantId: '00000000-0000-4000-8000-000000000001',
       },
       { limit: '1', offset: '0', kind: 'group' },
     );

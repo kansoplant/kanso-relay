@@ -134,14 +134,18 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async runOnce(now: Date = new Date()): Promise<RetentionResult> {
+  async runOnce(now: Date = new Date(), tenantId?: string): Promise<RetentionResult> {
+    // No tenantId is the internal system timer (all tenants, counts
+    // never exposed); a tenant admin trigger passes its tenant and
+    // may only mark/delete/count that tenant's rows.
+    const scope = tenantId ? { tenantId } : {};
     const result = await this.dataSource.transaction(
       async (manager): Promise<RetentionResult> => {
         // Execution lock (6.4): try-lock, never wait. The lock is
         // transaction-scoped, so commit/rollback always releases it.
         const lockRows: { locked: boolean }[] = await manager.query(
           `SELECT pg_try_advisory_xact_lock(hashtext($1)::bigint) AS locked`,
-          [RETENTION_LOCK_KEY],
+          [tenantId ? `${RETENTION_LOCK_KEY}:${tenantId}` : RETENTION_LOCK_KEY],
         );
         if (!lockRows[0]?.locked) {
           return {
@@ -166,8 +170,9 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         const purgedExpired =
           (
             await messageRepo.delete([
-              { status: MessageStatus.Expired, expiredAt: IsNull() },
+              { ...scope, status: MessageStatus.Expired, expiredAt: IsNull() },
               {
+                ...scope,
                 status: MessageStatus.Expired,
                 expiredAt: LessThanOrEqual(purgeCutoff),
               },
@@ -180,6 +185,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
           (
             await messageRepo.update(
               {
+                ...scope,
                 status: In([MessageStatus.Queued, MessageStatus.Delivered]),
                 expiresAt: LessThanOrEqual(now),
               },
@@ -191,6 +197,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         const purgedAcked =
           (
             await messageRepo.delete({
+              ...scope,
               status: MessageStatus.Acked,
               expiresAt: LessThanOrEqual(now),
             })
@@ -200,6 +207,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         const purgedDeadLetter =
           (
             await messageRepo.delete({
+              ...scope,
               status: MessageStatus.DeadLetter,
               expiresAt: LessThanOrEqual(now),
             })
@@ -210,7 +218,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         // inside the lock's scope but outside this transaction; it is
         // a single idempotent DELETE of rows past their TTL, so it
         // stays correct even if this transaction were to roll back.
-        const purgedAudit = await this.audit.purgeExpired(now);
+        const purgedAudit = await this.audit.purgeExpired(now, tenantId);
 
         return {
           markedExpired,
@@ -225,7 +233,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       },
     );
     if (!result.skipped && this.assets) {
-      const cleanup = await this.assets.cleanupExpired(now);
+      const cleanup = await this.assets.cleanupExpired(now, tenantId);
       result.expiredAssets = cleanup.expiredAssets;
       result.orphanedAssets = cleanup.orphanedAssets;
     }

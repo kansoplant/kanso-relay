@@ -54,7 +54,7 @@ export class AdminService {
   async runRetention(
     actor: AuthenticatedAgent,
   ): Promise<RetentionResult> {
-    const result = await this.retention.runOnce();
+    const result = await this.retention.runOnce(new Date(), actor.tenantId);
     await this.audit.record({
       actor: actor.handle,
       actorAgentId: actor.agentId,

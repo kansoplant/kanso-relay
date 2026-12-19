@@ -121,7 +121,7 @@ export class QueueService {
     return this.readOps.inbox(agentId, query);
   }
 
-  queueDepth(tenantId?: string): Promise<QueueDepth> {
+  queueDepth(tenantId: string): Promise<QueueDepth> {
     return this.readOps.queueDepth(tenantId);
   }
 

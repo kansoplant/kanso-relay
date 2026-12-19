@@ -308,12 +308,12 @@ export class AssetsService {
     throw new ForbiddenException('Agent cannot access this asset');
   }
 
-  async cleanupExpired(now = new Date()): Promise<AssetCleanupResult> {
-    return cleanupExpiredAssets(this.dataSource, this.storage, now);
+  async cleanupExpired(now = new Date(), tenantId?: string): Promise<AssetCleanupResult> {
+    return cleanupExpiredAssets(this.dataSource, this.storage, now, tenantId);
   }
 
-  async expireUnattached(now = new Date()): Promise<number> {
-    return (await this.cleanupExpired(now)).expiredAssets;
+  async expireUnattached(now = new Date(), tenantId?: string): Promise<number> {
+    return (await this.cleanupExpired(now, tenantId)).expiredAssets;
   }
 
   toDto(asset: Asset): AssetDto { return toAssetDto(asset); }

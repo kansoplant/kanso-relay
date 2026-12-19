@@ -70,13 +70,20 @@ export class ProfileSearchService {
     return { ...next, updatedAt: saved.updatedAt.toISOString() };
   }
 
-  async presence(now = new Date()): Promise<PresenceEntry[]> {
-    const [agents, tokens, claimed] = await Promise.all([
-      this.agents.find({ select: { id: true, handle: true, displayName: true, status: true }, order: { handle: 'ASC' } }),
-      this.tokens.find({ select: { agentId: true, revokedAt: true, expiresAt: true, lastUsedAt: true } }),
-      this.queue.find({ where: { status: QueueEntryStatus.Claimed },
-        select: { recipientAgentId: true, claimedAt: true, leasedUntil: true } }),
+  async presence(tenantId: string, now = new Date()): Promise<PresenceEntry[]> {
+    const [agentRows, tokenRows, claimedRows] = await Promise.all([
+      this.agents.find({ where: { tenantId },
+        select: { id: true, handle: true, displayName: true, status: true, tenantId: true }, order: { handle: 'ASC' } }),
+      this.tokens.find({ where: { tenantId },
+        select: { agentId: true, tenantId: true, revokedAt: true, expiresAt: true, lastUsedAt: true } }),
+      this.queue.find({ where: { status: QueueEntryStatus.Claimed, tenantId },
+        select: { recipientAgentId: true, tenantId: true, claimedAt: true, leasedUntil: true } }),
     ]);
+    // Defense in depth: never let a cross-tenant row shape presence
+    // metadata even if a repository implementation ignores `where`.
+    const agents = agentRows.filter((a) => a.tenantId === tenantId);
+    const tokens = tokenRows.filter((t) => t.tenantId === tenantId);
+    const claimed = claimedRows.filter((q) => q.tenantId === tenantId);
     return agents.map((a) => {
       const displayName = a.displayName ?? a.handle;
       const base = { agentId: a.id, handle: a.handle, displayName };
@@ -115,8 +122,8 @@ export class ProfileSearchService {
       visible.length ? this.members.find({ where: { threadId: In(visible) },
         select: { threadId: true, agentId: true } }) : Promise.resolve([] as ThreadMember[]),
     ]);
-    const agents = await this.agents.find({ select: { id: true, handle: true, displayName: true } });
-    const name = new Map(agents.map((a) => [a.id, a.displayName ?? a.handle]));
+    const agents = await this.agents.find({ where: { tenantId: user.tenantId }, select: { id: true, handle: true, displayName: true, tenantId: true } });
+    const name = new Map(agents.filter((a) => a.tenantId === user.tenantId).map((a) => [a.id, a.displayName ?? a.handle]));
     const out: SearchResult[] = directory.map((e) => ({ kind: 'directory' as const, id: e.id,
       title: e.displayName, subtitle: e.kind === 'department' ? `Departments · ${e.code}` : `${e.kind} · ${e.handle ?? ''}` }));
     for (const t of threads) {

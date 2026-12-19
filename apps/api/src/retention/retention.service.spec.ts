@@ -11,6 +11,7 @@ interface Row {
   expiresAt: Date;
   createdAt: Date;
   expiredAt?: Date | null;
+  tenantId?: string;
 }
 
 function statusFilter(where: { status?: unknown }): MessageStatus[] | null {
@@ -44,6 +45,7 @@ function matchesCriteria(
   if (id && Array.isArray(id.value) && !id.value.includes(row.id)) {
     return false;
   }
+  if (criteria.tenantId && row.tenantId !== criteria.tenantId) return false;
   const wanted = statusFilter(criteria as { status?: unknown });
   if (wanted && !wanted.includes(row.status)) return false;
   const expiresAt = criteria.expiresAt as { value?: Date } | undefined;
@@ -173,7 +175,7 @@ describe('RetentionService (mocked repositories)', () => {
     expect(third.markedExpired).toBe(0);
     expect(third.purgedExpired).toBe(1);
     expect(rows.find((r) => r.id === 'm-unacked-old')).toBeUndefined();
-    expect(audit.purgeExpired).toHaveBeenCalledWith(later);
+    expect(audit.purgeExpired).toHaveBeenCalledWith(later, undefined);
   });
 
   it('purges acked and dead-letter messages past their TTL', async () => {
@@ -400,4 +402,29 @@ describe('RetentionService (mocked repositories)', () => {
     expect(res.purgedExpired).toBe(2);
     expect(rows.map((r) => r.id)).toEqual(['m-just-marked']);
   });
+  it('tenant-scoped run only marks/deletes/counts that tenant', async () => {
+    const T = 'tenant-a'; const OTHER = 'tenant-b';
+    const row = (id: string, tenantId: string, status: MessageStatus): Row => ({
+      id, tenantId, status, expiresAt: new Date(NOW.getTime() - DAY),
+      createdAt: new Date(NOW.getTime() - 8 * DAY), expiredAt: null });
+    const rows: Row[] = [row('mine-queued', T, MessageStatus.Queued),
+      row('theirs-queued', OTHER, MessageStatus.Queued),
+      row('mine-acked', T, MessageStatus.Acked), row('theirs-acked', OTHER, MessageStatus.Acked),
+      row('mine-dead', T, MessageStatus.DeadLetter), row('theirs-dead', OTHER, MessageStatus.DeadLetter),
+      row('mine-expired', T, MessageStatus.Expired), row('theirs-expired', OTHER, MessageStatus.Expired)];
+    const { repo } = createMessageRepo(rows);
+    const audit = createFakeAudit(); audit.purgeExpired.mockResolvedValue(1);
+    const assets = { cleanupExpired: jest.fn(async () => ({ expiredAssets: 1, orphanedAssets: 0 })) };
+    const { dataSource } = createDataSource(repo);
+    const service = new RetentionService(dataSource, audit as never, assets as never);
+    const res = await service.runOnce(NOW, T);
+    expect(res).toMatchObject({ markedExpired: 1, purgedExpired: 1, purgedAcked: 1,
+      purgedDeadLetter: 1, purgedAudit: 1, expiredAssets: 1, skipped: false });
+    expect(rows.map((r) => r.id).sort()).toEqual(
+      ['mine-queued', 'theirs-acked', 'theirs-dead', 'theirs-expired', 'theirs-queued']);
+    expect(rows.find((r) => r.id === 'theirs-queued')?.status).toBe(MessageStatus.Queued);
+    expect(audit.purgeExpired).toHaveBeenCalledWith(NOW, T);
+    expect(assets.cleanupExpired).toHaveBeenCalledWith(NOW, T);
+  });
+
 });
