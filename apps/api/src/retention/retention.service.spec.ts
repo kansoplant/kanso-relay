@@ -91,6 +91,53 @@ function createDataSource(
 }
 
 /**
+ * Fake DataSource modelling PostgreSQL advisory xact-lock semantics
+ * across concurrent transactions: exclusive conflicts with shared
+ * and exclusive holders of the same key; shared holders coexist.
+ * Locks release when the transaction callback settles.
+ */
+function createLockingDataSource(repo: unknown): { dataSource: never } {
+  const holders = new Map<string, { shared: number; exclusive: boolean }>();
+  const entry = (key: string) => {
+    let e = holders.get(key);
+    if (!e) holders.set(key, (e = { shared: 0, exclusive: false }));
+    return e;
+  };
+  const dataSource = {
+    getRepository: jest.fn(() => repo),
+    transaction: jest.fn(async (cb: (m: unknown) => unknown) => {
+      const mine: { key: string; shared: boolean }[] = [];
+      const manager = {
+        getRepository: jest.fn(() => repo),
+        query: jest.fn(async (sql: string, params: string[]) => {
+          const shared = sql.includes('pg_try_advisory_xact_lock_shared');
+          const e = entry(params[0]);
+          const locked = shared
+            ? !e.exclusive
+            : !e.exclusive && e.shared === 0;
+          if (locked) {
+            if (shared) e.shared++;
+            else e.exclusive = true;
+            mine.push({ key: params[0], shared });
+          }
+          return [{ locked }];
+        }),
+      };
+      try {
+        return await cb(manager);
+      } finally {
+        for (const { key, shared } of mine) {
+          const e = entry(key);
+          if (shared) e.shared--;
+          else e.exclusive = false;
+        }
+      }
+    }),
+  };
+  return { dataSource: dataSource as never };
+}
+
+/**
  * Array-backed fake Message repository: `find`/`update`/`delete` behave
  * like the real ones for the shapes RetentionService uses — including
  * SQL-side `status` + `expiresAt` predicates (rows that do not match
@@ -427,4 +474,55 @@ describe('RetentionService (mocked repositories)', () => {
     expect(assets.cleanupExpired).toHaveBeenCalledWith(NOW, T);
   });
 
+  /**
+   * Regression: global timer and tenant manual runs must exclude
+   * each other in BOTH directions. Previously they used different
+   * lock keys (global vs `key:tenantId`), so a tenant manual run
+   * could overlap the global run over the same tenant's rows.
+   * The first run is held inside its transaction (blocked audit
+   * purge) while the second attempts and must skip.
+   */
+  it.each([
+    ['global first blocks tenant manual', undefined, 'tenant-a'],
+    ['tenant manual first blocks global', 'tenant-a', undefined],
+  ])('lock exclusion: %s', async (_name, firstTenant, secondTenant) => {
+    const rows: Row[] = [{
+      id: 'm-old', tenantId: 'tenant-a', status: MessageStatus.Queued,
+      expiresAt: new Date(NOW.getTime() - DAY),
+      createdAt: new Date(NOW.getTime() - 8 * DAY),
+    }];
+    const { repo } = createMessageRepo(rows);
+    const { dataSource } = createLockingDataSource(repo);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const firstAudit = createFakeAudit();
+    firstAudit.purgeExpired.mockImplementation(async () => {
+      await gate;
+      return 0;
+    });
+    const secondAudit = createFakeAudit();
+    const first = new RetentionService(dataSource, firstAudit as never);
+    const second = new RetentionService(dataSource, secondAudit as never);
+
+    const firstRun = first.runOnce(NOW, firstTenant);
+    // Wait until the first run holds its lock(s) inside the tx.
+    for (let i = 0; i < 50 && !firstAudit.purgeExpired.mock.calls.length; i++) {
+      await new Promise((r) => setImmediate(r));
+    }
+    expect(firstAudit.purgeExpired).toHaveBeenCalled();
+
+    const secondRes = await second.runOnce(NOW, secondTenant);
+    expect(secondRes.skipped).toBe(true);
+    expect(secondRes.markedExpired).toBe(0);
+    expect(secondAudit.purgeExpired).not.toHaveBeenCalled();
+
+    release();
+    const firstRes = await firstRun;
+    expect(firstRes.skipped).toBe(false);
+    expect(firstRes.markedExpired).toBe(1);
+
+    // Locks released with the transaction: a later run proceeds.
+    const after = await second.runOnce(NOW, secondTenant);
+    expect(after.skipped).toBe(false);
+  });
 });

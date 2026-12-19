@@ -10,6 +10,7 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 - Removed 11 stray U+0002 bytes across 9 E2E files that broke lint/compile.
 - `GET /presence`, `GET /directory` and `GET /admin/health` are tenant-scoped end-to-end; departments/department members gain `tenant_id` (department code unique per tenant, composite tenant FKs, no runtime default), so cross-tenant departments, member counts and avatar IDs never leak.
 - Tenant-admin retention trigger only marks/deletes/counts its own tenant (messages, audit, assets); the internal system timer remains global with counts unexposed. Cross-tenant tests per surface.
+- Retention advisory locks now exclude global vs tenant-manual runs in both directions: global takes the shared lock key exclusively, tenant manual takes it shared plus an exclusive per-tenant key (different tenants may still run in parallel). Regression tests cover both orderings.
 
 ### Fixed (M9 Slice 1 review round 2 — admin tenant bypass)
 - Admin/owner UUID surfaces tenant-scoped end-to-end (agents, agent/viewer tokens, allowlist, viewer grants, admin threads/messages, queues/dead-letter, break-glass purge/inspect): other-tenant UUIDs return 404 with no existence leak; cross-tenant negative tests per surface.

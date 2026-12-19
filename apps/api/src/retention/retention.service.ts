@@ -39,9 +39,14 @@ export interface RetentionResult {
 
 /**
  * Advisory-lock key serialising retention runs across processes
- * (Review V2 6.4). Taken with `pg_try_advisory_xact_lock`, so it is
- * released automatically when the run's transaction commits or rolls
- * back — there is no unlock path to forget.
+ * (Review V2 6.4). The global timer run takes it EXCLUSIVELY
+ * (`pg_try_advisory_xact_lock`); a tenant-scoped manual run takes it
+ * SHARED (`pg_try_advisory_xact_lock_shared`) plus an exclusive
+ * per-tenant key. Global therefore excludes every tenant run and
+ * vice versa, while manual runs for different tenants may proceed
+ * in parallel and same-tenant manual runs still exclude each other.
+ * All locks are transaction-scoped, so commit/rollback releases
+ * them — there is no unlock path to forget.
  */
 export const RETENTION_LOCK_KEY = 'kanso-relay:retention';
 
@@ -69,9 +74,11 @@ export const EXPIRED_PURGE_MIN_AGE_MS = RETENTION_INTERVAL_MS;
  *
  * Overlap safety (Review V2 6.4), two independent guards:
  * - Execution lock: the whole run executes in one transaction holding
- *   `pg_try_advisory_xact_lock`. A concurrent run (timer + manual
- *   trigger, or a second API instance) does not queue up behind it —
- *   it returns immediately with `skipped: true` and zero counts.
+ *   advisory try-locks (global exclusive; tenant manual shared +
+ *   per-tenant exclusive — see RETENTION_LOCK_KEY). A concurrent run
+ *   that conflicts (timer + manual trigger, same-tenant manual runs,
+ *   or a second API instance) does not queue up behind it — it
+ *   returns immediately with `skipped: true` and zero counts.
  * - Minimum mark age: the purge step only deletes `expired` rows
  *   whose `expired_at` is at least `EXPIRED_PURGE_MIN_AGE_MS` old
  *   (rows marked before the `expired_at` migration have it NULL and
@@ -141,13 +148,32 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
     const scope = tenantId ? { tenantId } : {};
     const result = await this.dataSource.transaction(
       async (manager): Promise<RetentionResult> => {
-        // Execution lock (6.4): try-lock, never wait. The lock is
-        // transaction-scoped, so commit/rollback always releases it.
-        const lockRows: { locked: boolean }[] = await manager.query(
-          `SELECT pg_try_advisory_xact_lock(hashtext($1)::bigint) AS locked`,
-          [tenantId ? `${RETENTION_LOCK_KEY}:${tenantId}` : RETENTION_LOCK_KEY],
-        );
-        if (!lockRows[0]?.locked) {
+        // Execution locks (6.4): try-lock, never wait, transaction-
+        // scoped. Global = exclusive on the shared key. Tenant manual
+        // = shared on the shared key (conflicts with global's
+        // exclusive, not with other tenants) + exclusive on its own
+        // tenant key (conflicts with same-tenant manual runs). Lock
+        // order is always shared-key first, so no lock-order cycle;
+        // a failed second try-lock just ends the transaction, which
+        // releases the shared lock taken first.
+        const tryLock = async (
+          shared: boolean,
+          key: string,
+        ): Promise<boolean> => {
+          const fn = shared
+            ? 'pg_try_advisory_xact_lock_shared'
+            : 'pg_try_advisory_xact_lock';
+          const rows: { locked: boolean }[] = await manager.query(
+            `SELECT ${fn}(hashtext($1)::bigint) AS locked`,
+            [key],
+          );
+          return rows[0]?.locked === true;
+        };
+        const locked = tenantId
+          ? (await tryLock(true, RETENTION_LOCK_KEY)) &&
+            (await tryLock(false, `${RETENTION_LOCK_KEY}:${tenantId}`))
+          : await tryLock(false, RETENTION_LOCK_KEY);
+        if (!locked) {
           return {
             markedExpired: 0,
             purgedExpired: 0,
