@@ -64,7 +64,7 @@ describe('identity member admin (PostgreSQL)', () => {
       method: 'POST', headers: HEADERS,
       body: JSON.stringify({ email, password }),
     });
-    let cookie = cookieJar(res);
+    const cookie = cookieJar(res);
     const enable = await fetch(`${base}/api/auth/two-factor/enable`, {
       method: 'POST', headers: { ...HEADERS, cookie },
       body: JSON.stringify({ password }),
