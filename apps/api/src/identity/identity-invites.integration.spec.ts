@@ -386,6 +386,41 @@ describe('identity invites integration', () => {
     expect(listB[0].isSelf).toBe(true);
   });
 
+  it('boundary expiry over HTTP: resend recovers, never 410', async () => {
+    // Service/HTTP boundary: the preliminary authority read
+    // (manageableInvite -> getInvite) sees the invite pending,
+    // then the clock crosses expiresAt before the locked store
+    // mutation. Recovery must issue a NEW invite with 200.
+    const created = await req('POST', '/identity/invites', {
+      cookie: ownerCookie,
+      body: { email: 'boundary-http@example.test', role: 'participant' },
+    });
+    expect(created.status).toBe(201);
+    const oldId = created.body.id as unknown as string;
+    const original = h.inviteStore.getInvite.bind(h.inviteStore);
+    let preliminaryStatus: string | undefined;
+    h.inviteStore.getInvite = async (...args: Parameters<typeof original>) => {
+      const meta = await original(...args);
+      preliminaryStatus = meta?.invite.status;
+      h.inviteStore.getInvite = original;
+      h.clock.advance(8 * 24 * 3600 * 1000); // cross expiresAt
+      return meta;
+    };
+    const resent = await req('POST', `/identity/invites/${oldId}/resend`, {
+      cookie: ownerCookie,
+    });
+    expect(preliminaryStatus).toBe('pending');
+    expect(resent.status).toBe(200);
+    expect(resent.body.id).not.toBe(oldId);
+    expect(resent.body).toMatchObject({
+      email: 'boundary-http@example.test', role: 'participant',
+      status: 'pending',
+    });
+    const expired = await h.inviteStore.listInvites(
+      DEFAULT_ORGANIZATION_ID, 'expired', new Date(h.clock.now()));
+    expect(expired.some((m) => m.invite.id === oldId)).toBe(true);
+  });
+
   it('step-up gate: stale proof cannot invite admin (or anyone)', async () => {
     h.clock.advance(6 * 60 * 1000);
     const stale = await req('POST', '/identity/invites', {

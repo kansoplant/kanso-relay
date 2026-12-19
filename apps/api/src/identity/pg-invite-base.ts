@@ -116,6 +116,19 @@ export abstract class PgInviteStoreBase {
    * Expire stale pending invites of one org (or one invite in
    * that org). organizationId is mandatory: a foreign-tenant
    * invite id must never be mutated by another tenant's read.
+   *
+   * Locking: the org-wide sweep runs after a per-invite lock in
+   * the expired-resend path (lockInvite -> createInviteTx), so
+   * a plain org-wide UPDATE can deadlock (40P01) against a
+   * concurrent resend/revoke/accept holding another invite row
+   * while its own sweep wants rows this transaction locked.
+   * The sweep therefore locks candidates in id order with
+   * SKIP LOCKED: a row locked by another transaction is mid-
+   * transition (renewed/accepted/revoked/expired there), so
+   * skipping it is safe — if that transaction rolls back, the
+   * next sweep expires it. The single-invite scope keeps the
+   * blocking update: callers already hold that row lock or
+   * must observe the settled state, and one row cannot cycle.
    */
   protected async expireStale(
     manager: EntityManager, now: Date,
@@ -123,14 +136,33 @@ export abstract class PgInviteStoreBase {
   ): Promise<void> {
     // TypeORM UPDATE/DELETE ... RETURNING yields [rows, count],
     // unlike INSERT/SELECT which yield rows (see queue-ack.ts).
-    const [rows] = (await manager.query(
-      `UPDATE human_invites SET status = 'expired', updated_at = $1
-        WHERE status = 'pending' AND expires_at <= $1
-          AND organization_id = $2
-          AND ($3::uuid IS NULL OR id = $3)
-        RETURNING ${INVITE_COLS}`,
-      [now, scope.organizationId, scope.inviteId ?? null],
-    )) as [Row[], number];
+    let rows: Row[];
+    if (scope.inviteId) {
+      [rows] = (await manager.query(
+        `UPDATE human_invites SET status = 'expired', updated_at = $1
+          WHERE status = 'pending' AND expires_at <= $1
+            AND organization_id = $2 AND id = $3
+          RETURNING ${INVITE_COLS}`,
+        [now, scope.organizationId, scope.inviteId],
+      )) as [Row[], number];
+    } else {
+      const locked = (await manager.query(
+        `SELECT id FROM human_invites
+          WHERE status = 'pending' AND expires_at <= $1
+            AND organization_id = $2
+          ORDER BY id
+          FOR UPDATE SKIP LOCKED`,
+        [now, scope.organizationId],
+      )) as Row[];
+      if (locked.length === 0) return;
+      [rows] = (await manager.query(
+        `UPDATE human_invites SET status = 'expired', updated_at = $1
+          WHERE id = ANY($2::uuid[])
+          RETURNING ${INVITE_COLS}`,
+        [now, locked.map((r) => String(r.id))],
+      )) as [Row[], number];
+    }
+    rows.sort((a, b) => String(a.id).localeCompare(String(b.id)));
     for (const row of rows) {
       const invite = toInvite(row);
       await manager.query(

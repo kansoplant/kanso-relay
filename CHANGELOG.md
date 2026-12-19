@@ -8,6 +8,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Fixed (M9 Slice 2 review round — tenant/lock/expired/password/ES-22)
 
+- Org-wide lazy-expiry sweep no longer deadlocks after a
+  per-invite lock: candidates lock in id order with
+  `SKIP LOCKED`, so concurrent expired resends (plus list/create
+  sweeps) serialize instead of raising 40P01/500. Rows locked
+  by another transaction are mid-transition and expire on the
+  next sweep if that transaction rolls back.
 - Boundary-expiry resend race closed: the pending-vs-expired
   decision is made atomically in the store under the invite row
   lock (PG) / mutex (memory), so an invite crossing `expiresAt`
