@@ -8,9 +8,36 @@
   "testEnvironment": "node",
   "testRegex": ".e2e-spec.ts$",
   "transform": {
-    "^.+\\.ts$": "ts-jest"
+    "^.+\\.ts$": "ts-jest",
+    "^.+\\.mjs$": [
+      "ts-jest",
+      {
+        "isolatedModules": true,
+        "tsconfig": {
+          "allowJs": true,
+          "esModuleInterop": true,
+          "module": "commonjs",
+          "target": "es2022"
+        }
+      }
+    ],
+    "^.+\\.js$": [
+      "ts-jest",
+      {
+        "isolatedModules": true,
+        "tsconfig": {
+          "allowJs": true,
+          "esModuleInterop": true,
+          "module": "commonjs",
+          "target": "es2022"
+        }
+      }
+    ]
   },
   "moduleNameMapper": {
     "^@kanso-relay/shared$": "<rootDir>/../../../packages/shared/src/index.ts"
-  }
+  },
+  "transformIgnorePatterns": [
+    "/node_modules/(?!.*(better-auth|@better-auth|better-call|@better-fetch|kysely|jose|nanostores|defu|rou3|set-cookie-parser|@noble))"
+  ]
 }

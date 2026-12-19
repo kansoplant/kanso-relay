@@ -62,6 +62,21 @@ const OWNERSHIP: Record<string, string> = {
   AuditLog: 'audit',
   Asset: 'assets',
   MessageAsset: 'assets',
+  // M9 identity (Slice 1/2): tenant, membership, invite, grant,
+  // mail-outbox and binding tables are owned by the identity module.
+  Organization: 'identity',
+  OrganizationMember: 'identity',
+  HumanInvite: 'identity',
+  HumanInviteGrant: 'identity',
+  HumanThreadGrant: 'identity',
+  IdentityMailOutbox: 'identity',
+  IdentityInviteBinding: 'identity',
+  ViewerToken: 'auth',
+  ViewerThreadGrant: 'viewer',
+  Department: 'directory',
+  DepartmentMember: 'directory',
+  NotificationRead: 'notifications',
+  ProfilePreference: 'profile-search',
 };
 
 interface WriteException {

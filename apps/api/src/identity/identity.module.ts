@@ -8,11 +8,14 @@
  * organization_members, audit through AuditService.
  * Enabled + memory (tests): memory adapter + seeded memberships +
  * optional mock OAuth; no database, no real Google, sink mail.
+ *
+ * Slice 2 adds invites/members/accept + the transactional mail
+ * outbox worker (sink delivery until real mail is approved).
  */
 import { DynamicModule, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { getRepositoryToken, TypeOrmModule } from '@nestjs/typeorm';
+import { getDataSourceToken, getRepositoryToken, TypeOrmModule } from '@nestjs/typeorm';
 import { Pool } from 'pg';
-import type { Repository } from 'typeorm';
+import type { DataSource, Repository } from 'typeorm';
 import { AuditModule } from '../audit/audit.module';
 import { AuditService } from '../audit/audit.service';
 import { HumanInvite } from '../database/entities/human-invite.entity';
@@ -22,6 +25,10 @@ import {
 } from '../database/entities/human-thread-grant.entity';
 import { Organization } from '../database/entities/organization.entity';
 import { OrganizationMember } from '../database/entities/organization-member.entity';
+import {
+  IdentityInviteBinding,
+  IdentityMailOutbox,
+} from '../database/entities/identity-mail-outbox.entity';
 import {
   BetterAuthAdapter,
   type MockOAuthProvider,
@@ -46,6 +53,17 @@ import {
   type OrganizationMembership,
 } from './identity.types';
 import { SinkMailAdapter } from './sink-mail.adapter';
+import { InviteAcceptController } from './invite-accept.controller';
+import { InviteAcceptService } from './invite-accept.service';
+import { InviteRateLimiter } from './invite-http';
+import type { InviteStore } from './invite-store';
+import { InviteController, MembersController } from './invite.controller';
+import { InviteService } from './invite.service';
+import { MailOutboxService, type MailSender } from './mail-outbox.service';
+import { MemoryInviteStore } from './memory-invite-store';
+import { PgInviteStore } from './pg-invite-store';
+
+export const INVITE_STORE = 'INVITE_STORE';
 
 export interface IdentityModuleOptions {
   config?: Partial<IdentityConfig>;
@@ -56,6 +74,10 @@ export interface IdentityModuleOptions {
   mockOAuth?: MockOAuthProvider;
   clock?: IdentityClock;
   audit?: IdentityAuditPort | null;
+  /** Test seam: failing mail sender for outbox retry tests. */
+  mailSender?: MailSender;
+  /** Test seam: pre-seeded memory invite store. */
+  inviteStore?: InviteStore;
 }
 
 function createPgPool(): Pool {
@@ -120,11 +142,18 @@ export class IdentityModule implements NestModule {
               HumanInvite,
               HumanInviteGrant,
               HumanThreadGrant,
+              IdentityMailOutbox,
+              IdentityInviteBinding,
             ]),
             AuditModule,
           ]
         : [],
-      controllers: config.enabled ? [IdentityController, IdentityAuthController] : [],
+      controllers: config.enabled
+        ? [
+            IdentityController, IdentityAuthController, InviteController,
+            MembersController, InviteAcceptController,
+          ]
+        : [],
       providers: [
         { provide: IDENTITY_CONFIG, useValue: config },
         { provide: IDENTITY_PROVIDER, useValue: provider },
@@ -162,9 +191,65 @@ export class IdentityModule implements NestModule {
             { token: AuditService, optional: true },
           ],
         },
+        {
+          provide: INVITE_STORE,
+          useFactory: (
+            dataSource: DataSource | null,
+            audit: AuditService | null,
+          ): InviteStore => {
+            if (options.inviteStore) return options.inviteStore;
+            if (!usePostgres) return new MemoryInviteStore();
+            if (!dataSource) {
+              throw new Error('identity postgres mode requires a DataSource');
+            }
+            return new PgInviteStore(dataSource, audit);
+          },
+          inject: [
+            { token: getDataSourceToken(), optional: true },
+            { token: AuditService, optional: true },
+          ],
+        },
+        {
+          provide: MailOutboxService,
+          useFactory: (store: InviteStore) =>
+            new MailOutboxService(
+              store, mail, config, clock, options.mailSender ?? null),
+          inject: [INVITE_STORE],
+        },
+        {
+          provide: InviteService,
+          useFactory: (
+            identity: IdentityService,
+            identityStore: IdentityStoreService,
+            store: InviteStore,
+            mailOutbox: MailOutboxService,
+          ) =>
+            new InviteService(
+              config, provider, identity, identityStore, store,
+              mailOutbox, clock, new InviteRateLimiter(clock)),
+          inject: [
+            IdentityService, IdentityStoreService, INVITE_STORE,
+            MailOutboxService,
+          ],
+        },
+        {
+          provide: InviteAcceptService,
+          useFactory: (
+            identityStore: IdentityStoreService,
+            store: InviteStore,
+          ) =>
+            new InviteAcceptService(
+              config, provider, identityStore, store, clock,
+              new InviteRateLimiter(clock)),
+          inject: [IdentityStoreService, INVITE_STORE],
+        },
         IdentityMiddleware,
       ],
-      exports: [IDENTITY_PROVIDER, IdentityStoreService, IdentityService, SinkMailAdapter],
+      exports: [
+        IDENTITY_PROVIDER, IdentityStoreService, IdentityService,
+        SinkMailAdapter, INVITE_STORE, InviteService,
+        InviteAcceptService, MailOutboxService,
+      ],
     };
   }
 }

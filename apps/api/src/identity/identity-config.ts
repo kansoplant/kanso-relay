@@ -7,7 +7,14 @@
  * stays disabled unless IDENTITY_MAIL_ENABLED=true (spec §8: no reset
  * links through logs; real mail delivery is a later Owner decision,
  * the only adapter today is the sink for simulated accounts).
+ *
+ * Slice 2 adds IDENTITY_OUTBOX_KEY (64 hex chars): the mail outbox
+ * stores the invite action URL AES-256-GCM-encrypted under this key
+ * (invite tokens themselves stay hash-only). Required when enabled
+ * so an invite can never be created without a deliverable,
+ * crash-safe mail row; see invite-crypto.ts.
  */
+import { isValidOutboxKey } from './invite-crypto';
 
 export interface IdentityConfig {
   enabled: boolean;
@@ -18,6 +25,7 @@ export interface IdentityConfig {
   googleClientSecret: string | null;
   mailEnabled: boolean;
   oauthProviderId: string | null;
+  outboxKey: string | null;
 }
 
 export const IDENTITY_CONFIG = 'IDENTITY_CONFIG';
@@ -66,6 +74,7 @@ export function loadIdentityConfig(
       overrides.googleClientSecret ?? env.GOOGLE_CLIENT_SECRET ?? null,
     mailEnabled: overrides.mailEnabled ?? envFlag(env.IDENTITY_MAIL_ENABLED),
     oauthProviderId: overrides.oauthProviderId ?? ((overrides.googleClientId ?? env.GOOGLE_CLIENT_ID) ? 'google' : null),
+    outboxKey: overrides.outboxKey ?? env.IDENTITY_OUTBOX_KEY ?? null,
   };
   if (enabled) validateIdentityConfig(config);
   return config;
@@ -85,6 +94,11 @@ export function validateIdentityConfig(config: IdentityConfig): void {
   }
   if (url.protocol !== 'https:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') {
     throw new Error('IDENTITY_BASE_URL must be https outside localhost');
+  }
+  if (!isValidOutboxKey(config.outboxKey)) {
+    throw new Error(
+      'IDENTITY_OUTBOX_KEY (64 hex chars) is required when IDENTITY_ENABLED=true',
+    );
   }
   if ((config.googleClientId == null) !== (config.googleClientSecret == null)) {
     throw new Error('GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together');

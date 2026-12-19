@@ -10,6 +10,12 @@ import { ProfilePage } from '@/pages/ProfilePage';
 import { listNotifications } from '@/lib/viewer-api';
 import { SecurityPage } from '@/pages/security/SecurityPage';
 import { ViewerWorkspace } from '@/pages/ViewerWorkspace';
+import { AcceptInvitePage } from '@/pages/AcceptInvitePage';
+import { GoogleCompletePage } from '@/pages/GoogleCompletePage';
+import {
+  inviteTokenFromLocation, isGoogleCompletePath, isInvitePath,
+  stripInviteTokenFromHistory,
+} from '@/lib/identity-api';
 import { Skeleton } from '@/components/ui/skeleton';
 
 /**
@@ -70,6 +76,20 @@ function Dashboard() {
 }
 
 export default function App() {
+  // Public invite acceptance (M9 Slice 2): render before (and
+  // outside) the token-login dashboard. The route/token are captured
+  // once — the token (mail link: /invite#token=...) is then stripped
+  // from history, so re-reading the URL would lose the page.
+  const [invite] = useState(() => ({
+    googleComplete: isGoogleCompletePath(window.location.pathname),
+    onInvitePath: isInvitePath(window.location.pathname),
+    token: inviteTokenFromLocation(),
+  }));
+  useEffect(() => {
+    if (invite.token) stripInviteTokenFromHistory();
+  }, [invite.token]);
+  if (invite.googleComplete) return <GoogleCompletePage />;
+  if (invite.onInvitePath) return <AcceptInvitePage token={invite.token} />;
   return (
     <AuthProvider>
       <Dashboard />

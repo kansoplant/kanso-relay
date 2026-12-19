@@ -207,9 +207,19 @@ describe('config and sink mail', () => {
         },
       ),
     ).toThrow(/https/);
+    expect(() =>
+      loadIdentityConfig(
+        {},
+        { enabled: true, secret: 'x'.repeat(40), baseUrl: 'https://relay.example.test' },
+      ),
+    ).toThrow(/IDENTITY_OUTBOX_KEY/);
     const config = loadIdentityConfig(
       {},
-      { enabled: true, secret: 'x'.repeat(40), baseUrl: 'https://relay.example.test' },
+      {
+        enabled: true, secret: 'x'.repeat(40),
+        baseUrl: 'https://relay.example.test',
+        outboxKey: 'ab'.repeat(32),
+      },
     );
     expect(config.mailEnabled).toBe(false);
     expect(config.trustedOrigins).toEqual(['https://relay.example.test']);

@@ -14,12 +14,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Pool } from 'pg';
 import type { IdentityConfig } from './identity-config';
 import type {
-  CreateInvitedUserInput,
-  DeviceSession,
-  IdentityProvider,
-  IdentitySession,
-  TotpVerifyResult,
+  CreateInvitedUserInput, DeviceSession, IdentityProvider,
+  IdentitySession, IdentityUserSummary, TotpVerifyResult,
 } from './identity-provider';
+import {
+  memoryDeleteUser, memoryFindUserByEmail, memoryListUsersByIds,
+  listDeviceSessions, pgCreateInvitedUserTx, pgFindUserByEmail,
+  pgListUsersByIds, revokeDeviceSession, revokeOtherSessions,
+  type MemoryTables, type QueryHandle,
+} from './better-auth-users';
 import { normalizeEmail } from './identity.types';
 import type { SinkMailAdapter } from './sink-mail.adapter';
 
@@ -67,26 +70,13 @@ async function loadBetterAuth(): Promise<{
     import('better-auth/plugins'),
   ]);
   return {
-    betterAuth: core.betterAuth,
-    memoryAdapter: memory.memoryAdapter,
-    hashPassword: crypto.hashPassword,
-    fromNodeHeaders: node.fromNodeHeaders,
-    toNodeHandler: node.toNodeHandler,
-    genericOAuth: plugins.genericOAuth,
+    betterAuth: core.betterAuth, memoryAdapter: memory.memoryAdapter,
+    hashPassword: crypto.hashPassword, fromNodeHeaders: node.fromNodeHeaders,
+    toNodeHandler: node.toNodeHandler, genericOAuth: plugins.genericOAuth,
     twoFactor: plugins.twoFactor,
   };
 }
 type Headers = Record<string, string | string[] | undefined>;
-
-interface SessionRow {
-  id: string;
-  token: string;
-  createdAt: string;
-  updatedAt: string;
-  expiresAt: string;
-  ipAddress?: string | null;
-  userAgent?: string | null;
-}
 
 export class BetterAuthAdapter implements IdentityProvider {
   readonly enabled = true;
@@ -95,8 +85,16 @@ export class BetterAuthAdapter implements IdentityProvider {
   private fromNodeHeaders!: FromNodeHeaders;
   private hashPassword!: HashPassword;
   private readonly readyPromise: Promise<void>;
+  private readonly pool: Pool | null;
+  private readonly memoryTables: MemoryTables | null;
 
   constructor(options: BetterAuthAdapterOptions) {
+    this.pool =
+      options.databaseKind === 'postgres' ? (options.database as Pool) : null;
+    this.memoryTables =
+      options.databaseKind === 'memory'
+        ? (options.database as MemoryTables)
+        : null;
     this.readyPromise = this.init(options);
   }
 
@@ -106,9 +104,7 @@ export class BetterAuthAdapter implements IdentityProvider {
     this.hashPassword = lib.hashPassword;
     const { config } = options;
     const trustedProviders = ['google'];
-    const plugins: unknown[] = [
-      lib.twoFactor({ issuer: 'KANSO Relay', allowPasswordless: true }),
-    ];
+    const plugins: unknown[] = [lib.twoFactor({ issuer: 'KANSO Relay', allowPasswordless: true })];
     if (options.mockOAuth) {
       trustedProviders.push(options.mockOAuth.providerId);
       plugins.push(
@@ -167,11 +163,7 @@ export class BetterAuthAdapter implements IdentityProvider {
           }
         : {}),
       account: {
-        accountLinking: {
-          enabled: true,
-          trustedProviders,
-          allowDifferentEmails: false,
-        },
+        accountLinking: { enabled: true, trustedProviders, allowDifferentEmails: false },
       },
       session: {
         expiresIn: 30 * 24 * 3600,
@@ -200,6 +192,10 @@ export class BetterAuthAdapter implements IdentityProvider {
       plugins: plugins as never[],
     } as never) as unknown as Auth;
     this.handler = lib.toNodeHandler(this.auth as never) as typeof this.handler;
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.pool?.end().catch(() => undefined);
   }
 
   async handleAuthRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -251,43 +247,16 @@ export class BetterAuthAdapter implements IdentityProvider {
     return { ok: true, status: response.status, setCookies, session };
   }
 
-  async listDeviceSessions(
-    userId: string,
-    currentSessionId: string,
-  ): Promise<DeviceSession[]> {
-    const sessions = (await (await this.internal()).listSessions(userId)) as SessionRow[];
-    const now = Date.now();
-    return sessions
-      .filter((s) => new Date(s.expiresAt).getTime() > now)
-      .map((s) => ({
-        sessionId: s.id,
-        createdAt: new Date(s.createdAt).toISOString(),
-        expiresAt: new Date(s.expiresAt).toISOString(),
-        updatedAt: new Date(s.updatedAt).toISOString(),
-        ipAddress: s.ipAddress ?? null,
-        userAgent: s.userAgent ?? null,
-        current: s.id === currentSessionId,
-      }));
+  async listDeviceSessions(userId: string, currentSessionId: string): Promise<DeviceSession[]> {
+    return listDeviceSessions(await this.internal(), userId, currentSessionId);
   }
 
   async revokeDeviceSession(userId: string, sessionId: string): Promise<boolean> {
-    const sessions = (await (await this.internal()).listSessions(userId)) as SessionRow[];
-    const target = sessions.find((s) => s.id === sessionId);
-    if (!target) return false;
-    await (await this.internal()).deleteSession(target.token);
-    return true;
+    return revokeDeviceSession(await this.internal(), userId, sessionId);
   }
 
-  async revokeOtherSessions(
-    userId: string,
-    currentSessionId: string,
-  ): Promise<number> {
-    const sessions = (await (await this.internal()).listSessions(userId)) as SessionRow[];
-    const others = sessions.filter((s) => s.id !== currentSessionId);
-    for (const other of others) {
-      await (await this.internal()).deleteSession(other.token);
-    }
-    return others.length;
+  async revokeOtherSessions(userId: string, currentSessionId: string): Promise<number> {
+    return revokeOtherSessions(await this.internal(), userId, currentSessionId);
   }
 
   async revokeSessionToken(sessionToken: string): Promise<void> {
@@ -325,6 +294,63 @@ export class BetterAuthAdapter implements IdentityProvider {
       });
     }
     return { userId: user.id };
+  }
+
+  async findUserByEmail(email: string): Promise<IdentityUserSummary | null> {
+    await this.readyPromise;
+    return this.pool
+      ? pgFindUserByEmail(this.pool, email)
+      : memoryFindUserByEmail(this.memoryTables as MemoryTables, email);
+  }
+
+  async listUsersByIds(userIds: string[]): Promise<IdentityUserSummary[]> {
+    await this.readyPromise;
+    return this.pool
+      ? pgListUsersByIds(this.pool, userIds)
+      : memoryListUsersByIds(this.memoryTables as MemoryTables, userIds);
+  }
+
+  async createInvitedUserTx(
+    handle: unknown,
+    input: CreateInvitedUserInput,
+  ): Promise<{ userId: string; created: boolean }> {
+    await this.readyPromise;
+    if (this.pool) {
+      if (!handle) throw new Error('acceptance transaction handle required');
+      return pgCreateInvitedUserTx(handle as QueryHandle, input, (pw) =>
+        this.hashPassword(pw),
+      );
+    }
+    const before = await this.findUserByEmail(input.email);
+    const { userId } = await this.createInvitedUser(input);
+    return { userId, created: before === null };
+  }
+
+  async rollbackCreatedUser(userId: string): Promise<void> {
+    // PostgreSQL: the acceptance transaction rollback already
+    // removed the row. Memory: compensate in place.
+    if (this.memoryTables) memoryDeleteUser(this.memoryTables, userId);
+  }
+
+  async signInWithPassword(
+    email: string,
+    password: string,
+  ): Promise<{ setCookies: string[] } | null> {
+    await this.readyPromise;
+    const api = this.auth.api as unknown as Record<
+      string,
+      (input: unknown) => Promise<Response>
+    >;
+    try {
+      const response = await api.signInEmail({
+        body: { email: normalizeEmail(email), password },
+        asResponse: true,
+      });
+      if (!response.ok) return null;
+      return { setCookies: response.headers.getSetCookie?.() ?? [] };
+    } catch {
+      return null;
+    }
   }
 
   private mapSession(

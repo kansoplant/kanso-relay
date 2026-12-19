@@ -73,6 +73,7 @@ packages/shared/ Shared types / DTOs / constants (no secrets, no DB code)
 | `assets` | Bounded chunked upload, per-chunk encryption before storage, MIME/checksum/dimension verification, orphan cleanup, authorised streaming download | `assets`, `message_assets` |
 | `viewer` | Separate read-only Messages/Monitor API; per-token/thread grants and access checks | `viewer_thread_grants` |
 | `health` | `/health`: liveness, queue depth | — |
+| `identity` | M9 human identity (flag-gated): Better Auth adapter, tenant memberships/roles, step-up gate, invites + transactional mail outbox, members list | `organizations`, `organization_members`, `human_invites`, `human_invite_grants`, `human_thread_grants`, `identity_mail_outbox`, `identity_invite_bindings` |
 
 ### 2.2 `apps/web` — dashboard (M4)
 

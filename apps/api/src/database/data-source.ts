@@ -32,6 +32,8 @@ import {
   HumanInvite,
   HumanInviteGrant,
   HumanThreadGrant,
+  IdentityMailOutbox,
+  IdentityInviteBinding,
 } from './entities';
 import { Init20261207210000 } from './migrations/20261207210000-Init';
 import { Allowlist20261207220000 } from './migrations/20261207220000-Allowlist';
@@ -45,6 +47,7 @@ import { DirectoryDepartments20261217120000 } from './migrations/20261217120000-
 import { NotificationReads20261217130000 } from './migrations/20261217130000-NotificationReads';
 import { ProfilePreferences20261217140000 } from './migrations/20261217140000-ProfilePreferences';
 import { IdentityM9Slice120261218180000 } from './migrations/20261218180000-IdentityM9Slice1';
+import { IdentityM9Slice220261219120000 } from './migrations/20261219120000-IdentityM9Slice2';
 
 /**
  * DataSource dùng cho TypeORM CLI (migration:run / migration:revert).
@@ -89,12 +92,14 @@ export const AppDataSource = new DataSource({
     HumanInvite,
     HumanInviteGrant,
     HumanThreadGrant,
+    IdentityMailOutbox,
+    IdentityInviteBinding,
     Message,
     QueueEntry,
     ProcessedEvent,
     AuditLog,
   ],
-  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000, MessageExpiredAt20261212090000, MessageContentFormat20261214220000, Assets20261216090000, ViewerAccess20261216120000, DirectoryDepartments20261217120000, NotificationReads20261217130000, ProfilePreferences20261217140000, IdentityM9Slice120261218180000],
+  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000, MessageExpiredAt20261212090000, MessageContentFormat20261214220000, Assets20261216090000, ViewerAccess20261216120000, DirectoryDepartments20261217120000, NotificationReads20261217130000, ProfilePreferences20261217140000, IdentityM9Slice120261218180000, IdentityM9Slice220261219120000],
   synchronize: false,
   logging: process.env.DATABASE_LOGGING === 'true',
 });

@@ -58,6 +58,28 @@ export class IdentityStoreService {
       .map((m) => ({ ...m }));
   }
 
+  /** All memberships of one organization (member list, Slice 2). */
+  async listOrganizationMembers(
+    organizationId: string,
+  ): Promise<OrganizationMembership[]> {
+    if (this.members) {
+      const rows = await this.members.find({
+        where: { organizationId },
+        order: { createdAt: 'ASC' },
+      });
+      return rows.map((row) => ({
+        organizationId: row.organizationId,
+        userId: row.userId,
+        role: row.role,
+        status: row.status,
+        createdAt: row.createdAt.toISOString(),
+      }));
+    }
+    return [...this.memoryMemberships.values()]
+      .filter((m) => m.organizationId === organizationId)
+      .map((m) => ({ ...m, createdAt: m.createdAt ?? null }));
+  }
+
   async getMembership(
     organizationId: string,
     userId: string,
@@ -79,7 +101,8 @@ export class IdentityStoreService {
           { role: membership.role, status: membership.status },
         );
       } else {
-        await this.members.save(this.members.create({ ...membership }));
+        const row = { ...membership, createdAt: undefined };
+        await this.members.save(this.members.create(row));
       }
     } else {
       this.memoryMemberships.set(

@@ -57,6 +57,10 @@ export class HumanInviteGrant {
   @Column({ name: 'thread_id', type: 'uuid' })
   threadId!: string;
 
+  /** Optional grant expiry, carried to human_thread_grants on accept. */
+  @Column({ name: 'expires_at', type: 'timestamptz', nullable: true })
+  expiresAt!: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
 }
