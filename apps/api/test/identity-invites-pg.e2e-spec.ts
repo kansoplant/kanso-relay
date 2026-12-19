@@ -1,13 +1,8 @@
 /**
- * PostgreSQL integration (Slice 2): transactional outbox,
- * concurrent accept/create/accept-vs-revoke, cross-tenant
- * negatives incl. composite-FK rejection, password + Google
- * acceptance against real Better Auth tables, bounded mail
- * retry, migration down/up, audit/log scan.
- *
- * Requires the scratch PostgreSQL (test-db.ts); simulated
- * accounts only. Run: pnpm --filter @kanso-relay/api test:e2e
- * identity-invites-pg (CI provides PostgreSQL 16).
+ * PostgreSQL integration (Slice 2): transactional outbox, concurrent
+ * accept/create/revoke, cross-tenant negatives, password + Google
+ * acceptance, bounded mail retry, migration down/up, audit/log scan.
+ * Scratch PostgreSQL (test-db.ts), simulated accounts only; CI PG16.
  */
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -122,11 +117,9 @@ describe('identity invites (PostgreSQL)', () => {
       ));
     }
     ds = await resetTestDb();
-    // Migration down/up for Slice 2 before any data exists.
-    // Undo by name: later slices (Slice 3+) sit on top.
+    // Migration down/up for Slice 2; undo by name (Slice 3+ on top).
     const executed = (await ds.query(
-      `SELECT name FROM migrations ORDER BY id DESC`,
-    )) as Array<{ name: string }>;
+      `SELECT name FROM migrations ORDER BY id DESC`)) as Array<{ name: string }>;
     for (const { name } of executed) {
       await ds.undoLastMigration();
       if (name === 'IdentityM9Slice220261219120000') break;
