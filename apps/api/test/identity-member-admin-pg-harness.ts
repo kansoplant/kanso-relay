@@ -53,7 +53,8 @@ export interface MemberAdminPgContext {
   signInCookie: (email: string, password: string) => Promise<string>;
   sessionAudits: (userId: string) => Promise<Array<{
     action: string;
-    metadata: { intentId?: string; revokedCount?: number };
+    metadata: { intentId?: string; revokedCount?: number;
+      originatorUserId?: string };
     created_at: string;
   }>>;
   close: () => Promise<void>;
@@ -66,8 +67,14 @@ export async function setupMemberAdminPg(
 
   const ds = await resetTestDb();
   if (options.checkMigrations) {
-    // Session-revoke operations + Slice 3 migrations down/up before
-    // any data exists (newest first).
+    // Reconcile + session-revoke operations + Slice 3 migrations
+    // down/up before any data exists (newest first).
+    await ds.undoLastMigration();
+    const hashesGone = await ds.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'identity_session_revoke_operations'
+          AND column_name = 'session_id_hashes'`);
+    expect(hashesGone).toHaveLength(0);
     await ds.undoLastMigration();
     const opsGone = await ds.query(
       `SELECT table_name FROM information_schema.tables
@@ -88,6 +95,11 @@ export async function setupMemberAdminPg(
       `SELECT table_name FROM information_schema.tables
         WHERE table_name = 'identity_session_revoke_operations'`);
     expect(opsBack).toHaveLength(1);
+    const hashesBack = await ds.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'identity_session_revoke_operations'
+          AND column_name = 'session_id_hashes'`);
+    expect(hashesBack).toHaveLength(1);
   }
   const dbOptions = testDbOptions();
   process.env.DATABASE_URL =
@@ -172,7 +184,8 @@ export async function setupMemberAdminPg(
                        'identity.member_sessions_revoked')
       ORDER BY created_at`, [userId]) as Promise<Array<{
         action: string;
-        metadata: { intentId?: string; revokedCount?: number };
+        metadata: { intentId?: string; revokedCount?: number;
+      originatorUserId?: string };
         created_at: string;
       }>>;
 
