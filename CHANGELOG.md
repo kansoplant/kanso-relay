@@ -14,7 +14,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   UPDATE), and the expiry sweep cancels mail in one batch
   locking outbox rows in outbox-id order instead of
   invite-by-invite. Cancellation stays blocking so it still
-  wins over a concurrent claim; the worker never waits.
+  wins over a concurrent claim; the worker never waits. The
+  regression test now proves overlap with an advisory-lock
+  barrier handshake (bounded polls/timeouts, no fixed sleeps)
+  and asserts exact per-row settlement, payload erasure and
+  expiry/mail-failed audit rows.
 - Org-wide lazy-expiry sweep no longer deadlocks after a
   per-invite lock: candidates lock in id order with
   `SKIP LOCKED`, so concurrent expired resends (plus list/create
