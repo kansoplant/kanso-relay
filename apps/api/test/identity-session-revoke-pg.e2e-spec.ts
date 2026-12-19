@@ -78,7 +78,8 @@ describe('identity session revoke (PostgreSQL)', () => {
       // Intent wins the race: promotion after intent cannot strand
       // the completion audit.
       const { intentId } = await store.beginSessionRevoke({
-        actor: admin, userId: raceId, reason: 'Đua thu hồi', now: new Date(),
+        actor: admin, userId: raceId, reason: 'Đua thu hồi',
+        sessionIds: ['race-sess'], now: new Date(),
       });
       let audits = await sessionAudits(raceId);
       expect(audits.map((a) => a.action))
@@ -87,7 +88,7 @@ describe('identity session revoke (PostgreSQL)', () => {
       await store.changeRole({ actor: owner, userId: raceId, role: 'admin',
         reason: null, now: new Date() });
       await store.completeSessionRevoke({
-        actor: admin, userId: raceId, intentId, revokedCount: 1,
+        actor: admin, userId: raceId, intentId, remainingSessionIds: [],
         reason: 'Đua thu hồi', now: new Date(),
       });
       audits = await sessionAudits(raceId);
@@ -99,7 +100,8 @@ describe('identity session revoke (PostgreSQL)', () => {
       // Promotion wins: admin can no longer manage the target, so
       // begin rejects and writes no intent.
       await expect(store.beginSessionRevoke({
-        actor: admin, userId: raceId, reason: 'Đua thu hồi', now: new Date(),
+        actor: admin, userId: raceId, reason: 'Đua thu hồi',
+        sessionIds: ['race-sess'], now: new Date(),
       })).rejects.toMatchObject({ code: 'FORBIDDEN' });
       expect(await sessionAudits(raceId)).toHaveLength(2);
       await store.changeRole({ actor: owner, userId: raceId,
@@ -113,13 +115,13 @@ describe('identity session revoke (PostgreSQL)', () => {
         userId: adminId, role: 'admin' as const };
       const first = await store.beginSessionRevoke({
         actor: admin, userId: partId, reason: 'Thu hồi bền vững',
-        now: new Date(),
+        sessionIds: ['part-a', 'part-b'], now: new Date(),
       });
       expect(first).toMatchObject({ revokedCount: 0, resumed: false });
       // Retry begin resumes the open operation, no second intent.
       const resumed = await store.beginSessionRevoke({
         actor: admin, userId: partId, reason: 'Thu hồi bền vững',
-        now: new Date(),
+        sessionIds: ['part-a', 'part-b'], now: new Date(),
       });
       expect(resumed).toMatchObject({ intentId: first.intentId,
         resumed: true });
@@ -140,30 +142,36 @@ describe('identity session revoke (PostgreSQL)', () => {
         attempts: 2 });
       expect(rows[0].last_error).toContain('simulated provider failure');
       // Next begin resumes the failed operation with its count.
+      // A different authorized manager reconciles the stranded
+      // operation (org+target scope, not actor-scoped).
+      const owner = { organizationId: DEFAULT_ORGANIZATION_ID,
+        userId: ownerId, role: 'owner' as const };
       const retry = await store.beginSessionRevoke({
-        actor: admin, userId: partId, reason: 'Thu hồi bền vững',
-        now: new Date(),
+        actor: owner, userId: partId, reason: 'Thu hồi bền vững',
+        sessionIds: ['part-a', 'part-b'], now: new Date(),
       });
       expect(retry).toMatchObject({ intentId: first.intentId,
         revokedCount: 1, resumed: true });
       const completed = await store.completeSessionRevoke({
-        actor: admin, userId: partId, intentId: first.intentId,
-        revokedCount: 1, reason: 'Thu hồi bền vững', now: new Date(),
+        actor: owner, userId: partId, intentId: first.intentId,
+        remainingSessionIds: [], reason: 'Thu hồi bền vững', now: new Date(),
       });
       expect(completed).toEqual({ revokedCount: 2 });
       // Idempotent: no second completion audit, recorded total kept.
       const again = await store.completeSessionRevoke({
         actor: admin, userId: partId, intentId: first.intentId,
-        revokedCount: 9, reason: 'Thu hồi bền vững', now: new Date(),
+        remainingSessionIds: [], reason: 'Thu hồi bền vững', now: new Date(),
       });
       expect(again).toEqual({ revokedCount: 2 });
       const audits = (await sessionAudits(partId))
         .filter((a) => a.metadata.intentId === first.intentId);
       expect(audits.map((a) => a.action)).toEqual([
         'identity.member_sessions_revoke_requested',
+        'identity.member_sessions_revoke_resumed',
         'identity.member_sessions_revoked',
       ]);
-      expect(audits[1].metadata.revokedCount).toBe(2);
+      expect(audits[1].metadata.originatorUserId).toBe(adminId);
+      expect(audits[2].metadata.revokedCount).toBe(2);
       rows = await ds.query(
         `SELECT status, revoked_count, attempts, last_error, completed_at
            FROM identity_session_revoke_operations WHERE id = $1`,

@@ -7,6 +7,7 @@
  * Authority is re-read inside the mutation: a preliminary service
  * check never decides a locked transition.
  */
+import { createHash } from 'node:crypto';
 import { HttpStatus } from '@nestjs/common';
 import type { OrganizationRole } from './identity.types';
 import { InviteError } from './invite.types';
@@ -80,23 +81,32 @@ export interface MemberAdminStore {
    * locks actor + target member rows (user-id order, as every other
    * mutation), revalidates actor active owner/admin +
    * canManageMember + not self, and creates the pending operation
-   * (org + actor + target) with the intent audit
+   * (org + target; actor is the originator) with the intent audit
    * `identity.member_sessions_revoke_requested` in the same
    * transaction/mutex. The caller must not touch provider sessions
    * unless this resolves; if it throws, zero sessions are revoked.
    *
    * Retry reconcile: if an open (pending/failed) operation already
-   * exists for the triple — an earlier attempt died on a provider
+   * exists for org + target — an earlier attempt died on a provider
    * error or on the completion audit — begin reuses it (same
-   * intentId, no second intent audit, attempt counted) and returns
+   * intentId, no second intent audit, attempt counted; a resume
+   * by a different manager is audited as such) and returns
    * the revoked count recorded so far, so the caller revokes only
    * the sessions that remain and completes the same operation.
-   * Authority is revalidated on reuse exactly as on creation.
+   * Authority is revalidated on reuse exactly as on creation, so
+   * any currently-authorized manager can reconcile an operation
+   * stranded by an originator who lost authority — it is scoped
+   * to org + target, never to the originating actor.
    */
   beginSessionRevoke(input: {
     actor: MemberAdminActor;
     userId: string;
     reason: string | null;
+    /** Session ids present before any revoke; stored hashed and
+     * unioned on resume, so the completion count is derivable
+     * from durable state even if every progress/fail write after
+     * a provider revoke is lost to an outage. */
+    sessionIds: string[];
     now: Date;
   }): Promise<SessionRevokeOperation>;
   /**
@@ -119,7 +129,7 @@ export interface MemberAdminStore {
    * the recorded count (plus any `revokedCount` revoked in this
    * attempt but not yet recorded) and the attempt error, with a
    * `identity.member_sessions_revoke_failed` audit. The operation
-   * stays open: the next begin for the triple resumes it. No-op
+   * stays open: the next begin for org + target resumes it. No-op
    * once completed.
    */
   failSessionRevoke(input: {
@@ -133,9 +143,7 @@ export interface MemberAdminStore {
   /**
    * Phase 2: mark the operation completed and write the completion
    * audit `identity.member_sessions_revoked` (intent id + total
-   * revoked count) in the same transaction. `revokedCount` is any
-   * additional count from this attempt not yet recorded via
-   * progress. Idempotent: completing an already-completed
+   * revoked count) in the same transaction. Idempotent: completing an already-completed
    * operation writes no second audit and returns the recorded
    * total. No authority re-check: authorization was settled (and
    * audited) at intent time, so a role/lock change racing the
@@ -146,7 +154,11 @@ export interface MemberAdminStore {
     actor: MemberAdminActor;
     userId: string;
     intentId: string;
-    revokedCount: number;
+    /** Session ids still present after the revoke loop. The
+     * recorded total is max(progress-recorded count, durable
+     * snapshot ids no longer present), so a progress-write outage
+     * cannot lose the audit count. */
+    remainingSessionIds: string[];
     reason: string | null;
     now: Date;
   }): Promise<{ revokedCount: number }>;
@@ -178,4 +190,19 @@ export function canManageMember(
     return targetRole === 'participant' || targetRole === 'monitor';
   }
   return false;
+}
+
+/** Session ids are credential-adjacent: only hashes are stored. */
+export const hashSessionIds = (ids: string[]): string[] =>
+  [...new Set(ids.map((id) =>
+    createHash('sha256').update(id).digest('hex')))];
+
+/** Durable completion total from snapshot vs still-present ids. */
+export function sessionRevokeTotal(
+  recordedCount: number, snapshotHashes: string[],
+  remainingSessionIds: string[],
+): number {
+  const remaining = new Set(hashSessionIds(remainingSessionIds));
+  const gone = snapshotHashes.filter((h) => !remaining.has(h)).length;
+  return Math.max(recordedCount, gone);
 }

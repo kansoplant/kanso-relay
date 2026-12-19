@@ -12,8 +12,8 @@ import { randomUUID } from 'node:crypto';
 import type { DataSource, EntityManager } from 'typeorm';
 import type { AuditService } from '../audit/audit.service';
 import {
-  canManageMember, memberForbidden, memberNotFound,
-  sessionSelfForbidden,
+  canManageMember, hashSessionIds, memberForbidden, memberNotFound,
+  sessionRevokeTotal, sessionSelfForbidden,
   type MemberAdminActor, type MemberAdminStore,
 } from './member-admin-store';
 import { PgMemberAdminBase, type Row } from './pg-member-admin-base';
@@ -25,7 +25,10 @@ export class PgSessionRevokeOperation extends PgMemberAdminBase {
   ) { super(audit); }
 
   /**
-   * Lock the operation row for this org + actor + target + intent.
+   * Lock the operation row for this org + target + intent. Not
+   * actor-scoped: any authorized manager reconciles (begin
+   * revalidates authority), so an originator losing authority
+   * cannot strand the operation.
    * Callers that also lock member rows (begin) take member locks
    * first, matching every other mutation's order; progress/fail/
    * complete lock only the operation row, so no inversion.
@@ -34,14 +37,14 @@ export class PgSessionRevokeOperation extends PgMemberAdminBase {
     manager: EntityManager,
     actor: MemberAdminActor, userId: string, intentId: string,
   ): Promise<{ status: string; revokedCount: number; attempts: number;
-    reason: string | null }> {
+    reason: string | null; sessionIdHashes: string[] }> {
     const rows = (await manager.query(
-      `SELECT status, revoked_count, attempts, reason
+      `SELECT status, revoked_count, attempts, reason, session_id_hashes
          FROM identity_session_revoke_operations
         WHERE id = $1 AND organization_id = $2
-          AND actor_user_id = $3 AND target_user_id = $4
+          AND target_user_id = $3
         FOR UPDATE`,
-      [intentId, actor.organizationId, actor.userId, userId],
+      [intentId, actor.organizationId, userId],
     )) as Row[];
     if (rows.length === 0) throw memberNotFound();
     return {
@@ -49,6 +52,7 @@ export class PgSessionRevokeOperation extends PgMemberAdminBase {
       revokedCount: Number(rows[0].revoked_count),
       attempts: Number(rows[0].attempts),
       reason: (rows[0].reason as string | null) ?? null,
+      sessionIdHashes: (rows[0].session_id_hashes as string[]) ?? [],
     };
   }
 
@@ -69,23 +73,35 @@ export class PgSessionRevokeOperation extends PgMemberAdminBase {
       if (!canManageMember(actorRow.role, target.role)) {
         throw memberForbidden();
       }
+      const hashes = hashSessionIds(input.sessionIds);
       const open = (await manager.query(
-        `SELECT id, revoked_count FROM identity_session_revoke_operations
-          WHERE organization_id = $1 AND actor_user_id = $2
-            AND target_user_id = $3 AND status IN ('pending', 'failed')
+        `SELECT id, revoked_count, actor_user_id, session_id_hashes
+           FROM identity_session_revoke_operations
+          WHERE organization_id = $1 AND target_user_id = $2
+            AND status IN ('pending', 'failed')
           FOR UPDATE`,
-        [input.actor.organizationId, input.actor.userId, input.userId],
+        [input.actor.organizationId, input.userId],
       )) as Row[];
       if (open.length > 0) {
-        // Retry reconcile: resume the stranded operation — same
-        // intent id, no second intent audit, recorded count kept.
+        // Retry reconcile by any authorized manager — same intent
+        // id, no second intent audit, recorded count kept, session
+        // snapshot unioned before any further provider effect.
+        const union = [...new Set([
+          ...((open[0].session_id_hashes as string[]) ?? []), ...hashes])];
         await manager.query(
           `UPDATE identity_session_revoke_operations
               SET status = 'pending', attempts = attempts + 1,
-                  updated_at = $2
+                  session_id_hashes = $3, updated_at = $2
             WHERE id = $1`,
-          [open[0].id, input.now],
+          [open[0].id, input.now, union],
         );
+        if (String(open[0].actor_user_id) !== input.actor.userId) {
+          await this.auditTx(manager, input.actor,
+            'identity.member_sessions_revoke_resumed', 'member',
+            input.userId,
+            { intentId: String(open[0].id),
+              originatorUserId: String(open[0].actor_user_id) });
+        }
         return { intentId: String(open[0].id),
           revokedCount: Number(open[0].revoked_count), resumed: true };
       }
@@ -93,14 +109,15 @@ export class PgSessionRevokeOperation extends PgMemberAdminBase {
       await manager.query(
         `INSERT INTO identity_session_revoke_operations
            (id, organization_id, actor_user_id, target_user_id, status,
-            reason, revoked_count, attempts, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, 'pending', $5, 0, 1, $6, $6)`,
+            reason, revoked_count, attempts, session_id_hashes,
+            created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'pending', $5, 0, 1, $6, $7, $7)`,
         [intentId, input.actor.organizationId, input.actor.userId,
-         input.userId, input.reason, input.now],
+         input.userId, input.reason, hashes, input.now],
       );
       await this.auditTx(manager, input.actor,
         'identity.member_sessions_revoke_requested', 'member', input.userId,
-        { intentId, reason: input.reason,
+        { intentId, reason: input.reason, sessionCount: hashes.length,
           actorRole: actorRow.role, targetRole: target.role });
       return { intentId, revokedCount: 0, resumed: false };
     });
@@ -162,7 +179,8 @@ export class PgSessionRevokeOperation extends PgMemberAdminBase {
       if (op.status === 'completed') {
         return { revokedCount: op.revokedCount };
       }
-      const revokedCount = op.revokedCount + input.revokedCount;
+      const revokedCount = sessionRevokeTotal(op.revokedCount,
+        op.sessionIdHashes, input.remainingSessionIds);
       await manager.query(
         `UPDATE identity_session_revoke_operations
             SET status = 'completed', revoked_count = $2,

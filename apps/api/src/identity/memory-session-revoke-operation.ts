@@ -9,8 +9,8 @@
 import { randomUUID } from 'node:crypto';
 import type { OrganizationMembership } from './identity.types';
 import {
-  canManageMember, memberForbidden, memberNotFound,
-  sessionSelfForbidden,
+  canManageMember, hashSessionIds, memberForbidden, memberNotFound,
+  sessionRevokeTotal, sessionSelfForbidden,
   type MemberAdminActor, type MemberAdminStore,
 } from './member-admin-store';
 
@@ -36,6 +36,7 @@ interface SessionRevokeOp {
   status: 'pending' | 'failed' | 'completed';
   reason: string | null;
   revokedCount: number;
+  sessionIdHashes: string[];
   attempts: number;
   lastError: string | null;
 }
@@ -48,10 +49,11 @@ export class MemorySessionRevokeOperation {
   private sessionRevokeOp(
     actor: MemberAdminActor, userId: string, intentId: string,
   ): SessionRevokeOp {
+    // Not actor-scoped: any authorized manager reconciles.
     const op = this.sessionRevokeOps.find((o) =>
       o.intentId === intentId &&
       o.organizationId === actor.organizationId &&
-      o.actorUserId === actor.userId && o.targetUserId === userId);
+      o.targetUserId === userId);
     if (!op) throw memberNotFound();
     return op;
   }
@@ -62,7 +64,7 @@ export class MemorySessionRevokeOperation {
     // Mutex mirrors the PG row locks: authority is re-read and the
     // operation + intent audited atomically w.r.t. role/lock/grant
     // mutations, and a retry cannot race a second open operation
-    // for the same org + actor + target into existence.
+    // for the same org + target into existence.
     return this.deps.runExclusive(async () => {
       const actor = await this.deps.actorMembership(input.actor);
       const target = await this.deps.target(input.actor, input.userId);
@@ -70,13 +72,22 @@ export class MemorySessionRevokeOperation {
       if (!canManageMember(actor.role, target.role)) {
         throw memberForbidden();
       }
+      const hashes = hashSessionIds(input.sessionIds);
       const open = this.sessionRevokeOps.find((o) =>
         o.organizationId === input.actor.organizationId &&
-        o.actorUserId === input.actor.userId &&
         o.targetUserId === input.userId && o.status !== 'completed');
       if (open) {
         open.status = 'pending';
         open.attempts += 1;
+        open.sessionIdHashes = [...new Set(
+          [...open.sessionIdHashes, ...hashes])];
+        if (open.actorUserId !== input.actor.userId) {
+          this.deps.audit(input.actor,
+            'identity.member_sessions_revoke_resumed', 'member',
+            input.userId,
+            { intentId: open.intentId,
+              originatorUserId: open.actorUserId }, input.now);
+        }
         return { intentId: open.intentId,
           revokedCount: open.revokedCount, resumed: true };
       }
@@ -85,11 +96,11 @@ export class MemorySessionRevokeOperation {
         intentId, organizationId: input.actor.organizationId,
         actorUserId: input.actor.userId, targetUserId: input.userId,
         status: 'pending', reason: input.reason, revokedCount: 0,
-        attempts: 1, lastError: null,
+        sessionIdHashes: hashes, attempts: 1, lastError: null,
       });
       this.deps.audit(input.actor, 'identity.member_sessions_revoke_requested',
         'member', input.userId,
-        { intentId, reason: input.reason,
+        { intentId, reason: input.reason, sessionCount: hashes.length,
           actorRole: actor.role, targetRole: target.role }, input.now);
       return { intentId, revokedCount: 0, resumed: false };
     });
@@ -134,7 +145,8 @@ export class MemorySessionRevokeOperation {
       if (op.status === 'completed') {
         return { revokedCount: op.revokedCount };
       }
-      op.revokedCount += input.revokedCount;
+      op.revokedCount = sessionRevokeTotal(op.revokedCount,
+        op.sessionIdHashes, input.remainingSessionIds);
       op.status = 'completed';
       op.lastError = null;
       this.deps.audit(input.actor, 'identity.member_sessions_revoked', 'member',

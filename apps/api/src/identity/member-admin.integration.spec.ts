@@ -488,12 +488,12 @@ describe('member admin integration', () => {
         userId: ownerId, role: 'owner' as const };
       const first = await store.beginSessionRevoke({
         actor, userId: monitorId, reason: 'Kiểm tra idempotent',
-        now: new Date(),
+        sessionIds: ['sess-a', 'sess-b', 'sess-c'], now: new Date(),
       });
       expect(first).toMatchObject({ revokedCount: 0, resumed: false });
       const resumed = await store.beginSessionRevoke({
         actor, userId: monitorId, reason: 'Kiểm tra idempotent',
-        now: new Date(),
+        sessionIds: ['sess-a', 'sess-b', 'sess-c'], now: new Date(),
       });
       expect(resumed).toMatchObject({ intentId: first.intentId,
         resumed: true });
@@ -505,12 +505,12 @@ describe('member admin integration', () => {
       });
       const completed = await store.completeSessionRevoke({
         actor, userId: monitorId, intentId: first.intentId,
-        revokedCount: 1, reason: 'Kiểm tra idempotent', now: new Date(),
+        remainingSessionIds: [], reason: 'Kiểm tra idempotent', now: new Date(),
       });
       expect(completed).toEqual({ revokedCount: 3 });
       const again = await store.completeSessionRevoke({
         actor, userId: monitorId, intentId: first.intentId,
-        revokedCount: 5, reason: 'Kiểm tra idempotent', now: new Date(),
+        remainingSessionIds: [], reason: 'Kiểm tra idempotent', now: new Date(),
       });
       expect(again).toEqual({ revokedCount: 3 });
       expect(sessionAuditsFor(monitorId,
@@ -518,13 +518,14 @@ describe('member admin integration', () => {
       // A completed operation is not resumed: next begin is fresh.
       const fresh = await store.beginSessionRevoke({
         actor, userId: monitorId, reason: 'Kiểm tra idempotent',
-        now: new Date(),
+        sessionIds: ['sess-a', 'sess-b', 'sess-c'], now: new Date(),
       });
       expect(fresh.resumed).toBe(false);
       expect(fresh.intentId).not.toBe(first.intentId);
       await store.completeSessionRevoke({
         actor, userId: monitorId, intentId: fresh.intentId,
-        revokedCount: 0, reason: 'Kiểm tra idempotent', now: new Date(),
+        remainingSessionIds: ['sess-a', 'sess-b', 'sess-c'],
+        reason: 'Kiểm tra idempotent', now: new Date(),
       });
     });
 
