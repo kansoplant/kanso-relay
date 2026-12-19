@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
+import { Input, PasswordInput } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ApiError, describeApiError } from '@/lib/api';
 import {
@@ -16,8 +17,6 @@ export interface AcceptInvitePageProps {
   navigate?: (url: string) => void;
 }
 
-const inputCls =
-  'min-h-[var(--touch-target-min)] w-full min-w-0 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] font-normal text-[var(--text-primary)] outline-none focus:border-[var(--border-focus)] focus:ring-2 focus:ring-[var(--primary-200)]';
 const labelCls =
   'flex flex-col gap-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-primary)]';
 
@@ -51,7 +50,6 @@ export function AcceptInvitePage({ token, api: injected, navigate }: AcceptInvit
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'password' | 'google' | null>(null);
   const [done, setDone] = useState<AcceptInviteResult | null>(null);
@@ -164,49 +162,31 @@ export function AcceptInvitePage({ token, api: injected, navigate }: AcceptInvit
             <form onSubmit={(e) => void submitPassword(e)} noValidate className="flex flex-col gap-[var(--space-3)]">
               <label className={labelCls}>
                 Tên hiển thị (không bắt buộc)
-                <input
+                <Input
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   autoComplete="name"
                   maxLength={80}
                   aria-label="Tên hiển thị"
-                  className={inputCls}
                 />
               </label>
               <label className={labelCls}>
                 Mật khẩu mới
-                <span className="flex items-center gap-[var(--space-2)]">
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    autoComplete="new-password"
-                    aria-label="Mật khẩu mới"
-                    className={`${inputCls} flex-1`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                    className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-md)] text-[var(--icon-color)] hover:bg-[var(--bg-hover)]"
-                  >
-                    <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-md)]" fill="none" stroke="currentColor" strokeWidth="1.75">
-                      <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="3" />
-                      {showPassword ? <path d="M4 4l16 16" /> : null}
-                    </svg>
-                  </button>
-                </span>
+                <PasswordInput
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="new-password"
+                  aria-label="Mật khẩu mới"
+                />
               </label>
               <label className={labelCls}>
                 Nhập lại mật khẩu
-                <input
-                  type={showPassword ? 'text' : 'password'}
+                <PasswordInput
                   value={confirm}
                   onChange={(e) => setConfirm(e.target.value)}
                   autoComplete="new-password"
                   aria-label="Nhập lại mật khẩu"
-                  className={inputCls}
                 />
               </label>
               <Button type="submit" disabled={busy !== null || password === '' || confirm === ''}>

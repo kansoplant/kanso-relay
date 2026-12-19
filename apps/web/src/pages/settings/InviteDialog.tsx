@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { AccessibleDialog } from '@/components/AccessibleDialog';
 import { Button } from '@/components/ui/button';
+import { Input, Radio } from '@/components/ui/input';
 import { ROLE_DESCRIPTIONS, ROLE_LABELS, type InviteRole } from '@/lib/identity-api';
 
 export interface InviteDialogProps {
@@ -71,7 +72,7 @@ export function InviteDialog({ open, canInviteAdmin, onClose, onInvite }: Invite
       <form onSubmit={submit} noValidate className="flex flex-col gap-[var(--space-4)]">
         <label className="flex flex-col gap-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-primary)]">
           Email
-          <input
+          <Input
             ref={emailRef}
             type="email"
             value={email}
@@ -80,7 +81,6 @@ export function InviteDialog({ open, canInviteAdmin, onClose, onInvite }: Invite
             autoComplete="email"
             aria-label="Email người được mời"
             aria-invalid={error ? true : undefined}
-            className="min-h-[var(--touch-target-min)] w-full min-w-0 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] font-normal text-[var(--text-primary)] outline-none focus:border-[var(--border-focus)] focus:ring-2 focus:ring-[var(--primary-200)]"
           />
         </label>
         <fieldset className="flex flex-col gap-[var(--space-2)]">
@@ -96,13 +96,11 @@ export function InviteDialog({ open, canInviteAdmin, onClose, onInvite }: Invite
                   : 'border-[var(--border-default)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]'
               }`}
             >
-              <input
-                type="radio"
+              <Radio
                 name="invite-role"
                 value={value}
                 checked={role === value}
                 onChange={() => setRole(value)}
-                className="mt-1 shrink-0 accent-[var(--action-primary)]"
               />
               <span className="min-w-0">
                 <span className="block text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-semibold text-[var(--text-primary)]">
