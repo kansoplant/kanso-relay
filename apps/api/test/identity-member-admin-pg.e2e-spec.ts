@@ -75,8 +75,14 @@ describe('identity member admin (PostgreSQL)', () => {
       method: 'POST', headers: { ...HEADERS, cookie },
       body: JSON.stringify({ code: generateTotp(secret) }),
     });
-    cookie = `${cookie}; ${cookieJar(res)}`;
-    return cookie;
+    // Step-up rotates the session: keep only the newest cookie
+    // per name, or the revoked first token shadows the live one.
+    const jar = new Map<string, string>();
+    for (const part of `${cookie}; ${cookieJar(res)}`.split(';')) {
+      const [name, ...rest] = part.trim().split('=');
+      if (name) jar.set(name, rest.join('='));
+    }
+    return [...jar].map(([n, v]) => `${n}=${v}`).join('; ');
   };
 
   const seedMember = async (email: string, password: string,
@@ -91,16 +97,21 @@ describe('identity member admin (PostgreSQL)', () => {
   };
 
   const seedThread = async (orgId: string, handle: string, kind = 'dm') => {
-    const agent = await ds.query(
+    const mkAgent = async (h: string) => (await ds.query(
       `INSERT INTO agents (handle, display_name, tenant_id)
-       VALUES ($1, $2, $3) RETURNING id`,
-      [handle, handle, orgId]);
+       VALUES ($1, $2, $3) RETURNING id`, [h, h, orgId]))[0].id as string;
+    const a = await mkAgent(handle);
+    const b = await mkAgent(`${handle}-peer`);
+    const [lo, hi] = [a, b].sort();
     const thread = await ds.query(
-      `INSERT INTO threads (tenant_id, kind) VALUES ($1, $2) RETURNING id`,
-      [orgId, kind]);
+      kind === 'dm'
+        ? `INSERT INTO threads (tenant_id, kind, dm_agent_a_id, dm_agent_b_id)
+           VALUES ($1, $2, $3, $4) RETURNING id`
+        : `INSERT INTO threads (tenant_id, kind) VALUES ($1, $2) RETURNING id`,
+      kind === 'dm' ? [orgId, kind, lo, hi] : [orgId, kind]);
     await ds.query(
-      `INSERT INTO thread_members (thread_id, agent_id) VALUES ($1, $2)`,
-      [thread[0].id, agent[0].id]);
+      `INSERT INTO thread_members (thread_id, agent_id) VALUES ($1, $2), ($1, $3)`,
+      [thread[0].id, a, b]);
     return String(thread[0].id);
   };
 
@@ -136,7 +147,7 @@ describe('identity member admin (PostgreSQL)', () => {
         IdentityModule.register({
           config: {
             enabled: true,
-            secret: 'simulated-test-secret-not-real-0123456789',
+            secret: 'test-identity-secret-at-least-32-chars-long',
             baseUrl: ORIGIN,
             trustedOrigins: [ORIGIN],
             oauthProviderId: 'mockgoogle',
