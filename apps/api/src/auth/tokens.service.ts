@@ -64,6 +64,7 @@ export interface RotatedToken extends IssuedToken {
 }
 
 export interface IssueTokenInput {
+  tenantId: string;
   scope?: TokenScope;
   /** ISO 8601 expiry. Omitted = never expires. Must be in the future. */
   expiresAt?: string;
@@ -98,7 +99,7 @@ export class TokensService {
 
   /** Issue a token for an agent. Plaintext is returned exactly once. */
   async issueToken(agentId: string, input: IssueTokenInput): Promise<IssuedToken> {
-    const agent = await this.agents.findOne({ where: { id: agentId } });
+    const agent = await this.agents.findOne({ where: { id: agentId, tenantId: input.tenantId } });
     if (!agent) {
       throw new NotFoundError('Agent not found', { agentId });
     }
@@ -125,6 +126,7 @@ export class TokensService {
 
     const plaintext = generateAgentToken();
     const row = this.tokens.create({
+      tenantId: agent.tenantId,
       agentId: agent.id,
       tokenHash: hashAgentToken(plaintext),
       tokenPrefix: agentTokenPrefix(plaintext),
@@ -139,6 +141,7 @@ export class TokensService {
       targetType: 'token',
       targetId: saved.id,
       metadata: { agentId: agent.id, agentHandle: agent.handle, scope },
+      tenantId: agent.tenantId,
     });
     return {
       token: plaintext,
@@ -153,15 +156,15 @@ export class TokensService {
   /** List an agent's tokens — metadata + prefix only, never hash/plaintext. */
   async listTokens(
     agentId: string,
-    query: { limit?: unknown; offset?: unknown },
+    query: { limit?: unknown; offset?: unknown; tenantId: string },
   ): Promise<PaginatedResult<AgentTokenDto>> {
-    const agent = await this.agents.findOne({ where: { id: agentId } });
+    const agent = await this.agents.findOne({ where: { id: agentId, tenantId: query.tenantId } });
     if (!agent) {
       throw new NotFoundError('Agent not found', { agentId });
     }
     const { limit, offset } = normalizePagination(query);
     const [rows, total] = await this.tokens.findAndCount({
-      where: { agentId: agent.id },
+      where: { agentId: agent.id, tenantId: agent.tenantId },
       order: { createdAt: 'DESC' },
       take: limit,
       skip: offset,
@@ -177,10 +180,11 @@ export class TokensService {
   async rotateToken(
     tokenId: string,
     actor: string,
-    actorAgentId?: string | null,
+    actorAgentId: string | null | undefined,
+    tenantId: string,
   ): Promise<RotatedToken> {
     const old = await this.tokens.findOne({
-      where: { id: tokenId },
+      where: { id: tokenId, tenantId },
       relations: { agent: true },
     });
     if (!old) {
@@ -194,6 +198,7 @@ export class TokensService {
     const now = new Date();
     const created = await this.tokens.manager.transaction(async (manager) => {
       const next = manager.create(AgentToken, {
+        tenantId: old.tenantId,
         agentId: old.agentId,
         tokenHash: hashAgentToken(plaintext),
         tokenPrefix: agentTokenPrefix(plaintext),
@@ -219,6 +224,7 @@ export class TokensService {
         agentHandle: old.agent.handle,
         scope: old.scope,
       },
+      tenantId: old.tenantId,
     });
     return {
       token: plaintext,
@@ -238,9 +244,10 @@ export class TokensService {
   async revokeToken(
     tokenId: string,
     actor: string,
-    actorAgentId?: string | null,
+    actorAgentId: string | null | undefined,
+    tenantId: string,
   ): Promise<AgentTokenDto> {
-    const token = await this.tokens.findOne({ where: { id: tokenId } });
+    const token = await this.tokens.findOne({ where: { id: tokenId, tenantId } });
     if (!token) {
       throw new NotFoundError('Token not found', { tokenId });
     }
@@ -256,6 +263,7 @@ export class TokensService {
       targetType: 'token',
       targetId: saved.id,
       metadata: { agentId: saved.agentId, scope: saved.scope },
+      tenantId: saved.tenantId,
     });
     return toAgentTokenDto(saved);
   }

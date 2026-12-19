@@ -90,6 +90,9 @@ export class Message {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId!: string;
+
   @Column({ name: 'thread_id', type: 'uuid' })
   threadId!: string;
 

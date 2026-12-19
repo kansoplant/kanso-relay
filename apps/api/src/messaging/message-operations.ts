@@ -57,7 +57,7 @@ export class MessageOperations {
   ): Promise<SendMessageResponse> {
     const isLegacy = validateSendInput(senderAgentId, threadId, input);
     assertCanonicalWriteAllowed(this.canonicalWritesEnabled, isLegacy);
-    await this.lookup.requireMember(senderAgentId, threadId);
+    const thread = await this.lookup.requireMember(senderAgentId, threadId);
 
     const existing = await this.dataSource
       .getRepository(Message)
@@ -122,6 +122,7 @@ export class MessageOperations {
             id: messageId,
             threadId,
             senderAgentId,
+            tenantId: thread.tenantId,
             idempotencyKey: input.idempotencyKey,
             contentCiphertext: encrypted.ciphertext,
             contentNonce: encrypted.nonce,
@@ -142,6 +143,7 @@ export class MessageOperations {
             manager.getRepository(QueueEntry).create({
               messageId: message.id,
               recipientAgentId,
+              tenantId: thread.tenantId,
             }),
           );
           await manager.getRepository(QueueEntry).save(entries);
@@ -169,6 +171,7 @@ export class MessageOperations {
       targetType: 'message',
       targetId: saved.id,
       metadata: { threadId, contentSizeBytes: sizeBytes, contentFormat },
+      tenantId: thread.tenantId,
     });
     return toSendResponse(saved, false);
   }
@@ -240,11 +243,11 @@ export class MessageOperations {
    */
   async listMessagesAsAdmin(
     threadId: string,
-    query: ListMessagesQuery,
+    query: ListMessagesQuery & { tenantId: string },
   ): Promise<Paginated<MessageDto>> {
     const thread = await this.dataSource
       .getRepository(Thread)
-      .findOne({ where: { id: threadId } });
+      .findOne({ where: { id: threadId, tenantId: query.tenantId } });
     if (!thread) throw new NotFoundException('Thread not found');
     return this.listMessagesInThread(threadId, query);
   }
@@ -255,7 +258,7 @@ export class MessageOperations {
     query: ListMessagesQuery,
   ): Promise<Paginated<MessageDto>> {
     const { limit, offset } = normalizePaging(query);
-    const where: { threadId: string; status?: MessageStatus } = { threadId };
+    const where: { threadId: string; tenantId?: string; status?: MessageStatus } = { threadId, ...(query.tenantId ? { tenantId: query.tenantId } : {}) };
     if (query.status) where.status = query.status;
     const repo = this.dataSource.getRepository(Message);
     const [rows, total] = await repo.findAndCount({

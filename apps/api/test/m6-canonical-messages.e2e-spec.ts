@@ -49,8 +49,8 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
     seedDs = await resetTestDb();
     const agentRepo = seedDs.getRepository(Agent);
     [hanah, peter] = await agentRepo.save([
-      agentRepo.create({ handle: 'muse-hanah', displayName: 'Hanah' }),
-      agentRepo.create({ handle: 'muse-peter', displayName: 'Peter' }),
+      agentRepo.create({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'muse-hanah', displayName: 'Hanah' }),
+      agentRepo.create({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'muse-peter', displayName: 'Peter' }),
     ]);
     moduleRef = await Test.createTestingModule({
       imports: [
@@ -100,7 +100,7 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
   it('fails closed when canonical writes are OFF without creating a DM, message or audit', async () => {
     const agentRepo = ds.getRepository(Agent);
     const ethan = await agentRepo.save(
-      agentRepo.create({ handle: 'muse-ethan', displayName: 'Ethan' }),
+      agentRepo.create({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'muse-ethan', displayName: 'Ethan' }),
     );
     const before = {
       threads: await ds.getRepository(Thread).count(),
@@ -189,10 +189,10 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
     const legacyId = randomUUID();
     await ds.query(
       `INSERT INTO messages
-         (id, thread_id, sender_agent_id, idempotency_key,
+         (id, tenant_id, thread_id, sender_agent_id, idempotency_key,
           content_ciphertext, content_nonce, encryption_key_id,
           content_size_bytes, status, expires_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'queued', now() + interval '7 days')`,
+       VALUES ($1,'00000000-0000-4000-8000-000000000001',$2,$3,$4,$5,$6,$7,$8,'queued', now() + interval '7 days')`,
       [
         legacyId,
         threadId,
@@ -206,6 +206,7 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
     );
     await ds.getRepository(QueueEntry).save(
       ds.getRepository(QueueEntry).create({
+        tenantId: '00000000-0000-4000-8000-000000000001',
         messageId: legacyId,
         recipientAgentId: peter.id,
       }),
@@ -370,6 +371,7 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
     for (const bad of badRows) {
       await messageRepo.save(
         messageRepo.create({
+          tenantId: '00000000-0000-4000-8000-000000000001',
           id: bad.id,
           threadId,
           senderAgentId: hanah.id,
@@ -388,7 +390,7 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
         }),
       );
       await entryRepo.save(
-        entryRepo.create({ messageId: bad.id, recipientAgentId: peter.id }),
+        entryRepo.create({ tenantId: '00000000-0000-4000-8000-000000000001', messageId: bad.id, recipientAgentId: peter.id }),
       );
     }
 
@@ -442,9 +444,9 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
   });
 
   it('migration down refuses canonical rows, then reverts/reapplies on legacy-only data', async () => {
-    // Remove M8 viewer tables and M7 assets before testing the M6 migration.
-    await seedDs.undoLastMigration();
-    await seedDs.undoLastMigration();
+    // Remove post-M6 migrations (identity/profile/notification/
+    // directory/viewer/assets) before testing the M6 migration.
+    for (let i = 0; i < 6; i++) await seedDs.undoLastMigration();
     await expect(seedDs.undoLastMigration()).rejects.toThrow(
       /canonical_v1 rows exist/,
     );

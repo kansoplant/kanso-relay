@@ -38,18 +38,18 @@ export class NotificationsService {
     const memberships = await this.members.find({ where: { agentId: user.agentId } });
     const participant = new Set(memberships.map((m) => m.threadId));
     const myGrants = user.scope === 'viewer'
-      ? await this.grants.find({ where: { viewerTokenId: user.tokenId } }) : [];
+      ? await this.grants.find({ where: { viewerTokenId: user.tokenId, tenantId: user.tenantId } }) : [];
     const monitorThreads = new Set(myGrants.filter((g) => activeGrant(g, now) && !participant.has(g.threadId)).map((g) => g.threadId));
     const threadIds = [...participant, ...monitorThreads];
     const [messages, dead, agents, readRows] = await Promise.all([
       threadIds.length ? this.messages.find({
-        where: { threadId: In(threadIds) }, order: { createdAt: 'DESC' }, take: MAX_EVENTS,
+        where: { threadId: In(threadIds), tenantId: user.tenantId }, order: { createdAt: 'DESC' }, take: MAX_EVENTS,
         select: { id: true, threadId: true, senderAgentId: true, createdAt: true },
       }) : Promise.resolve([] as Message[]),
       // Metadata projection only: never load message content columns
       // for dead-letter notifications (viewer scope gets none at all).
       user.scope === 'viewer' ? Promise.resolve([] as QueueEntry[]) : this.queue.find({
-        where: { status: QueueEntryStatus.DeadLetter }, relations: { message: true },
+        where: { status: QueueEntryStatus.DeadLetter, tenantId: user.tenantId }, relations: { message: true },
         select: { id: true, messageId: true, recipientAgentId: true, updatedAt: true,
           message: { id: true, threadId: true, senderAgentId: true } },
         order: { updatedAt: 'DESC' }, take: MAX_EVENTS,

@@ -1,12 +1,19 @@
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe } from '@nestjs/common';
-import { json } from 'express';
+import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
 import { AppModule } from './app.module';
 import { RelayExceptionFilter } from './common/http-exception.filter';
+import { identityEnabledFromEnv } from './identity/identity-config';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // M9 identity: the auth library handler reads the raw body stream,
+  // so Nest's body parser must be off and our parsers must skip
+  // /api/auth/* (Slice 0 pattern). Identity off: unchanged.
+  const identityEnabled = identityEnabledFromEnv();
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bodyParser: !identityEnabled,
+  });
 
   // Do not advertise the framework (finding 4.7b). The security-headers
   // middleware also strips it, for apps that never run main.ts.
@@ -17,7 +24,18 @@ async function bootstrap(): Promise<void> {
   // rejected by the parser (413) instead of validated (422). Bodies
   // over 1 MB are still rejected by the parser and mapped to 422 by
   // `toRelayError`.
-  app.use(json({ limit: '1mb' }));
+  const jsonParser = json({ limit: '1mb' });
+  if (identityEnabled) {
+    const urlencodedParser = urlencoded({ extended: true, limit: '1mb' });
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.path.startsWith('/api/auth/')) return next();
+      return jsonParser(req, res, (err?: unknown) =>
+        err ? next(err) : urlencodedParser(req, res, next),
+      );
+    });
+  } else {
+    app.use(jsonParser);
+  }
 
   // Global validation: reject unknown fields, strip them, transform payloads.
   app.useGlobalPipes(

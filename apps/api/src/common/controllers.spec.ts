@@ -46,7 +46,7 @@ const AGENT: AuthenticatedAgent = {
   displayName: 'Hanah',
   scope: TokenScope.Messaging,
   status: AgentStatus.Active,
-  tokenId: 'token-1',
+  tokenId: 'token-1', tenantId: '00000000-0000-4000-8000-000000000001',
 };
 
 const ADMIN: AuthenticatedAgent = {
@@ -299,6 +299,7 @@ describe('Admin controllers', () => {
     expect(agents.createAgent).toHaveBeenCalledWith({
       handle: 'muse-peter',
       displayName: 'Peter',
+      tenantId: '00000000-0000-4000-8000-000000000001',
       actor: 'muse-hanah',
       actorAgentId: ADMIN.agentId,
     });
@@ -308,6 +309,7 @@ describe('Admin controllers', () => {
     tokens.issueToken.mockResolvedValue({ token: 'kr_x' });
     await identity.issueToken(ADMIN, THREAD_ID, { scope: TokenScope.Messaging });
     expect(tokens.issueToken).toHaveBeenCalledWith(THREAD_ID, {
+      tenantId: ADMIN.tenantId,
       scope: 'messaging',
       expiresAt: undefined,
       actor: 'muse-hanah',
@@ -319,6 +321,7 @@ describe('Admin controllers', () => {
       MESSAGE_ID,
       'muse-hanah',
       ADMIN.agentId,
+      ADMIN.tenantId,
     );
     tokens.revokeToken.mockResolvedValue({ id: MESSAGE_ID });
     await identity.revokeToken(ADMIN, MESSAGE_ID);
@@ -326,12 +329,13 @@ describe('Admin controllers', () => {
       MESSAGE_ID,
       'muse-hanah',
       ADMIN.agentId,
+      ADMIN.tenantId,
     );
   });
 
   it('passes audit-log filters through', async () => {
     audit.list.mockResolvedValue({ data: [], total: 0 });
-    await operations.listAuditLogs({
+    await operations.listAuditLogs(ADMIN as never, {
       actor: 'muse-hanah',
       action: 'token.issue',
       from: '2026-12-07T00:00:00.000Z',
@@ -366,7 +370,7 @@ describe('Admin controllers', () => {
 
   it('allowlist admin endpoints forward to PolicyService with the admin identity', async () => {
     policy.listAllowlist.mockResolvedValue({ data: [], total: 0 });
-    await policyController.listAllowlist({ senderAgentId: AGENT.agentId, limit: '10' });
+    await policyController.listAllowlist(ADMIN, { senderAgentId: AGENT.agentId, limit: '10' });
     expect(policy.listAllowlist).toHaveBeenCalledWith(
       AGENT.agentId,
       expect.objectContaining({ limit: 10, offset: 0 }),
@@ -381,6 +385,7 @@ describe('Admin controllers', () => {
       AGENT.agentId,
       'muse-hanah',
       ADMIN.agentId,
+      ADMIN.tenantId,
     );
     policy.removeAllowlistEntry.mockResolvedValue({ removed: true });
     await policyController.removeAllowlist(ADMIN, ADMIN.agentId, AGENT.agentId);
@@ -389,13 +394,14 @@ describe('Admin controllers', () => {
       AGENT.agentId,
       'muse-hanah',
       ADMIN.agentId,
+      ADMIN.tenantId,
     );
   });
 
   it('allowlist list rejects a non-UUID senderAgentId with 422', () => {
     let thrown: unknown;
     try {
-      policyController.listAllowlist({ senderAgentId: 'not-a-uuid' });
+      policyController.listAllowlist(ADMIN, { senderAgentId: 'not-a-uuid' });
     } catch (err) {
       thrown = err;
     }
@@ -405,17 +411,17 @@ describe('Admin controllers', () => {
 
   it('admin thread endpoints forward to MessagingService without a membership check (M5, ADR-0013)', async () => {
     messaging.listAllThreads.mockResolvedValue({ data: [], total: 0 });
-    await policyController.listAllThreads({ kind: 'group', limit: '10' });
+    await policyController.listAllThreads(ADMIN, { kind: 'group', limit: '10' });
     expect(messaging.listAllThreads).toHaveBeenCalledWith(
       expect.objectContaining({ kind: 'group', limit: 10, offset: 0 }),
     );
     messaging.getThreadAsAdmin.mockResolvedValue({ id: THREAD_ID });
-    await expect(policyController.getThreadAsAdmin(THREAD_ID)).resolves.toEqual({
+    await expect(policyController.getThreadAsAdmin(ADMIN, THREAD_ID)).resolves.toEqual({
       id: THREAD_ID,
     });
-    expect(messaging.getThreadAsAdmin).toHaveBeenCalledWith(THREAD_ID);
+    expect(messaging.getThreadAsAdmin).toHaveBeenCalledWith(THREAD_ID, ADMIN.tenantId);
     messaging.listMessagesAsAdmin.mockResolvedValue({ data: [], total: 0 });
-    await policyController.listThreadMessagesAsAdmin(THREAD_ID, { status: 'acked' });
+    await policyController.listThreadMessagesAsAdmin(ADMIN, THREAD_ID, { status: 'acked' });
     expect(messaging.listMessagesAsAdmin).toHaveBeenCalledWith(
       THREAD_ID,
       expect.objectContaining({ status: 'acked', limit: 50, offset: 0 }),
@@ -425,7 +431,7 @@ describe('Admin controllers', () => {
   it('admin thread endpoints reject a non-UUID id with 422', () => {
     let thrown: unknown;
     try {
-      policyController.getThreadAsAdmin('not-a-uuid');
+      policyController.getThreadAsAdmin(ADMIN, 'not-a-uuid');
     } catch (err) {
       thrown = err;
     }

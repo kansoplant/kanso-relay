@@ -54,7 +54,7 @@ export class AdminService {
   async runRetention(
     actor: AuthenticatedAgent,
   ): Promise<RetentionResult> {
-    const result = await this.retention.runOnce();
+    const result = await this.retention.runOnce(new Date(), actor.tenantId);
     await this.audit.record({
       actor: actor.handle,
       actorAgentId: actor.agentId,
@@ -62,6 +62,7 @@ export class AdminService {
       targetType: 'retention',
       targetId: null,
       metadata: { ...result },
+      tenantId: actor.tenantId,
     });
     return result;
   }
@@ -82,7 +83,7 @@ export class AdminService {
   ): Promise<{ purged: boolean; messageId: string }> {
     return this.dataSource.transaction(async (manager) => {
       const messages = manager.getRepository(Message);
-      const message = await messages.findOne({ where: { id: messageId } });
+      const message = await messages.findOne({ where: { id: messageId, tenantId: actor.tenantId } });
       if (!message) {
         throw new NotFoundError('Message not found', { messageId });
       }
@@ -94,11 +95,12 @@ export class AdminService {
           targetType: 'message',
           targetId: messageId,
           metadata: { reason },
+          tenantId: message.tenantId,
         },
         manager,
       );
       // DB FK cascades remove queue_entries + processed_events rows.
-      await messages.delete({ id: messageId });
+      await messages.delete({ id: messageId, tenantId: actor.tenantId });
       return { purged: true, messageId };
     });
   }
@@ -123,13 +125,13 @@ export class AdminService {
   ): Promise<AdminInspectMessageDto> {
     return this.dataSource.transaction(async (manager) => {
       const messages = manager.getRepository(Message);
-      const message = await messages.findOne({ where: { id: messageId } });
+      const message = await messages.findOne({ where: { id: messageId, tenantId: actor.tenantId } });
       if (!message) {
         throw new NotFoundError('Message not found', { messageId });
       }
       const entries = await manager
         .getRepository(QueueEntry)
-        .find({ where: { messageId }, order: { createdAt: 'ASC' } });
+        .find({ where: { messageId, tenantId: actor.tenantId }, order: { createdAt: 'ASC' } });
       const first = entries[0];
       const sender = await this.agents.findById(message.senderAgentId);
       const contentFormat =
@@ -149,6 +151,7 @@ export class AdminService {
             schemaVersion: message.contentSchemaVersion ?? null,
             queueStatus,
           },
+          tenantId: message.tenantId,
         },
         manager,
       );

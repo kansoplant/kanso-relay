@@ -121,11 +121,11 @@ export class QueueService {
     return this.readOps.inbox(agentId, query);
   }
 
-  queueDepth(): Promise<QueueDepth> {
-    return this.readOps.queueDepth();
+  queueDepth(tenantId: string): Promise<QueueDepth> {
+    return this.readOps.queueDepth(tenantId);
   }
 
-  listDeadLetter(query: ListQuery): Promise<Paginated<QueueEntryDto>> {
+  listDeadLetter(query: ListQuery & { tenantId: string }): Promise<Paginated<QueueEntryDto>> {
     return this.readOps.listDeadLetter(query);
   }
 }

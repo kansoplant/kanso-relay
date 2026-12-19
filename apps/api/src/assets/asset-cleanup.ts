@@ -32,6 +32,7 @@ export async function cleanupExpiredAssets(
   dataSource: DataSource,
   storage: AssetStorageAdapter,
   now: Date,
+  tenantId?: string,
 ): Promise<AssetCleanupResult> {
   const candidates = await dataSource.transaction(async (manager) => {
     const rows = await manager.query(
@@ -51,15 +52,16 @@ export async function cleanupExpiredAssets(
                   )
                 )
               )
+          AND ($3::uuid IS NULL OR a.tenant_id = $3)
         ORDER BY a.updated_at ASC
         LIMIT $2
         FOR UPDATE OF a SKIP LOCKED`,
-      [now, CLEANUP_BATCH],
+      [now, CLEANUP_BATCH, tenantId ?? null],
     ) as { id: string; orphaned: boolean }[];
     const repo = manager.getRepository(Asset);
     const assets: { asset: Asset; orphaned: boolean }[] = [];
     for (const row of rows) {
-      const asset = await repo.findOne({ where: { id: row.id } });
+      const asset = await repo.findOne({ where: tenantId ? { id: row.id, tenantId } : { id: row.id } });
       if (!asset) continue;
       if (asset.status !== AssetStatus.Expired) {
         asset.status = AssetStatus.Expired;

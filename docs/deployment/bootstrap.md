@@ -29,7 +29,7 @@ reported as a `MISSING:` line and the exit code is 1.
 
 | Requirement | Note |
 |---|---|
-| Node.js ≥ 20 (22 LTS documented) | Checked only — the script never installs Node. Install Node 22 LTS first if it is missing or too old. |
+| Node.js ≥ 22 (22 LTS documented) | Checked only — the script never installs Node. Install Node 22 LTS first if it is missing or too old. |
 | `sudo` (passwordless `sudo -n` is enough) | Needed for the apt install and for running `psql` as the `postgres` superuser. Not needed when already running as root. |
 | Network access, first PostgreSQL install only | Afterwards the `.deb` files stay in the apt cache (`/var/cache/apt/archives/`: `postgresql-16`, `postgresql-client-16`, `postgresql-common`, …) and a reinstall works offline from cache — **until a runtime/VM restart wipes the cache**. Observed 2026-12-08 (drill prep): right after a restart the apt lists and cache were empty and the first bootstrap run failed ("Unable to locate package postgresql-16") until `apt update` refreshed the lists; the reinstall then worked. Do not assume the cache survives a restart. |
 | `npm` (ships with Node) | Used to (re)install pnpm globally. `corepack` is only a fallback — the Node build on this machine does not ship it. |

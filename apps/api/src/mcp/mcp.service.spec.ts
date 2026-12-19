@@ -17,7 +17,7 @@ const AGENT: AuthenticatedAgent = {
   displayName: 'Hanah',
   scope: TokenScope.Messaging,
   status: AgentStatus.Active,
-  tokenId: 'token-1',
+  tokenId: 'token-1', tenantId: '00000000-0000-4000-8000-000000000001',
 };
 
 const ADMIN: AuthenticatedAgent = { ...AGENT, scope: TokenScope.Admin };

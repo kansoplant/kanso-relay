@@ -94,6 +94,7 @@ export function registerRetentionCases(ctx: RetentionContext): void {
     // Audit row 31 days old.
     const auditRepo = ctx.ds.getRepository(AuditLog);
     const oldRow = auditRepo.create({
+      tenantId: '00000000-0000-4000-8000-000000000001',
       actor: 'system',
       actorAgentId: null,
       action: 'test.old',
@@ -306,7 +307,7 @@ export function registerRetentionCases(ctx: RetentionContext): void {
   }, 60_000);
 
   it('queueDepth reports system totals and per-agent counts', async () => {
-    const depth = await ctx.queue.queueDepth();
+    const depth = await ctx.queue.queueDepth('00000000-0000-4000-8000-000000000001');
     expect(depth.byAgent.map((a) => a.handle).sort()).toEqual([
       'muse-ethan',
       'muse-hanah',

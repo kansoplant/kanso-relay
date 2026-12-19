@@ -7,6 +7,7 @@
     "@nestjs/core": "^11.1.0",
     "@nestjs/platform-express": "^11.1.0",
     "@nestjs/typeorm": "^11.0.0",
+    "better-auth": "1.7.30",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.2",
     "express": "5.2.1",
@@ -49,11 +50,38 @@
     "testEnvironment": "node",
     "testRegex": ".*\\.spec\\.ts$",
     "transform": {
-      "^.+\\.ts$": "ts-jest"
+      "^.+\\.ts$": "ts-jest",
+      "^.+\\.mjs$": [
+        "ts-jest",
+        {
+          "tsconfig": {
+            "allowJs": true,
+            "module": "commonjs",
+            "target": "es2022",
+            "esModuleInterop": true
+          },
+          "isolatedModules": true
+        }
+      ],
+      "^.+\\.js$": [
+        "ts-jest",
+        {
+          "tsconfig": {
+            "allowJs": true,
+            "module": "commonjs",
+            "target": "es2022",
+            "esModuleInterop": true
+          },
+          "isolatedModules": true
+        }
+      ]
     },
     "moduleNameMapper": {
       "^@kanso-relay/shared$": "<rootDir>/../../../packages/shared/src/index.ts"
-    }
+    },
+    "transformIgnorePatterns": [
+      "/node_modules/(?!.*(better-auth|@better-auth|better-call|@better-fetch|kysely|jose|nanostores|defu|rou3|set-cookie-parser|@noble))"
+    ]
   },
   "name": "@kanso-relay/api",
   "private": true,

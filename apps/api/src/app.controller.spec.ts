@@ -80,7 +80,8 @@ describe('AppController', () => {
 
   describe('GET /admin/health', () => {
     it('should return the full health shape including queue depth', async () => {
-      const health = await appController.getAdminHealth();
+      const health = await appController.getAdminHealth({ tenantId: 'tenant-a' } as never);
+      expect(queue.queueDepth).toHaveBeenCalledWith('tenant-a');
       expect(health).toMatchObject({
         status: 'ok',
         version: '0.1.0',
@@ -94,7 +95,8 @@ describe('AppController', () => {
 
     it('should stay ok with zero depths when only the depth query fails', async () => {
       queue.queueDepth.mockRejectedValueOnce(new Error('relation does not exist'));
-      const health = await appController.getAdminHealth();
+      const health = await appController.getAdminHealth({ tenantId: 'tenant-a' } as never);
+      expect(queue.queueDepth).toHaveBeenCalledWith('tenant-a');
       expect(health.status).toBe('ok');
       expect(health.database).toBe('ok');
       expect(health.queueDepth).toBe(0);

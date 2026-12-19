@@ -21,7 +21,7 @@ export class ViewerAdminController {
   }
 
   @Get(':agentId')
-  list(@Param('agentId') id: string) { return this.tokens.list(assertUuid(id, 'agentId')); }
+  list(@CurrentAgent() owner: AuthenticatedAgent, @Param('agentId') id: string) { return this.tokens.list(assertUuid(id, 'agentId'), owner.tenantId); }
 
   @Post(':tokenId/revoke')
   @HttpCode(200)
@@ -30,7 +30,7 @@ export class ViewerAdminController {
   }
 
   @Get(':tokenId/grants')
-  grants(@Param('tokenId') id: string) { return this.viewer.listGrants(assertUuid(id, 'tokenId')); }
+  grants(@CurrentAgent() owner: AuthenticatedAgent, @Param('tokenId') id: string) { return this.viewer.listGrants(assertUuid(id, 'tokenId'), owner.tenantId); }
 
   @Post(':tokenId/grants')
   grant(@CurrentAgent() owner: AuthenticatedAgent, @Param('tokenId') id: string, @Body() body: { threadId: string; reason: string; expiresAt?: string }) {

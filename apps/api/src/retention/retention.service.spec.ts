@@ -11,6 +11,7 @@ interface Row {
   expiresAt: Date;
   createdAt: Date;
   expiredAt?: Date | null;
+  tenantId?: string;
 }
 
 function statusFilter(where: { status?: unknown }): MessageStatus[] | null {
@@ -44,6 +45,7 @@ function matchesCriteria(
   if (id && Array.isArray(id.value) && !id.value.includes(row.id)) {
     return false;
   }
+  if (criteria.tenantId && row.tenantId !== criteria.tenantId) return false;
   const wanted = statusFilter(criteria as { status?: unknown });
   if (wanted && !wanted.includes(row.status)) return false;
   const expiresAt = criteria.expiresAt as { value?: Date } | undefined;
@@ -86,6 +88,53 @@ function createDataSource(
     transaction: jest.fn(async (cb: (m: unknown) => unknown) => cb(manager)),
   };
   return { dataSource: dataSource as never, lockQuery };
+}
+
+/**
+ * Fake DataSource modelling PostgreSQL advisory xact-lock semantics
+ * across concurrent transactions: exclusive conflicts with shared
+ * and exclusive holders of the same key; shared holders coexist.
+ * Locks release when the transaction callback settles.
+ */
+function createLockingDataSource(repo: unknown): { dataSource: never } {
+  const holders = new Map<string, { shared: number; exclusive: boolean }>();
+  const entry = (key: string) => {
+    let e = holders.get(key);
+    if (!e) holders.set(key, (e = { shared: 0, exclusive: false }));
+    return e;
+  };
+  const dataSource = {
+    getRepository: jest.fn(() => repo),
+    transaction: jest.fn(async (cb: (m: unknown) => unknown) => {
+      const mine: { key: string; shared: boolean }[] = [];
+      const manager = {
+        getRepository: jest.fn(() => repo),
+        query: jest.fn(async (sql: string, params: string[]) => {
+          const shared = sql.includes('pg_try_advisory_xact_lock_shared');
+          const e = entry(params[0]);
+          const locked = shared
+            ? !e.exclusive
+            : !e.exclusive && e.shared === 0;
+          if (locked) {
+            if (shared) e.shared++;
+            else e.exclusive = true;
+            mine.push({ key: params[0], shared });
+          }
+          return [{ locked }];
+        }),
+      };
+      try {
+        return await cb(manager);
+      } finally {
+        for (const { key, shared } of mine) {
+          const e = entry(key);
+          if (shared) e.shared--;
+          else e.exclusive = false;
+        }
+      }
+    }),
+  };
+  return { dataSource: dataSource as never };
 }
 
 /**
@@ -173,7 +222,7 @@ describe('RetentionService (mocked repositories)', () => {
     expect(third.markedExpired).toBe(0);
     expect(third.purgedExpired).toBe(1);
     expect(rows.find((r) => r.id === 'm-unacked-old')).toBeUndefined();
-    expect(audit.purgeExpired).toHaveBeenCalledWith(later);
+    expect(audit.purgeExpired).toHaveBeenCalledWith(later, undefined);
   });
 
   it('purges acked and dead-letter messages past their TTL', async () => {
@@ -399,5 +448,81 @@ describe('RetentionService (mocked repositories)', () => {
     const res = await service.runOnce(NOW);
     expect(res.purgedExpired).toBe(2);
     expect(rows.map((r) => r.id)).toEqual(['m-just-marked']);
+  });
+  it('tenant-scoped run only marks/deletes/counts that tenant', async () => {
+    const T = 'tenant-a'; const OTHER = 'tenant-b';
+    const row = (id: string, tenantId: string, status: MessageStatus): Row => ({
+      id, tenantId, status, expiresAt: new Date(NOW.getTime() - DAY),
+      createdAt: new Date(NOW.getTime() - 8 * DAY), expiredAt: null });
+    const rows: Row[] = [row('mine-queued', T, MessageStatus.Queued),
+      row('theirs-queued', OTHER, MessageStatus.Queued),
+      row('mine-acked', T, MessageStatus.Acked), row('theirs-acked', OTHER, MessageStatus.Acked),
+      row('mine-dead', T, MessageStatus.DeadLetter), row('theirs-dead', OTHER, MessageStatus.DeadLetter),
+      row('mine-expired', T, MessageStatus.Expired), row('theirs-expired', OTHER, MessageStatus.Expired)];
+    const { repo } = createMessageRepo(rows);
+    const audit = createFakeAudit(); audit.purgeExpired.mockResolvedValue(1);
+    const assets = { cleanupExpired: jest.fn(async () => ({ expiredAssets: 1, orphanedAssets: 0 })) };
+    const { dataSource } = createDataSource(repo);
+    const service = new RetentionService(dataSource, audit as never, assets as never);
+    const res = await service.runOnce(NOW, T);
+    expect(res).toMatchObject({ markedExpired: 1, purgedExpired: 1, purgedAcked: 1,
+      purgedDeadLetter: 1, purgedAudit: 1, expiredAssets: 1, skipped: false });
+    expect(rows.map((r) => r.id).sort()).toEqual(
+      ['mine-queued', 'theirs-acked', 'theirs-dead', 'theirs-expired', 'theirs-queued']);
+    expect(rows.find((r) => r.id === 'theirs-queued')?.status).toBe(MessageStatus.Queued);
+    expect(audit.purgeExpired).toHaveBeenCalledWith(NOW, T);
+    expect(assets.cleanupExpired).toHaveBeenCalledWith(NOW, T);
+  });
+
+  /**
+   * Regression: global timer and tenant manual runs must exclude
+   * each other in BOTH directions. Previously they used different
+   * lock keys (global vs `key:tenantId`), so a tenant manual run
+   * could overlap the global run over the same tenant's rows.
+   * The first run is held inside its transaction (blocked audit
+   * purge) while the second attempts and must skip.
+   */
+  it.each([
+    ['global first blocks tenant manual', undefined, 'tenant-a'],
+    ['tenant manual first blocks global', 'tenant-a', undefined],
+  ])('lock exclusion: %s', async (_name, firstTenant, secondTenant) => {
+    const rows: Row[] = [{
+      id: 'm-old', tenantId: 'tenant-a', status: MessageStatus.Queued,
+      expiresAt: new Date(NOW.getTime() - DAY),
+      createdAt: new Date(NOW.getTime() - 8 * DAY),
+    }];
+    const { repo } = createMessageRepo(rows);
+    const { dataSource } = createLockingDataSource(repo);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const firstAudit = createFakeAudit();
+    firstAudit.purgeExpired.mockImplementation(async () => {
+      await gate;
+      return 0;
+    });
+    const secondAudit = createFakeAudit();
+    const first = new RetentionService(dataSource, firstAudit as never);
+    const second = new RetentionService(dataSource, secondAudit as never);
+
+    const firstRun = first.runOnce(NOW, firstTenant);
+    // Wait until the first run holds its lock(s) inside the tx.
+    for (let i = 0; i < 50 && !firstAudit.purgeExpired.mock.calls.length; i++) {
+      await new Promise((r) => setImmediate(r));
+    }
+    expect(firstAudit.purgeExpired).toHaveBeenCalled();
+
+    const secondRes = await second.runOnce(NOW, secondTenant);
+    expect(secondRes.skipped).toBe(true);
+    expect(secondRes.markedExpired).toBe(0);
+    expect(secondAudit.purgeExpired).not.toHaveBeenCalled();
+
+    release();
+    const firstRes = await firstRun;
+    expect(firstRes.skipped).toBe(false);
+    expect(firstRes.markedExpired).toBe(1);
+
+    // Locks released with the transaction: a later run proceeds.
+    const after = await second.runOnce(NOW, secondTenant);
+    expect(after.skipped).toBe(false);
   });
 });

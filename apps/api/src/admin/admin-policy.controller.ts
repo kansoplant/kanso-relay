@@ -23,13 +23,14 @@ export class AdminPolicyController {
   ) {}
 
   @Get('allowlist')
-  listAllowlist(@Query() query: Record<string, unknown>) {
+  listAllowlist(@CurrentAgent() admin: AuthenticatedAgent, @Query() query: Record<string, unknown>) {
     const senderAgentId =
       typeof query.senderAgentId === 'string'
         ? assertUuid(query.senderAgentId, 'senderAgentId')
         : undefined;
     return this.policy.listAllowlist(senderAgentId, {
       ...normalizePagination(query),
+      tenantId: admin.tenantId,
     });
   }
 
@@ -43,6 +44,7 @@ export class AdminPolicyController {
       dto.recipientAgentId,
       admin.handle,
       admin.agentId,
+      admin.tenantId,
     );
   }
 
@@ -58,14 +60,15 @@ export class AdminPolicyController {
       assertUuid(recipientId, 'recipientId'),
       admin.handle,
       admin.agentId,
+      admin.tenantId,
     );
   }
 
   // ---- Queues (rest.md §5.7) -------------------------------------------
 
   @Get('queues')
-  queueDepth() {
-    return this.queue.queueDepth();
+  queueDepth(@CurrentAgent() admin: AuthenticatedAgent) {
+    return this.queue.queueDepth(admin.tenantId);
   }
 
   // ---- Threads (rest.md §5.5, M5 admin scope — ADR-0013) ---------------
@@ -75,19 +78,20 @@ export class AdminPolicyController {
   // remain membership-scoped; nothing here widens them.
 
   @Get('threads')
-  listAllThreads(@Query() query: Record<string, unknown>) {
+  listAllThreads(@CurrentAgent() admin: AuthenticatedAgent, @Query() query: Record<string, unknown>) {
     const { limit, offset } = normalizePagination(query);
     const kind = assertEnum(query.kind, Object.values(ThreadKind), 'kind');
-    return this.messaging.listAllThreads({ limit, offset, kind });
+    return this.messaging.listAllThreads({ limit, offset, kind, tenantId: admin.tenantId });
   }
 
   @Get('threads/:id')
-  getThreadAsAdmin(@Param('id') id: string) {
-    return this.messaging.getThreadAsAdmin(assertUuid(id, 'id'));
+  getThreadAsAdmin(@CurrentAgent() admin: AuthenticatedAgent, @Param('id') id: string) {
+    return this.messaging.getThreadAsAdmin(assertUuid(id, 'id'), admin.tenantId);
   }
 
   @Get('threads/:id/messages')
   listThreadMessagesAsAdmin(
+    @CurrentAgent() admin: AuthenticatedAgent,
     @Param('id') id: string,
     @Query() query: Record<string, unknown>,
   ) {
@@ -101,12 +105,13 @@ export class AdminPolicyController {
       limit,
       offset,
       status,
+      tenantId: admin.tenantId,
     });
   }
 
   @Get('queues/dead-letter')
-  listDeadLetter(@Query() query: Record<string, unknown>) {
-    return this.queue.listDeadLetter({ ...normalizePagination(query) });
+  listDeadLetter(@CurrentAgent() admin: AuthenticatedAgent, @Query() query: Record<string, unknown>) {
+    return this.queue.listDeadLetter({ ...normalizePagination(query), tenantId: admin.tenantId });
   }
 
 }

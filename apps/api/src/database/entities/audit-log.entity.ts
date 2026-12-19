@@ -36,6 +36,9 @@ export class AuditLog {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId!: string;
+
   /** Ai thực hiện: handle agent, `admin`, hoặc `system`. */
   @Column({ name: 'actor', type: 'varchar', length: 64 })
   actor!: string;

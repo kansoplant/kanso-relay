@@ -14,7 +14,7 @@ function svc(over: Record<string, unknown> = {}) {
     queue as never,
     repo(over.grants as unknown[] ?? []) as never, reads as never) };
 }
-const me = { agentId: 'me', handle: 'me', displayName: 'Me', scope: 'messaging', status: 'active', tokenId: 'tok' } as never;
+const me = { agentId: 'me', handle: 'me', displayName: 'Me', scope: 'messaging', status: 'active', tokenId: 'tok', tenantId: '00000000-0000-4000-8000-000000000001' } as never;
 describe('NotificationsService', () => {
   it('derives participant message + dead-letter Relay events, no own message/content', async () => {
     const { service } = svc(); const page = await service.list(me);
@@ -28,7 +28,7 @@ describe('NotificationsService', () => {
         message: { id: true, threadId: true, senderAgentId: true } } }));
   });
   it('monitor events only while grant active; revoked grant hides thread messages', async () => {
-    const viewer = { agentId: 'me', handle: 'me', displayName: 'Me', scope: 'viewer', status: 'active', tokenId: 'vtok' } as never;
+    const viewer = { agentId: 'me', handle: 'me', displayName: 'Me', scope: 'viewer', status: 'active', tokenId: 'vtok', tenantId: '00000000-0000-4000-8000-000000000001' } as never;
     const grant = { id: 'g1', viewerTokenId: 'vtok', threadId: 't2', grantedByAgentId: 'owner', expiresAt: null, revokedAt: null, createdAt: d('2026-12-17T00:00:00Z') };
     const active = await svc({ members: [], grants: [grant] }).service.list(viewer, 'monitor');
     expect(active.data.map((n) => n.eventType)).toEqual(['message.queued', 'grant.issued']);

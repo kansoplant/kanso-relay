@@ -70,13 +70,20 @@ export class ProfileSearchService {
     return { ...next, updatedAt: saved.updatedAt.toISOString() };
   }
 
-  async presence(now = new Date()): Promise<PresenceEntry[]> {
-    const [agents, tokens, claimed] = await Promise.all([
-      this.agents.find({ select: { id: true, handle: true, displayName: true, status: true }, order: { handle: 'ASC' } }),
-      this.tokens.find({ select: { agentId: true, revokedAt: true, expiresAt: true, lastUsedAt: true } }),
-      this.queue.find({ where: { status: QueueEntryStatus.Claimed },
-        select: { recipientAgentId: true, claimedAt: true, leasedUntil: true } }),
+  async presence(tenantId: string, now = new Date()): Promise<PresenceEntry[]> {
+    const [agentRows, tokenRows, claimedRows] = await Promise.all([
+      this.agents.find({ where: { tenantId },
+        select: { id: true, handle: true, displayName: true, status: true, tenantId: true }, order: { handle: 'ASC' } }),
+      this.tokens.find({ where: { tenantId },
+        select: { agentId: true, tenantId: true, revokedAt: true, expiresAt: true, lastUsedAt: true } }),
+      this.queue.find({ where: { status: QueueEntryStatus.Claimed, tenantId },
+        select: { recipientAgentId: true, tenantId: true, claimedAt: true, leasedUntil: true } }),
     ]);
+    // Defense in depth: never let a cross-tenant row shape presence
+    // metadata even if a repository implementation ignores `where`.
+    const agents = agentRows.filter((a) => a.tenantId === tenantId);
+    const tokens = tokenRows.filter((t) => t.tenantId === tenantId);
+    const claimed = claimedRows.filter((q) => q.tenantId === tenantId);
     return agents.map((a) => {
       const displayName = a.displayName ?? a.handle;
       const base = { agentId: a.id, handle: a.handle, displayName };
@@ -109,14 +116,14 @@ export class ProfileSearchService {
     const monitor = new Set(myGrants.filter((g) => active(g, now) && !participant.has(g.threadId)).map((g) => g.threadId));
     const visible = [...participant, ...monitor];
     const [directory, threads, members] = await Promise.all([
-      user.scope === 'viewer' ? Promise.resolve([]) : this.directory.list({ search: q }),
-      visible.length ? this.threads.find({ where: { id: In(visible) },
+      user.scope === 'viewer' ? Promise.resolve([]) : this.directory.list({ search: q, tenantId: user.tenantId }),
+      visible.length ? this.threads.find({ where: { id: In(visible), tenantId: user.tenantId },
         select: { id: true, kind: true, createdAt: true, updatedAt: true } }) : Promise.resolve([] as Thread[]),
       visible.length ? this.members.find({ where: { threadId: In(visible) },
         select: { threadId: true, agentId: true } }) : Promise.resolve([] as ThreadMember[]),
     ]);
-    const agents = await this.agents.find({ select: { id: true, handle: true, displayName: true } });
-    const name = new Map(agents.map((a) => [a.id, a.displayName ?? a.handle]));
+    const agents = await this.agents.find({ where: { tenantId: user.tenantId }, select: { id: true, handle: true, displayName: true, tenantId: true } });
+    const name = new Map(agents.filter((a) => a.tenantId === user.tenantId).map((a) => [a.id, a.displayName ?? a.handle]));
     const out: SearchResult[] = directory.map((e) => ({ kind: 'directory' as const, id: e.id,
       title: e.displayName, subtitle: e.kind === 'department' ? `Departments · ${e.code}` : `${e.kind} · ${e.handle ?? ''}` }));
     for (const t of threads) {
@@ -129,12 +136,12 @@ export class ProfileSearchService {
     }
     if (visible.length) {
       // Document metadata only, inside threads already visible above.
-      const msgs = await this.messages.find({ where: { threadId: In(visible) },
+      const msgs = await this.messages.find({ where: { threadId: In(visible), tenantId: user.tenantId },
         select: { id: true, threadId: true }, take: 500 });
       const threadByMessage = new Map(msgs.map((m) => [m.id, m.threadId]));
       const links = msgs.length ? await this.messageAssets.find({ where: { messageId: In(msgs.map((m) => m.id)) },
         select: { messageId: true, assetId: true } }) : [];
-      const assetRows = links.length ? await this.assets.find({ where: { id: In(links.map((l) => l.assetId)), status: AssetStatus.Ready },
+      const assetRows = links.length ? await this.assets.find({ where: { id: In(links.map((l) => l.assetId)), status: AssetStatus.Ready, tenantId: user.tenantId },
         select: { id: true, filename: true, detectedMimeType: true, declaredMimeType: true, sizeBytes: true, updatedAt: true } }) : [];
       for (const asset of assetRows) {
         const link = links.find((l) => l.assetId === asset.id);

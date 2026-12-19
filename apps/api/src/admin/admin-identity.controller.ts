@@ -30,12 +30,14 @@ export class AdminIdentityController {
       displayName: dto.displayName,
       actor: admin.handle,
       actorAgentId: admin.agentId,
+      tenantId: admin.tenantId,
     });
   }
 
   @Get('agents')
-  listAgents(@Query() query: Record<string, unknown>) {
+  listAgents(@CurrentAgent() admin: AuthenticatedAgent, @Query() query: Record<string, unknown>) {
     return this.agents.listAgents({
+      tenantId: admin.tenantId,
       status:
         typeof query.status === 'string' ? query.status : undefined,
       ...normalizePagination(query),
@@ -43,8 +45,8 @@ export class AdminIdentityController {
   }
 
   @Get('agents/:id')
-  getAgent(@Param('id') id: string) {
-    return this.agents.getAgent(assertUuid(id, 'id'));
+  getAgent(@CurrentAgent() admin: AuthenticatedAgent, @Param('id') id: string) {
+    return this.agents.getAgent(assertUuid(id, 'id'), admin.tenantId);
   }
 
   @Patch('agents/:id')
@@ -54,6 +56,7 @@ export class AdminIdentityController {
     @Body() dto: UpdateAgentDto,
   ) {
     return this.agents.updateAgent(assertUuid(id, 'id'), {
+      tenantId: admin.tenantId,
       displayName: dto.displayName,
       status: dto.status,
       actor: admin.handle,
@@ -70,6 +73,7 @@ export class AdminIdentityController {
     @Body() dto: IssueTokenDto,
   ) {
     return this.tokens.issueToken(assertUuid(agentId, 'agentId'), {
+      tenantId: admin.tenantId,
       scope: dto.scope,
       expiresAt: dto.expiresAt,
       actor: admin.handle,
@@ -79,11 +83,13 @@ export class AdminIdentityController {
 
   @Get('agents/:agentId/tokens')
   listTokens(
+    @CurrentAgent() admin: AuthenticatedAgent,
     @Param('agentId') agentId: string,
     @Query() query: Record<string, unknown>,
   ) {
     return this.tokens.listTokens(assertUuid(agentId, 'agentId'), {
       ...normalizePagination(query),
+      tenantId: admin.tenantId,
     });
   }
 
@@ -96,6 +102,7 @@ export class AdminIdentityController {
       assertUuid(tokenId, 'tokenId'),
       admin.handle,
       admin.agentId,
+      admin.tenantId,
     );
   }
 
@@ -109,6 +116,7 @@ export class AdminIdentityController {
       assertUuid(tokenId, 'tokenId'),
       admin.handle,
       admin.agentId,
+      admin.tenantId,
     );
   }
 

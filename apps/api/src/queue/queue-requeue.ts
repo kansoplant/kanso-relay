@@ -35,23 +35,27 @@ export class QueueRequeue {
       for (const messageId of new Set(deadRows.map((r) => r.message_id))) {
         await this.syncDeadLetterMessage(manager, messageId);
       }
-      return { requeued: requeuedRows.length, deadLettered: deadRows.length };
+      const deadByTenant = new Map<string, number>();
+      for (const r of deadRows) deadByTenant.set(r.tenant_id, (deadByTenant.get(r.tenant_id) ?? 0) + 1);
+      return { requeued: requeuedRows.length, deadLettered: deadRows.length, deadByTenant };
     });
 
-    if (result.deadLettered > 0) {
+    const { deadByTenant, ...counts } = result;
+    for (const [tenantId, rows] of deadByTenant) {
       await auditQueueBestEffort(this.audit, this.logger, {
+        tenantId,
         actor: 'system',
         actorAgentId: null,
         action: 'queue.dead_letter',
         targetType: 'queue_entry',
         targetId: recipientAgentId ?? null,
         metadata: {
-          deadLettered: result.deadLettered,
+          deadLettered: rows,
           recipientAgentId: recipientAgentId ?? null,
         },
       });
     }
-    return result;
+    return counts;
   }
 
   // ---- Claim -------------------------------------------------------------
@@ -110,14 +114,14 @@ export class QueueRequeue {
     recipientAgentId: string | undefined,
     now: Date,
     deadLetter: boolean,
-  ): Promise<{ id: string; message_id: string }[]> {
+  ): Promise<{ id: string; message_id: string; tenant_id: string }[]> {
     if (deadLetter) {
       const recipientPredicate = recipientAgentId
         ? 'AND recipient_agent_id = $3'
         : '';
       // NOTE: for UPDATE/DELETE TypeORM returns [rows, rowCount], not
       // the rows array itself — destructure the first element.
-      const [rows]: [{ id: string; message_id: string }[], number] =
+      const [rows]: [{ id: string; message_id: string; tenant_id: string }[], number] =
         await manager.query(
           `UPDATE queue_entries
             SET status = 'dead_letter', batch_id = NULL, claimed_by = NULL,
@@ -125,7 +129,7 @@ export class QueueRequeue {
           WHERE status = 'claimed'
             AND leased_until IS NOT NULL AND leased_until <= $1
             AND attempt_count >= $2 ${recipientPredicate}
-          RETURNING id, message_id`,
+          RETURNING id, message_id, tenant_id`,
           recipientAgentId
             ? [now, MAX_QUEUE_ATTEMPTS, recipientAgentId]
             : [now, MAX_QUEUE_ATTEMPTS],
@@ -135,7 +139,7 @@ export class QueueRequeue {
     const recipientPredicate = recipientAgentId
       ? 'AND recipient_agent_id = $5'
       : '';
-    const [rows]: [{ id: string; message_id: string }[], number] =
+    const [rows]: [{ id: string; message_id: string; tenant_id: string }[], number] =
       await manager.query(
         `UPDATE queue_entries
           SET status = 'pending', batch_id = NULL, claimed_by = NULL,
@@ -144,7 +148,7 @@ export class QueueRequeue {
         WHERE status = 'claimed'
           AND leased_until IS NOT NULL AND leased_until <= $1
           AND attempt_count < $4 ${recipientPredicate}
-        RETURNING id, message_id`,
+        RETURNING id, message_id, tenant_id`,
         recipientAgentId
           ? [
               now,

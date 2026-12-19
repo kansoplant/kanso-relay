@@ -37,9 +37,7 @@ import { Thread } from '../src/database/entities/thread.entity';
 import { ThreadMember } from '../src/database/entities/thread-member.entity';
 import { ViewerToken } from '../src/database/entities/viewer-token.entity';
 import { ViewerThreadGrant } from '../src/database/entities/viewer-thread-grant.entity';
-import { Init20261207210000 } from '../src/database/migrations/20261207210000-Init';
-import { Allowlist20261207220000 } from '../src/database/migrations/20261207220000-Allowlist';
-import { ViewerAccess20261216120000 } from '../src/database/migrations/20261216120000-ViewerAccess';
+import { TEST_MIGRATIONS } from './test-db';
 import { AuthModule } from '../src/auth/auth.module';
 import { AgentsModule } from '../src/agents/agents.module';
 import { AuditModule } from '../src/audit/audit.module';
@@ -130,17 +128,18 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
       password: DB_PASSWORD,
       database: DB_NAME,
       entities: ALL_ENTITIES,
-      migrations: [Init20261207210000, Allowlist20261207220000, ViewerAccess20261216120000],
+      migrations: TEST_MIGRATIONS,
       synchronize: false,
     });
     await dataSource.initialize();
     await dataSource.runMigrations();
 
-    // 3. The latest viewer migration and the allowlist migration both
-    //    revert cleanly on an empty scratch database, then re-apply.
-    await dataSource.undoLastMigration();
+    // 3. Every migration after allowlist (incl. viewer + M9 identity)
+    //    reverts cleanly on an empty scratch database, then re-applies.
+    for (let i = 0; i < TEST_MIGRATIONS.length - 1; i++) {
+      await dataSource.undoLastMigration();
+    }
     expect((await dataSource.query(`SELECT to_regclass('public.viewer_tokens') AS tbl`))[0].tbl).toBeNull();
-    await dataSource.undoLastMigration();
     const afterRevert = await dataSource.query(
       `SELECT to_regclass('public.allowlist_entries') AS tbl`,
     );
@@ -185,16 +184,19 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
 
     // 5. Seed: three agents + tokens (simulated data only).
     const hanah = await agentsService.createAgent({
+      tenantId: '00000000-0000-4000-8000-000000000001',
       handle: 'muse-hanah',
       displayName: 'Hanah — Chief Agent',
       actor: 'system',
     });
     const peter = await agentsService.createAgent({
+      tenantId: '00000000-0000-4000-8000-000000000001',
       handle: 'muse-peter',
       displayName: 'Peter',
       actor: 'muse-hanah',
     });
     const ethan = await agentsService.createAgent({
+      tenantId: '00000000-0000-4000-8000-000000000001',
       handle: 'muse-ethan',
       displayName: 'Ethan',
       actor: 'muse-hanah',
@@ -204,6 +206,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
     ethanId = ethan.id;
     hanahAdminToken = (
       await tokensService.issueToken(hanahId, {
+        tenantId: '00000000-0000-4000-8000-000000000001',
         scope: TokenScope.Admin,
         actor: 'muse-hanah',
         actorAgentId: hanahId,
@@ -211,6 +214,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
     ).token;
     peterToken = (
       await tokensService.issueToken(peterId, {
+        tenantId: '00000000-0000-4000-8000-000000000001',
         scope: TokenScope.Messaging,
         actor: 'muse-hanah',
         actorAgentId: hanahId,
@@ -241,7 +245,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
   describe('agents', () => {
     it('rejects a duplicate handle with 409', async () => {
       await expect(
-        agentsService.createAgent({ handle: 'muse-peter', actor: 'muse-hanah' }),
+        agentsService.createAgent({ tenantId: '00000000-0000-4000-8000-000000000001', handle: 'muse-peter', actor: 'muse-hanah' }),
       ).rejects.toMatchObject({ code: 'DUPLICATE_REQUEST', status: 409 });
     });
 
@@ -290,6 +294,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
 
     it('revoke is immediate and idempotent', async () => {
       const issued = await tokensService.issueToken(ethanId, {
+        tenantId: '00000000-0000-4000-8000-000000000001',
         scope: TokenScope.Messaging,
         actor: 'muse-hanah',
         actorAgentId: hanahId,
@@ -297,22 +302,23 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
       await expect(authService.verifyToken(issued.token)).resolves.toMatchObject({
         handle: 'muse-ethan',
       });
-      const revoked = await tokensService.revokeToken(issued.tokenId, 'muse-hanah', hanahId);
+      const revoked = await tokensService.revokeToken(issued.tokenId, 'muse-hanah', hanahId, '00000000-0000-4000-8000-000000000001');
       expect(revoked.revokedAt).not.toBeNull();
       await expect(authService.verifyToken(issued.token)).rejects.toBeInstanceOf(
         ForbiddenError,
       );
-      const again = await tokensService.revokeToken(issued.tokenId, 'muse-hanah', hanahId);
+      const again = await tokensService.revokeToken(issued.tokenId, 'muse-hanah', hanahId, '00000000-0000-4000-8000-000000000001');
       expect(again.revokedAt).toBe(revoked.revokedAt);
     });
 
     it('rotate issues a new token and kills the old one; rotating a revoked token is 409', async () => {
       const issued = await tokensService.issueToken(ethanId, {
+        tenantId: '00000000-0000-4000-8000-000000000001',
         scope: TokenScope.Messaging,
         actor: 'muse-hanah',
         actorAgentId: hanahId,
       });
-      const rotated = await tokensService.rotateToken(issued.tokenId, 'muse-hanah', hanahId);
+      const rotated = await tokensService.rotateToken(issued.tokenId, 'muse-hanah', hanahId, '00000000-0000-4000-8000-000000000001');
       expect(rotated.rotatedTokenId).toBe(issued.tokenId);
       expect(rotated.token).not.toBe(issued.token);
       await expect(authService.verifyToken(issued.token)).rejects.toBeInstanceOf(
@@ -322,12 +328,13 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
         handle: 'muse-ethan',
       });
       await expect(
-        tokensService.rotateToken(issued.tokenId, 'muse-hanah', hanahId),
+        tokensService.rotateToken(issued.tokenId, 'muse-hanah', hanahId, '00000000-0000-4000-8000-000000000001'),
       ).rejects.toMatchObject({ code: 'DUPLICATE_REQUEST', status: 409 });
     });
 
     it('rejects an expired token with 401', async () => {
       const issued = await tokensService.issueToken(ethanId, {
+        tenantId: '00000000-0000-4000-8000-000000000001',
         scope: TokenScope.Messaging,
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
         actor: 'muse-hanah',
@@ -344,6 +351,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
     it('suspending an agent locks auth immediately; reactivating restores it', async () => {
       await agentsService.updateAgent(peterId, {
         status: AgentStatus.Suspended,
+        tenantId: '00000000-0000-4000-8000-000000000001',
         actor: 'muse-hanah',
         actorAgentId: hanahId,
       });
@@ -352,6 +360,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
       );
       await agentsService.updateAgent(peterId, {
         status: AgentStatus.Active,
+        tenantId: '00000000-0000-4000-8000-000000000001',
         actor: 'muse-hanah',
         actorAgentId: hanahId,
       });
@@ -361,7 +370,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
     });
 
     it('listTokens returns metadata + prefix only', async () => {
-      const page = await tokensService.listTokens(peterId, {});
+      const page = await tokensService.listTokens(peterId, { tenantId: '00000000-0000-4000-8000-000000000001' });
       expect(page.total).toBeGreaterThanOrEqual(1);
       for (const dto of page.data) {
         expect(dto).not.toHaveProperty('tokenHash');
@@ -422,19 +431,20 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
     });
 
     it('once rows exist for a sender, only listed recipients are allowed', async () => {
-      await policyService.addAllowlistEntry(hanahId, peterId, 'muse-hanah', hanahId);
+      await policyService.addAllowlistEntry(hanahId, peterId, 'muse-hanah', hanahId, '00000000-0000-4000-8000-000000000001');
       expect(await policyService.canMessage(hanahId, peterId)).toBe(true);
       expect(await policyService.canMessage(hanahId, ethanId)).toBe(false);
       // Other senders are unaffected by Hanah's rows.
       expect(await policyService.canMessage(peterId, ethanId)).toBe(true);
       await expect(
-        policyService.addAllowlistEntry(hanahId, peterId, 'muse-hanah', hanahId),
+        policyService.addAllowlistEntry(hanahId, peterId, 'muse-hanah', hanahId, '00000000-0000-4000-8000-000000000001'),
       ).rejects.toMatchObject({ code: 'DUPLICATE_REQUEST', status: 409 });
       const removed = await policyService.removeAllowlistEntry(
         hanahId,
         peterId,
         'muse-hanah',
         hanahId,
+        '00000000-0000-4000-8000-000000000001',
       );
       expect(removed).toEqual({ removed: true });
       expect(await policyService.canMessage(hanahId, ethanId)).toBe(true);
@@ -443,6 +453,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
         peterId,
         'muse-hanah',
         hanahId,
+        '00000000-0000-4000-8000-000000000001',
       );
       expect(again).toEqual({ removed: false });
     });
@@ -476,6 +487,7 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
 
     it('never stores token plaintext or content in metadata, even if asked', async () => {
       await auditService.record({
+        tenantId: '00000000-0000-4000-8000-000000000001',
         actor: 'muse-hanah',
         action: 'token.issue',
         targetType: 'token',
@@ -489,8 +501,8 @@ describe('M2 auth/agents/tokens/audit/policy (integration, real PostgreSQL)', ()
 
     it('purgeExpired deletes rows older than 30 days', async () => {
       await dataSource.query(
-        `INSERT INTO audit_logs (actor, action, target_type, target_id, metadata, created_at)
-         VALUES ('system', 'auth.failed', 'token', 'old-row', '{}', now() - interval '40 days')`,
+        `INSERT INTO audit_logs (tenant_id, actor, action, target_type, target_id, metadata, created_at)
+         VALUES ('00000000-0000-4000-8000-000000000001', 'system', 'auth.failed', 'token', 'old-row', '{}', now() - interval '40 days')`,
       );
       const before = await auditService.list({ targetId: 'old-row' });
       expect(before.total).toBe(1);

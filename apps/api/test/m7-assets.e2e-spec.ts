@@ -40,11 +40,12 @@ describe('M7 assets (live REST, real PostgreSQL)', () => {
 
   async function seedAgent(handle: string, displayName: string): Promise<SeededAgent> {
     const agent = await seedDs.getRepository(Agent).save(
-      seedDs.getRepository(Agent).create({ handle, displayName }),
+      seedDs.getRepository(Agent).create({ tenantId: '00000000-0000-4000-8000-000000000001', handle, displayName }),
     );
     const token = generateAgentToken();
     await seedDs.getRepository(AgentToken).save(
       seedDs.getRepository(AgentToken).create({
+        tenantId: '00000000-0000-4000-8000-000000000001',
         agentId: agent.id,
         tokenHash: hashAgentToken(token),
         tokenPrefix: agentTokenPrefix(token),
