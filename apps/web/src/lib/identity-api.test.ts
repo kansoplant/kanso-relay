@@ -48,7 +48,7 @@ describe('identity api client (M9 Slice 2 contract)', () => {
 
   it('derives invite status from expiry; revoke is DELETE /identity/invites/:id', async () => {
     const { api, calls } = clientWith((url) => {
-      if (url === '/identity/invites' && calls.length === 1) {
+      if (url === '/identity/invites?status=all' && calls.length === 1) {
         return { invites: [
           { id: 'i1', email: 'a@example.com', role: 'participant', status: 'pending', expiresAt: '2999-01-01T00:00:00Z' },
           { id: 'i2', email: 'b@example.com', role: 'monitor', expiresAt: '2020-01-01T00:00:00Z' },
@@ -62,7 +62,7 @@ describe('identity api client (M9 Slice 2 contract)', () => {
     await api.resendInvite('i1');
     await api.revokeInvite('i1');
     expect(calls.map((c) => `${c.init?.method ?? 'GET'} ${c.url}`)).toEqual([
-      'GET /identity/invites',
+      'GET /identity/invites?status=all',
       'POST /identity/invites',
       'POST /identity/invites/i1/resend',
       'DELETE /identity/invites/i1',

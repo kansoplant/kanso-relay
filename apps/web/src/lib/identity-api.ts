@@ -198,7 +198,9 @@ export function createIdentityApi(client: RelayApiClient): IdentityApi {
       };
     },
     async listInvites() {
-      const payload: unknown = await client.request('/identity/invites');
+      // status=all: expired invites stay visible so they can be
+      // re-issued; the hook filters to pending + expired.
+      const payload: unknown = await client.request('/identity/invites?status=all');
       return rows(payload, 'invites').map(normalizeInvite);
     },
     async createInvite(body) {

@@ -39,7 +39,7 @@ export interface PasswordInputProps extends Omit<InputProps, 'type'> {
  * so the field keeps the same full width as the fields around it.
  */
 const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
-  ({ className, showLabel = 'Hiện mật khẩu', hideLabel = 'Ẩn mật khẩu', ...props }, ref) => {
+  ({ className, showLabel = 'Hiện mật khẩu', hideLabel = 'Ẩn mật khẩu', disabled, ...props }, ref) => {
     const [visible, setVisible] = React.useState(false);
     return (
       <span className="relative block w-full min-w-0">
@@ -47,12 +47,14 @@ const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
           ref={ref}
           type={visible ? 'text' : 'password'}
           className={cn('pr-[calc(var(--touch-target-min)+var(--space-1))]', className)}
+          disabled={disabled}
           {...props}
         />
         <Button
           type="button"
           variant="ghost"
           size="icon"
+          disabled={disabled}
           onClick={() => setVisible((v) => !v)}
           aria-label={visible ? hideLabel : showLabel}
           aria-pressed={visible}

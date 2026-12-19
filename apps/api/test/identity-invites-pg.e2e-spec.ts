@@ -432,6 +432,114 @@ describe('identity invites (PostgreSQL)', () => {
     expect(sent[0].payload_ciphertext).toBeNull();
   });
 
+
+  it('foreign-tenant read never expires another tenant invite', async () => {
+    const created = await req('POST', '/identity/invites', {
+      cookie: ownerBCookie,
+      body: { email: 'xb-expire@example.test', role: 'monitor' },
+    });
+    expect(created.status).toBe(201);
+    const inviteId = created.body.id as unknown as string;
+    await ds.query(
+      `UPDATE human_invites SET expires_at = now() - interval '1 hour'
+        WHERE id = $1`, [inviteId]);
+    const auditBefore = await ds.query(
+      `SELECT count(*)::int AS n FROM audit_logs
+        WHERE target_id = $1 AND action = 'identity.invite_expired'`,
+      [inviteId]);
+    // Owner A reads the foreign id: 404, and the row, its mail
+    // and its audit trail must be untouched.
+    expect((await req('GET', `/identity/invites/${inviteId}`, {
+      cookie: ownerCookie,
+    })).status).toBe(404);
+    const rows = await ds.query(
+      `SELECT status FROM human_invites WHERE id = $1`, [inviteId]);
+    expect(rows[0].status).toBe('pending');
+    const mail = await ds.query(
+      `SELECT status FROM identity_mail_outbox WHERE invite_id = $1`,
+      [inviteId]);
+    expect(mail[0].status).not.toBe('cancelled');
+    const auditAfter = await ds.query(
+      `SELECT count(*)::int AS n FROM audit_logs
+        WHERE target_id = $1 AND action = 'identity.invite_expired'`,
+      [inviteId]);
+    expect(auditAfter[0].n).toBe(auditBefore[0].n);
+  });
+
+  it('expired invite stays listed and resend issues a new invite', async () => {
+    const created = await req('POST', '/identity/invites', {
+      cookie: ownerCookie,
+      body: { email: 'expired@example.test', role: 'participant' },
+    });
+    expect(created.status).toBe(201);
+    const oldId = created.body.id as unknown as string;
+    await ds.query(
+      `UPDATE human_invites SET expires_at = now() - interval '1 hour'
+        WHERE id = $1`, [oldId]);
+    const listed = await req('GET', '/identity/invites?status=all', {
+      cookie: ownerCookie,
+    });
+    const rows = listed.body.invites as unknown as
+      Array<{ id: string; status: string }>;
+    expect(rows.find((i) => i.id === oldId)?.status).toBe('expired');
+    const resent = await req('POST', `/identity/invites/${oldId}/resend`, {
+      cookie: ownerCookie,
+    });
+    expect(resent.status).toBe(200);
+    expect(resent.body.id).not.toBe(oldId);
+    expect(resent.body).toMatchObject({
+      email: 'expired@example.test', role: 'participant',
+      status: 'pending',
+    });
+    const old = await ds.query(
+      `SELECT status FROM human_invites WHERE id = $1`, [oldId]);
+    expect(old[0].status).toBe('expired');
+  });
+
+  it('Google complete vs resend race: no deadlock, one wins', async () => {
+    const created = await req('POST', '/identity/invites', {
+      cookie: ownerCookie,
+      body: { email: 'pg-race@example.test', role: 'participant' },
+    });
+    expect(created.status).toBe(201);
+    const inviteId = created.body.id as unknown as string;
+    const token = await tokenFor('pg-race@example.test');
+    const start = await req('POST', '/identity/invites/accept/google/start', {
+      body: { token },
+    });
+    expect(start.status).toBe(200);
+    const bindingCookie = cookieJar(start.res);
+    const mockOAuth = (globalThis as unknown as Record<string, {
+      setEmail(email: string): void;
+    }>).__mockOAuth;
+    mockOAuth.setEmail('pg-race@example.test');
+    let res = await fetch(`${base}/api/auth/sign-in/social`, {
+      method: 'POST', headers: HEADERS,
+      body: JSON.stringify({ provider: 'mockgoogle', callbackURL: '/' }),
+    });
+    const social = (await res.json()) as { url: string };
+    const stateCookie = cookieJar(res);
+    res = await fetch(social.url, { redirect: 'manual' });
+    const callback = new URL(res.headers.get('location') as string);
+    res = await fetch(`${base}${callback.pathname}${callback.search}`, {
+      headers: { ...HEADERS, cookie: stateCookie }, redirect: 'manual',
+    });
+    const sessionCookie = cookieJar(res);
+    const [complete, resend] = await Promise.all([
+      req('POST', '/identity/invites/accept/google/complete', {
+        cookie: `${sessionCookie}; ${bindingCookie}`, body: {},
+      }),
+      req('POST', `/identity/invites/${inviteId}/resend`, {
+        cookie: ownerCookie,
+      }),
+    ]);
+    // Invite-first lock ordering: exactly one transition wins,
+    // the loser gets a stable conflict/gone — never a 500
+    // deadlock.
+    expect([complete.status, resend.status].sort()[0]).toBe(200);
+    expect([409, 410]).toContain([complete.status, resend.status].sort()[1]);
+  });
+
   it('log scan: no token or invitee email in logs', async () => {
     const logs = logLines.join('\n');
     for (const mail of sentMails) {

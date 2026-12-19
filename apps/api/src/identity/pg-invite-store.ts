@@ -122,7 +122,7 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
 
   async getInvite(orgId: string, inviteId: string, now: Date): Promise<InviteWithMeta | null> {
     return this.dataSource.transaction(async (manager) => {
-      await this.expireStale(manager, now, { inviteId });
+      await this.expireStale(manager, now, { organizationId: orgId, inviteId });
       const rows = (await manager.query(
         `SELECT ${INVITE_COLS} FROM human_invites
           WHERE id = $1 AND organization_id = $2`,
@@ -142,7 +142,9 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
     if (!rows[0]) throw inviteNotFound();
     let invite = toInvite(rows[0]);
     if (invite.status === 'pending' && invite.expiresAt.getTime() <= now.getTime()) {
-      await this.expireStale(manager, now, { inviteId: invite.id });
+      await this.expireStale(manager, now, {
+        organizationId: invite.organizationId, inviteId: invite.id,
+      });
       invite = { ...invite, status: 'expired' };
     }
     return invite;
@@ -207,7 +209,9 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
       if (!rows[0]) return null;
       const invite = toInvite(rows[0]);
       if (invite.status === 'pending' && invite.expiresAt.getTime() <= now.getTime()) {
-        await this.expireStale(manager, now, { inviteId: invite.id });
+        await this.expireStale(manager, now, {
+        organizationId: invite.organizationId, inviteId: invite.id,
+      });
         return { ...invite, status: 'expired' as const };
       }
       return invite;
@@ -252,6 +256,22 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
 
   async acceptGoogle(input: Parameters<InviteStore['acceptGoogle']>[0]): Promise<AcceptOutcome> {
     return this.dataSource.transaction(async (manager) => {
+      // Lock order is invite row first, binding second — the
+      // same order resend/revoke/expire use when they delete
+      // bindings, so concurrent transitions serialize instead
+      // of deadlocking. The unlocked probe only finds the
+      // invite id; state is re-checked under both locks.
+      const probe = (await manager.query(
+        `SELECT invite_id FROM identity_invite_bindings
+          WHERE secret_hash = $1`,
+        [input.bindingSecretHash],
+      )) as Row[];
+      if (!probe[0]) {
+        throw new InviteError(HttpStatus.GONE, 'invite_binding_expired',
+          'Invite sign-in link has expired; start again from the invite');
+      }
+      const invite = await this.lockInvite(manager, 'id = $1',
+        [probe[0].invite_id], input.now);
       const bindings = (await manager.query(
         `SELECT id, invite_id, expires_at, consumed_at
            FROM identity_invite_bindings WHERE secret_hash = $1 FOR UPDATE`,
@@ -263,8 +283,6 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
         throw new InviteError(HttpStatus.GONE, 'invite_binding_expired',
           'Invite sign-in link has expired; start again from the invite');
       }
-      const invite = await this.lockInvite(manager, 'id = $1',
-        [binding.invite_id], input.now);
       assertInvitePending(invite, input.now);
       if (normalizeEmail(input.sessionEmail) !== invite.email) {
         throw inviteEmailMismatch();

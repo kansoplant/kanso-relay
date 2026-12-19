@@ -6,6 +6,21 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M9 Slice 2 review round — tenant/lock/expired/password/ES-22)
+
+- Lazy invite expiry is tenant-scoped in the mutation itself; a
+  foreign-tenant invite id can no longer be expired (or have its
+  grants/bindings/mail/audit touched) by another tenant's read.
+- Google accept locks invite row before binding, matching
+  resend/revoke/expire order — concurrent transitions serialize
+  instead of deadlocking.
+- Expired invites stay listed (`status=all` in the members UI)
+  and resend on an expired invite issues a new invite with the
+  same email/role; grants expired with the old invite.
+- `PasswordInput` disabled state disables the show/hide toggle.
+- Accept/Google-complete pages are display-only; async logic
+  moved to `use-accept-invite` / `use-google-complete` hooks.
+
 ### Added (M9 Slice 2 — invites/members FE+BE, flag-gated, not deployed)
 
 - Invite/member backend behind `IDENTITY_ENABLED` (default off):

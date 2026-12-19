@@ -113,20 +113,24 @@ export abstract class PgInviteStoreBase {
     };
   }
 
-  /** Expire stale pending invites of one org (or one invite). */
+  /**
+   * Expire stale pending invites of one org (or one invite in
+   * that org). organizationId is mandatory: a foreign-tenant
+   * invite id must never be mutated by another tenant's read.
+   */
   protected async expireStale(
     manager: EntityManager, now: Date,
-    scope: { organizationId?: string; inviteId?: string },
+    scope: { organizationId: string; inviteId?: string },
   ): Promise<void> {
     // TypeORM UPDATE/DELETE ... RETURNING yields [rows, count],
     // unlike INSERT/SELECT which yield rows (see queue-ack.ts).
     const [rows] = (await manager.query(
       `UPDATE human_invites SET status = 'expired', updated_at = $1
         WHERE status = 'pending' AND expires_at <= $1
-          AND ($2::uuid IS NULL OR organization_id = $2)
+          AND organization_id = $2
           AND ($3::uuid IS NULL OR id = $3)
         RETURNING ${INVITE_COLS}`,
-      [now, scope.organizationId ?? null, scope.inviteId ?? null],
+      [now, scope.organizationId, scope.inviteId ?? null],
     )) as [Row[], number];
     for (const row of rows) {
       const invite = toInvite(row);

@@ -177,8 +177,18 @@ export class InviteService {
   }
 
   async resendInvite(session: IdentitySession | null, inviteId: string): Promise<InviteDto> {
-    const { actor, membership } = await this.manageableInvite(session, inviteId);
+    const { actor, membership, meta: current } =
+      await this.manageableInvite(session, inviteId);
     this.limiter.check(`invite-resend:${actor.userId}:${inviteId}`, 10, HOUR);
+    if (current.invite.status === 'expired') {
+      // Approved semantics: an expired invite is terminal; the
+      // resend action issues a NEW invite (same email + role).
+      // Pre-assigned grants expired with the old invite and are
+      // not carried over.
+      return this.createInvite(session, {
+        email: current.invite.email, role: current.invite.role,
+      });
+    }
     const token = generateInviteToken();
     const meta = await this.store.resendInvite({
       organizationId: membership.organizationId,
