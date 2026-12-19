@@ -23,6 +23,7 @@ import {
 import { IdentityModule } from '../src/identity/identity.module';
 import { DEFAULT_ORGANIZATION_ID } from '../src/identity/identity.types';
 import { MailOutboxService } from '../src/identity/mail-outbox.service';
+import { PgInviteStore } from '../src/identity/pg-invite-store';
 import {
   HEADERS, ORIGIN, cookieJar, createMockOAuth, generateTotp,
 } from './identity-harness';
@@ -494,6 +495,49 @@ describe('identity invites (PostgreSQL)', () => {
     const old = await ds.query(
       `SELECT status FROM human_invites WHERE id = $1`, [oldId]);
     expect(old[0].status).toBe('expired');
+  });
+
+  it('boundary expiry: locked resend past expiresAt issues new invite', async () => {
+    // Deterministic check/use boundary: row is still 'pending'
+    // in the DB (preliminary read saw pending) but expires_at
+    // has crossed before the locked resend mutation runs.
+    // Recovery must create a NEW invite in the same
+    // transaction, not return 410.
+    const created = await req('POST', '/identity/invites', {
+      cookie: ownerCookie,
+      body: { email: 'boundary@example.test', role: 'participant' },
+    });
+    expect(created.status).toBe(201);
+    const oldId = created.body.id as unknown as string;
+    await ds.query(
+      `UPDATE human_invites SET expires_at = now() - interval '1 second'
+        WHERE id = $1 AND status = 'pending'`, [oldId]);
+    const owner = await ds.query(
+      `SELECT user_id FROM organization_members
+        WHERE organization_id = $1 AND role = 'owner' LIMIT 1`,
+      [DEFAULT_ORGANIZATION_ID]);
+    const store = new PgInviteStore(ds);
+    const now = new Date();
+    const resent = await store.resendInvite({
+      organizationId: DEFAULT_ORGANIZATION_ID,
+      inviteId: oldId,
+      newTokenHash: 'boundary-token-hash',
+      expiresAt: new Date(now.getTime() + 7 * 24 * 3600 * 1000),
+      outboxPayloadCiphertext: 'boundary-cipher',
+      actorUserId: String(owner[0].user_id), now,
+    });
+    expect(resent.invite.id).not.toBe(oldId);
+    expect(resent.invite).toMatchObject({
+      email: 'boundary@example.test', role: 'participant', status: 'pending',
+    });
+    expect(resent.grantThreadIds).toEqual([]);
+    const old = await ds.query(
+      `SELECT status FROM human_invites WHERE id = $1`, [oldId]);
+    expect(old[0].status).toBe('expired');
+    const mail = await ds.query(
+      `SELECT status FROM identity_mail_outbox WHERE invite_id = $1`,
+      [resent.invite.id]);
+    expect(mail).toHaveLength(1);
   });
 
   it('Google complete vs resend race: no deadlock, one wins', async () => {

@@ -11,7 +11,7 @@ import type { DataSource, EntityManager } from 'typeorm';
 import type { AuditService } from '../audit/audit.service';
 import { normalizeEmail } from './identity.types';
 import {
-  alreadyMember, alreadyPending, inviteAudit, threadNotFound,
+  inviteAudit,
   type AcceptOutcome, type CreateInviteInput, type InviteStore,
   type InviteWithMeta,
 } from './invite-store';
@@ -41,66 +41,10 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
 
   async createInvite(input: CreateInviteInput): Promise<InviteWithMeta> {
     try {
-      return await this.dataSource.transaction(async (manager) => {
-        if (input.grantThreadIds.length > 0) {
-          const threads = (await manager.query(
-            `SELECT id FROM threads
-              WHERE id = ANY($1::uuid[]) AND tenant_id = $2`,
-            [input.grantThreadIds, input.organizationId],
-          )) as Row[];
-          if (threads.length !== input.grantThreadIds.length) throw threadNotFound();
-        }
-        const member = (await manager.query(
-          `SELECT m.user_id FROM organization_members m
-             JOIN "user" u ON u.id = m.user_id
-            WHERE m.organization_id = $1 AND lower(u.email) = $2`,
-          [input.organizationId, input.email],
-        )) as Row[];
-        if (member.length > 0) throw alreadyMember();
-        await this.expireStale(manager, input.now, {
-          organizationId: input.organizationId,
-        });
-        const pending = (await manager.query(
-          `SELECT id FROM human_invites
-            WHERE organization_id = $1 AND email = $2 AND status = 'pending'`,
-          [input.organizationId, input.email],
-        )) as Row[];
-        if (pending.length > 0) throw alreadyPending(String(pending[0].id));
-        const inserted = (await manager.query(
-          `INSERT INTO human_invites
-             (organization_id, email, role, token_hash, invited_by_user_id,
-              status, expires_at)
-           VALUES ($1, $2, $3, $4, $5, 'pending', $6)
-           RETURNING ${INVITE_COLS}`,
-          [input.organizationId, input.email, input.role, input.tokenHash,
-           input.invitedByUserId, input.expiresAt],
-        )) as Row[];
-        const invite = toInvite(inserted[0]);
-        for (const threadId of input.grantThreadIds) {
-          await manager.query(
-            `INSERT INTO human_invite_grants
-               (invite_id, organization_id, thread_id, expires_at)
-             VALUES ($1, $2, $3, $4)`,
-            [invite.id, invite.organizationId, threadId, input.grantExpiresAt],
-          );
-        }
-        await this.addMail(manager, invite, input.outboxPayloadCiphertext, input.now);
-        await this.auditTx(manager, inviteAudit(invite,
-          `human:${input.invitedByUserId}`, 'identity.invite_created',
-          { role: invite.role, grantCount: input.grantThreadIds.length },
-          input.now));
-        return this.meta(manager, invite);
-      });
+      return await this.dataSource.transaction(
+        (manager) => this.createInviteTx(manager, input));
     } catch (error) {
-      if ((error as { code?: string }).code === '23505') {
-        const pending = await this.dataSource.query(
-          `SELECT id FROM human_invites
-            WHERE organization_id = $1 AND email = $2 AND status = 'pending'`,
-          [input.organizationId, input.email],
-        ) as Row[];
-        if (pending.length > 0) throw alreadyPending(String(pending[0].id));
-      }
-      throw error;
+      return this.pendingConflict(input.organizationId, input.email, error);
     }
   }
 
@@ -151,27 +95,61 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
   }
 
   async resendInvite(input: Parameters<InviteStore['resendInvite']>[0]): Promise<InviteWithMeta> {
-    return this.dataSource.transaction(async (manager) => {
-      const invite = await this.lockInvite(manager,
-        'id = $1 AND organization_id = $2',
-        [input.inviteId, input.organizationId], input.now);
-      assertInvitePending(invite, input.now);
-      const [updated] = (await manager.query(
-        `UPDATE human_invites
-            SET token_hash = $1, expires_at = $2, updated_at = $3
-          WHERE id = $4 RETURNING ${INVITE_COLS}`,
-        [input.newTokenHash, input.expiresAt, input.now, invite.id],
-      )) as [Row[], number];
-      await manager.query(
-        'DELETE FROM identity_invite_bindings WHERE invite_id = $1', [invite.id]);
-      await this.cancelMail(manager, invite.id);
-      const next = toInvite(updated[0]);
-      await this.addMail(manager, next, input.outboxPayloadCiphertext, input.now);
-      await this.auditTx(manager, inviteAudit(next,
-        `human:${input.actorUserId}`, 'identity.invite_resent',
-        { role: next.role }, input.now));
-      return this.meta(manager, next);
-    });
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        const invite = await this.lockInvite(manager,
+          'id = $1 AND organization_id = $2',
+          [input.inviteId, input.organizationId], input.now);
+        if (invite.status === 'expired') {
+          // Boundary recovery, decided under the row lock with
+          // the mutation clock: the invite may have crossed
+          // expiresAt after any preliminary read. Expired is
+          // terminal, so issue a NEW invite (same email + role;
+          // grants expired with the old invite, not carried
+          // over) in this same transaction — never a 410.
+          return this.createInviteTx(manager, {
+            organizationId: invite.organizationId,
+            email: invite.email,
+            role: invite.role,
+            tokenHash: input.newTokenHash,
+            invitedByUserId: input.actorUserId,
+            expiresAt: input.expiresAt,
+            grantThreadIds: [],
+            grantExpiresAt: null,
+            outboxPayloadCiphertext: input.outboxPayloadCiphertext,
+            now: input.now,
+          });
+        }
+        assertInvitePending(invite, input.now);
+        const [updated] = (await manager.query(
+          `UPDATE human_invites
+              SET token_hash = $1, expires_at = $2, updated_at = $3
+            WHERE id = $4 RETURNING ${INVITE_COLS}`,
+          [input.newTokenHash, input.expiresAt, input.now, invite.id],
+        )) as [Row[], number];
+        await manager.query(
+          'DELETE FROM identity_invite_bindings WHERE invite_id = $1', [invite.id]);
+        await this.cancelMail(manager, invite.id);
+        const next = toInvite(updated[0]);
+        await this.addMail(manager, next, input.outboxPayloadCiphertext, input.now);
+        await this.auditTx(manager, inviteAudit(next,
+          `human:${input.actorUserId}`, 'identity.invite_resent',
+          { role: next.role }, input.now));
+        return this.meta(manager, next);
+      });
+    } catch (error) {
+      // Concurrent create of a replacement pending invite.
+      const rows = await this.dataSource.query(
+        `SELECT email FROM human_invites
+          WHERE id = $1 AND organization_id = $2`,
+        [input.inviteId, input.organizationId],
+      ) as Row[];
+      if (rows[0]) {
+        return this.pendingConflict(
+          input.organizationId, String(rows[0].email), error);
+      }
+      throw error;
+    }
   }
 
   async revokeInvite(input: Parameters<InviteStore['revokeInvite']>[0]): Promise<InviteWithMeta> {

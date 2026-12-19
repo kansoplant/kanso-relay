@@ -177,18 +177,15 @@ export class InviteService {
   }
 
   async resendInvite(session: IdentitySession | null, inviteId: string): Promise<InviteDto> {
-    const { actor, membership, meta: current } =
+    const { actor, membership } =
       await this.manageableInvite(session, inviteId);
     this.limiter.check(`invite-resend:${actor.userId}:${inviteId}`, 10, HOUR);
-    if (current.invite.status === 'expired') {
-      // Approved semantics: an expired invite is terminal; the
-      // resend action issues a NEW invite (same email + role).
-      // Pre-assigned grants expired with the old invite and are
-      // not carried over.
-      return this.createInvite(session, {
-        email: current.invite.email, role: current.invite.role,
-      });
-    }
+    // No pending/expired branch here: that decision is made
+    // atomically in the store under the invite row lock, so an
+    // invite crossing expiresAt between the authority read
+    // above and the locked mutation still recovers (expired is
+    // terminal; resend issues a NEW invite, same email + role,
+    // grants not carried over) instead of failing 410.
     const token = generateInviteToken();
     const meta = await this.store.resendInvite({
       organizationId: membership.organizationId,

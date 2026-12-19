@@ -66,6 +66,12 @@ export interface InviteStore {
     inviteId: string,
     now: Date,
   ): Promise<InviteWithMeta | null>;
+  /**
+   * Rotate a pending invite, or — decided atomically under the
+   * same lock/transaction, never from a preliminary read — if
+   * the invite is expired at mutation time, issue a NEW invite
+   * (same email + role, no grants carried over).
+   */
   resendInvite(input: {
     organizationId: string;
     inviteId: string;

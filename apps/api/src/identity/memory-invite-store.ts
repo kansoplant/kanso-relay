@@ -126,36 +126,39 @@ export class MemoryInviteStore implements InviteStore {
   }
 
   async createInvite(input: CreateInviteInput): Promise<InviteWithMeta> {
-    return this.runExclusive(async () => {
-      for (const threadId of input.grantThreadIds) {
-        if (this.threads.get(threadId) !== input.organizationId) throw threadNotFound();
+    return this.runExclusive(async () => this.createInviteLocked(input));
+  }
+
+  /** Caller holds the mutex (create, or resend-expired recovery). */
+  private createInviteLocked(input: CreateInviteInput): InviteWithMeta {
+    for (const threadId of input.grantThreadIds) {
+      if (this.threads.get(threadId) !== input.organizationId) throw threadNotFound();
+    }
+    for (const invite of this.invites.values()) {
+      if (invite.organizationId === input.organizationId && invite.email === input.email) {
+        this.expireIfStale(invite, input.now);
+        if (invite.status === 'pending') throw alreadyPending(invite.id);
       }
-      for (const invite of this.invites.values()) {
-        if (invite.organizationId === input.organizationId && invite.email === input.email) {
-          this.expireIfStale(invite, input.now);
-          if (invite.status === 'pending') throw alreadyPending(invite.id);
-        }
-      }
-      const invite: InviteRecord = {
-        id: randomUUID(), organizationId: input.organizationId,
-        email: input.email, role: input.role, tokenHash: input.tokenHash,
-        invitedByUserId: input.invitedByUserId, status: 'pending',
-        expiresAt: input.expiresAt, acceptedAt: null, acceptedUserId: null,
-        createdAt: input.now, updatedAt: input.now,
-      };
-      this.invites.set(invite.id, invite);
-      for (const threadId of input.grantThreadIds) {
-        this.grants.push({
-          inviteId: invite.id, organizationId: invite.organizationId,
-          threadId, expiresAt: input.grantExpiresAt,
-        });
-      }
-      this.addMail(invite, input.outboxPayloadCiphertext, input.now);
-      this.audits.push(inviteAudit(invite, `human:${input.invitedByUserId}`,
-        'identity.invite_created',
-        { role: invite.role, grantCount: input.grantThreadIds.length }, input.now));
-      return this.meta(invite);
-    });
+    }
+    const invite: InviteRecord = {
+      id: randomUUID(), organizationId: input.organizationId,
+      email: input.email, role: input.role, tokenHash: input.tokenHash,
+      invitedByUserId: input.invitedByUserId, status: 'pending',
+      expiresAt: input.expiresAt, acceptedAt: null, acceptedUserId: null,
+      createdAt: input.now, updatedAt: input.now,
+    };
+    this.invites.set(invite.id, invite);
+    for (const threadId of input.grantThreadIds) {
+      this.grants.push({
+        inviteId: invite.id, organizationId: invite.organizationId,
+        threadId, expiresAt: input.grantExpiresAt,
+      });
+    }
+    this.addMail(invite, input.outboxPayloadCiphertext, input.now);
+    this.audits.push(inviteAudit(invite, `human:${input.invitedByUserId}`,
+      'identity.invite_created',
+      { role: invite.role, grantCount: input.grantThreadIds.length }, input.now));
+    return this.meta(invite);
   }
 
   async listInvites(orgId: string, status: InviteStatus | null, now: Date): Promise<InviteWithMeta[]> {
@@ -188,6 +191,23 @@ export class MemoryInviteStore implements InviteStore {
   async resendInvite(input: Parameters<InviteStore['resendInvite']>[0]): Promise<InviteWithMeta> {
     return this.runExclusive(async () => {
       const invite = this.lockedInvite(input.organizationId, input.inviteId, input.now);
+      if (invite.status === 'expired') {
+        // Boundary recovery under the mutex with the mutation
+        // clock (mirrors PgInviteStore): expired is terminal,
+        // issue a NEW invite, grants not carried over.
+        return this.createInviteLocked({
+          organizationId: invite.organizationId,
+          email: invite.email,
+          role: invite.role,
+          tokenHash: input.newTokenHash,
+          invitedByUserId: input.actorUserId,
+          expiresAt: input.expiresAt,
+          grantThreadIds: [],
+          grantExpiresAt: null,
+          outboxPayloadCiphertext: input.outboxPayloadCiphertext,
+          now: input.now,
+        });
+      }
       assertInvitePending(invite, input.now);
       invite.tokenHash = input.newTokenHash;
       invite.expiresAt = input.expiresAt;

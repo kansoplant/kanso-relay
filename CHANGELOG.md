@@ -8,6 +8,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Fixed (M9 Slice 2 review round — tenant/lock/expired/password/ES-22)
 
+- Boundary-expiry resend race closed: the pending-vs-expired
+  decision is made atomically in the store under the invite row
+  lock (PG) / mutex (memory), so an invite crossing `expiresAt`
+  between the authority read and the locked mutation recovers
+  by issuing a new invite in the same transaction instead of
+  returning 410.
+
 - Lazy invite expiry is tenant-scoped in the mutation itself; a
   foreign-tenant invite id can no longer be expired (or have its
   grants/bindings/mail/audit touched) by another tenant's read.

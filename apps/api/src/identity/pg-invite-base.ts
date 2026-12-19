@@ -13,9 +13,8 @@
 import type { DataSource, EntityManager } from 'typeorm';
 import type { AuditService } from '../audit/audit.service';
 import {
-  inviteAudit,
-  type AcceptOutcome,
-  type InviteWithMeta,
+  alreadyMember, alreadyPending, inviteAudit, threadNotFound,
+  type AcceptOutcome, type CreateInviteInput, type InviteWithMeta,
 } from './invite-store';
 import {
   type InviteAuditRecord,
@@ -142,6 +141,74 @@ export abstract class PgInviteStoreBase {
       await this.auditTx(manager, inviteAudit(invite, 'system',
         'identity.invite_expired', { role: invite.role }, now));
     }
+  }
+
+  /** Map a pending-unique-index race to the stable conflict. */
+  protected async pendingConflict(
+    organizationId: string, email: string, error: unknown,
+  ): Promise<never> {
+    if ((error as { code?: string }).code === '23505') {
+      const pending = await this.dataSource.query(
+        `SELECT id FROM human_invites
+          WHERE organization_id = $1 AND email = $2 AND status = 'pending'`,
+        [organizationId, email],
+      ) as Row[];
+      if (pending.length > 0) throw alreadyPending(String(pending[0].id));
+    }
+    throw error;
+  }
+
+  protected async createInviteTx(
+    manager: EntityManager, input: CreateInviteInput,
+  ): Promise<InviteWithMeta> {
+    if (input.grantThreadIds.length > 0) {
+      const threads = (await manager.query(
+        `SELECT id FROM threads
+          WHERE id = ANY($1::uuid[]) AND tenant_id = $2`,
+        [input.grantThreadIds, input.organizationId],
+      )) as Row[];
+      if (threads.length !== input.grantThreadIds.length) throw threadNotFound();
+    }
+    const member = (await manager.query(
+      `SELECT m.user_id FROM organization_members m
+         JOIN "user" u ON u.id = m.user_id
+        WHERE m.organization_id = $1 AND lower(u.email) = $2`,
+      [input.organizationId, input.email],
+    )) as Row[];
+    if (member.length > 0) throw alreadyMember();
+    await this.expireStale(manager, input.now, {
+      organizationId: input.organizationId,
+    });
+    const pending = (await manager.query(
+      `SELECT id FROM human_invites
+        WHERE organization_id = $1 AND email = $2 AND status = 'pending'`,
+      [input.organizationId, input.email],
+    )) as Row[];
+    if (pending.length > 0) throw alreadyPending(String(pending[0].id));
+    const inserted = (await manager.query(
+      `INSERT INTO human_invites
+         (organization_id, email, role, token_hash, invited_by_user_id,
+          status, expires_at)
+       VALUES ($1, $2, $3, $4, $5, 'pending', $6)
+       RETURNING ${INVITE_COLS}`,
+      [input.organizationId, input.email, input.role, input.tokenHash,
+       input.invitedByUserId, input.expiresAt],
+    )) as Row[];
+    const invite = toInvite(inserted[0]);
+    for (const threadId of input.grantThreadIds) {
+      await manager.query(
+        `INSERT INTO human_invite_grants
+           (invite_id, organization_id, thread_id, expires_at)
+         VALUES ($1, $2, $3, $4)`,
+        [invite.id, invite.organizationId, threadId, input.grantExpiresAt],
+      );
+    }
+    await this.addMail(manager, invite, input.outboxPayloadCiphertext, input.now);
+    await this.auditTx(manager, inviteAudit(invite,
+      `human:${input.invitedByUserId}`, 'identity.invite_created',
+      { role: invite.role, grantCount: input.grantThreadIds.length },
+      input.now));
+    return this.meta(manager, invite);
   }
 
   protected async cancelMail(manager: EntityManager, inviteId: string): Promise<void> {
