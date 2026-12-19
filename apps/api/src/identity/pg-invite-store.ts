@@ -154,12 +154,12 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
         'id = $1 AND organization_id = $2',
         [input.inviteId, input.organizationId], input.now);
       assertInvitePending(invite, input.now);
-      const updated = (await manager.query(
+      const [updated] = (await manager.query(
         `UPDATE human_invites
             SET token_hash = $1, expires_at = $2, updated_at = $3
           WHERE id = $4 RETURNING ${INVITE_COLS}`,
         [input.newTokenHash, input.expiresAt, input.now, invite.id],
-      )) as Row[];
+      )) as [Row[], number];
       await manager.query(
         'DELETE FROM identity_invite_bindings WHERE invite_id = $1', [invite.id]);
       await this.cancelMail(manager, invite.id);
@@ -179,11 +179,11 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
         [input.inviteId, input.organizationId], input.now);
       if (invite.status === 'accepted') assertInvitePending(invite, input.now);
       if (invite.status === 'pending') {
-        const updated = (await manager.query(
+        const [updated] = (await manager.query(
           `UPDATE human_invites SET status = 'revoked', updated_at = $1
             WHERE id = $2 RETURNING ${INVITE_COLS}`,
           [input.now, invite.id],
-        )) as Row[];
+        )) as [Row[], number];
         invite = toInvite(updated[0]);
         await manager.query(
           'DELETE FROM human_invite_grants WHERE invite_id = $1', [invite.id]);
@@ -279,7 +279,7 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
 
   async claimDueMail(now: Date, limit: number): Promise<MailOutboxRecord[]> {
     return this.dataSource.transaction(async (manager) => {
-      const exhausted = (await manager.query(
+      const [exhausted] = (await manager.query(
         `UPDATE identity_mail_outbox
             SET status = 'failed', payload_ciphertext = NULL,
                 last_error_code = 'mail_attempts_exhausted', updated_at = $1
@@ -287,7 +287,7 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
             AND attempts >= max_attempts
           RETURNING invite_id, organization_id`,
         [now],
-      )) as Row[];
+      )) as [Row[], number];
       for (const row of exhausted) {
         await this.auditTx(manager, {
           tenantId: String(row.organization_id), actor: 'system',
@@ -296,7 +296,7 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
           at: now.toISOString(),
         });
       }
-      const claimed = (await manager.query(
+      const [claimed] = (await manager.query(
         `UPDATE identity_mail_outbox
             SET status = 'sending', attempts = attempts + 1,
                 next_attempt_at = $1::timestamptz + interval '10 minutes',
@@ -309,7 +309,7 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
              FOR UPDATE SKIP LOCKED)
           RETURNING *`,
         [now, limit],
-      )) as Row[];
+      )) as [Row[], number];
       return claimed.map(toMail);
     });
   }
@@ -333,14 +333,14 @@ export class PgInviteStore extends PgInviteStoreBase implements InviteStore {
           [input.nextAttemptAt, input.errorCode, input.now, input.id],
         );
       } else {
-        const rows = (await manager.query(
+        const [rows] = (await manager.query(
           `UPDATE identity_mail_outbox
               SET status = 'failed', payload_ciphertext = NULL,
                   last_error_code = $1, updated_at = $2
             WHERE id = $3 AND status = 'sending'
             RETURNING invite_id, organization_id`,
           [input.errorCode, input.now, input.id],
-        )) as Row[];
+        )) as [Row[], number];
         if (rows[0]) {
           await this.auditTx(manager, {
             tenantId: String(rows[0].organization_id), actor: 'system',

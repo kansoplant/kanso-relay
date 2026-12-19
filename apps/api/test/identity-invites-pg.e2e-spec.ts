@@ -225,15 +225,22 @@ describe('identity invites (PostgreSQL)', () => {
     });
     expect(created.status).toBe(201);
     const token = await tokenFor('pg-new@example.test');
-    await mailOutbox.drainOnce();
     const invites = await ds.query(
       `SELECT * FROM human_invites WHERE email = 'pg-new@example.test'`);
     expect(invites).toHaveLength(1);
     expect(invites[0].token_hash).not.toContain(token);
     expect(JSON.stringify(invites)).not.toContain(token);
-    const outbox = await ds.query(
-      `SELECT * FROM identity_mail_outbox WHERE invite_id = $1`,
-      [invites[0].id]);
+    // Poll: a kick/interval drain may already be in flight, in
+    // which case drainOnce returns 0 before completeMail lands.
+    let outbox: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < 100; i++) {
+      await mailOutbox.drainOnce();
+      outbox = await ds.query(
+        `SELECT * FROM identity_mail_outbox WHERE invite_id = $1`,
+        [invites[0].id]);
+      if (outbox[0].status === 'sent') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     expect(outbox[0].status).toBe('sent');
     expect(outbox[0].payload_ciphertext).toBeNull();
     const audit = await ds.query(
@@ -411,9 +418,16 @@ describe('identity invites (PostgreSQL)', () => {
     await ds.query(
       `UPDATE identity_mail_outbox SET next_attempt_at = now()
         WHERE invite_id = $1`, [inviteId]);
-    await mailOutbox.drainOnce();
-    const sent = await ds.query(
-      `SELECT * FROM identity_mail_outbox WHERE invite_id = $1`, [inviteId]);
+    // The 30s interval drain may be in flight (drainOnce then
+    // returns 0); poll until this row is actually sent.
+    let sent: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < 100; i++) {
+      await mailOutbox.drainOnce();
+      sent = await ds.query(
+        `SELECT * FROM identity_mail_outbox WHERE invite_id = $1`, [inviteId]);
+      if (sent[0].status === 'sent') break;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     expect(sent[0].status).toBe('sent');
     expect(sent[0].payload_ciphertext).toBeNull();
   });

@@ -118,14 +118,16 @@ export abstract class PgInviteStoreBase {
     manager: EntityManager, now: Date,
     scope: { organizationId?: string; inviteId?: string },
   ): Promise<void> {
-    const rows = (await manager.query(
+    // TypeORM UPDATE/DELETE ... RETURNING yields [rows, count],
+    // unlike INSERT/SELECT which yield rows (see queue-ack.ts).
+    const [rows] = (await manager.query(
       `UPDATE human_invites SET status = 'expired', updated_at = $1
         WHERE status = 'pending' AND expires_at <= $1
           AND ($2::uuid IS NULL OR organization_id = $2)
           AND ($3::uuid IS NULL OR id = $3)
         RETURNING ${INVITE_COLS}`,
       [now, scope.organizationId ?? null, scope.inviteId ?? null],
-    )) as Row[];
+    )) as [Row[], number];
     for (const row of rows) {
       const invite = toInvite(row);
       await manager.query(
@@ -199,13 +201,13 @@ export abstract class PgInviteStoreBase {
     await manager.query(
       'DELETE FROM identity_invite_bindings WHERE invite_id = $1', [invite.id]);
     await this.cancelMail(manager, invite.id);
-    const updated = (await manager.query(
+    const [updated] = (await manager.query(
       `UPDATE human_invites
           SET status = 'accepted', accepted_at = $1,
               accepted_user_id = $2, updated_at = $1
         WHERE id = $3 RETURNING ${INVITE_COLS}`,
       [now, userId, invite.id],
-    )) as Row[];
+    )) as [Row[], number];
     const accepted = toInvite(updated[0]);
     await this.auditTx(manager, inviteAudit(accepted, `human:${userId}`,
       'identity.invite_accepted',

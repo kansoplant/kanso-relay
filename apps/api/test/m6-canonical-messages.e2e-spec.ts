@@ -446,7 +446,14 @@ describe('M6 canonical typed messages (integration, real PostgreSQL)', () => {
   it('migration down refuses canonical rows, then reverts/reapplies on legacy-only data', async () => {
     // Remove post-M6 migrations (identity/profile/notification/
     // directory/viewer/assets) before testing the M6 migration.
-    for (let i = 0; i < 6; i++) await seedDs.undoLastMigration();
+    // Undo by name, not count: new migrations must not shift this.
+    const executed = (await seedDs.query(
+      `SELECT name FROM migrations ORDER BY id DESC`,
+    )) as Array<{ name: string }>;
+    for (const { name } of executed) {
+      if (name === 'MessageContentFormat20261214220000') break;
+      await seedDs.undoLastMigration();
+    }
     await expect(seedDs.undoLastMigration()).rejects.toThrow(
       /canonical_v1 rows exist/,
     );
