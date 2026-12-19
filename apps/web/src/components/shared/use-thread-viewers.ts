@@ -3,9 +3,10 @@ import type { IdentityApi, ThreadViewer } from '@/lib/identity-api';
 import { identityErrorMessage } from '@/lib/member-admin-api';
 
 /**
- * Monitor viewers of one thread + server capability. Loads only
- * when an identity api is supplied (human session); viewer-token
- * sessions pass none and see no observer controls.
+ * Monitor viewers of one thread + server capability. App supplies
+ * the identity api at runtime for viewer sessions too; the server
+ * capability (`canManageViewers`) gates the observer controls, so
+ * a plain viewer sees the panel read-only or not at all.
  */
 export function useThreadViewers(
   api: IdentityApi | null, threadId: string | null, enabled: boolean,

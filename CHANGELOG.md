@@ -6,6 +6,20 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M9 Slice 3 review — session-revoke audit invariant, Owner grant)
+
+- Session revoke is now two-phase: a locked transaction revalidates
+  authority (active Owner/Admin, manageable target, not self) and
+  writes the `identity.member_sessions_revoke_requested` intent
+  audit (with `intentId`) before any provider session is touched;
+  completion writes `identity.member_sessions_revoked` with the
+  same `intentId` + count. A failed intent (lost role/lock race,
+  audit failure) revokes zero sessions; a performed revoke always
+  has its intent + completion pair.
+- Explicit view grant to another Owner is allowed (needed for
+  human threads; audited + expiring); self-grant stays forbidden.
+  `grant_not_needed` is removed.
+
 ### Added (M9 Slice 3 — member/grant management, flag-gated, not deployed)
 
 - Member/grant administration behind `IDENTITY_ENABLED`: server

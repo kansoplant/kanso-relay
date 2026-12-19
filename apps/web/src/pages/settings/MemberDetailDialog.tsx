@@ -10,7 +10,9 @@ import {
   type HumanGrant, type IdentityApi, type Member, type MemberRole,
 } from '@/lib/identity-api';
 import { MemberGrantsSection } from './MemberGrantsSection';
+import { StepUpDialog } from './StepUpDialog';
 import { useMemberDetail } from './use-member-detail';
+import type { StepUpCoordinator } from './use-step-up-coordinator';
 
 export interface MemberDetailDialogProps {
   api: IdentityApi;
@@ -19,6 +21,12 @@ export interface MemberDetailDialogProps {
   canManageGrants: boolean;
   onClose: () => void;
   onChanged: () => Promise<void>;
+  /**
+   * Shared Members step-up coordinator (MembersPage renders its
+   * StepUpDialog). Omit only standalone: the dialog then renders
+   * its own StepUpDialog for grants load + detail actions.
+   */
+  stepUp?: StepUpCoordinator;
 }
 
 const metaCls = 'text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]';
@@ -35,9 +43,9 @@ function formatDate(iso: string | null | undefined): string {
  * capability; the server re-checks every action.
  */
 export function MemberDetailDialog({
-  api, member, currentRole, canManageGrants, onClose, onChanged,
+  api, member, currentRole, canManageGrants, onClose, onChanged, stepUp,
 }: MemberDetailDialogProps) {
-  const state = useMemberDetail(api, member, onChanged);
+  const state = useMemberDetail(api, member, onChanged, stepUp);
   const [role, setRole] = useState<Exclude<MemberRole, 'owner'>>('participant');
   const [revokeTarget, setRevokeTarget] = useState<HumanGrant | null>(null);
   const [confirmAction, setConfirmAction] = useState<
@@ -170,6 +178,11 @@ export function MemberDetailDialog({
           setConfirmAction(null);
         }}
       />
+      {!stepUp && (
+        <StepUpDialog open={state.stepUp.open}
+          onClose={state.stepUp.cancel}
+          onSubmit={state.stepUp.submit} />
+      )}
     </AccessibleDialog>
   );
 }

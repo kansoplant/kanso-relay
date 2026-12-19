@@ -214,10 +214,11 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
         canManageGrants={canManageGrants}
         onClose={() => setDetailMember(null)}
         onChanged={state.load}
+        stepUp={state.stepUp}
       />
-      <StepUpDialog open={state.stepUpOpen}
-        onClose={() => state.setStepUpOpen(false)}
-        onSubmit={state.submitStepUp} />
+      <StepUpDialog open={state.stepUp.open}
+        onClose={state.stepUp.cancel}
+        onSubmit={state.stepUp.submit} />
       <ConfirmDialog
         open={revokeTarget !== null}
         title="Thu hồi lời mời?"

@@ -842,8 +842,10 @@ phiên, mở khoá không hồi sinh grant.
   chéo tenant là 404 như không tồn tại.
 - `POST /identity/members/:userId/grants {threadId, reason, expiresAt}` →
   `201` grant. Lý do bắt buộc 8–500 ký tự, hạn bắt buộc trong tương lai
-  ≤365 ngày. Lỗi: `grant_forbidden` (không phải Owner),
-  `grant_self_forbidden`, `grant_not_needed` (Owner đích),
+  ≤365 ngày. Cấp grant tường minh cho Owner khác được phép (cần cho
+  luồng người; với agent-agent là thừa nhưng vẫn audit + có hạn);
+  tự cấp cho mình vẫn cấm. Lỗi: `grant_forbidden` (không phải Owner),
+  `grant_self_forbidden`,
   `member_locked` (409), `grant_already_active` (409),
   `thread_not_found`/`member_not_found` (404, kể cả chéo tenant).
 - `DELETE /identity/members/:userId/grants/:grantId {reason,
@@ -854,7 +856,15 @@ phiên, mở khoá không hồi sinh grant.
   là `403 role_forbidden`.
 - `POST /identity/members/:userId/lock|unlock {reason?}`,
   `POST /identity/members/:userId/sessions/revoke {reason?}` (chỉ người
-  khác) → `{revokedSessions}`.
+  khác) → `{revokedSessions}`. Thu hồi phiên hai pha: transaction đầu
+  khoá hàng actor+đích (thứ tự user-id), kiểm tra lại quyền
+  (owner/admin đang active, quản lý được đích, không tự thu hồi) và ghi
+  audit ý định `identity.member_sessions_revoke_requested`
+  (metadata `intentId`) cùng transaction; chỉ khi commit mới thu hồi
+  phiên phía provider, rồi ghi audit hoàn tất
+  `identity.member_sessions_revoked` (cùng `intentId` + số phiên).
+  Pha ý định thất bại (thua đua đổi vai/khoá, lỗi audit) thì không
+  phiên nào bị thu hồi.
 - Migration `IdentityM9Slice320261219180000`: `human_thread_grants.reason`
   (+CHECK 8–500 khi có), `revoked_by_user_id` FK composite cùng tổ chức,
   index org+thread; reversible.

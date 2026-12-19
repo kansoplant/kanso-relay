@@ -7,6 +7,7 @@
  * carries ids/roles/reason/expiry only — never content or tokens.
  * Cross-tenant ids look exactly like missing ids.
  */
+import { randomUUID } from 'node:crypto';
 import { HttpStatus } from '@nestjs/common';
 import type { DataSource } from 'typeorm';
 import type { AuditService } from '../audit/audit.service';
@@ -15,7 +16,7 @@ import { threadNotFound } from './invite-store';
 import { InviteError } from './invite.types';
 import {
   canManageMember, grantForbidden, grantNotFound, memberForbidden,
-  type MemberAdminActor, type MemberAdminStore,
+  sessionSelfForbidden, type MemberAdminActor, type MemberAdminStore,
 } from './member-admin-store';
 import {
   GRANT_COLS, PgMemberAdminBase, type MemberRow, type Row,
@@ -159,10 +160,8 @@ export class PgMemberAdminStore extends PgMemberAdminBase
         throw new InviteError(HttpStatus.CONFLICT, 'member_locked',
           'Locked members cannot receive view grants');
       }
-      if (target.role === 'owner') {
-        throw new InviteError(HttpStatus.CONFLICT, 'grant_not_needed',
-          'The Owner already views agent-agent conversations');
-      }
+      // Explicit grant to another Owner is allowed (human threads
+      // need it); self-grant above stays forbidden.
       const thread = (await manager.query(
         `SELECT id FROM threads WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
         [input.threadId, input.actor.organizationId],
@@ -358,13 +357,37 @@ export class PgMemberAdminStore extends PgMemberAdminBase
     });
   }
 
-  async recordSessionRevoke(
-    input: Parameters<MemberAdminStore['recordSessionRevoke']>[0],
+  async beginSessionRevoke(
+    input: Parameters<MemberAdminStore['beginSessionRevoke']>[0],
+  ): Promise<{ intentId: string }> {
+    return this.dataSource.transaction(async (manager) => {
+      // Same lock order as every member mutation: actor + target
+      // rows in user-id order (lockMembers), before any audit row.
+      const members = await this.lockMembers(manager,
+        input.actor.organizationId, [input.actor.userId, input.userId]);
+      const actorRow = this.actorRow(members, input.actor);
+      const target = this.targetRow(members, input.userId);
+      if (input.userId === input.actor.userId) throw sessionSelfForbidden();
+      if (!canManageMember(actorRow.role, target.role)) {
+        throw memberForbidden();
+      }
+      const intentId = randomUUID();
+      await this.auditTx(manager, input.actor,
+        'identity.member_sessions_revoke_requested', 'member', input.userId,
+        { intentId, reason: input.reason,
+          actorRole: actorRow.role, targetRole: target.role });
+      return { intentId };
+    });
+  }
+
+  async completeSessionRevoke(
+    input: Parameters<MemberAdminStore['completeSessionRevoke']>[0],
   ): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
       await this.auditTx(manager, input.actor,
         'identity.member_sessions_revoked', 'member', input.userId,
-        { revokedCount: input.revokedCount, reason: input.reason });
+        { intentId: input.intentId, revokedCount: input.revokedCount,
+          reason: input.reason });
     });
   }
 }

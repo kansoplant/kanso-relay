@@ -4,6 +4,9 @@
  * Authority (Owner chốt 2026-12-19 + Codex plan review):
  * - Grant administration is Owner-only until ADR-0023 is approved;
  *   no self-grant; every manual grant carries reason + expiry.
+ *   An explicit grant TO another Owner is allowed (required for
+ *   human threads; redundant for agent-agent, but audited and
+ *   expiring like any other grant).
  * - A monitor must hold at least one active view grant: monitor
  *   invites require >=1 pre-assigned thread, changing a member to
  *   monitor requires an existing active grant, and revoking a

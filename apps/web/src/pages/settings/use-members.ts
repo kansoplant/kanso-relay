@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type {
   IdentityApi, Invite, InviteRole, Member, MemberCapabilities, MemberRole,
 } from '@/lib/identity-api';
 import { identityErrorMessage, isStepUpError } from '@/lib/member-admin-api';
+import { useStepUpCoordinator } from './use-step-up-coordinator';
 
 /** State + actions for Settings > Members (Slice 2 + Slice 3). */
 export function useMembers(api: IdentityApi) {
@@ -15,17 +16,29 @@ export function useMembers(api: IdentityApi) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [stepUpOpen, setStepUpOpen] = useState(false);
-  const pendingRetry = useRef<(() => Promise<boolean>) | null>(null);
+  // One coordinator for the whole Members surface: initial reads,
+  // invite actions and (via MembersPage) the member detail dialog
+  // all park on the same StepUpDialog and retry exactly once.
+  const stepUp = useStepUpCoordinator(
+    api.stepUp ? (code) => api.stepUp!(code) : undefined);
+  const { runWithStepUp } = stepUp;
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [memberResult, inviteRows, caps] = await Promise.all([
-        api.listMembers(), api.listInvites(),
-        api.getCapabilities ? api.getCapabilities().catch(() => null) : null,
-      ]);
+      const [memberResult, inviteRows, caps] = await runWithStepUp(() =>
+        Promise.all([
+          api.listMembers(), api.listInvites(),
+          api.getCapabilities
+            ? api.getCapabilities().catch((err: unknown) => {
+              // Capabilities degrade to the members payload role, but
+              // a step-up demand must retry the whole initial load.
+              if (isStepUpError(err)) throw err;
+              return null;
+            })
+            : null,
+        ]));
       setMembers(memberResult.members);
       setCurrentRole(caps?.role ?? memberResult.currentRole);
       setCapabilities(caps);
@@ -37,7 +50,7 @@ export function useMembers(api: IdentityApi) {
     } finally {
       setLoading(false);
     }
-  }, [api]);
+  }, [api, runWithStepUp]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -49,39 +62,17 @@ export function useMembers(api: IdentityApi) {
     setError(null);
     setNotice(null);
     try {
-      await fn();
+      await runWithStepUp(fn);
       setNotice(done);
       await load();
       return true;
     } catch (err) {
-      if (isStepUpError(err) && api.stepUp) {
-        // Retry exactly once after a fresh step-up proof.
-        pendingRetry.current = () => run(id, fn, done);
-        setStepUpOpen(true);
-        return false;
-      }
       setError(identityErrorMessage(err));
       return false;
     } finally {
       setBusyId(null);
     }
-  }, [api, busyId, load]);
-
-  const submitStepUp = useCallback(async (code: string) => {
-    if (!api.stepUp) return false;
-    try {
-      await api.stepUp(code);
-      setStepUpOpen(false);
-      const retry = pendingRetry.current;
-      pendingRetry.current = null;
-      if (retry) return retry();
-      await load();
-      return true;
-    } catch (err) {
-      setError(identityErrorMessage(err));
-      return false;
-    }
-  }, [api, load]);
+  }, [busyId, load, runWithStepUp]);
 
   const invite = useCallback(
     (email: string, role: InviteRole, threadIds: string[] = [],
@@ -107,6 +98,6 @@ export function useMembers(api: IdentityApi) {
   return {
     members, invites, currentRole, capabilities, organizationName,
     loading, error, notice, busyId, load, invite, resend, revoke,
-    stepUpOpen, setStepUpOpen, submitStepUp,
+    stepUp,
   };
 }

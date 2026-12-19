@@ -19,8 +19,10 @@ describe('member admin integration', () => {
   let adminCookie: string;
   let partCookie: string;
   let ownerId: string;
+  let owner2Id: string;
   let adminId: string;
   let partId: string;
+  let raceId: string;
   let monitorId: string;
   let threadA: string;
   let threadB: string;
@@ -46,8 +48,10 @@ describe('member admin integration', () => {
   beforeAll(async () => {
     h = await createIdentityHarness();
     ownerId = await h.seedUser({ email: 'owner@example.test', password: 'OwnerPass123!', role: 'owner' });
+    owner2Id = await h.seedUser({ email: 'owner2@example.test', password: 'Owner2Pass123!', role: 'owner' });
     adminId = await h.seedUser({ email: 'admin@example.test', password: 'AdminPass123!', role: 'admin' });
     partId = await h.seedUser({ email: 'part@example.test', password: 'PartPass123!', role: 'participant' });
+    raceId = await h.seedUser({ email: 'race@example.test', password: 'RacePass123!', role: 'participant' });
     monitorId = await h.seedUser({ email: 'mon@example.test', password: 'MonPass123!', role: 'monitor' });
     await h.seedUser({ email: 'owner-b@example.test', password: 'OwnerBPass123!', role: 'owner', organizationId: ORG_B });
     ownerCookie = await h.managerCookie('owner@example.test', 'OwnerPass123!');
@@ -168,6 +172,35 @@ describe('member admin integration', () => {
     expect(grants.body.grants as unknown[]).toHaveLength(1);
   });
 
+  it('explicit grant to another Owner is allowed; self-grant is not', async () => {
+    const created = await req('POST', `/identity/members/${owner2Id}/grants`, {
+      cookie: ownerCookie,
+      body: { threadId: threadA, reason: 'Chủ sở hữu theo dõi luồng người',
+        expiresAt: expiry() },
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      userId: owner2Id, threadId: threadA, active: true,
+    });
+    const duplicate = await req('POST', `/identity/members/${owner2Id}/grants`, {
+      cookie: ownerCookie,
+      body: { threadId: threadA, reason: 'Chủ sở hữu theo dõi luồng người',
+        expiresAt: expiry() },
+    });
+    expect(duplicate.status).toBe(409);
+    expect(code(duplicate)).toBe('grant_already_active');
+    const self = await req('POST', `/identity/members/${ownerId}/grants`, {
+      cookie: ownerCookie,
+      body: { threadId: threadB, reason: 'Tự cấp quyền xem', expiresAt: expiry() },
+    });
+    expect(self.status).toBe(403);
+    expect(code(self)).toBe('grant_self_forbidden');
+    const audit = h.memberAdminStore.auditLog().filter((a) =>
+      a.action === 'identity.thread_grant_created' &&
+      a.metadata?.userId === owner2Id);
+    expect(audit).toHaveLength(1);
+  });
+
   it('last grant revoke needs acknowledgement', async () => {
     const grants = await req('GET', `/identity/members/${monitorId}/grants`,
       { cookie: ownerCookie });
@@ -258,6 +291,19 @@ describe('member admin integration', () => {
   });
 
   it('session revoke for another member + audit trail', async () => {
+    const self = await req('POST',
+      `/identity/members/${adminId}/sessions/revoke`, {
+        cookie: adminCookie, body: {},
+      });
+    expect(self.status).toBe(403);
+    const adminOnOwner = await req('POST',
+      `/identity/members/${owner2Id}/sessions/revoke`, {
+        cookie: adminCookie, body: {},
+      });
+    expect(adminOnOwner.status).toBe(403);
+    expect(h.memberAdminStore.auditLog().filter((a) =>
+      a.action === 'identity.member_sessions_revoke_requested'))
+      .toHaveLength(0);
     const signIn = await req('POST', '/api/auth/sign-in/email', {
       body: { email: 'part@example.test', password: 'PartPass123!' },
     });
@@ -273,9 +319,97 @@ describe('member admin integration', () => {
     expect(actions).toEqual(expect.arrayContaining([
       'identity.thread_grant_created', 'identity.thread_grant_revoked',
       'identity.member_role_changed', 'identity.member_locked',
+      'identity.member_sessions_revoke_requested',
       'identity.member_sessions_revoked',
     ]));
+    // Intent precedes completion and both carry the same intent id.
+    const log = h.memberAdminStore.auditLog();
+    const intentAt = log.findIndex((a) =>
+      a.action === 'identity.member_sessions_revoke_requested' &&
+      a.targetId === partId);
+    const doneAt = log.findIndex((a) =>
+      a.action === 'identity.member_sessions_revoked' &&
+      a.targetId === partId);
+    expect(intentAt).toBeGreaterThanOrEqual(0);
+    expect(doneAt).toBeGreaterThan(intentAt);
+    expect(log[doneAt].metadata?.intentId)
+      .toBe(log[intentAt].metadata?.intentId);
+    expect(Number(log[doneAt].metadata?.revokedCount))
+      .toBe(Number(revoked.body.revokedSessions));
     expect(JSON.stringify(h.memberAdminStore.auditLog()))
       .not.toContain('PartPass123!');
   });
+
+  it('failed intent (audit failure) revokes zero sessions', async () => {
+    const signIn = await req('POST', '/api/auth/sign-in/email', {
+      body: { email: 'part@example.test', password: 'PartPass123!' },
+    });
+    const cookie = cookieJar(signIn.res);
+    const before = h.memberAdminStore.auditLog().filter((a) =>
+      a.action.startsWith('identity.member_sessions_')).length;
+    const spy = jest.spyOn(h.memberAdminStore, 'beginSessionRevoke')
+      .mockRejectedValueOnce(new Error('simulated audit failure'));
+    try {
+      const res = await req('POST',
+        `/identity/members/${partId}/sessions/revoke`, {
+          cookie: adminCookie, body: { reason: 'Thu hồi phiên cũ' },
+        });
+      expect(res.status).toBe(500);
+    } finally {
+      spy.mockRestore();
+    }
+    // No intent => provider never touched: session still live,
+    // and no intent/completion audit was recorded.
+    expect((await req('GET', '/identity/me', { cookie })).status).toBe(200);
+    const after = h.memberAdminStore.auditLog().filter((a) =>
+      a.action.startsWith('identity.member_sessions_')).length;
+    expect(after).toBe(before);
+  });
+
+  it('race: admin session-revoke vs owner promote-to-admin invariant',
+    async () => {
+      const signIn = await req('POST', '/api/auth/sign-in/email', {
+        body: { email: 'race@example.test', password: 'RacePass123!' },
+      });
+      const cookie = cookieJar(signIn.res);
+      const intentsBefore = h.memberAdminStore.auditLog().filter((a) =>
+        a.action === 'identity.member_sessions_revoke_requested' &&
+        a.targetId === raceId).length;
+      const [revoke, promote] = await Promise.all([
+        req('POST', `/identity/members/${raceId}/sessions/revoke`, {
+          cookie: adminCookie, body: { reason: 'Thu hồi phiên đua' },
+        }),
+        req('POST', `/identity/members/${raceId}/role`, {
+          cookie: ownerCookie, body: { role: 'admin' },
+        }),
+      ]);
+      expect(promote.status).toBe(200);
+      const log = h.memberAdminStore.auditLog();
+      const intents = log.filter((a) =>
+        a.action === 'identity.member_sessions_revoke_requested' &&
+        a.targetId === raceId);
+      const completions = log.filter((a) =>
+        a.action === 'identity.member_sessions_revoked' &&
+        a.targetId === raceId);
+      if (revoke.status === 403) {
+        // Promotion won: target no longer manageable by the admin,
+        // so no intent was written and sessions stay intact.
+        expect(intents).toHaveLength(intentsBefore);
+        expect(completions).toHaveLength(0);
+        expect((await req('GET', '/identity/me', { cookie })).status)
+          .toBe(200);
+      } else {
+        // Intent won: revoke was authorized + audited before the
+        // promotion, completion pairs with that intent.
+        expect(revoke.status).toBe(200);
+        expect(intents).toHaveLength(intentsBefore + 1);
+        expect(completions).toHaveLength(1);
+        expect(completions[0].metadata?.intentId)
+          .toBe(intents[intents.length - 1].metadata?.intentId);
+        expect(log.indexOf(completions[0]))
+          .toBeGreaterThan(log.indexOf(intents[intents.length - 1]));
+        expect((await req('GET', '/identity/me', { cookie })).status)
+          .toBe(401);
+      }
+    });
 });

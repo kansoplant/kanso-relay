@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AuthProvider, useApi, useAuth } from '@/lib/auth';
 import type { Route } from '@/lib/routes';
 import { AppShell } from '@/components/layout/AppShell';
@@ -13,8 +13,8 @@ import { ViewerWorkspace } from '@/pages/ViewerWorkspace';
 import { AcceptInvitePage } from '@/pages/AcceptInvitePage';
 import { GoogleCompletePage } from '@/pages/GoogleCompletePage';
 import {
-  inviteTokenFromLocation, isGoogleCompletePath, isInvitePath,
-  stripInviteTokenFromHistory,
+  createIdentityApi, inviteTokenFromLocation, isGoogleCompletePath,
+  isInvitePath, stripInviteTokenFromHistory,
 } from '@/lib/identity-api';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -26,6 +26,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 function Dashboard() {
   const { isAuthenticated, initializing, me, logout } = useAuth();
   const api = useApi();
+  // Identity client for the Monitor observer UI (Slice 3): the
+  // server capability (canManageViewers) gates the people button /
+  // viewers panel, so viewer sessions get the client too.
+  const identityApi = useMemo(() => createIdentityApi(api), [api]);
   const [route, setRoute] = useState<Route>('messages');
   const [notificationUnread, setNotificationUnread] = useState(0);
   const [threadRequest, setThreadRequest] = useState<{ threadId: string; nonce: number } | null>(null);
@@ -47,7 +51,7 @@ function Dashboard() {
   }
 
   if (me?.scope === 'viewer') {
-    return <ViewerWorkspace agentId={me.agentId} handle={me.handle} displayName={me.displayName} onLogout={logout} />;
+    return <ViewerWorkspace agentId={me.agentId} handle={me.handle} displayName={me.displayName} onLogout={logout} identityApi={identityApi} />;
   }
 
   return (

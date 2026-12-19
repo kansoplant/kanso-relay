@@ -16,8 +16,7 @@ import {
   parseThreadPickerQuery,
 } from './member-admin.dto';
 import {
-  canManageMember, memberForbidden, memberNotFound,
-  type MemberAdminActor, type MemberAdminStore,
+  memberForbidden, type MemberAdminActor, type MemberAdminStore,
 } from './member-admin-store';
 import type { MemberAdminCapabilities } from './member-admin.types';
 
@@ -137,18 +136,19 @@ export class MemberAdminService {
     userId: string, body: unknown) {
     const actor = await this.requireManager(session);
     const dto = parseReasonBody(body);
-    if (userId === actor.userId) {
-      throw memberForbidden('Use your own session settings for your sessions');
-    }
-    const target = await this.identityStore.getMembership(
-      actor.organizationId, userId);
-    if (!target) throw memberNotFound();
-    if (!canManageMember(actor.role, target.role)) throw memberForbidden();
+    // Intent first: the store locks actor+target, revalidates
+    // authority (active owner/admin, canManageMember, not self)
+    // and audits the intent in that transaction. Provider sessions
+    // are touched only after it commits — a failed intent (lost
+    // race, audit failure) revokes zero sessions.
+    const { intentId } = await this.store.beginSessionRevoke({
+      actor, userId, reason: dto.reason, now: this.now(),
+    });
     const revoked = await this.revokeAllSessions(userId);
     this.identityStore.clearUserStepUps(userId);
-    await this.store.recordSessionRevoke({
-      actor, userId, revokedCount: revoked, reason: dto.reason,
-      now: this.now(),
+    await this.store.completeSessionRevoke({
+      actor, userId, intentId, revokedCount: revoked,
+      reason: dto.reason, now: this.now(),
     });
     return { userId, revokedSessions: revoked };
   }
