@@ -6,6 +6,34 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M9 Slice 3 — member/grant management, flag-gated, not deployed)
+
+- Member/grant administration behind `IDENTITY_ENABLED`: server
+  capabilities (`GET /identity/capabilities`), Owner-only thread
+  picker (`GET /identity/threads`, server search/filter/pagination),
+  per-member/per-thread grant lists, grant create/revoke with
+  mandatory reason + expiry (no self-grant, last-grant
+  acknowledgement), role change / lock-unlock / session revoke for
+  other members with last-Owner protection, step-up invalidation
+  on role/lock, tenant-scoped audit in the same transaction.
+  Grant administration stays Owner-only until ADR-0023
+  (`delegatedGrantAdmin: false`); delegated Admin manages
+  participant/monitor only and cannot invite Monitor.
+- Monitor invite invariant (Owner, 2026-12-19): inviting a Monitor
+  requires at least one pre-assigned thread and a grant expiry
+  beyond the 7-day invite window (`422 monitor_grant_required`);
+  expired Monitor invites must be re-invited with the picker.
+  Role change to Monitor likewise requires an active grant.
+- Web: invite-dialog thread picker (selected chips, 44px rows,
+  keyboard-complete), member detail dialog (role/lock/sessions/
+  grants), step-up retry-once, Monitor header people button +
+  Info-tab observer list (capability-gated; Messages people/
+  add-member deferred to Slice 6, no fake control).
+- Migration `IdentityM9Slice320261219180000` (grant reason +
+  revoked-by composite FK + org/thread index; reversible).
+  Principal/fanout model and retention separation from the Slice 3
+  plan are NOT in this change and remain gates before Slice 5/6.
+
 ### Fixed (M9 Slice 2 review round — tenant/lock/expired/password/ES-22)
 
 - Mail-outbox expiry no longer deadlocks against the outbox

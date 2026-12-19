@@ -277,7 +277,7 @@ describe('identity invites (PostgreSQL)', () => {
   it('concurrent creates same email: one 201, one 409 pending', async () => {
     const create = () => req('POST', '/identity/invites', {
       cookie: ownerCookie,
-      body: { email: 'race@example.test', role: 'monitor' },
+      body: { email: 'race@example.test', role: 'participant' },
     });
     const [a, b] = await Promise.all([create(), create()]);
     expect([a.status, b.status].sort()).toEqual([201, 409]);
@@ -393,7 +393,7 @@ describe('identity invites (PostgreSQL)', () => {
     failMail = true;
     const created = await req('POST', '/identity/invites', {
       cookie: ownerCookie,
-      body: { email: 'retry@example.test', role: 'monitor' },
+      body: { email: 'retry@example.test', role: 'participant' },
     });
     expect(created.status).toBe(201);
     const inviteId = created.body.id as unknown as string;
@@ -437,7 +437,7 @@ describe('identity invites (PostgreSQL)', () => {
   it('foreign-tenant read never expires another tenant invite', async () => {
     const created = await req('POST', '/identity/invites', {
       cookie: ownerBCookie,
-      body: { email: 'xb-expire@example.test', role: 'monitor' },
+      body: { email: 'xb-expire@example.test', role: 'participant' },
     });
     expect(created.status).toBe(201);
     const inviteId = created.body.id as unknown as string;

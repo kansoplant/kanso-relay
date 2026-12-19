@@ -62,8 +62,14 @@ import { InviteService } from './invite.service';
 import { MailOutboxService, type MailSender } from './mail-outbox.service';
 import { MemoryInviteStore } from './memory-invite-store';
 import { PgInviteStore } from './pg-invite-store';
+import { MemberAdminController } from './member-admin.controller';
+import { MemberAdminService } from './member-admin.service';
+import type { MemberAdminStore } from './member-admin-store';
+import { MemoryMemberAdminStore } from './memory-member-admin-store';
+import { PgMemberAdminStore } from './pg-member-admin-store';
 
 export const INVITE_STORE = 'INVITE_STORE';
+export const MEMBER_ADMIN_STORE = 'MEMBER_ADMIN_STORE';
 
 export interface IdentityModuleOptions {
   config?: Partial<IdentityConfig>;
@@ -151,7 +157,7 @@ export class IdentityModule implements NestModule {
       controllers: config.enabled
         ? [
             IdentityController, IdentityAuthController, InviteController,
-            MembersController, InviteAcceptController,
+            MembersController, InviteAcceptController, MemberAdminController,
           ]
         : [],
       providers: [
@@ -233,6 +239,41 @@ export class IdentityModule implements NestModule {
           ],
         },
         {
+          provide: MEMBER_ADMIN_STORE,
+          useFactory: (
+            identityStore: IdentityStoreService,
+            store: InviteStore,
+            dataSource: DataSource | null,
+            audit: AuditService | null,
+          ): MemberAdminStore => {
+            if (!usePostgres) {
+              if (!(store instanceof MemoryInviteStore)) {
+                throw new Error('memory member admin needs MemoryInviteStore');
+              }
+              return new MemoryMemberAdminStore(identityStore, store);
+            }
+            if (!dataSource) {
+              throw new Error('identity postgres mode requires a DataSource');
+            }
+            return new PgMemberAdminStore(dataSource, audit);
+          },
+          inject: [
+            IdentityStoreService, INVITE_STORE,
+            { token: getDataSourceToken(), optional: true },
+            { token: AuditService, optional: true },
+          ],
+        },
+        {
+          provide: MemberAdminService,
+          useFactory: (
+            identity: IdentityService,
+            identityStore: IdentityStoreService,
+            store: MemberAdminStore,
+          ) => new MemberAdminService(
+            provider, identity, identityStore, store, clock),
+          inject: [IdentityService, IdentityStoreService, MEMBER_ADMIN_STORE],
+        },
+        {
           provide: InviteAcceptService,
           useFactory: (
             identityStore: IdentityStoreService,
@@ -248,7 +289,8 @@ export class IdentityModule implements NestModule {
       exports: [
         IDENTITY_PROVIDER, IdentityStoreService, IdentityService,
         SinkMailAdapter, INVITE_STORE, InviteService,
-        InviteAcceptService, MailOutboxService,
+        InviteAcceptService, MailOutboxService, MemberAdminService,
+        MEMBER_ADMIN_STORE,
       ],
     };
   }

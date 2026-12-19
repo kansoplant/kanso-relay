@@ -72,4 +72,17 @@ const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
 );
 PasswordInput.displayName = 'PasswordInput';
 
-export { Input, PasswordInput, Radio };
+/** Shared checkbox input; pair with a wrapping <label> row. */
+const Checkbox = React.forwardRef<HTMLInputElement, Omit<InputProps, 'type'>>(
+  ({ className, ...props }, ref) => (
+    <input
+      ref={ref}
+      type="checkbox"
+      className={cn('size-[var(--icon-md)] shrink-0 accent-[var(--action-primary)]', className)}
+      {...props}
+    />
+  ),
+);
+Checkbox.displayName = 'Checkbox';
+
+export { Checkbox, Input, PasswordInput, Radio };

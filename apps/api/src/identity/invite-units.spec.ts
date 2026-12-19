@@ -243,7 +243,7 @@ describe('memory store state machine', () => {
     const threadId = store.seedThread(ORG);
     const meta = await store.createInvite({
       organizationId: ORG, email: 'boundary@example.test',
-      role: 'monitor', tokenHash: hashInviteToken(generateInviteToken()),
+      role: 'participant', tokenHash: hashInviteToken(generateInviteToken()),
       invitedByUserId: 'owner-1',
       expiresAt: new Date(NOW.getTime() + 1000),
       grantThreadIds: [threadId], grantExpiresAt: null,
@@ -261,11 +261,32 @@ describe('memory store state machine', () => {
     });
     expect(resent.invite.id).not.toBe(meta.invite.id);
     expect(resent.invite).toMatchObject({
-      email: 'boundary@example.test', role: 'monitor', status: 'pending',
+      email: 'boundary@example.test', role: 'participant', status: 'pending',
     });
     expect(resent.grantThreadIds).toEqual([]); // grants not carried over
     expect((await store.getInvite(ORG, meta.invite.id, afterExpiry))
       ?.invite.status).toBe('expired');
+  });
+
+  it('expired monitor invite cannot resend; re-invite with picker', async () => {
+    const store = new MemoryInviteStore();
+    const threadId = store.seedThread(ORG);
+    const meta = await store.createInvite({
+      organizationId: ORG, email: 'mon-expired@example.test',
+      role: 'monitor', tokenHash: hashInviteToken(generateInviteToken()),
+      invitedByUserId: 'owner-1',
+      expiresAt: new Date(NOW.getTime() + 1000),
+      grantThreadIds: [threadId], grantExpiresAt: null,
+      outboxPayloadCiphertext: 'cipher', now: NOW,
+    });
+    const afterExpiry = new Date(NOW.getTime() + 2000);
+    await expect(store.resendInvite({
+      organizationId: ORG, inviteId: meta.invite.id,
+      newTokenHash: hashInviteToken(generateInviteToken()),
+      expiresAt: new Date(afterExpiry.getTime() + 7 * 24 * 3600 * 1000),
+      outboxPayloadCiphertext: 'cipher2', actorUserId: 'owner-1',
+      now: afterExpiry,
+    })).rejects.toThrow(/Re-invite this monitor/);
   });
 
   it('concurrent accepts: exactly one wins, grants activate once', async () => {

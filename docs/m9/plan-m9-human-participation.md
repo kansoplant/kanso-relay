@@ -146,6 +146,14 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 ### Lát cắt 3 — Vai, quyền xem và mô hình principal/phân phối
 - Bốn vai, kiểm tra quyền ở máy chủ cho Monitor/Messages; Owner mặc định
   xem mọi cuộc agent–agent kèm audit; người khác theo grant.
+- **Quản lý thành viên/grant đã làm (2026-12-19, chưa gộp/triển khai):**
+  capability từ máy chủ, bộ chọn cuộc (tìm/lọc/phân trang phía máy chủ),
+  mời Monitor bắt buộc ≥1 cuộc, cấp/thu hồi grant Owner-only (lý do + hạn,
+  không tự cấp, cảnh báo grant cuối), đổi vai/khoá-mở/thu hồi phiên người
+  khác với bảo vệ Owner cuối, header Monitor nút hình người thêm người
+  quan sát + tab Thông tin danh sách người quan sát; Messages để Slice 6.
+  Hợp đồng: `docs/api/rest.md` §5.12. **Mô hình principal/phân phối và
+  tách lưu trữ dưới đây CHƯA làm** — vẫn là cổng chặn trước Slice 5/6.
 - Mô hình principal expand-only + phân phối cho người nhận là người theo
   đặc tả mục 5.1 (sender/asset owner/membership/idempotency/DTO/fanout,
   không hàng đợi/ACK/TTL cho người) — **cổng chặn trước lát cắt gửi tin

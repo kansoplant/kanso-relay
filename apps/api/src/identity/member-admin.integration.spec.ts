@@ -1,0 +1,281 @@
+/**
+ * Integration (Slice 3): capabilities, thread picker search,
+ * Owner-only grant administration (reason + expiry, no self-grant,
+ * last-grant acknowledgement), role/lock/session management with
+ * last-Owner protection, monitor invite invariant, cross-tenant
+ * negatives and audit records. Simulated accounts only.
+ */
+import {
+  HEADERS, cookieJar, createIdentityHarness, type IdentityHarness,
+} from '../../test/identity-harness';
+import { DEFAULT_ORGANIZATION_ID } from './identity.types';
+
+const ORG_B = '00000000-0000-4000-8000-000000000002';
+type Json = Record<string, never>;
+
+describe('member admin integration', () => {
+  let h: IdentityHarness;
+  let ownerCookie: string;
+  let adminCookie: string;
+  let partCookie: string;
+  let ownerId: string;
+  let adminId: string;
+  let partId: string;
+  let monitorId: string;
+  let threadA: string;
+  let threadB: string;
+  let foreignThread: string;
+
+  const req = async (method: string, path: string,
+    options: { cookie?: string; body?: unknown } = {}) => {
+    const res = await fetch(`${h.base}${path}`, {
+      method,
+      headers: { ...HEADERS,
+        ...(options.cookie ? { cookie: options.cookie } : {}) },
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    });
+    const body = (await res.json().catch(() => ({}))) as Json & {
+      error?: { details?: { identityCode?: string } };
+    };
+    return { status: res.status, body, res };
+  };
+  const code = (r: { body: { error?: { details?: { identityCode?: string } } } }) =>
+    r.body.error?.details?.identityCode;
+  const expiry = () => new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+
+  beforeAll(async () => {
+    h = await createIdentityHarness();
+    ownerId = await h.seedUser({ email: 'owner@example.test', password: 'OwnerPass123!', role: 'owner' });
+    adminId = await h.seedUser({ email: 'admin@example.test', password: 'AdminPass123!', role: 'admin' });
+    partId = await h.seedUser({ email: 'part@example.test', password: 'PartPass123!', role: 'participant' });
+    monitorId = await h.seedUser({ email: 'mon@example.test', password: 'MonPass123!', role: 'monitor' });
+    await h.seedUser({ email: 'owner-b@example.test', password: 'OwnerBPass123!', role: 'owner', organizationId: ORG_B });
+    ownerCookie = await h.managerCookie('owner@example.test', 'OwnerPass123!');
+    adminCookie = await h.managerCookie('admin@example.test', 'AdminPass123!');
+    const signIn = await req('POST', '/api/auth/sign-in/email', {
+      body: { email: 'part@example.test', password: 'PartPass123!' },
+    });
+    partCookie = cookieJar(signIn.res);
+    threadA = h.inviteStore.seedThread(DEFAULT_ORGANIZATION_ID, undefined, {
+      title: 'Hanah, Peter', kind: 'dm',
+    });
+    threadB = h.inviteStore.seedThread(DEFAULT_ORGANIZATION_ID, undefined, {
+      title: 'Nhóm Komorebi', kind: 'group',
+      members: [
+        { agentId: 'a1', handle: 'muse-hanah', displayName: 'Hanah' },
+        { agentId: 'a2', handle: 'muse-ethan', displayName: 'Ethan' },
+        { agentId: 'a3', handle: 'muse-tony', displayName: 'Tony' },
+      ],
+    });
+    foreignThread = h.inviteStore.seedThread(ORG_B);
+  });
+
+  afterAll(async () => { await h.close(); });
+
+  it('capabilities come from the server role', async () => {
+    const owner = await req('GET', '/identity/capabilities', { cookie: ownerCookie });
+    expect(owner.body).toMatchObject({
+      role: 'owner', canManageMembers: true, canInviteAdmin: true,
+      canManageGrants: true, delegatedGrantAdmin: false,
+    });
+    const admin = await req('GET', '/identity/capabilities', { cookie: adminCookie });
+    expect(admin.body).toMatchObject({
+      role: 'admin', canInviteAdmin: false, canManageGrants: false,
+    });
+    expect((await req('GET', '/identity/capabilities',
+      { cookie: partCookie })).status).toBe(403);
+  });
+
+  it('picker searches/filters/paginates tenant threads, Owner only', async () => {
+    const all = await req('GET', '/identity/threads?limit=1&offset=0',
+      { cookie: ownerCookie });
+    expect(all.status).toBe(200);
+    expect(all.body.total).toBe(2);
+    expect((all.body.threads as unknown[]).length).toBe(1);
+    const search = await req('GET', '/identity/threads?query=komorebi',
+      { cookie: ownerCookie });
+    expect(search.body.total).toBe(1);
+    const groups = await req('GET', '/identity/threads?kind=group',
+      { cookie: ownerCookie });
+    expect(groups.body.total).toBe(1);
+    expect((await req('GET', '/identity/threads',
+      { cookie: adminCookie })).status).toBe(403);
+    expect((await req('GET', '/identity/threads?limit=99',
+      { cookie: ownerCookie })).status).toBe(422);
+  });
+
+  it('monitor invite requires a thread grant', async () => {
+    const noThread = await req('POST', '/identity/invites', {
+      cookie: ownerCookie,
+      body: { email: 'mon2@example.test', role: 'monitor' },
+    });
+    expect(noThread.status).toBe(422);
+    expect(code(noThread)).toBe('monitor_grant_required');
+    const shortGrant = await req('POST', '/identity/invites', {
+      cookie: ownerCookie,
+      body: { email: 'mon2@example.test', role: 'monitor',
+        threadIds: [threadA],
+        grantExpiresAt: new Date(Date.now() + 3600 * 1000).toISOString() },
+    });
+    expect(shortGrant.status).toBe(422);
+  });
+
+  it('grant admin: owner only, reason+expiry, no self, duplicate, viewers', async () => {
+    const byAdmin = await req('POST', `/identity/members/${monitorId}/grants`, {
+      cookie: adminCookie,
+      body: { threadId: threadA, reason: 'Quan sát vận hành', expiresAt: expiry() },
+    });
+    expect(byAdmin.status).toBe(403);
+    expect(code(byAdmin)).toBe('grant_forbidden');
+    const self = await req('POST', `/identity/members/${ownerId}/grants`, {
+      cookie: ownerCookie,
+      body: { threadId: threadA, reason: 'Quan sát vận hành', expiresAt: expiry() },
+    });
+    expect(code(self)).toBe('grant_self_forbidden');
+    const noReason = await req('POST', `/identity/members/${monitorId}/grants`, {
+      cookie: ownerCookie,
+      body: { threadId: threadA, reason: 'ngắn', expiresAt: expiry() },
+    });
+    expect(noReason.status).toBe(422);
+    const foreign = await req('POST', `/identity/members/${monitorId}/grants`, {
+      cookie: ownerCookie,
+      body: { threadId: foreignThread, reason: 'Quan sát vận hành', expiresAt: expiry() },
+    });
+    expect(foreign.status).toBe(404);
+
+    const created = await req('POST', `/identity/members/${monitorId}/grants`, {
+      cookie: ownerCookie,
+      body: { threadId: threadA, reason: 'Quan sát vận hành', expiresAt: expiry() },
+    });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      userId: monitorId, threadId: threadA, active: true,
+      reason: 'Quan sát vận hành',
+    });
+    const duplicate = await req('POST', `/identity/members/${monitorId}/grants`, {
+      cookie: ownerCookie,
+      body: { threadId: threadA, reason: 'Quan sát vận hành', expiresAt: expiry() },
+    });
+    expect(duplicate.status).toBe(409);
+    expect(code(duplicate)).toBe('grant_already_active');
+
+    const viewers = await req('GET', `/identity/threads/${threadA}/viewers`,
+      { cookie: ownerCookie });
+    expect(viewers.body.canManageViewers).toBe(true);
+    expect(viewers.body.viewers as unknown[]).toHaveLength(1);
+    const grants = await req('GET', `/identity/members/${monitorId}/grants`,
+      { cookie: adminCookie });
+    expect(grants.body.grants as unknown[]).toHaveLength(1);
+  });
+
+  it('last grant revoke needs acknowledgement', async () => {
+    const grants = await req('GET', `/identity/members/${monitorId}/grants`,
+      { cookie: ownerCookie });
+    const grantId = (grants.body.grants as Array<{ id: string }>)[0].id;
+    const blocked = await req('DELETE',
+      `/identity/members/${monitorId}/grants/${grantId}`, {
+        cookie: ownerCookie, body: { reason: 'Hết nhu cầu quan sát' },
+      });
+    expect(blocked.status).toBe(409);
+    expect(code(blocked)).toBe('last_grant_confirmation_required');
+    const revoked = await req('DELETE',
+      `/identity/members/${monitorId}/grants/${grantId}`, {
+        cookie: ownerCookie,
+        body: { reason: 'Hết nhu cầu quan sát', acknowledgeLastGrant: true },
+      });
+    expect(revoked.status).toBe(200);
+    expect(revoked.body.lastGrantRevoked).toBe(true);
+    const again = await req('DELETE',
+      `/identity/members/${monitorId}/grants/${grantId}`, {
+        cookie: ownerCookie,
+        body: { reason: 'Hết nhu cầu quan sát', acknowledgeLastGrant: true },
+      });
+    expect(again.status).toBe(404);
+  });
+
+  it('role change matrix + monitor grant invariant + last owner', async () => {
+    const adminPromotes = await req('POST', `/identity/members/${partId}/role`, {
+      cookie: adminCookie, body: { role: 'admin' },
+    });
+    expect(adminPromotes.status).toBe(403);
+    const adminTouchesAdmin = await req('POST',
+      `/identity/members/${adminId}/role`, {
+        cookie: adminCookie, body: { role: 'participant' },
+      });
+    expect(adminTouchesAdmin.status).toBe(403);
+    const toMonitorNoGrant = await req('POST', `/identity/members/${partId}/role`, {
+      cookie: ownerCookie, body: { role: 'monitor' },
+    });
+    expect(toMonitorNoGrant.status).toBe(422);
+    expect(code(toMonitorNoGrant)).toBe('monitor_grant_required');
+    const clientOwner = await req('POST', `/identity/members/${partId}/role`, {
+      cookie: ownerCookie, body: { role: 'owner' },
+    });
+    expect(clientOwner.status).toBe(403);
+    const selfRole = await req('POST', `/identity/members/${ownerId}/role`, {
+      cookie: ownerCookie, body: { role: 'admin' },
+    });
+    expect(selfRole.status).toBe(403);
+
+    const grant = await req('POST', `/identity/members/${partId}/grants`, {
+      cookie: ownerCookie,
+      body: { threadId: threadB, reason: 'Theo dõi nhóm Komorebi', expiresAt: expiry() },
+    });
+    expect(grant.status).toBe(201);
+    const toMonitor = await req('POST', `/identity/members/${partId}/role`, {
+      cookie: ownerCookie, body: { role: 'monitor', reason: 'Chuyển sang quan sát' },
+    });
+    expect(toMonitor.status).toBe(200);
+    expect(toMonitor.body).toMatchObject({ role: 'monitor' });
+    const back = await req('POST', `/identity/members/${partId}/role`, {
+      cookie: adminCookie, body: { role: 'participant' },
+    });
+    expect(back.status).toBe(200);
+  });
+
+  it('lock cascades grants + sessions; unlock does not revive grants', async () => {
+    const locked = await req('POST', `/identity/members/${partId}/lock`, {
+      cookie: ownerCookie, body: { reason: 'Tạm khoá kiểm tra' },
+    });
+    expect(locked.status).toBe(200);
+    expect(locked.body).toMatchObject({ status: 'locked', revokedGrantCount: 1 });
+    const me = await req('GET', '/identity/me', { cookie: partCookie });
+    expect(me.status).toBe(401);
+    const grantWhileLocked = await req('POST',
+      `/identity/members/${partId}/grants`, {
+        cookie: ownerCookie,
+        body: { threadId: threadA, reason: 'Quan sát vận hành', expiresAt: expiry() },
+      });
+    expect(grantWhileLocked.status).toBe(409);
+    const unlocked = await req('POST', `/identity/members/${partId}/unlock`, {
+      cookie: ownerCookie, body: {},
+    });
+    expect(unlocked.body).toMatchObject({ status: 'active' });
+    const grants = await req('GET', `/identity/members/${partId}/grants`,
+      { cookie: ownerCookie });
+    const rows = grants.body.grants as Array<{ active: boolean }>;
+    expect(rows.every((g) => !g.active)).toBe(true);
+  });
+
+  it('session revoke for another member + audit trail', async () => {
+    const signIn = await req('POST', '/api/auth/sign-in/email', {
+      body: { email: 'part@example.test', password: 'PartPass123!' },
+    });
+    const cookie = cookieJar(signIn.res);
+    const revoked = await req('POST',
+      `/identity/members/${partId}/sessions/revoke`, {
+        cookie: adminCookie, body: { reason: 'Thu hồi phiên cũ' },
+      });
+    expect(revoked.status).toBe(200);
+    expect(Number(revoked.body.revokedSessions)).toBeGreaterThanOrEqual(1);
+    expect((await req('GET', '/identity/me', { cookie })).status).toBe(401);
+    const actions = h.memberAdminStore.auditLog().map((a) => a.action);
+    expect(actions).toEqual(expect.arrayContaining([
+      'identity.thread_grant_created', 'identity.thread_grant_revoked',
+      'identity.member_role_changed', 'identity.member_locked',
+      'identity.member_sessions_revoked',
+    ]));
+    expect(JSON.stringify(h.memberAdminStore.auditLog()))
+      .not.toContain('PartPass123!');
+  });
+});

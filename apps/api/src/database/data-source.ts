@@ -48,6 +48,7 @@ import { NotificationReads20261217130000 } from './migrations/20261217130000-Not
 import { ProfilePreferences20261217140000 } from './migrations/20261217140000-ProfilePreferences';
 import { IdentityM9Slice120261218180000 } from './migrations/20261218180000-IdentityM9Slice1';
 import { IdentityM9Slice220261219120000 } from './migrations/20261219120000-IdentityM9Slice2';
+import { IdentityM9Slice320261219180000 } from './migrations/20261219180000-IdentityM9Slice3';
 
 /**
  * DataSource dùng cho TypeORM CLI (migration:run / migration:revert).
@@ -99,7 +100,7 @@ export const AppDataSource = new DataSource({
     ProcessedEvent,
     AuditLog,
   ],
-  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000, MessageExpiredAt20261212090000, MessageContentFormat20261214220000, Assets20261216090000, ViewerAccess20261216120000, DirectoryDepartments20261217120000, NotificationReads20261217130000, ProfilePreferences20261217140000, IdentityM9Slice120261218180000, IdentityM9Slice220261219120000],
+  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000, MessageExpiredAt20261212090000, MessageContentFormat20261214220000, Assets20261216090000, ViewerAccess20261216120000, DirectoryDepartments20261217120000, NotificationReads20261217130000, ProfilePreferences20261217140000, IdentityM9Slice120261218180000, IdentityM9Slice220261219120000, IdentityM9Slice320261219180000],
   synchronize: false,
   logging: process.env.DATABASE_LOGGING === 'true',
 });
