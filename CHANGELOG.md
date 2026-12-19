@@ -54,6 +54,23 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   deploy, no real Google/mail; PG16 + real Google + proxy chain
   verification remain pre-deploy gates.
 
+### Fixed (Orca watcher Pool eligibility)
+
+- Stop accumulating watcher-side profile exclusions after runtime failures.
+  Each new launch checks Pool health and requests a lease with only explicit
+  operator exclusions, allowing Pool to reselect recovered profiles without
+  restarting the watcher. Failure reporting, bounded retries/rotation and
+  lease/terminal health checks remain in place. No runtime restart or deploy.
+
+### Changed (Orca coordinator continuity — docs only)
+
+- Pinned the KANSO Relay Codex Coordinator to a clean `main` workspace, kept
+  Hanah communication on Relay and child supervision on Orca, and added
+  resumable local checkpoints for child/Coordinator work so quota or context
+  exhaustion can resume from verified evidence without repeating the task.
+  Stale wake notices (`stable_pane_required`/`terminal_handle_stale`) are
+  ignored by the Coordinator, which claims its Relay queue directly.
+
 ### Changed (M9 identity product direction — Owner chốt 2026-12-18, docs only)
 
 - M9 spec §3A/plan/ADR-0024 amended: embedded Better Auth 1.7.30 pinned

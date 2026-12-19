@@ -432,7 +432,7 @@ test('F: concurrent ticks share one attempt, one lease, one terminal', async () 
   assert.equal(launcher.calls.length, 1);
 });
 
-test('G: quota_exhausted excludes profile and replaces only after terminal exit', async () => {
+test('G: quota_exhausted reports to Pool and replaces only after terminal exit', async () => {
   const pool = fakePool({
     renew: async () => {
       throw Object.assign(new Error('quota'), { code: 'quota_exhausted' });
@@ -445,7 +445,7 @@ test('G: quota_exhausted excludes profile and replaces only after terminal exit'
   await supervisor.renewOnce();
   const acquires = pool.calls.filter((c) => c[0] === 'acquire');
   assert.equal(acquires.length, 2);
-  assert.deepEqual(acquires[1][1].excludeProfiles, ['tk3']);
+  assert.deepEqual(acquires[1][1].excludeProfiles, []);
   assert.ok(pool.calls.some((c) => c[0] === 'fail' && c[1].failureCode === 'quota_exhausted'));
   assert.equal(supervisor.status().activeProfile, 'tk4');
 });

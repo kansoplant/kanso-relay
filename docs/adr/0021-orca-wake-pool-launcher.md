@@ -56,7 +56,7 @@ launcher. No second app. Boundaries:
   wake failure) report bounded codes to Pool (`terminal_launch_failed`
   etc.), never record a wake success, and leave the Relay entry
   pending with backoff. Profile `quota_exhausted`/`auth_required`
-  after authenticated refresh excludes the profile; a replacement
+  after authenticated refresh is reported to Pool for eligibility; a replacement
   opens only after the old terminal is determined exited/quiesced.
   Rotation is bounded (default 3 per 15 minutes per workspace), then
   auto-launch stops with a diagnostic — no unbounded loop.
