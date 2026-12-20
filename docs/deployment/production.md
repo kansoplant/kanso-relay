@@ -475,6 +475,12 @@ server {
     location /threads { proxy_pass http://127.0.0.1:3000; }
     location /messages { proxy_pass http://127.0.0.1:3000; }
     location /me { proxy_pass http://127.0.0.1:3000; }
+    location /viewer { proxy_pass http://127.0.0.1:3000; }
+    # M9 human identity (Slice 4): sign-in, identity, cookie
+    # Messages/Monitor. Without these the dashboard SPA-fallbacks.
+    location /identity { proxy_pass http://127.0.0.1:3000; }
+    location /api { proxy_pass http://127.0.0.1:3000; }
+    location /human { proxy_pass http://127.0.0.1:3000; }
     # Add to every proxy location:
     #   proxy_set_header Host $host;
     #   proxy_set_header X-Real-IP $remote_addr;

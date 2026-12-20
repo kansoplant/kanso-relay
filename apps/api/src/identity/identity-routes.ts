@@ -86,6 +86,8 @@ const ENROLL_ONLY_PATHS = new Set([
   '/api/auth/get-session',
   '/api/auth/sign-out',
   '/identity/me',
+  '/identity/routing',
+  '/identity/sign-in-capabilities',
   '/identity/step-up',
 ]);
 

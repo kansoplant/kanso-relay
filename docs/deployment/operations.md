@@ -613,3 +613,91 @@ The log starts with the production-readiness verification
 about the dev environment are marked as such — a dev drill is not
 a production drill, and the log must never be read as claiming
 otherwise.
+
+## 13. Identity secrets and mail (M9 Slice 4)
+
+Rules for every identity secret (`IDENTITY_SECRET`,
+`IDENTITY_OUTBOX_KEY`, `GOOGLE_CLIENT_SECRET`,
+`IDENTITY_SMTP_PASSWORD`): generate with `openssl rand -hex 32`
+(or the provider console for Google/SMTP), store only in the host
+env file / secret store with owner-only read, back up in the same
+encrypted backup as the database credentials, never on a command
+line, in a log, in the repo or in a report. Each secret is
+single-purpose — config validation refuses reuse across surfaces.
+After any restore/restart, verify sign-in, one invite mail and
+one password-reset mail before declaring the identity path up.
+
+### 13.1 Outbox keyring rotation (`IDENTITY_OUTBOX_KEY`)
+
+Payloads carry their key id (`v2.<keyId>...`; legacy `v1` has
+none), so rotation never strands queued mail:
+
+1. Generate the new key; set `IDENTITY_OUTBOX_KEY` to it and
+   `IDENTITY_OUTBOX_KEY_ID` to a new id (e.g. `outbox-v2`).
+2. Move the old pair into `IDENTITY_OUTBOX_PREVIOUS_KEYS` as a
+   JSON map, e.g. `{"outbox-v1":"<old 64 hex>"}`.
+3. Deploy/restart. New mail encrypts under the new key; queued
+   mail still decrypts under the previous key.
+4. Remove the previous entry only when no queued payload needs
+   it — check counts first (metadata only, no payload content):
+
+   ```sql
+   SELECT split_part(payload_ciphertext, '.', 1) AS version,
+          split_part(payload_ciphertext, '.', 2) AS key_id,
+          COUNT(*)
+     FROM identity_mail_outbox
+    WHERE payload_ciphertext IS NOT NULL
+    GROUP BY 1, 2;
+   ```
+
+   Legacy `v1` rows (key_id column shows ciphertext, ignore it)
+   decrypt with current-then-previous keys; keep the previous
+   entry until `v1` count is 0 as well. Removing a key early
+   dead-letters its mail after bounded retry — visible, not
+   silent, but the invite/reset link in it is lost.
+5. Rollback is the reverse config change; no data migration.
+
+### 13.2 `IDENTITY_SECRET`, Google, SMTP rotation
+
+- `IDENTITY_SECRET` is a single library secret (no keyring):
+  rotating it invalidates existing sessions (everyone signs in
+  again, step-up proofs are in-memory and clear on restart) and
+  may make enrolled TOTP secrets unreadable — treat rotation as
+  a planned window with re-enrollment/backup-code recovery
+  ready, except on suspected compromise, where rotate first and
+  accept the re-enrollment cost. Verify password + Google +
+  TOTP step-up for one privileged account right after.
+- `GOOGLE_CLIENT_SECRET`: rotate in the Google console (add new
+  secret, deploy config, then delete the old one); verify one
+  Google sign-in and one stranger rejection.
+- `IDENTITY_SMTP_PASSWORD` (Resend API key on trial): create a
+  new sending-only key scoped to the sending domain, deploy
+  config, send one invite + one reset to a test mailbox, then
+  revoke the old key. Provider account creation, domain
+  verification and SPF/DKIM/DMARC DNS are Owner-approved steps,
+  never done from code or config alone.
+
+### 13.3 Mail outbox health / dead letter
+
+Invite and password-reset mail share `identity_mail_outbox`
+(bounded retry: 5 attempts, backoff 1/5/15/60/240 minutes;
+terminal `failed` rows are the dead letter, payload wiped,
+stable `last_error_code` only — provider messages are never
+stored because they can embed recipient/URL). Check without
+touching payloads:
+
+```sql
+SELECT kind, status, COUNT(*) FROM identity_mail_outbox
+ GROUP BY kind, status ORDER BY kind, status;
+```
+
+`pending` older than an hour or any growing `failed` count means
+the worker or SMTP config is broken: check transport env
+(`IDENTITY_MAIL_ENABLED`, `IDENTITY_MAIL_TRANSPORT=smtp`, host/
+from/user/password set together), provider quota (Resend free
+tier stops at 100/day, 3,000/month — hitting it pauses sending,
+it does not bill), and SPF/DKIM/DMARC alignment for the sending
+subdomain (`mail.cucmamxoi.com` on trial). Restarting the API is
+safe: claimed rows reclaim after their 10-minute lease, sent
+rows are never resent, and a reset request supersedes still-
+pending reset mail for the same recipient.

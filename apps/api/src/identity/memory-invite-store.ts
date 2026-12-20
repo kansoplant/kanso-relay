@@ -26,6 +26,7 @@ import {
   type MailOutboxRecord,
 } from './invite.types';
 import { normalizeEmail } from './identity.types';
+import { MemoryMailStore } from './memory-mail-store';
 import {
   buildSeedThreadMeta, type ActivatedGrant, type SeedThreadMeta,
 } from './memory-invite-seed';
@@ -35,15 +36,16 @@ interface Binding {
   expiresAt: Date; consumedAt: Date | null;
 }
 
-export class MemoryInviteStore implements InviteStore {
+export class MemoryInviteStore extends MemoryMailStore
+  implements InviteStore {
   readonly kind = 'memory' as const;
-  private invites = new Map<string, InviteRecord>();
+  protected invites = new Map<string, InviteRecord>();
   private grants: InviteGrantRecord[] = [];
-  private outbox: MailOutboxRecord[] = [];
+  protected outbox: MailOutboxRecord[] = [];
   private bindings: Binding[] = [];
   private threads = new Map<string, string>(); // threadId -> orgId
   readonly threadMeta = new Map<string, SeedThreadMeta>();
-  private audits: InviteAuditRecord[] = [];
+  protected audits: InviteAuditRecord[] = [];
   private chain: Promise<unknown> = Promise.resolve();
   readonly activatedGrants: ActivatedGrant[] = [];
 
@@ -348,50 +350,4 @@ export class MemoryInviteStore implements InviteStore {
     });
   }
 
-  async claimDueMail(now: Date, limit: number): Promise<MailOutboxRecord[]> {
-    return this.runExclusive(async () => {
-      for (const mail of this.outbox) {
-        if (mail.status === 'sending' && mail.nextAttemptAt.getTime() <= now.getTime() &&
-            mail.attempts >= mail.maxAttempts) {
-          mail.status = 'failed'; mail.payloadCiphertext = null;
-          mail.lastErrorCode = 'mail_attempts_exhausted'; mail.updatedAt = now;
-        }
-      }
-      const due = this.outbox
-        .filter((m) => (m.status === 'pending' || m.status === 'sending') &&
-          m.nextAttemptAt.getTime() <= now.getTime() && m.attempts < m.maxAttempts)
-        .sort((a, b) => a.nextAttemptAt.getTime() - b.nextAttemptAt.getTime())
-        .slice(0, limit);
-      for (const mail of due) {
-        mail.status = 'sending';
-        mail.attempts += 1;
-        mail.nextAttemptAt = new Date(now.getTime() + 10 * 60 * 1000);
-        mail.updatedAt = now;
-      }
-      return due.map((m) => ({ ...m }));
-    });
-  }
-
-  async completeMail(input: Parameters<InviteStore['completeMail']>[0]): Promise<void> {
-    return this.runExclusive(async () => {
-      const mail = this.outbox.find((m) => m.id === input.id);
-      if (!mail || mail.status === 'cancelled') return;
-      mail.updatedAt = input.now;
-      if (input.sent) {
-        mail.status = 'sent'; mail.sentAt = input.now;
-        mail.payloadCiphertext = null; mail.lastErrorCode = null;
-      } else if (input.nextAttemptAt !== null) {
-        mail.status = 'pending'; mail.nextAttemptAt = input.nextAttemptAt;
-        mail.lastErrorCode = input.errorCode;
-      } else {
-        mail.status = 'failed'; mail.payloadCiphertext = null;
-        mail.lastErrorCode = input.errorCode;
-        const invite = this.invites.get(mail.inviteId);
-        if (invite) {
-          this.audits.push(inviteAudit(invite, 'system',
-            'identity.invite_mail_failed', { role: invite.role }, input.now));
-        }
-      }
-    });
-  }
 }

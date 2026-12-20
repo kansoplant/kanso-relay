@@ -1,0 +1,91 @@
+/**
+ * Step-up gate + blocked account (M9 Slice 4): privileged sessions
+ * (password or Google) prove TOTP/backup-code before the shell.
+ */
+import { useState, type FormEvent } from 'react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  AuthCard, authErrorCls, authLabelCls, authNoteCls,
+} from '@/components/human/auth-card';
+import { useHumanAuth } from '@/lib/human-auth';
+
+export function StepUpGatePage() {
+  const { api, refresh, signOut } = useHumanAuth();
+  const [method, setMethod] = useState<'totp' | 'backup-code'>('totp');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.stepUp(code.trim(), method);
+      await refresh();
+    } catch {
+      setError(method === 'totp'
+        ? 'Mã xác thực không đúng hoặc đã hết hạn.'
+        : 'Mã dự phòng không đúng hoặc đã được dùng.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthCard
+      title="Xác nhận hai lớp"
+      subtitle="Nhập mã từ ứng dụng xác thực để tiếp tục. Áp dụng cho cả phiên đăng nhập bằng Google."
+    >
+      <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-[var(--space-3)]">
+        <label className={authLabelCls}>
+          {method === 'totp' ? 'Mã xác thực 6 số' : 'Mã dự phòng'}
+          <Input
+            inputMode={method === 'totp' ? 'numeric' : 'text'}
+            autoComplete="one-time-code"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            aria-label={method === 'totp' ? 'Mã xác thực hai lớp' : 'Mã dự phòng'}
+            placeholder={method === 'totp' ? '123456' : 'xxxx-xxxx'}
+            required
+          />
+        </label>
+        {error && <p role="alert" className={authErrorCls}>{error}</p>}
+        <Button type="submit" disabled={busy || code.trim().length < 6}>
+          {busy ? 'Đang xác nhận…' : 'Xác nhận'}
+        </Button>
+      </form>
+      <button
+        type="button"
+        onClick={() => {
+          setMethod(method === 'totp' ? 'backup-code' : 'totp');
+          setCode('');
+          setError(null);
+        }}
+        className="min-h-11 text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--action-primary)] underline-offset-4 hover:underline"
+      >
+        {method === 'totp' ? 'Dùng mã dự phòng' : 'Dùng mã ứng dụng xác thực'}
+      </button>
+      <Button type="button" variant="ghost" onClick={() => void signOut()}>
+        Đăng xuất
+      </Button>
+    </AuthCard>
+  );
+}
+
+export function BlockedAccountPage({ gate }: { gate: string }) {
+  const { signOut } = useHumanAuth();
+  return (
+    <AuthCard title="Chưa vào được KANSO Relay">
+      <p role="alert" className={authNoteCls}>
+        {gate === 'account_locked'
+          ? 'Tài khoản của bạn đang bị khóa. Hãy liên hệ Owner/Admin.'
+          : 'Tài khoản chưa thuộc tổ chức nào. Hãy liên hệ Owner để được mời.'}
+      </p>
+      <Button type="button" variant="outline" onClick={() => void signOut()}>
+        Đăng xuất
+      </Button>
+    </AuthCard>
+  );
+}

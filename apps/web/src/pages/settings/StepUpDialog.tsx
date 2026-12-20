@@ -7,9 +7,10 @@ import { Input } from '@/components/ui/input';
 export function StepUpDialog({ open, onClose, onSubmit }: {
   open: boolean;
   onClose: () => void;
-  onSubmit: (code: string) => Promise<boolean>;
+  onSubmit: (code: string, method?: 'totp' | 'backup-code') => Promise<boolean>;
 }) {
   const [code, setCode] = useState('');
+  const [method, setMethod] = useState<'totp' | 'backup-code'>('totp');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -19,9 +20,9 @@ export function StepUpDialog({ open, onClose, onSubmit }: {
     setBusy(true);
     setError(null);
     try {
-      const ok = await onSubmit(code.trim());
+      const ok = await onSubmit(code.trim(), method);
       if (ok) setCode('');
-      else setError('Mã xác thực không đúng hoặc đã hết hạn.');
+      else setError(method === 'totp' ? 'Mã xác thực không đúng hoặc đã hết hạn.' : 'Mã dự phòng không đúng hoặc đã được dùng.');
     } finally {
       setBusy(false);
     }
@@ -32,12 +33,18 @@ export function StepUpDialog({ open, onClose, onSubmit }: {
       onClose={onClose} initialFocusRef={inputRef}>
       <form onSubmit={submit} className="flex flex-col gap-[var(--space-4)]">
         <label className="flex flex-col gap-[var(--space-1)] font-medium text-[var(--text-primary)]">
-          Mã xác thực
-          <Input ref={inputRef} inputMode="numeric" autoComplete="one-time-code"
+          {method === 'totp' ? 'Mã xác thực' : 'Mã dự phòng'}
+          <Input ref={inputRef} inputMode={method === 'totp' ? 'numeric' : 'text'} autoComplete="one-time-code"
             value={code} onChange={(e) => setCode(e.target.value)}
-            aria-label="Mã xác thực hai lớp" placeholder="123456" />
+            aria-label={method === 'totp' ? 'Mã xác thực hai lớp' : 'Mã dự phòng'}
+            placeholder={method === 'totp' ? '123456' : 'xxxx-xxxx'} />
         </label>
         {error && <p role="alert" className="text-[var(--status-error)]">{error}</p>}
+        <button type="button"
+          onClick={() => { setMethod(method === 'totp' ? 'backup-code' : 'totp'); setCode(''); setError(null); }}
+          className="min-h-11 self-start text-[var(--action-primary)] underline-offset-4 hover:underline">
+          {method === 'totp' ? 'Dùng mã dự phòng' : 'Dùng mã ứng dụng xác thực'}
+        </button>
         <div className="flex flex-wrap justify-end gap-[var(--space-2)]">
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             Huỷ

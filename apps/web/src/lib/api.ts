@@ -8,8 +8,7 @@
  *   (`AuthProvider`, `sessionStorage`); never hardcoded or `VITE_*`.
  * - A 401 (token missing/expired/revoked) calls the optional
  *   `onUnauthorized` hook so the app returns to the login screen.
- * - Break-glass purge/inspect is deliberately NOT in this client:
- *   it needs per-instance Owner approval. Metadata only here.
+ * - Break-glass purge/inspect is NOT in this client (Owner approval).
  */
 
 import type {
@@ -115,8 +114,7 @@ function readViteApiUrl(): string {
 }
 
 export interface RelayApiClientOptions {
-  /** Base URL of the API. Defaults to `VITE_API_URL` ('' in dev: the
-   *  Vite proxy forwards same-origin calls to localhost:3000). */
+  /** Base URL; defaults to `VITE_API_URL` ('' in dev: Vite proxy). */
   baseUrl?: string;
   /** Called on a 401 so the app can drop the session and show login. */
   onUnauthorized?: () => void;
@@ -218,6 +216,8 @@ export class RelayApiClient {
     try {
       res = await this.fetchImpl(`${this.baseUrl}${path}`, {
         ...init,
+        // Bearer calls omit cookies: cookie+Bearer is rejected (Slice 4).
+        credentials: this.token ? 'omit' : (init.credentials ?? 'same-origin'),
         headers,
       });
     } catch (err) {

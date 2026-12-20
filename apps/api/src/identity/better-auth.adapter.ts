@@ -24,7 +24,6 @@ import {
   type MemoryTables, type QueryHandle,
 } from './better-auth-users';
 import { normalizeEmail } from './identity.types';
-import type { SinkMailAdapter } from './sink-mail.adapter';
 
 export interface MockOAuthProvider {
   providerId: string;
@@ -35,7 +34,14 @@ export interface MockOAuthProvider {
 
 export interface BetterAuthAdapterOptions {
   config: IdentityConfig;
-  mail: SinkMailAdapter;
+  /**
+   * Password-reset mail sink: enqueues into the transactional
+   * outbox (Slice 4). The action URL must never be logged here.
+   */
+  onPasswordResetMail: (input: {
+    email: string;
+    actionUrl: string;
+  }) => Promise<void>;
   /** Production: pg Pool. Tests: memory-adapter tables object. */
   database: Pool | Record<string, unknown[]>;
   databaseKind: 'postgres' | 'memory';
@@ -137,14 +143,15 @@ export class BetterAuthAdapter implements IdentityProvider {
         enabled: true,
         disableSignUp: true,
         requireEmailVerification: false,
-        // Reset mail only via the sink adapter, URL never logged;
-        // route itself is allowlisted only when mail is enabled.
+        // Reset mail only via the transactional outbox, URL never
+        // logged; route itself is allowlisted only when mail is
+        // enabled. Enqueue failure propagates as a generic library
+        // error — no URL in the message, no silent drop.
         ...(config.mailEnabled
           ? {
               sendResetPassword: async ({ user, url }: { user: { email: string }; url: string }) => {
-                await options.mail.send({
-                  to: user.email,
-                  kind: 'password-reset',
+                await options.onPasswordResetMail({
+                  email: user.email,
                   actionUrl: url,
                 });
               },
@@ -181,6 +188,8 @@ export class BetterAuthAdapter implements IdentityProvider {
         customRules: {
           '/sign-in/email': { window: 60, max: 10 },
           '/sign-in/social': { window: 60, max: 30 },
+          '/request-password-reset': { window: 60, max: 5 },
+          '/reset-password': { window: 60, max: 10 },
         },
       },
       advanced: {

@@ -117,6 +117,22 @@ export interface InviteStore {
     ) => Promise<OrganizationRole | null>;
     now: Date;
   }): Promise<AcceptOutcome>;
+  /**
+   * Enqueue password-reset mail (Slice 4): same outbox, kind
+   * `password-reset`, no invite/tenant. A newer request supersedes
+   * still-pending reset mail for the same recipient (payload wiped)
+   * so only the freshest link is deliverable; a row already claimed
+   * (`sending`) is left to finish. Returns the new row id.
+   */
+  enqueuePasswordResetMail(input: {
+    recipientEmail: string;
+    outboxPayloadCiphertext: string;
+    now: Date;
+  }): Promise<string>;
+  /** Outbox counts by status/kind for health/dead-letter checks. */
+  mailOutboxStats(): Promise<
+    Array<{ kind: string; status: MailOutboxStatus; count: number }>
+  >;
   /** Claim due mail (bounded attempts, crash-lease reclaim). */
   claimDueMail(now: Date, limit: number): Promise<MailOutboxRecord[]>;
   completeMail(input: {

@@ -57,6 +57,13 @@ tài khoản), chính thức gắn tên miền KANSO với SPF/DKIM/DMARC. Đăn
 vụ/chi phí là quyết định riêng của Owner; code chỉ qua một adapter gửi thư
 duy nhất nên đổi dịch vụ không đổi mô hình danh tính.
 
+> **Đã chốt 2026-12-20:** Resend gói miễn phí cho trial, tên miền phụ
+> `cucmamxoi.com`, SMTP thay thế được bằng cấu hình; dự phòng mã xem tạm
+> `kv_` 7 ngày tắt-nhưng-khôi-phục-được. Quyết định, lý do, 5 điểm review
+> bắt buộc và runbook cắt chuyển ghi tại
+> [`slice4-activation-spec.md`](slice4-activation-spec.md) — tài liệu chuẩn
+> của lát cắt 4 và lịch sử quyết định để tra cứu.
+
 ## 3. Lát cắt và thứ tự PR
 
 Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều lát cắt vào một PR.
@@ -170,6 +177,8 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 - Admin cấp quyền/mời chỉ bật khi ADR-0023 được duyệt; trước đó Owner-only.
 
 ### Lát cắt 4 — Kích hoạt Owner và cắt chuyển (sau cổng bảo mật)
+- Đặc tả chuẩn: [`slice4-activation-spec.md`](slice4-activation-spec.md)
+  (quyết định Owner 2026-12-20, 5 điểm Codex yêu cầu, runbook, lịch sử).
 - Chỉ bắt đầu khi lát cắt 1–3 đạt: tạo/kích hoạt tài khoản Owner thật,
   kiểm chứng đăng nhập hai phương thức, khôi phục, phân quyền, audit.
 - Ánh xạ grant viewer do Owner xác minh từng grant (viewer_tokens không

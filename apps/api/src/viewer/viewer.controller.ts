@@ -7,6 +7,7 @@ import { ViewerGuard } from '../auth/viewer.guard';
 import { assertUuid } from '../common/validation';
 import { ValidationError } from '../common/errors';
 import { ViewerService } from './viewer.service';
+import { streamAssetDownload } from './asset-download';
 
 @Controller('viewer')
 @UseGuards(BearerAuthGuard, ViewerGuard)
@@ -41,26 +42,6 @@ export class ViewerController {
     @Res() response: Response,
   ): Promise<void> {
     const { asset, stream } = await this.viewer.downloadAsset(user, assertUuid(assetId, 'assetId'));
-    response.setHeader('Content-Type', asset.detectedMimeType ?? asset.declaredMimeType);
-    response.setHeader('Content-Length', String(asset.sizeBytes));
-    response.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(asset.filename)}`);
-    try {
-      for await (const chunk of stream) {
-        if (response.destroyed || response.writableEnded) { stream.destroy(); return; }
-        if (!response.write(chunk)) {
-          await new Promise<void>((resolve, reject) => {
-            response.once('drain', resolve);
-            response.once('error', reject);
-            response.once('close', resolve);
-          });
-          if (response.destroyed || response.writableEnded) { stream.destroy(); return; }
-        }
-      }
-      response.end();
-    } catch (error) {
-      stream.destroy();
-      if (!response.headersSent) throw error;
-      response.destroy();
-    }
+    await streamAssetDownload(response, asset, stream);
   }
 }

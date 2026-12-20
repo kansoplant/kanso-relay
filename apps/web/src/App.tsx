@@ -17,13 +17,27 @@ import {
   publicIdentityApi, stripInviteTokenFromHistory,
 } from '@/lib/identity-api';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
+import { HumanAuthProvider, useHumanAuth } from '@/lib/human-auth';
+import {
+  isForgotPasswordPath, isResetPasswordPath,
+} from '@/lib/human-session-api';
+import { HumanLoginPage } from '@/pages/human/HumanLoginPage';
+import { HumanWorkspace } from '@/pages/human/HumanWorkspace';
+import {
+  ForgotPasswordPage, ResetPasswordPage,
+} from '@/pages/human/PasswordRecoveryPages';
+import { TotpEnrollPage } from '@/pages/human/TotpEnrollPage';
+import {
+  BlockedAccountPage, StepUpGatePage,
+} from '@/pages/human/StepUpGatePage';
 
 /**
  * M8.5 shell: six destinations. Messages and Monitor stay mounted
  * (hidden) so list/filter/selection state survives switching —
  * the slice-2 fix for the list flashing to empty after Monitor.
  */
-function Dashboard() {
+function Dashboard({ capabilities }: { capabilities: import('@/lib/human-session-api').IdentityCapabilitiesDto }) {
   const { isAuthenticated, initializing, me, logout } = useAuth();
   const api = useApi();
   // Identity client for the Monitor observer UI (Slice 3): the
@@ -47,9 +61,10 @@ function Dashboard() {
   }
   if (!isAuthenticated) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] px-4">
-        <LoginForm />
-      </main>
+      <HumanLoginPage
+        capabilities={capabilities}
+        tokenFallback={<LoginForm embedded />}
+      />
     );
   }
 
@@ -82,6 +97,45 @@ function Dashboard() {
   );
 }
 
+/**
+ * Human session first (Slice 4): an active cookie session lands by
+ * server routing/gate and clears any stored token; anonymous falls
+ * through to the token dashboard (transition fallback) whose login
+ * page is the human sign-in card.
+ */
+function Root() {
+  const { state, refresh } = useHumanAuth();
+  if (state.status === 'checking') {
+    return (
+      <main className="flex min-h-screen items-center justify-center px-4" role="status" aria-label="Checking saved session">
+        <Skeleton className="h-64 w-full max-w-sm" />
+      </main>
+    );
+  }
+  if (state.status === 'error') {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[var(--bg-canvas)] px-4">
+        <p role="alert" className="text-[var(--status-error)]">
+          Không kiểm tra được phiên đăng nhập: {state.message}
+        </p>
+        <Button type="button" onClick={() => void refresh()}>Thử lại</Button>
+      </main>
+    );
+  }
+  if (state.status === 'active') {
+    const { gate } = state.routing;
+    if (gate === 'totp_enrollment_required') return <TotpEnrollPage />;
+    if (gate === 'step_up_required') return <StepUpGatePage />;
+    if (gate !== 'ok') return <BlockedAccountPage gate={gate} />;
+    return <HumanWorkspace />;
+  }
+  return (
+    <AuthProvider>
+      <Dashboard capabilities={state.capabilities} />
+    </AuthProvider>
+  );
+}
+
 export default function App() {
   // Public invite acceptance (M9 Slice 2): render before (and
   // outside) the token-login dashboard. The route/token are captured
@@ -97,9 +151,15 @@ export default function App() {
   }, [invite.token]);
   if (invite.googleComplete) return <GoogleCompletePage />;
   if (invite.onInvitePath) return <AcceptInvitePage token={invite.token} />;
+  if (isForgotPasswordPath(window.location.pathname)) {
+    return <ForgotPasswordPage />;
+  }
+  if (isResetPasswordPath(window.location.pathname)) {
+    return <ResetPasswordPage />;
+  }
   return (
-    <AuthProvider>
-      <Dashboard />
-    </AuthProvider>
+    <HumanAuthProvider>
+      <Root />
+    </HumanAuthProvider>
   );
 }

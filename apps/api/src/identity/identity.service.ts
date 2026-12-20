@@ -23,6 +23,7 @@ import {
   type OrganizationMembership,
   type PrivilegedGateResult,
 } from './identity.types';
+import { routingCapability } from './human-principal';
 
 export interface IdentityAuditPort {
   record(input: {
@@ -86,6 +87,16 @@ export class IdentityService {
         .filter((m) => m.status === 'active')
         .map((m) => ({ organizationId: m.organizationId, role: m.role })),
     };
+  }
+
+  /**
+   * GET /identity/routing — server-decided landing capability
+   * (Slice 4). Readable while enroll-only/step-up-pending so the
+   * UI can route; it grants no content authority by itself.
+   */
+  async routing(session: IdentitySession | null) {
+    const resolved = await this.resolvePrincipal(session);
+    return routingCapability(resolved.session, resolved);
   }
 
   /**

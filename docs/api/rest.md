@@ -774,7 +774,7 @@ xác minh + step-up mới). Owner mời admin/participant/monitor; Admin
 nhận từ client; grant xem gán sẵn chỉ Owner (chờ ADR-0023). Token mời
 chỉ lưu dạng băm, không xuất hiện trong response/log/audit; thư mời
 qua outbox giao dịch (trạng thái `mailStatus` hiện trên invite,
-`delivery: "sink"` cho tới khi kênh thư thật được duyệt).
+`delivery` là transport đã cấu hình: `"sink"` hoặc `"smtp"`).
 
 - `POST /identity/invites` `{email, role, threadIds?, grantExpiresAt?}`
   → `201 InviteDto` (không token). Lỗi ổn định qua
@@ -869,6 +869,80 @@ phiên, mở khoá không hồi sinh grant.
   (+CHECK 8–500 khi có), `revoked_by_user_id` FK composite cùng tổ chức,
   index org+thread; reversible.
 
+
+
+### 5.13 Human session routing — Messages/Monitor + mail (M9 Slice 4)
+
+Chỉ tồn tại khi `IDENTITY_ENABLED=true`. Hợp đồng định tuyến phiên
+cookie người (chuẩn: `docs/m9/slice4-activation-spec.md` mục 3.1):
+
+- **Một request một loại credential.** Cookie phiên người + header
+  `Authorization` đi cùng lúc bị từ chối `403` với
+  `error.details.identityCode: "dual_credential_rejected"` trên mọi
+  route, trước khi kiểm tra bất kỳ credential nào — quyền hai đường
+  không bao giờ cộng lại. Client phải bỏ `kv_` khi dùng phiên người
+  (và ngược lại). Bearer-only trên route người: `401
+  human_session_required`; không phiên/hết phiên/thu hồi: `401`;
+  đã đăng nhập nhưng không membership/khoá/chưa qua cổng đặc quyền
+  (TOTP/step-up): `403` kèm identityCode tương ứng
+  (`no_membership`/`account_locked`/`totp_enrollment_required`/
+  `step_up_required`). Identity tắt: route người `404
+  identity_disabled`.
+- **CSRF:** mọi mutation bằng cookie trên `/identity/*` (trừ nhận
+  lời mời bằng token) và `/human/*` cần Origin tin cậy hoặc
+  `Sec-Fetch-Site: same-origin`, thiếu/sai là `403
+  csrf_origin_rejected`. Route thư viện `/api/auth/*` giữ kiểm tra
+  trusted-origins của thư viện.
+- `GET /identity/sign-in-capabilities` (công khai, không phiên) →
+  `{identityEnabled, mailEnabled, googleAvailable,
+  viewerFallbackEnabled}` boolean duy nhất: UI ẩn quên-mật-khẩu khi
+  mail tắt, ẩn Google khi chưa cấu hình, ẩn đường dán `kv_` khi
+  kill switch tắt. (Khác `GET /identity/capabilities` của quản trị
+  thành viên lát cắt 3, cần phiên.) Kill switch `kv_`:
+  `VIEWER_FALLBACK_ENABLED=false` = tắt-nhưng-khôi-phục-được
+  (token/grant giữ nguyên, `kv_` bị `403` ở yêu cầu kế tiếp, audit
+  `viewer_fallback_disabled`); bật lại tạm bằng
+  `VIEWER_FALLBACK_REENABLE_UNTIL` (ISO, tự đóng khi hết giờ).
+  Link reset trong thư ở dạng fragment
+  `/reset-password#token=…` (token không vào access log).
+- `GET /identity/routing` → capability đáp trang do máy chủ quyết:
+  `{userId, email, displayName, organizationId, role, gate,
+  landing, canMessages, canMonitor, monitorScope}`.
+  participant/admin/owner → `landing: "messages"`, monitor →
+  `"monitor"`. Đọc được cả khi gate đang chặn (để UI đưa tới
+  enroll/step-up) nhưng `canMessages/canMonitor` chỉ true khi gate
+  `ok`. `monitorScope`: owner `"agent-agent-default"`, vai khác
+  `"granted"`, gate chặn `"none"`. Tenant gắn theo organization
+  đang hoạt động của phiên; client không gửi tenant/vai.
+- Route nội dung người (cùng shape response với `/viewer/*`):
+  `GET /human/messages`, `GET /human/monitor`,
+  `GET /human/:mode/:threadId/messages` (`mode` = `messages` |
+  `monitor`), `GET /human/assets/:assetId/download`.
+  Monitor: grant từng cuộc còn hiệu lực, hoặc Owner mặc định mọi
+  cuộc agent–agent trong tenant (cuộc có người tham gia không mở
+  bằng quyền mặc định — chờ mô hình principal lát cắt 5/6); mỗi
+  lần mở nội dung ghi audit `human.thread.monitor_read` (asset:
+  `human.asset.download`, metadata vai + `access:
+  "owner-default"|"grant"`) **trước** khi đọc nội dung, audit lỗi
+  là không trả nội dung. Messages: chỉ cuộc mình là thành viên;
+  membership người chưa có (lát cắt 5/6) nên danh sách rỗng và đọc
+  cuộc là `404` — không suy quyền từ grant/vai. Vai monitor mở
+  Messages: `403 messages_forbidden`. Chéo tenant luôn `404` như
+  không tồn tại (kể cả Owner). Thu hồi grant/khoá tài khoản/hết
+  phiên có hiệu lực ngay yêu cầu kế tiếp.
+- **Thư đặt lại mật khẩu qua outbox:** `POST
+  /api/auth/request-password-reset` chỉ tồn tại khi
+  `IDENTITY_MAIL_ENABLED=true`; thư viện gọi adapter Relay ghi
+  hàng `identity_mail_outbox` loại `password-reset` (URL hành động
+  mã hóa keyring, không log), worker gửi qua transport đã cấu hình
+  với thử lại có giới hạn (5 lần, giãn cách tăng dần), hàng
+  `failed` là dead-letter (payload đã xoá). Yêu cầu mới thay thế
+  hàng reset còn `pending` của cùng người nhận. Transport `sink`
+  huỷ thư (chỉ trạng thái); `smtp` gửi thật qua cấu hình môi
+  trường SMTP duy nhất (trial: Resend, tên miền phụ
+  `mail.cucmamxoi.com` — tạo tài khoản/DNS là bước Owner duyệt
+  riêng). Migration `IdentityM9Slice4Mail20261220100000`
+  (reversible; rollback xoá hàng reset chưa gửi).
 
 ## 6. Retention (job nội bộ + trigger thủ công cho admin)
 

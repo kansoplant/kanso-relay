@@ -6,6 +6,72 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (M9 Slice 4 backend — human routing, reset mail, keyring)
+
+- Human cookie-session routing contract: `GET /identity/routing`
+  landing capability (participant/admin/owner → Messages, monitor
+  → Monitor), `GET /human/messages|monitor`,
+  `/human/:mode/:threadId/messages`, `/human/assets/:id/download`
+  behind `HumanSessionGuard` (tenant-bound principal, privileged
+  gate, CSRF on cookie mutations). Cookie+Bearer together are
+  rejected fail-closed (`dual_credential_rejected`) on every route;
+  rights never combine. Owner Monitor default covers agent–agent
+  threads in-tenant with audit before content; non-owners need an
+  active human grant; cross-tenant is a non-disclosing 404.
+  Messages list is empty until the principal model (Slice 5/6).
+- Password-reset mail joins the transactional outbox
+  (`kind=password-reset`, supersede pending, bounded retry,
+  dead-letter `failed`, health counts); SMTP adapter configured
+  by env only (Resend trial subdomain `mail.cucmamxoi.com`
+  documented; no account/DNS/cost created), sink remains default.
+  Migration `IdentityM9Slice4Mail20261220100000` (reversible).
+- Outbox keyring: payload `v2.<keyId>...`,
+  `IDENTITY_OUTBOX_KEY_ID` + `IDENTITY_OUTBOX_PREVIOUS_KEYS`
+  rotation without stranding queued mail; legacy `v1` readable.
+  Config refuses secret reuse across identity surfaces and
+  half-configured SMTP. Secret lifecycle + mail health runbook in
+  `docs/deployment/operations.md` §13; API contract in
+  `docs/api/rest.md` §5.13.
+
+### Added (M9 Slice 4 frontend + activation remaining)
+
+- Human sign-in UI: email+password and Google as equal methods,
+  forgot/reset password (fragment token, generic responses),
+  surfaces gated by public `GET /identity/sign-in-capabilities`
+  (forgot hidden when mail disabled, Google hidden when
+  unconfigured, kv_ token fallback collapsible only while its
+  kill switch is on). Landing/gate from `GET /identity/routing`:
+  monitor → Monitor, others → Messages; TOTP enrollment with
+  one-time backup codes, step-up gate (TOTP or backup code, also
+  for Google sessions), locked/no-membership notice. Accept-invite
+  now lands in the human workspace/login, not the token form.
+- Human cookie client for `/human/*` Monitor (shared components/
+  tokens, password eye inside the field); Messages honest empty
+  state (read-only, sending is Slice 5). Profile > Bảo mật lists
+  device sessions with per-device revoke + revoke-others.
+  Bearer calls omit cookies (one credential kind per request).
+- One-time Owner bootstrap server command
+  (`pnpm --filter @kanso-relay/api bootstrap:owner`): hidden
+  password prompt, user+membership+audit in one transaction,
+  self-disables once an Owner exists, refuses promoting an
+  existing account. kv_ kill switch
+  (`VIEWER_FALLBACK_ENABLED`/`VIEWER_FALLBACK_REENABLE_UNTIL`,
+  disabled-but-recoverable, auto-closing temporary re-enable).
+  Reset mail URL rewritten to fragment shape before outbox
+  enqueue. nginx trial + Vite proxy `/identity`, `/api`, `/human`.
+  Cutover runbook + trial evidence gates G1–G11 in
+  `docs/m9/slice4-cutover-runbook.md`. No merge/deploy/account/
+  DNS/cost in this change.
+
+### Docs (M9 Slice 4 activation spec — Owner decisions recorded)
+
+- `docs/m9/slice4-activation-spec.md` records the Owner decisions of
+  2026-12-20 (Resend free tier for trial on a `cucmamxoi.com`
+  subdomain, replaceable-by-configuration SMTP, 7-day
+  disabled-but-recoverable `kv_` fallback), the rationale, Codex's
+  five mandatory plan-review points, the cutover runbook frame, and
+  the M9 decision history for future lookup. Plan doc links to it.
+
 ### Fixed (M9 Slice 3 review round 4 — pre-provider target validation)
 
 - Session revoke validates target authority/tenant in the store
