@@ -331,6 +331,16 @@ describe('mail health + module wiring', () => {
       process.env.VIEWER_FALLBACK_REENABLE_UNTIL =
         new Date(Date.now() - 60_000).toISOString();
       expect(make(true).capabilities().viewerFallbackEnabled).toBe(false);
+      // Re-enable window is capped at 24h in code: a timestamp
+      // further out fails closed instead of reopening for days.
+      process.env.VIEWER_FALLBACK_REENABLE_UNTIL =
+        new Date(Date.now() + 24 * 3600_000 - 60_000).toISOString();
+      expect(make(true).capabilities().viewerFallbackEnabled).toBe(true);
+      process.env.VIEWER_FALLBACK_REENABLE_UNTIL =
+        new Date(Date.now() + 24 * 3600_000 + 60_000).toISOString();
+      expect(make(true).capabilities().viewerFallbackEnabled).toBe(false);
+      process.env.VIEWER_FALLBACK_REENABLE_UNTIL = 'not-a-date';
+      expect(make(true).capabilities().viewerFallbackEnabled).toBe(false);
     } finally {
       delete process.env.VIEWER_FALLBACK_ENABLED;
       delete process.env.VIEWER_FALLBACK_REENABLE_UNTIL;

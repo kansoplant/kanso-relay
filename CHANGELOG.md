@@ -13,6 +13,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   database-level cross-tenant rejection for invite mail rows.
 - Member-admin PG harness undoes the Slice 4 mail migration
   before the reconcile/operations/Slice 3 down/up checks.
+- Viewer fallback temporary re-enable is capped at 24h in code
+  (`VIEWER_FALLBACK_REENABLE_UNTIL` further out fails closed),
+  with unit tests at the boundary.
 
 ### Added (M9 Slice 4 backend — human routing, reset mail, keyring)
 

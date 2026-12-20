@@ -8,9 +8,12 @@
  *   revoked, so re-enabling restores access without re-issue.
  * - temporary re-enable during the 7-day window: keep
  *   VIEWER_FALLBACK_ENABLED=false and set
- *   VIEWER_FALLBACK_REENABLE_UNTIL to an ISO timestamp (≤24h by
- *   runbook); access returns until that instant, then the switch
- *   closes itself — no forgotten-open fallback.
+ *   VIEWER_FALLBACK_REENABLE_UNTIL to an ISO timestamp at most
+ *   24h ahead (enforced here, not only by runbook); access
+ *   returns until that instant, then the switch closes itself —
+ *   no forgotten-open fallback. A timestamp further than 24h
+ *   out is rejected outright (fail closed), so a typo cannot
+ *   reopen the fallback for days.
  * Final revocation after the window is a separate Owner-confirmed
  * step (revoke tokens/grants), never this flag alone.
  */
@@ -23,5 +26,6 @@ export function viewerFallbackEnabled(
   const until = env.VIEWER_FALLBACK_REENABLE_UNTIL;
   if (!until) return false;
   const parsed = Date.parse(until);
-  return Number.isFinite(parsed) && parsed > now;
+  return Number.isFinite(parsed) && parsed > now &&
+    parsed - now <= 24 * 60 * 60 * 1000;
 }
