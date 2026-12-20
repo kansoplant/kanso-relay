@@ -20,7 +20,7 @@ export class ViewerRelayApiClient extends RelayApiClient {
   async downloadViewerAsset(assetId: string): Promise<Blob> {
     const headers = new Headers();
     if (this.token) headers.set('Authorization', `Bearer ${this.token}`);
-    const response = await this.fetchImpl(`${this.baseUrl}/viewer/assets/${encodeURIComponent(assetId)}/download`, { headers });
+    const response = await this.fetchImpl(`${this.baseUrl}/viewer/assets/${encodeURIComponent(assetId)}/download`, { headers, credentials: 'omit' });
     if (response.status === 401) this.onUnauthorized?.();
     if (!response.ok) throw await this.toApiError(response);
     return response.blob();

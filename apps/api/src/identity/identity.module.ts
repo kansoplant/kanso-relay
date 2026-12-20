@@ -53,6 +53,7 @@ import {
   type OrganizationMembership,
 } from './identity.types';
 import { SinkMailAdapter } from './sink-mail.adapter';
+import { SmtpMailAdapter } from './smtp-mail.adapter';
 import { InviteAcceptController } from './invite-accept.controller';
 import { InviteAcceptService } from './invite-accept.service';
 import { InviteRateLimiter } from './invite-http';
@@ -118,12 +119,32 @@ export class IdentityModule implements NestModule {
       options.databaseMode ?? (config.enabled ? 'postgres' : 'memory');
     const usePostgres = config.enabled && databaseMode === 'postgres';
     const mail = new SinkMailAdapter();
+    // Real delivery only when explicitly configured (Slice 4):
+    // transport=smtp + mail enabled + complete SMTP env, validated
+    // in loadIdentityConfig. Otherwise the sink discards.
+    const sender: MailSender =
+      config.enabled && config.mailTransport === 'smtp' && config.smtp
+        ? new SmtpMailAdapter(config.smtp)
+        : mail;
+    // The auth adapter is built before DI creates the outbox
+    // service; reset mail enqueues through this late-bound ref,
+    // assigned by the MailOutboxService factory below. Requests
+    // only arrive after module init, so the ref is always set;
+    // if it somehow is not, fail closed instead of dropping mail.
+    const outboxRef: { current: MailOutboxService | null } = {
+      current: null,
+    };
 
     const provider: IdentityProvider = !config.enabled
       ? new DisabledIdentityProvider()
       : new BetterAuthAdapter({
           config,
-          mail,
+          onPasswordResetMail: async ({ email, actionUrl }) => {
+            if (!outboxRef.current) {
+              throw new Error('mail outbox not ready');
+            }
+            await outboxRef.current.enqueuePasswordReset(email, actionUrl);
+          },
           database: usePostgres
             ? createPgPool()
             : (options.memoryDb ?? {
@@ -140,6 +161,10 @@ export class IdentityModule implements NestModule {
 
     return {
       module: IdentityModule,
+      // Global so human content routes (ViewerModule) resolve the
+      // same IdentityService/step-up store instead of a second
+      // instance with split proofs (Slice 4).
+      global: true,
       imports: usePostgres
         ? [
             TypeOrmModule.forFeature([
@@ -217,9 +242,12 @@ export class IdentityModule implements NestModule {
         },
         {
           provide: MailOutboxService,
-          useFactory: (store: InviteStore) =>
-            new MailOutboxService(
-              store, mail, config, clock, options.mailSender ?? null),
+          useFactory: (store: InviteStore) => {
+            const service = new MailOutboxService(
+              store, sender, config, clock, options.mailSender ?? null);
+            outboxRef.current = service;
+            return service;
+          },
           inject: [INVITE_STORE],
         },
         {
@@ -287,8 +315,8 @@ export class IdentityModule implements NestModule {
         IdentityMiddleware,
       ],
       exports: [
-        IDENTITY_PROVIDER, IdentityStoreService, IdentityService,
-        SinkMailAdapter, INVITE_STORE, InviteService,
+        IDENTITY_CONFIG, IDENTITY_PROVIDER, IdentityStoreService,
+        IdentityService, SinkMailAdapter, INVITE_STORE, InviteService,
         InviteAcceptService, MailOutboxService, MemberAdminService,
         MEMBER_ADMIN_STORE,
       ],

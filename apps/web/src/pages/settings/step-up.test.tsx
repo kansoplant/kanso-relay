@@ -104,7 +104,7 @@ async function expectLoadMoreAppendedOnce(
   expect(listGrantThreads.mock.calls.map(([q]) => q.offset))
     .toEqual([0, 20, 20]);
   expect(api.stepUp).toHaveBeenCalledTimes(1);
-  expect(api.stepUp).toHaveBeenCalledWith('123456');
+  expect(api.stepUp).toHaveBeenCalledWith('123456', 'totp');
   await waitFor(() => expect(
     screen.queryByRole('dialog', { name: 'Xác nhận lại danh tính' }),
   ).not.toBeInTheDocument());
@@ -127,7 +127,7 @@ describe('Members step-up coordinator', () => {
     expect(await screen.findByText('Owner One')).toBeInTheDocument();
     expect(screen.getByText('Monitor Two')).toBeInTheDocument();
     expect(api.stepUp).toHaveBeenCalledTimes(1);
-    expect(api.stepUp).toHaveBeenCalledWith('123456');
+    expect(api.stepUp).toHaveBeenCalledWith('123456', 'totp');
     expect(listMembers).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(
       screen.queryByRole('dialog', { name: 'Xác nhận lại danh tính' }),

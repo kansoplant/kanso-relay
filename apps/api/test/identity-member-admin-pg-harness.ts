@@ -67,8 +67,15 @@ export async function setupMemberAdminPg(
 
   const ds = await resetTestDb();
   if (options.checkMigrations) {
-    // Reconcile + session-revoke operations + Slice 3 migrations
-    // down/up before any data exists (newest first).
+    // Slice 4 mail + reconcile + session-revoke operations +
+    // Slice 3 migrations down/up before any data exists
+    // (newest first).
+    await ds.undoLastMigration();
+    const shapeGone = await ds.query(
+      `SELECT constraint_name FROM information_schema.table_constraints
+        WHERE table_name = 'identity_mail_outbox'
+          AND constraint_name = 'CK_identity_mail_outbox_shape'`);
+    expect(shapeGone).toHaveLength(0);
     await ds.undoLastMigration();
     const hashesGone = await ds.query(
       `SELECT column_name FROM information_schema.columns
@@ -100,6 +107,11 @@ export async function setupMemberAdminPg(
         WHERE table_name = 'identity_session_revoke_operations'
           AND column_name = 'session_id_hashes'`);
     expect(hashesBack).toHaveLength(1);
+    const shapeBack = await ds.query(
+      `SELECT constraint_name FROM information_schema.table_constraints
+        WHERE table_name = 'identity_mail_outbox'
+          AND constraint_name = 'CK_identity_mail_outbox_shape'`);
+    expect(shapeBack).toHaveLength(1);
   }
   const dbOptions = testDbOptions();
   process.env.DATABASE_URL =

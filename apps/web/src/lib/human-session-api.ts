@@ -1,0 +1,200 @@
+/**
+ * Human cookie-session client (M9 Slice 4).
+ *
+ * One credential kind per request: these calls send the HttpOnly
+ * session cookie and NEVER a Bearer token (the server rejects
+ * cookie+Bearer fail-closed). Landing/role/gate come from
+ * GET /identity/routing — the client never infers authority.
+ * Sign-in surfaces render only when GET /identity/sign-in-capabilities
+ * says the server offers them (no dead forgot/Google buttons).
+ */
+import type {
+  HumanRoutingCapabilityDto,
+  IdentityCapabilitiesDto,
+  PaginatedResponse,
+  ThreadDto,
+  ViewerConversationDto,
+  ViewerMode,
+} from '@kanso-relay/shared';
+import { ApiError, getApiBaseUrl, RelayApiClient } from './api';
+
+export type { HumanRoutingCapabilityDto, IdentityCapabilitiesDto };
+
+export interface DeviceSession {
+  sessionId: string;
+  createdAt: string;
+  expiresAt: string;
+  updatedAt: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  current: boolean;
+}
+
+export interface TotpEnrollment {
+  totpURI: string;
+  backupCodes: string[];
+}
+
+const INCLUDE: RequestInit = { credentials: 'include' };
+
+function post(body?: unknown): RequestInit {
+  return {
+    method: 'POST',
+    credentials: 'include',
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  };
+}
+
+export class HumanSessionApi {
+  private readonly client: RelayApiClient;
+
+  constructor(client?: RelayApiClient) {
+    this.client = client ?? new RelayApiClient({ baseUrl: getApiBaseUrl() });
+  }
+
+  /** Public capabilities; identity off (404) = token login only. */
+  async capabilities(): Promise<IdentityCapabilitiesDto> {
+    try {
+      return await this.client.request<IdentityCapabilitiesDto>(
+        '/identity/sign-in-capabilities', INCLUDE);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) {
+        return {
+          identityEnabled: false, mailEnabled: false,
+          googleAvailable: false, viewerFallbackEnabled: true,
+        };
+      }
+      throw err;
+    }
+  }
+
+  /** Null when anonymous (401); other errors propagate (network ≠ logout). */
+  async routing(): Promise<HumanRoutingCapabilityDto | null> {
+    try {
+      return await this.client.request<HumanRoutingCapabilityDto>(
+        '/identity/routing', INCLUDE);
+    } catch (err) {
+      if (err instanceof ApiError && [401, 404].includes(err.status)) return null;
+      throw err;
+    }
+  }
+
+  async signInEmail(email: string, password: string): Promise<void> {
+    await this.client.request('/api/auth/sign-in/email',
+      post({ email: email.trim(), password }));
+  }
+
+  /** Returns the Google URL to navigate to (server-issued). */
+  async googleSignInUrl(callbackPath = '/'): Promise<string> {
+    const payload = await this.client.request<{ url?: string }>(
+      '/api/auth/sign-in/social',
+      post({
+        provider: 'google',
+        callbackURL: `${window.location.origin}${callbackPath}`,
+      }));
+    if (!payload?.url) {
+      throw new Error('Google sign-in did not return a redirect URL.');
+    }
+    return payload.url;
+  }
+
+  /** Generic by design: never reveals whether the email exists. */
+  async requestPasswordReset(email: string): Promise<void> {
+    await this.client.request('/api/auth/request-password-reset',
+      post({
+        email: email.trim(),
+        redirectTo: `${window.location.origin}/reset-password`,
+      }));
+  }
+
+  async resetPassword(token: string, newPassword: string): Promise<void> {
+    await this.client.request('/api/auth/reset-password',
+      post({ token, newPassword }));
+  }
+
+  async signOut(): Promise<void> {
+    await this.client.request('/api/auth/sign-out', post({}));
+  }
+
+  /**
+   * Start TOTP enrollment. Credential users must present their
+   * password; Google-only users omit it (allowPasswordless).
+   * Returns the otpauth URI + one-time backup codes.
+   */
+  async enableTotp(password?: string): Promise<TotpEnrollment> {
+    const payload = await this.client.request<Partial<TotpEnrollment>>(
+      '/api/auth/two-factor/enable',
+      post(password ? { password } : {}));
+    if (!payload?.totpURI || !Array.isArray(payload.backupCodes)) {
+      throw new Error('TOTP enrollment did not return a secret.');
+    }
+    return { totpURI: payload.totpURI, backupCodes: payload.backupCodes };
+  }
+
+  async stepUp(code: string, method: 'totp' | 'backup-code'): Promise<void> {
+    await this.client.request('/identity/step-up', post({ code, method }));
+  }
+
+  async listSessions(): Promise<DeviceSession[]> {
+    const payload = await this.client.request<{ sessions: DeviceSession[] }>(
+      '/identity/sessions', INCLUDE);
+    return payload.sessions ?? [];
+  }
+
+  async revokeSession(sessionId: string): Promise<void> {
+    await this.client.request(
+      `/identity/sessions/${encodeURIComponent(sessionId)}/revoke`, post());
+  }
+
+  async revokeOtherSessions(): Promise<number> {
+    const payload = await this.client.request<{ revoked: number }>(
+      '/identity/sessions/revoke-others', post());
+    return payload.revoked ?? 0;
+  }
+
+  listHumanThreads(
+    mode: ViewerMode,
+  ): Promise<PaginatedResponse<ThreadDto>> {
+    return this.client.request(
+      `/human/${mode}?limit=50&offset=0`, INCLUDE);
+  }
+
+  getHumanConversation(
+    mode: ViewerMode,
+    threadId: string,
+  ): Promise<ViewerConversationDto> {
+    return this.client.request(
+      `/human/${mode}/${encodeURIComponent(threadId)}/messages?limit=50&offset=0`,
+      INCLUDE);
+  }
+
+  async downloadHumanAsset(assetId: string): Promise<Blob> {
+    const response = await fetch(
+      `${getApiBaseUrl()}/human/assets/${encodeURIComponent(assetId)}/download`,
+      { credentials: 'include' });
+    if (!response.ok) {
+      throw new ApiError('FORBIDDEN', response.status,
+        'Không tải được tệp đính kèm.');
+    }
+    return response.blob();
+  }
+}
+
+export function humanSessionApi(): HumanSessionApi {
+  return new HumanSessionApi();
+}
+
+/** Reset token from `/reset-password#token=...` (fragment only). */
+export function resetTokenFromLocation(
+  hash: string = window.location.hash,
+): string | null {
+  return new URLSearchParams(hash.replace(/^#/, '')).get('token');
+}
+
+export function isResetPasswordPath(pathname: string): boolean {
+  return pathname === '/reset-password' || pathname === '/reset-password/';
+}
+
+export function isForgotPasswordPath(pathname: string): boolean {
+  return pathname === '/forgot-password' || pathname === '/forgot-password/';
+}

@@ -70,7 +70,7 @@ export interface MemberAdminApi {
     reason?: string): Promise<void>;
   setMemberLocked(userId: string, locked: boolean, reason?: string): Promise<void>;
   revokeMemberSessions(userId: string, reason?: string): Promise<number>;
-  stepUp(code: string): Promise<void>;
+  stepUp(code: string, method?: 'totp' | 'backup-code'): Promise<void>;
 }
 
 const enc = encodeURIComponent;
@@ -115,8 +115,8 @@ export function createMemberAdminApi(client: RelayApiClient): MemberAdminApi {
         `/identity/members/${enc(userId)}/sessions/revoke`, { reason });
       return body.revokedSessions ?? 0;
     },
-    async stepUp(code) {
-      await post('/identity/step-up', { code, method: 'totp' });
+    async stepUp(code, method = 'totp') {
+      await post('/identity/step-up', { code, method });
     },
   };
 }

@@ -60,11 +60,15 @@ export interface InviteGrantRecord {
   expiresAt: Date | null;
 }
 
+export type MailOutboxKind = 'invite' | 'password-reset';
+
 export interface MailOutboxRecord {
   id: string;
-  organizationId: string;
-  inviteId: string;
-  kind: 'invite';
+  /** Null for password-reset mail (account-level, not tenant mail). */
+  organizationId: string | null;
+  /** Null for password-reset mail; set exactly for invite mail. */
+  inviteId: string | null;
+  kind: MailOutboxKind;
   recipientEmail: string;
   /** AES-256-GCM ciphertext of the action URL; null once wiped. */
   payloadCiphertext: string | null;
@@ -88,10 +92,10 @@ export interface InviteDto {
   invitedByUserId: string | null;
   grantThreadIds: string[];
   grantExpiresAt: string | null;
-  /** Latest outbox state; `delivery` is `sink` until real mail. */
+  /** Latest outbox state; `delivery` is the configured transport. */
   mailStatus: MailOutboxStatus | null;
   mailAttempts: number;
-  delivery: 'sink';
+  delivery: 'sink' | 'smtp';
   expiresAt: string;
   acceptedAt: string | null;
   createdAt: string;

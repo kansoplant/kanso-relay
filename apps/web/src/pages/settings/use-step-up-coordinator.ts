@@ -18,7 +18,7 @@ import { isStepUpError } from '@/lib/member-admin-api';
 export interface StepUpCoordinator {
   open: boolean;
   runWithStepUp: <T>(fn: () => Promise<T>) => Promise<T>;
-  submit: (code: string) => Promise<boolean>;
+  submit: (code: string, method?: 'totp' | 'backup-code') => Promise<boolean>;
   cancel: () => void;
 }
 
@@ -30,7 +30,7 @@ interface PendingCall {
 }
 
 export function useStepUpCoordinator(
-  stepUp?: (code: string) => Promise<void>,
+  stepUp?: (code: string, method?: 'totp' | 'backup-code') => Promise<void>,
 ): StepUpCoordinator {
   const [open, setOpen] = useState(false);
   const pendingRef = useRef<PendingCall[]>([]);
@@ -60,14 +60,17 @@ export function useStepUpCoordinator(
     [],
   );
 
-  const submit = useCallback(async (code: string): Promise<boolean> => {
+  const submit = useCallback(async (
+    code: string,
+    method: 'totp' | 'backup-code' = 'totp',
+  ): Promise<boolean> => {
     if (pendingRef.current.length === 0 || !stepUpRef.current ||
         submittingRef.current) {
       return false;
     }
     submittingRef.current = true;
     try {
-      await stepUpRef.current(code);
+      await stepUpRef.current(code, method);
     } catch {
       // Wrong/expired code: keep the dialog and the parked calls so
       // the user can re-enter; StepUpDialog shows its own error.

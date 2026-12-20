@@ -27,6 +27,7 @@ import { ForbiddenError, UnauthorizedError } from '../common/errors';
 import { hashAgentToken } from './token.util';
 import type { AuthenticatedAgent } from './authenticated-agent';
 import { assertAgentTenant } from '../identity/identity-tenant';
+import { viewerFallbackEnabled } from './viewer-fallback';
 
 /**
  * `last_used_at` is refreshed at most once per window (finding 4.7e):
@@ -94,6 +95,12 @@ export class AuthService {
     });
     if (!token) throw new UnauthorizedError('Invalid token');
     const agent = token.agent;
+    // Cutover kill switch: disabled-but-recoverable — reject at the
+    // next request without revoking token/grant (Slice 4 runbook).
+    if (!viewerFallbackEnabled()) {
+      await this.auditAuthFailure(agent, token.id, 'viewer_fallback_disabled');
+      throw new ForbiddenError('Viewer fallback is disabled');
+    }
     assertAgentTenant(agent.tenantId, token.tenantId);
     if (token.revokedAt !== null) {
       await this.auditAuthFailure(agent, token.id, 'viewer_revoked');

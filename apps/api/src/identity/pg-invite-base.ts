@@ -45,9 +45,9 @@ export function toInvite(row: Row): InviteRecord {
 export function toMail(row: Row): MailOutboxRecord {
   return {
     id: String(row.id),
-    organizationId: String(row.organization_id),
-    inviteId: String(row.invite_id),
-    kind: 'invite',
+    organizationId: (row.organization_id as string | null) ?? null,
+    inviteId: (row.invite_id as string | null) ?? null,
+    kind: row.kind === 'password-reset' ? 'password-reset' : 'invite',
     recipientEmail: String(row.recipient_email),
     payloadCiphertext: (row.payload_ciphertext as string | null) ?? null,
     status: row.status as MailOutboxRecord['status'],

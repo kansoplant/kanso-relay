@@ -26,11 +26,13 @@ export class IdentityMailOutbox {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
-  @Column({ name: 'organization_id', type: 'uuid' })
-  organizationId!: string;
+  /** Null for password-reset mail (Slice 4, account-level). */
+  @Column({ name: 'organization_id', type: 'uuid', nullable: true })
+  organizationId!: string | null;
 
-  @Column({ name: 'invite_id', type: 'uuid' })
-  inviteId!: string;
+  /** Null for password-reset mail; set exactly for invite mail. */
+  @Column({ name: 'invite_id', type: 'uuid', nullable: true })
+  inviteId!: string | null;
 
   @Column({ name: 'kind', type: 'varchar', length: 32, default: 'invite' })
   kind!: string;

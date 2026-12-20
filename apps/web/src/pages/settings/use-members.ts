@@ -20,7 +20,7 @@ export function useMembers(api: IdentityApi) {
   // invite actions and (via MembersPage) the member detail dialog
   // all park on the same StepUpDialog and retry exactly once.
   const stepUp = useStepUpCoordinator(
-    api.stepUp ? (code) => api.stepUp!(code) : undefined);
+    api.stepUp ? (code, method) => api.stepUp!(code, method) : undefined);
   const { runWithStepUp } = stepUp;
 
   const load = useCallback(async () => {

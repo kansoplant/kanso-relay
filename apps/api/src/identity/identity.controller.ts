@@ -4,19 +4,75 @@
  * these are the Relay-owned surfaces: principal, step-up, device
  * sessions (token-redacted), active organization.
  */
-import { All, Body, Controller, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
+import { All, Body, Controller, Get, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { NotFoundError, ValidationError } from '../common/errors';
+import {
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from '../common/errors';
 import type { IdentityRequest } from './identity.middleware';
 import { IdentityService } from './identity.service';
+import { MailOutboxService } from './mail-outbox.service';
+import { IDENTITY_CONFIG, type IdentityConfig } from './identity-config';
+import { viewerFallbackEnabled } from '../auth/viewer-fallback';
+import type { IdentityCapabilitiesDto } from '@kanso-relay/shared';
 
 @Controller('identity')
 export class IdentityController {
-  constructor(private readonly identity: IdentityService) {}
+  constructor(
+    private readonly identity: IdentityService,
+    private readonly mailOutbox: MailOutboxService,
+    @Inject(IDENTITY_CONFIG) private readonly config: IdentityConfig,
+  ) {}
+
+  /**
+   * Public sign-in capabilities (no session): the login page hides
+   * forgot-password when mail is disabled, Google when not
+   * configured, and the kv_ fallback while its kill switch is off.
+   * Booleans only — no provider/host/secret detail.
+   */
+  @Get('sign-in-capabilities')
+  capabilities(): IdentityCapabilitiesDto {
+    return {
+      identityEnabled: this.config.enabled,
+      mailEnabled: this.config.enabled && this.config.mailEnabled,
+      googleAvailable: Boolean(
+        this.config.enabled && this.config.googleClientId),
+      viewerFallbackEnabled: viewerFallbackEnabled(),
+    };
+  }
 
   @Get('me')
   me(@Req() req: IdentityRequest) {
     return this.identity.me(req.identitySession ?? null);
+  }
+
+  /** Landing capability: participant/admin/owner → Messages, monitor → Monitor. */
+  @Get('routing')
+  routing(@Req() req: IdentityRequest) {
+    return this.identity.routing(req.identitySession ?? null);
+  }
+
+  /**
+   * Mail outbox health (counts/dead-letter, no recipient or URL
+   * material). Owner/admin with the privileged gate passed only.
+   */
+  @Get('mail-health')
+  async mailHealth(@Req() req: IdentityRequest) {
+    const capability = await this.identity.routing(
+      req.identitySession ?? null);
+    if (
+      capability.gate !== 'ok' ||
+      (capability.role !== 'owner' && capability.role !== 'admin')
+    ) {
+      throw new ForbiddenError('Step-up required', {
+        identityCode: capability.gate === 'ok'
+          ? 'mail_health_forbidden'
+          : capability.gate,
+      });
+    }
+    return this.mailOutbox.health();
   }
 
   @Post('step-up')

@@ -44,6 +44,7 @@ export default defineConfig({
       '/viewer': 'http://localhost:3000',
       '/identity': 'http://localhost:3000',
       '/api': 'http://localhost:3000',
+      '/human': 'http://localhost:3000',
     },
   },
 });

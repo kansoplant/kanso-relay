@@ -22,7 +22,7 @@ export function useMemberDetail(
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const ownStepUp = useStepUpCoordinator(
-    api.stepUp ? (code) => api.stepUp!(code) : undefined);
+    api.stepUp ? (code, method) => api.stepUp!(code, method) : undefined);
   const stepUp = coordinator ?? ownStepUp;
   const { runWithStepUp } = stepUp;
 

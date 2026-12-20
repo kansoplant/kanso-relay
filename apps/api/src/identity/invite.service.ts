@@ -95,7 +95,7 @@ export class InviteService {
       grantExpiresAt: meta.grantExpiresAt?.toISOString() ?? null,
       mailStatus: meta.mailStatus,
       mailAttempts: meta.mailAttempts,
-      delivery: 'sink',
+      delivery: this.config.mailTransport,
       expiresAt: invite.expiresAt.toISOString(),
       acceptedAt: invite.acceptedAt?.toISOString() ?? null,
       createdAt: invite.createdAt.toISOString(),
@@ -104,9 +104,12 @@ export class InviteService {
   }
 
   private mailPayload(token: string): string {
-    if (!this.config.outboxKey) throw new Error('outbox key not configured');
+    if (!this.config.outboxKeyring) {
+      throw new Error('outbox keyring not configured');
+    }
     return encryptOutboxPayload(
-      this.config.outboxKey, inviteActionUrl(this.config.baseUrl, token));
+      this.config.outboxKeyring,
+      inviteActionUrl(this.config.baseUrl, token));
   }
 
   async createInvite(session: IdentitySession | null, body: unknown): Promise<InviteDto> {

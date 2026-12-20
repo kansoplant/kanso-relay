@@ -4,11 +4,20 @@
  * request. No-op when identity is disabled, and it never touches
  * agent-token routes.
  *
- * Order: allowlist 404 first (library never sees the route), then
- * session resolution, absolute-cap revoke (entry routes continue so
- * fresh sign-in is never blocked), locked-membership denial,
- * enroll-only denial, then either the library handler (/api/auth/*)
- * or Nest routing (/identity/*, session attached to the request).
+ * Slice 4 adds two contract rules on every route: cookie+Bearer
+ * together are rejected fail-closed (`dual_credential_rejected`,
+ * rights never combine — presence-based, before either credential
+ * is validated), and Relay-owned cookie mutations (/identity/*
+ * except token-capability invite accept, /human/*) require CSRF
+ * origin proof. Library /api/auth/* mutations keep the library's
+ * trusted-origins check.
+ *
+ * Order: dual-credential 403, allowlist 404 (library never sees
+ * the route), CSRF 403, session resolution, absolute-cap revoke
+ * (entry routes continue so fresh sign-in is never blocked),
+ * locked-membership denial, enroll-only denial, then either the
+ * library handler (/api/auth/*) or Nest routing (session attached
+ * to the request).
  */
 import { Inject, Injectable, NestMiddleware } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
@@ -34,6 +43,12 @@ import {
   systemClock,
   type IdentityClock,
 } from './identity.types';
+import { DUAL_CREDENTIAL_IDENTITY_CODE } from '@kanso-relay/shared';
+import {
+  hasAuthorizationHeader,
+  hasSessionCookie,
+} from './human-session.guard';
+import { assertCsrfOrigin } from './invite-http';
 
 export interface IdentityRequest extends Request {
   identitySession?: IdentitySession | null;
@@ -55,16 +70,41 @@ export class IdentityMiddleware implements NestMiddleware {
     // path from req.path; originalUrl always carries the full path.
     const path = new URL(req.originalUrl, 'http://identity.local').pathname;
     if (!this.config.enabled) { next(); return; }
-    const humanRoute = isAuthPath(path) || isIdentityPath(path);
+    // One credential kind per request, on every route: a browser
+    // still holding a kv_ Bearer must drop it before using the
+    // human session, and an agent client must not ride a cookie.
+    if (hasSessionCookie(req.headers) && hasAuthorizationHeader(req.headers)) {
+      this.deny(res, 403, DUAL_CREDENTIAL_IDENTITY_CODE,
+        'Send either a session cookie or a Bearer token, not both');
+      return;
+    }
+    const humanRoute = isAuthPath(path) || isIdentityPath(path) ||
+      path === '/human' || path.startsWith('/human/');
     // Wrappers cover every route carrying a human session cookie
     // (core/human routes included), not only /api/auth + /identity.
     // Agent-token-only requests (no session cookie) pass through.
-    if (!humanRoute && !/better-auth|session_token/.test(String(req.headers.cookie ?? ''))) {
+    if (!humanRoute && !hasSessionCookie(req.headers)) {
       next(); return;
     }
     if (isAuthPath(path) && !isAllowlistedAuthRoute(req.method, path, this.config.mailEnabled, this.config.oauthProviderId)) {
       this.deny(res, 404, 'route_not_allowlisted', 'Not found');
       return;
+    }
+    // CSRF for Relay-owned cookie mutations. Invite accept is
+    // token-capability (its controller applies the looser rule);
+    // /api/auth/* is the library's trusted-origins check.
+    if (
+      hasSessionCookie(req.headers) &&
+      !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) &&
+      (isIdentityPath(path) || path.startsWith('/human/')) &&
+      !path.startsWith('/identity/invites/accept/')
+    ) {
+      try {
+        assertCsrfOrigin(req.headers, this.config.trustedOrigins, true);
+      } catch {
+        this.deny(res, 403, 'csrf_origin_rejected', 'Origin is not trusted');
+        return;
+      }
     }
 
     const session = await this.provider.getSession(req.headers).catch(() => null);
@@ -131,7 +171,8 @@ export class IdentityMiddleware implements NestMiddleware {
     );
     if (!membership) return null; // no authority; service layer denies
     if (membership.status !== 'active') {
-      return path === '/api/auth/get-session' || path === '/api/auth/sign-out'
+      return path === '/api/auth/get-session' || path === '/api/auth/sign-out' ||
+          path === '/identity/sign-in-capabilities'
         ? null
         : 'account_locked';
     }
