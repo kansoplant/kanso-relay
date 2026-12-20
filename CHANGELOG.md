@@ -6,6 +6,14 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M9 Slice 4 CI)
+
+- Slice 4 mail migration keeps the composite invite FK (NULL
+  pair on reset rows is unchecked under MATCH SIMPLE), restoring
+  database-level cross-tenant rejection for invite mail rows.
+- Member-admin PG harness undoes the Slice 4 mail migration
+  before the reconcile/operations/Slice 3 down/up checks.
+
 ### Added (M9 Slice 4 backend — human routing, reset mail, keyring)
 
 - Human cookie-session routing contract: `GET /identity/routing`

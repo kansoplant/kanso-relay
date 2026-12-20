@@ -6,10 +6,10 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * Reset mail is account-level, not tenant/invite mail, so
  * `invite_id`/`organization_id` become nullable and a CHECK pins
  * the shape per kind: invite rows always carry both, reset rows
- * carry neither. The composite invite FK becomes a plain invite
- * FK (tenant binding for invite rows is kept by the CHECK plus
- * the store writing both columns from the invite row in the same
- * transaction). Payload stays AES-256-GCM ciphertext (keyring
+ * carry neither. The composite invite FK stays: with both
+ * columns NULL it is not checked (MATCH SIMPLE), and invite rows
+ * keep full cross-tenant rejection at the database level.
+ * Payload stays AES-256-GCM ciphertext (keyring
  * `v2.<keyId>...`, legacy `v1` still readable); bounded retry,
  * payload wipe on terminal states and claim leases are unchanged,
  * so a restart neither loses nor duplicates mail beyond the
@@ -17,14 +17,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  */
 const UP: string[] = [
   `ALTER TABLE "identity_mail_outbox"
-     DROP CONSTRAINT "FK_identity_mail_outbox_invite"`,
-  `ALTER TABLE "identity_mail_outbox"
      ALTER COLUMN "invite_id" DROP NOT NULL,
      ALTER COLUMN "organization_id" DROP NOT NULL`,
-  `ALTER TABLE "identity_mail_outbox"
-     ADD CONSTRAINT "FK_identity_mail_outbox_invite"
-       FOREIGN KEY ("invite_id") REFERENCES "human_invites"("id")
-       ON DELETE CASCADE`,
   `ALTER TABLE "identity_mail_outbox"
      DROP CONSTRAINT "CK_identity_mail_outbox_kind"`,
   `ALTER TABLE "identity_mail_outbox"
@@ -49,16 +43,11 @@ const DOWN: string[] = [
   `DELETE FROM "identity_mail_outbox" WHERE "kind" = 'password-reset'`,
   `ALTER TABLE "identity_mail_outbox"
      DROP CONSTRAINT "CK_identity_mail_outbox_shape",
-     DROP CONSTRAINT "CK_identity_mail_outbox_kind",
-     DROP CONSTRAINT "FK_identity_mail_outbox_invite"`,
+     DROP CONSTRAINT "CK_identity_mail_outbox_kind"`,
   `ALTER TABLE "identity_mail_outbox"
      ALTER COLUMN "invite_id" SET NOT NULL,
      ALTER COLUMN "organization_id" SET NOT NULL`,
   `ALTER TABLE "identity_mail_outbox"
-     ADD CONSTRAINT "FK_identity_mail_outbox_invite"
-       FOREIGN KEY ("invite_id", "organization_id")
-       REFERENCES "human_invites"("id", "organization_id")
-       ON DELETE CASCADE,
      ADD CONSTRAINT "CK_identity_mail_outbox_kind"
        CHECK ("kind" IN ('invite'))`,
 ];
