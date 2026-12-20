@@ -181,6 +181,7 @@ export async function setupMemberAdminPg(
     `SELECT action, metadata, created_at FROM audit_logs
       WHERE target_id = $1
         AND action IN ('identity.member_sessions_revoke_requested',
+                       'identity.member_sessions_revoke_resumed',
                        'identity.member_sessions_revoked')
       ORDER BY created_at`, [userId]) as Promise<Array<{
         action: string;
