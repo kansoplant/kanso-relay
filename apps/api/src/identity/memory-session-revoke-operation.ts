@@ -58,6 +58,24 @@ export class MemorySessionRevokeOperation {
     return op;
   }
 
+  private async assertTarget(
+    actor: MemberAdminActor, userId: string,
+  ): Promise<{ actorRole: string; targetRole: string }> {
+    const actorRow = await this.deps.actorMembership(actor);
+    const target = await this.deps.target(actor, userId);
+    if (userId === actor.userId) throw sessionSelfForbidden();
+    if (!canManageMember(actorRow.role, target.role)) {
+      throw memberForbidden();
+    }
+    return { actorRole: actorRow.role, targetRole: target.role };
+  }
+
+  async validateSessionRevokeTarget(
+    actor: MemberAdminActor, userId: string,
+  ): Promise<void> {
+    await this.deps.runExclusive(() => this.assertTarget(actor, userId));
+  }
+
   async beginSessionRevoke(
     input: Parameters<MemberAdminStore['beginSessionRevoke']>[0],
   ): ReturnType<MemberAdminStore['beginSessionRevoke']> {
@@ -66,12 +84,10 @@ export class MemorySessionRevokeOperation {
     // mutations, and a retry cannot race a second open operation
     // for the same org + target into existence.
     return this.deps.runExclusive(async () => {
-      const actor = await this.deps.actorMembership(input.actor);
-      const target = await this.deps.target(input.actor, input.userId);
-      if (input.userId === input.actor.userId) throw sessionSelfForbidden();
-      if (!canManageMember(actor.role, target.role)) {
-        throw memberForbidden();
-      }
+      // Revalidate inside the snapshot mutex: the pre-provider
+      // check does not authorize the effect on its own.
+      const { actorRole, targetRole } =
+        await this.assertTarget(input.actor, input.userId);
       const hashes = hashSessionIds(input.sessionIds);
       const open = this.sessionRevokeOps.find((o) =>
         o.organizationId === input.actor.organizationId &&
@@ -101,7 +117,7 @@ export class MemorySessionRevokeOperation {
       this.deps.audit(input.actor, 'identity.member_sessions_revoke_requested',
         'member', input.userId,
         { intentId, reason: input.reason, sessionCount: hashes.length,
-          actorRole: actor.role, targetRole: target.role }, input.now);
+          actorRole, targetRole }, input.now);
       return { intentId, revokedCount: 0, resumed: false };
     });
   }

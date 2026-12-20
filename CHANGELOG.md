@@ -6,6 +6,14 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M9 Slice 3 review round 4 — pre-provider target validation)
+
+- Session revoke validates target authority/tenant in the store
+  before listing provider sessions, so forbidden (self,
+  Admin-on-Owner) and cross-tenant targets never reach the
+  identity provider; begin still revalidates authority inside
+  the snapshot transaction before any provider effect.
+
 ### Fixed (M9 Slice 3 review round 3 — revoke reconcile hardening)
 
 - Session-revoke operation scope is org+target (was org+actor+

@@ -136,6 +136,10 @@ export class MemberAdminService {
     userId: string, body: unknown) {
     const actor = await this.requireManager(session);
     const dto = parseReasonBody(body);
+    // Validate target authority/tenant before touching the
+    // provider: a forbidden or cross-tenant target must not even
+    // list sessions. Begin revalidates in the snapshot tx below.
+    await this.store.validateSessionRevokeTarget(actor, userId);
     // Snapshot session ids before any provider effect; begin
     // stores them hashed with the intent. The completion count is
     // then derivable from durable state (snapshot minus still

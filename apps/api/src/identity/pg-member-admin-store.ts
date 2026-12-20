@@ -364,6 +364,12 @@ export class PgMemberAdminStore extends PgMemberAdminBase
     });
   }
 
+  async validateSessionRevokeTarget(
+    actor: MemberAdminActor, userId: string,
+  ): Promise<void> {
+    return this.sessionRevoke.validateSessionRevokeTarget(actor, userId);
+  }
+
   async beginSessionRevoke(
     input: Parameters<MemberAdminStore['beginSessionRevoke']>[0],
   ): ReturnType<MemberAdminStore['beginSessionRevoke']> {

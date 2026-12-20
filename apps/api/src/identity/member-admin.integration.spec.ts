@@ -24,6 +24,7 @@ describe('member admin integration', () => {
   let partId: string;
   let raceId: string;
   let monitorId: string;
+  let foreignOwnerId: string;
   let threadA: string;
   let threadB: string;
   let foreignThread: string;
@@ -53,7 +54,7 @@ describe('member admin integration', () => {
     partId = await h.seedUser({ email: 'part@example.test', password: 'PartPass123!', role: 'participant' });
     raceId = await h.seedUser({ email: 'race@example.test', password: 'RacePass123!', role: 'participant' });
     monitorId = await h.seedUser({ email: 'mon@example.test', password: 'MonPass123!', role: 'monitor' });
-    await h.seedUser({ email: 'owner-b@example.test', password: 'OwnerBPass123!', role: 'owner', organizationId: ORG_B });
+    foreignOwnerId = await h.seedUser({ email: 'owner-b@example.test', password: 'OwnerBPass123!', role: 'owner', organizationId: ORG_B });
     ownerCookie = await h.managerCookie('owner@example.test', 'OwnerPass123!');
     adminCookie = await h.managerCookie('admin@example.test', 'AdminPass123!');
     const signIn = await req('POST', '/api/auth/sign-in/email', {
@@ -291,6 +292,9 @@ describe('member admin integration', () => {
   });
 
   it('session revoke for another member + audit trail', async () => {
+    // Forbidden / cross-tenant targets are rejected before the
+    // identity provider is touched at all.
+    const listSpy = jest.spyOn(h.provider, 'listDeviceSessions');
     const self = await req('POST',
       `/identity/members/${adminId}/sessions/revoke`, {
         cookie: adminCookie, body: {},
@@ -301,6 +305,14 @@ describe('member admin integration', () => {
         cookie: adminCookie, body: {},
       });
     expect(adminOnOwner.status).toBe(403);
+    const crossTenant = await req('POST',
+      `/identity/members/${foreignOwnerId}/sessions/revoke`, {
+        cookie: ownerCookie, body: { reason: 'Thu hồi phiên' },
+      });
+    expect(crossTenant.status).toBe(404);
+    expect(code(crossTenant)).toBe('member_not_found');
+    expect(listSpy).not.toHaveBeenCalled();
+    listSpy.mockRestore();
     expect(h.memberAdminStore.auditLog().filter((a) =>
       a.action === 'identity.member_sessions_revoke_requested'))
       .toHaveLength(0);

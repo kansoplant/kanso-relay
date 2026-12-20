@@ -76,6 +76,20 @@ export interface MemberAdminStore {
     now: Date;
   }): Promise<MemberMutationResult>;
   /**
+   * Pre-provider authority check for session revoke: actor active
+   * owner/admin in the tenant, target a member of the same tenant
+   * (cross-tenant is a non-disclosing 404), canManageMember, not
+   * self. The service must call this BEFORE listing the target's
+   * provider sessions, so a forbidden or cross-tenant target never
+   * reaches the identity provider at all. This check alone never
+   * authorizes the effect: beginSessionRevoke revalidates the
+   * same authority inside the snapshot transaction, closing the
+   * race where authority changes while sessions are listed.
+   */
+  validateSessionRevokeTarget(
+    actor: MemberAdminActor, userId: string,
+  ): Promise<void>;
+  /**
    * Session revoke runs as a durable operation because the provider
    * effect cannot join the store transaction. Phase 1 (this call)
    * locks actor + target member rows (user-id order, as every other

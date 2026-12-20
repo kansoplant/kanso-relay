@@ -56,6 +56,28 @@ export class PgSessionRevokeOperation extends PgMemberAdminBase {
     };
   }
 
+  private async assertTarget(
+    manager: EntityManager, actor: MemberAdminActor, userId: string,
+  ): Promise<{ actorRole: string; targetRole: string }> {
+    const members = await this.lockMembers(manager,
+      actor.organizationId, [actor.userId, userId]);
+    const actorRow = this.actorRow(members, actor);
+    const target = this.targetRow(members, userId);
+    if (userId === actor.userId) throw sessionSelfForbidden();
+    if (!canManageMember(actorRow.role, target.role)) {
+      throw memberForbidden();
+    }
+    return { actorRole: actorRow.role, targetRole: target.role };
+  }
+
+  async validateSessionRevokeTarget(
+    actor: MemberAdminActor, userId: string,
+  ): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      await this.assertTarget(manager, actor, userId);
+    });
+  }
+
   async beginSessionRevoke(
     input: Parameters<MemberAdminStore['beginSessionRevoke']>[0],
   ): ReturnType<MemberAdminStore['beginSessionRevoke']> {
@@ -65,14 +87,10 @@ export class PgSessionRevokeOperation extends PgMemberAdminBase {
       // row and any audit row. The member locks serialize begins
       // for the same triple, so reuse-or-create cannot race; the
       // partial unique index on open operations is the backstop.
-      const members = await this.lockMembers(manager,
-        input.actor.organizationId, [input.actor.userId, input.userId]);
-      const actorRow = this.actorRow(members, input.actor);
-      const target = this.targetRow(members, input.userId);
-      if (input.userId === input.actor.userId) throw sessionSelfForbidden();
-      if (!canManageMember(actorRow.role, target.role)) {
-        throw memberForbidden();
-      }
+      // Revalidate inside the snapshot transaction: the
+      // pre-provider check does not authorize the effect alone.
+      const { actorRole, targetRole } =
+        await this.assertTarget(manager, input.actor, input.userId);
       const hashes = hashSessionIds(input.sessionIds);
       const open = (await manager.query(
         `SELECT id, revoked_count, actor_user_id, session_id_hashes
@@ -118,7 +136,7 @@ export class PgSessionRevokeOperation extends PgMemberAdminBase {
       await this.auditTx(manager, input.actor,
         'identity.member_sessions_revoke_requested', 'member', input.userId,
         { intentId, reason: input.reason, sessionCount: hashes.length,
-          actorRole: actorRow.role, targetRole: target.role });
+          actorRole, targetRole });
       return { intentId, revokedCount: 0, resumed: false };
     });
   }
