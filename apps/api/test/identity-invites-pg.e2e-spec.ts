@@ -1,13 +1,8 @@
 /**
- * PostgreSQL integration (Slice 2): transactional outbox,
- * concurrent accept/create/accept-vs-revoke, cross-tenant
- * negatives incl. composite-FK rejection, password + Google
- * acceptance against real Better Auth tables, bounded mail
- * retry, migration down/up, audit/log scan.
- *
- * Requires the scratch PostgreSQL (test-db.ts); simulated
- * accounts only. Run: pnpm --filter @kanso-relay/api test:e2e
- * identity-invites-pg (CI provides PostgreSQL 16).
+ * PostgreSQL integration (Slice 2): transactional outbox, concurrent
+ * accept/create/revoke, cross-tenant negatives, password + Google
+ * acceptance, bounded mail retry, migration down/up, audit/log scan.
+ * Scratch PostgreSQL (test-db.ts), simulated accounts only; CI PG16.
  */
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -122,8 +117,13 @@ describe('identity invites (PostgreSQL)', () => {
       ));
     }
     ds = await resetTestDb();
-    // Migration down/up for Slice 2 before any data exists.
-    await ds.undoLastMigration();
+    // Migration down/up for Slice 2; undo by name (Slice 3+ on top).
+    const executed = (await ds.query(
+      `SELECT name FROM migrations ORDER BY id DESC`)) as Array<{ name: string }>;
+    for (const { name } of executed) {
+      await ds.undoLastMigration();
+      if (name === 'IdentityM9Slice220261219120000') break;
+    }
     const gone = await ds.query(
       `SELECT to_regclass('identity_mail_outbox') AS t`);
     expect(gone[0].t).toBeNull();
@@ -277,7 +277,7 @@ describe('identity invites (PostgreSQL)', () => {
   it('concurrent creates same email: one 201, one 409 pending', async () => {
     const create = () => req('POST', '/identity/invites', {
       cookie: ownerCookie,
-      body: { email: 'race@example.test', role: 'monitor' },
+      body: { email: 'race@example.test', role: 'participant' },
     });
     const [a, b] = await Promise.all([create(), create()]);
     expect([a.status, b.status].sort()).toEqual([201, 409]);
@@ -393,7 +393,7 @@ describe('identity invites (PostgreSQL)', () => {
     failMail = true;
     const created = await req('POST', '/identity/invites', {
       cookie: ownerCookie,
-      body: { email: 'retry@example.test', role: 'monitor' },
+      body: { email: 'retry@example.test', role: 'participant' },
     });
     expect(created.status).toBe(201);
     const inviteId = created.body.id as unknown as string;
@@ -437,7 +437,7 @@ describe('identity invites (PostgreSQL)', () => {
   it('foreign-tenant read never expires another tenant invite', async () => {
     const created = await req('POST', '/identity/invites', {
       cookie: ownerBCookie,
-      body: { email: 'xb-expire@example.test', role: 'monitor' },
+      body: { email: 'xb-expire@example.test', role: 'participant' },
     });
     expect(created.status).toBe(201);
     const inviteId = created.body.id as unknown as string;

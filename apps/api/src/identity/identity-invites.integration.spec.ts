@@ -160,14 +160,14 @@ describe('identity invites integration', () => {
 
     const duplicate = await req('POST', '/identity/invites', {
       cookie: ownerCookie,
-      body: { email: 'new@example.test', role: 'monitor' },
+      body: { email: 'new@example.test', role: 'participant' },
     });
     expect(duplicate.status).toBe(409);
     expect(duplicate.body.error?.details?.identityCode)
       .toBe('invite_already_pending');
     const alreadyMember = await req('POST', '/identity/invites', {
       cookie: ownerCookie,
-      body: { email: 'owner@example.test', role: 'monitor' },
+      body: { email: 'owner@example.test', role: 'participant' },
     });
     expect(alreadyMember.status).toBe(409);
     expect(alreadyMember.body.error?.details?.identityCode).toBe('already_member');
@@ -229,10 +229,10 @@ describe('identity invites integration', () => {
     })).status).toBe(404);
   });
 
-  it('admin invites monitor; resend rotates; revoke scope enforced', async () => {
+  it('admin invites participant; resend rotates; revoke scope enforced', async () => {
     const created = await req('POST', '/identity/invites', {
       cookie: adminCookie,
-      body: { email: 'mon@example.test', role: 'monitor' },
+      body: { email: 'mon@example.test', role: 'participant' },
     });
     expect(created.status).toBe(201);
     const inviteId = created.body.id as unknown as string;
@@ -334,8 +334,9 @@ describe('identity invites integration', () => {
   it('existing account accepts without password overwrite', async () => {
     await h.seedUser({ email: 'exist@example.test', password: 'ExistPass123!' });
     const created = await req('POST', '/identity/invites', {
-      cookie: adminCookie,
-      body: { email: 'exist@example.test', role: 'monitor' },
+      cookie: ownerCookie,
+      body: { email: 'exist@example.test', role: 'monitor',
+        threadIds: [h.inviteStore.seedThread(DEFAULT_ORGANIZATION_ID)] },
     });
     expect(created.status).toBe(201);
     const token = await tokenFor('exist@example.test');

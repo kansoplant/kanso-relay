@@ -39,15 +39,14 @@ function fakeApi(overrides: Partial<IdentityApi> = {}): IdentityApi {
 }
 
 describe('MembersPage (Settings > Members)', () => {
-  it('shows read-only members and pending invites only', async () => {
+  it('shows members with detail control and pending invites only', async () => {
     render(<MembersPage api={fakeApi()} />);
     expect(await screen.findByText('Owner One')).toBeInTheDocument();
     expect(screen.getByText('Participant Two')).toBeInTheDocument();
     expect(screen.getByText('pending@example.com')).toBeInTheDocument();
     expect(screen.getByText('old@example.com')).toBeInTheDocument();
     expect(screen.queryByText('done@example.com')).not.toBeInTheDocument();
-    // Read-only: no member edit/remove controls.
-    expect(screen.queryByRole('button', { name: /xoá|remove|edit/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Chi tiết thành viên Participant Two' })).toBeInTheDocument();
   });
 
   it('owner can invite an admin; dialog traps focus and returns it', async () => {
@@ -64,7 +63,7 @@ describe('MembersPage (Settings > Members)', () => {
     fireEvent.change(email, { target: { value: 'New@Example.com' } });
     fireEvent.click(within(dialog).getByLabelText(/Admin/));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gửi lời mời' }));
-    await waitFor(() => expect(api.createInvite).toHaveBeenCalledWith({ email: 'new@example.com', role: 'admin' }));
+    await waitFor(() => expect(api.createInvite).toHaveBeenCalledWith({ email: 'new@example.com', role: 'admin', threadIds: [], grantExpiresAt: undefined }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(opener).toHaveFocus();
     expect(await screen.findByRole('status')).toHaveTextContent('new@example.com');
@@ -78,7 +77,7 @@ describe('MembersPage (Settings > Members)', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Mời thành viên/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Mời thành viên' });
     expect(within(dialog).queryByLabelText(/^Admin/)).not.toBeInTheDocument();
-    expect(within(dialog).getByText(/Admin chỉ Owner/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/chỉ Owner mới cấp được/)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/Participant/)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/Monitor/)).toBeInTheDocument();
   });

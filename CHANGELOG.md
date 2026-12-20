@@ -6,6 +6,80 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (M9 Slice 3 review round 4 — pre-provider target validation)
+
+- Session revoke validates target authority/tenant in the store
+  before listing provider sessions, so forbidden (self,
+  Admin-on-Owner) and cross-tenant targets never reach the
+  identity provider; begin still revalidates authority inside
+  the snapshot transaction before any provider effect.
+
+### Fixed (M9 Slice 3 review round 3 — revoke reconcile hardening)
+
+- Session-revoke operation scope is org+target (was org+actor+
+  target): any currently-authorized manager resumes an operation
+  stranded by an originator who lost authority; cross-manager
+  resume is audited (`identity.member_sessions_revoke_resumed`).
+- Begin durably snapshots hashed session ids (unioned on resume);
+  the completion audit count is snapshot-minus-still-present, so
+  a progress/fail write outage after a provider revoke cannot
+  lose it. Migration `20261219210000` (reversible).
+
+### Fixed (M9 Slice 3 review round 2 — viewer logout, picker step-up, durable revoke)
+
+- Identity API client is cookie-only (no Bearer, no unauthorized
+  logout hook): a viewer-token session probing identity endpoints
+  gets 401/403 without being logged out of Monitor.
+- Thread picker load/load-more/retry run through the shared
+  Members step-up coordinator; an expired proof mid-pagination
+  opens the dialog and retries the page exactly once.
+- Session revoke is a durable operation (org+target):
+  partial provider failure or completion-audit failure leaves it
+  open with the recorded count; a retry POST resumes and
+  completes it idempotently with one completion audit.
+
+### Fixed (M9 Slice 3 review — session-revoke audit invariant, Owner grant)
+
+- Session revoke is now two-phase: a locked transaction revalidates
+  authority (active Owner/Admin, manageable target, not self) and
+  writes the `identity.member_sessions_revoke_requested` intent
+  audit (with `intentId`) before any provider session is touched;
+  completion writes `identity.member_sessions_revoked` with the
+  same `intentId` + count. A failed intent (lost role/lock race,
+  audit failure) revokes zero sessions; a performed revoke always
+  has its intent + completion pair.
+- Explicit view grant to another Owner is allowed (needed for
+  human threads; audited + expiring); self-grant stays forbidden.
+  `grant_not_needed` is removed.
+
+### Added (M9 Slice 3 — member/grant management, flag-gated, not deployed)
+
+- Member/grant administration behind `IDENTITY_ENABLED`: server
+  capabilities (`GET /identity/capabilities`), Owner-only thread
+  picker (`GET /identity/threads`, server search/filter/pagination),
+  per-member/per-thread grant lists, grant create/revoke with
+  mandatory reason + expiry (no self-grant, last-grant
+  acknowledgement), role change / lock-unlock / session revoke for
+  other members with last-Owner protection, step-up invalidation
+  on role/lock, tenant-scoped audit in the same transaction.
+  Grant administration stays Owner-only until ADR-0023
+  (`delegatedGrantAdmin: false`); delegated Admin manages
+  participant/monitor only and cannot invite Monitor.
+- Monitor invite invariant (Owner, 2026-12-19): inviting a Monitor
+  requires at least one pre-assigned thread and a grant expiry
+  beyond the 7-day invite window (`422 monitor_grant_required`);
+  expired Monitor invites must be re-invited with the picker.
+  Role change to Monitor likewise requires an active grant.
+- Web: invite-dialog thread picker (selected chips, 44px rows,
+  keyboard-complete), member detail dialog (role/lock/sessions/
+  grants), step-up retry-once, Monitor header people button +
+  Info-tab observer list (capability-gated; Messages people/
+  add-member deferred to Slice 6, no fake control).
+- Migration `IdentityM9Slice320261219180000` (grant reason +
+  revoked-by composite FK + org/thread index; reversible).
+  Principal/fanout model and retention separation from the Slice 3
+  plan are NOT in this change and remain gates before Slice 5/6.
+
 ### Fixed (M9 Slice 2 review round — tenant/lock/expired/password/ES-22)
 
 - Mail-outbox expiry no longer deadlocks against the outbox

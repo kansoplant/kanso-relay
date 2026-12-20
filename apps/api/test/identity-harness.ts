@@ -17,7 +17,8 @@ import {
   type OrganizationRole,
 } from '../src/identity/identity.types';
 import { SinkMailAdapter } from '../src/identity/sink-mail.adapter';
-import { INVITE_STORE } from '../src/identity/identity.module';
+import { INVITE_STORE, MEMBER_ADMIN_STORE } from '../src/identity/identity.module';
+import type { MemberAdminStore } from '../src/identity/member-admin-store';
 import type { InviteStore } from '../src/identity/invite-store';
 import { InviteService } from '../src/identity/invite.service';
 import { InviteAcceptService } from '../src/identity/invite-accept.service';
@@ -47,6 +48,7 @@ export interface IdentityHarness {
   accept: InviteAcceptService;
   mailOutbox: MailOutboxService;
   inviteStore: MemoryInviteStore;
+  memberAdminStore: MemberAdminStore;
   clock: ReturnType<typeof makeFakeClock>;
   setMockEmail(email: string): void;
   seedUser(input: {
@@ -218,6 +220,7 @@ export async function createIdentityHarness(options: {
     accept,
     mailOutbox,
     inviteStore,
+    memberAdminStore: nest.get<MemberAdminStore>(MEMBER_ADMIN_STORE),
     clock,
     setMockEmail(email: string) {
       mockOAuth.setEmail(email);

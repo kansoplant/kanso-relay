@@ -92,7 +92,7 @@ describe('identity invites expired-resend race (PostgreSQL)', () => {
         store.createInvite({
           organizationId: ORG,
           email: `race-fresh-${round}@example.test`,
-          role: 'monitor',
+          role: 'participant',
           tokenHash: `race-fresh-hash-${round}`,
           invitedByUserId: ACTOR,
           expiresAt: new Date(at.getTime() + 7 * 24 * 3600 * 1000),

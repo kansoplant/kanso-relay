@@ -273,8 +273,16 @@ Theo hướng Owner đã duyệt:
 - Thẻ “Đang chờ mời”: email, vai dự kiến, người mời, ngày hết hạn; nút Gửi
   lại và Thu hồi.
 - Nút “Mời thành viên” mở cửa sổ: email, vai trò, chọn cuộc trò chuyện được
-  xem (có thể để trống, cấp sau), nút Gửi lời mời. Không mời bằng liên kết
-  chia sẻ tự do.
+  xem, nút Gửi lời mời. Không mời bằng liên kết chia sẻ tự do.
+  **Owner chốt 2026-12-19 (Slice 3):** mời vai Monitor bắt buộc chọn ít
+  nhất một cuộc (bất biến phía máy chủ `monitor_grant_required`, hạn grant
+  phải dài hơn cửa sổ mời 7 ngày); participant có thể để trống, cấp sau.
+  Admin không mời được Monitor vì grant gán sẵn Owner-only tới khi
+  ADR-0023 được duyệt. Thu hồi grant cuối cùng của một Monitor phải xác
+  nhận cảnh báo rõ (`acknowledgeLastGrant`); đổi vai sang Monitor cũng
+  cần grant còn hiệu lực. Header Monitor có nút hình người “Thêm người
+  quan sát” (chỉ khi máy chủ cấp capability); Messages không có nút thêm
+  thành viên/tạo nhóm cho tới Slice 6 — không dựng nút giả.
 - Trên điện thoại: danh sách một cột, cửa sổ mời thành sheet toàn màn hình;
   mục Thành viên vẫn tới được từ Cài đặt như các mục khác.
 

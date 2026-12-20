@@ -1,25 +1,15 @@
 /**
- * Typed fetch client for the KANSO Relay REST API (M4, Worker B).
- *
- * Covers every admin + threads/messages/queue endpoint the M4 dashboard
- * uses, per `docs/api/rest.md`. All shapes come from `@kanso-relay/shared`
- * — no API shape is redefined here.
- *
- * Rules enforced here (rest.md §2–§4):
- * - Standard error shape `{ error: { code, message, details? } }`; the
- *   server never returns a stack trace or message content in an error.
- * - Pagination: `limit` default 50, clamped to `MAX_PAGE_LIMIT` (100);
- *   `offset` default 0.
- * - Auth: `Authorization: Bearer <token>`. The token is supplied by the
- *   caller (from `AuthProvider`, which keeps it in `sessionStorage`);
- *   it is NEVER hardcoded here and NEVER read from a `VITE_*` variable
- *   (a baked-in token would ship in the bundle).
- * - A 401 means the token is missing/expired/revoked: the client calls
- *   the optional `onUnauthorized` hook so the app can return to the
- *   login screen instead of showing a stale dashboard.
- * - Break-glass (`POST /admin/messages/:id/purge|inspect`) is deliberately
- *   NOT in this client: it needs per-instance Owner approval and is not
- *   part of M4. The dashboard shows message metadata only.
+ * Typed fetch client for the KANSO Relay REST API (M4, Worker B),
+ * per `docs/api/rest.md`; shapes come from `@kanso-relay/shared`.
+ * - Errors: `{ error: { code, message, details? } }`, never a stack
+ *   trace or message content. Pagination: `limit` default 50, clamped
+ *   to `MAX_PAGE_LIMIT` (100); `offset` default 0.
+ * - Auth: `Authorization: Bearer <token>`, supplied by the caller
+ *   (`AuthProvider`, `sessionStorage`); never hardcoded or `VITE_*`.
+ * - A 401 (token missing/expired/revoked) calls the optional
+ *   `onUnauthorized` hook so the app returns to the login screen.
+ * - Break-glass purge/inspect is deliberately NOT in this client:
+ *   it needs per-instance Owner approval. Metadata only here.
  */
 
 import type {
@@ -204,6 +194,16 @@ export class RelayApiClient {
 
   get hasToken(): boolean {
     return this.token !== null && this.token !== '';
+  }
+
+  /**
+   * Cookie-only sibling (same base URL/fetch): no Bearer token, no
+   * `onUnauthorized`. For cookie-session endpoints (identity), whose
+   * 401/403 means "no/insufficient identity session" — it must never
+   * drop a kv_/kr_ token session or leak that token to them.
+   */
+  withoutBearerAuth(): RelayApiClient {
+    return new RelayApiClient({ baseUrl: this.baseUrl, fetchImpl: this.fetchImpl });
   }
 
   async request<T>(
