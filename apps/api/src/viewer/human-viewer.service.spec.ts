@@ -30,6 +30,7 @@ describe('HumanViewerService', () => {
   let content: { readThread: jest.Mock };
   let assets: { linkedThreadIds: jest.Mock; download: jest.Mock };
   let audit: { record: jest.Mock };
+  let activity: { project: jest.Mock };
   let service: HumanViewerService;
   const threadRow = { id: THREAD, tenantId: ORG, kind: 'dm' };
 
@@ -52,18 +53,19 @@ describe('HumanViewerService', () => {
       download: jest.fn().mockResolvedValue({ asset: {}, stream: {} }),
     };
     audit = { record: jest.fn().mockResolvedValue(undefined) };
+    activity = { project: jest.fn().mockResolvedValue({ data: [], total: 0, limit: 50, offset: 0 }) };
     service = new HumanViewerService(
       threads as never, grants as never, messaging as never,
-      content as never, assets as never, audit as never);
+      content as never, assets as never, audit as never, activity as never);
   });
 
   it('owner opens agent–agent Monitor by default, audited first', async () => {
     const result = await service.getConversation(
       principal('owner'), 'monitor', THREAD, {});
     expect(result.mode).toBe('monitor');
-    expect(threads.findOne).toHaveBeenCalledWith({
+    expect(threads.findOne).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: THREAD, tenantId: ORG },
-    });
+    }));
     expect(grants.findOne).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({
       actor: 'human:user-1',

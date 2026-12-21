@@ -25,9 +25,12 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, MoreThan, Repository } from 'typeorm';
 import type {
+  ActivityEvent,
+  ActivityPage,
   ViewerConversationDto,
   ViewerMode,
 } from '@kanso-relay/shared';
+import { ActivityService } from '../activity/activity.service';
 import { AuditService } from '../audit/audit.service';
 import { ViewerAssetsAccess } from '../assets/viewer-assets-access.service';
 import { NotFoundError, ValidationError } from '../common/errors';
@@ -52,6 +55,7 @@ export class HumanViewerService {
     private readonly content: ViewerContentReader,
     private readonly assets: ViewerAssetsAccess,
     private readonly audit: AuditService,
+    private readonly activity: ActivityService,
   ) {}
 
   listMessagesThreads(
@@ -133,8 +137,9 @@ export class HumanViewerService {
       // Not a thread member (no human membership model yet).
       throw new NotFoundError('Thread not found');
     }
-    const access = await this.monitorAccess(principal, threadId);
-    if (!access) throw new NotFoundError('Thread not found');
+    const found = await this.monitorAccess(principal, threadId);
+    if (!found) throw new NotFoundError('Thread not found');
+    const { access } = found;
     const thread = await this.messaging.getGrantedThread(threadId);
     // Audit before content: if the audit write fails, no content
     // is read (Owner default opens are always audited, spec §3).
@@ -154,11 +159,89 @@ export class HumanViewerService {
     };
   }
 
+  /**
+   * Activity tab (UI parity Phase 1): same authority as opening
+   * the conversation, audit before any metadata projection, and
+   * human grant lifecycle only — never viewer-token grants.
+   * Grant-limited humans see only their own grant lifecycle;
+   * Owner-default sees the per-thread/per-org human grant
+   * projection. No user/token/session fields are selected or
+   * returned; grant events carry a system actor.
+   */
+  async getActivity(
+    principal: HumanPrincipal,
+    mode: ViewerMode,
+    threadId: string,
+    query: Record<string, unknown>,
+  ): Promise<ActivityPage> {
+    const { limit, offset } = parseActivityQuery(query);
+    if (mode === 'messages') {
+      if (principal.role === 'monitor') {
+        throw new InviteError(
+          HttpStatus.FORBIDDEN,
+          'messages_forbidden',
+          'Monitor role cannot open Messages',
+        );
+      }
+      throw new NotFoundError('Thread not found');
+    }
+    const found = await this.monitorAccess(principal, threadId);
+    if (!found) throw new NotFoundError('Thread not found');
+    const { access, thread } = found;
+    // Audit before projection: audit failure denies, and no
+    // activity metadata query runs before this write succeeds.
+    await this.audit.record({
+      actor: `human:${principal.userId}`,
+      action: 'human.thread.activity_read',
+      targetType: 'thread',
+      targetId: threadId,
+      metadata: { mode, role: principal.role, access },
+      tenantId: principal.organizationId,
+    });
+    const now = new Date();
+    const rows = await this.grants.find({
+      where: {
+        organizationId: principal.organizationId,
+        threadId,
+        ...(access === 'grant' ? { userId: principal.userId } : {}),
+      },
+      order: { createdAt: 'DESC' },
+      take: 200,
+      select: {
+        id: true, expiresAt: true, revokedAt: true, createdAt: true,
+      },
+    });
+    const grantEvents: ActivityEvent[] = [];
+    for (const g of rows) {
+      const base = {
+        actorId: 'system', actorName: 'Relay', threadId, objectId: g.id,
+      };
+      grantEvents.push({
+        ...base, eventType: 'grant.issued',
+        occurredAt: g.createdAt.toISOString(),
+      });
+      if (g.revokedAt) {
+        grantEvents.push({
+          ...base, eventType: 'grant.revoked',
+          occurredAt: g.revokedAt.toISOString(),
+        });
+      } else if (g.expiresAt && g.expiresAt <= now) {
+        grantEvents.push({
+          ...base, eventType: 'grant.expired',
+          occurredAt: g.expiresAt.toISOString(),
+        });
+      }
+    }
+    return this.activity.project(
+      thread, principal.organizationId, grantEvents, limit, offset);
+  }
+
   async downloadAsset(principal: HumanPrincipal, assetId: string) {
     const threadIds = await this.assets.linkedThreadIds(assetId);
     for (const threadId of threadIds) {
-      const access = await this.monitorAccess(principal, threadId);
-      if (!access) continue;
+      const found = await this.monitorAccess(principal, threadId);
+      if (!found) continue;
+      const { access } = found;
       await this.audit.record({
         actor: `human:${principal.userId}`,
         action: 'human.asset.download',
@@ -180,12 +263,17 @@ export class HumanViewerService {
   private async monitorAccess(
     principal: HumanPrincipal,
     threadId: string,
-  ): Promise<MonitorAccess | null> {
+  ): Promise<{ access: MonitorAccess; thread: Thread } | null> {
     const thread = await this.threads.findOne({
       where: { id: threadId, tenantId: principal.organizationId },
+      select: {
+        id: true, tenantId: true, createdByAgentId: true, createdAt: true,
+      },
     });
     if (!thread) return null;
-    if (principal.role === 'owner') return 'owner-default';
+    if (principal.role === 'owner') {
+      return { access: 'owner-default', thread };
+    }
     const grant = await this.grants.findOne({
       where: [
         {
@@ -204,7 +292,7 @@ export class HumanViewerService {
         },
       ],
     });
-    return grant ? 'grant' : null;
+    return grant ? { access: 'grant', thread } : null;
   }
 }
 
@@ -212,4 +300,29 @@ function parseThreadKind(value: unknown): ThreadKind | undefined {
   if (value === undefined) return undefined;
   if (value === ThreadKind.Direct || value === ThreadKind.Group) return value;
   throw new ValidationError('kind must be dm or group', { field: 'kind' });
+}
+
+/**
+ * Strict query shape for the human Activity route (Phase 0
+ * validation contract): only limit/offset, each a single
+ * string/number value. Repeated/array/object values and
+ * non-numeric/fractional/negative numbers are 422 via
+ * normalizePagination; missing/empty defaults and clamps
+ * (limit 0 -> 1, limit > 100 -> 100) come from the same helper.
+ * No new 400, no global helper change.
+ */
+function parseActivityQuery(query: Record<string, unknown>) {
+  for (const [key, value] of Object.entries(query)) {
+    if (key !== 'limit' && key !== 'offset') {
+      throw new ValidationError(`Unknown query parameter: ${key}`, {
+        field: key,
+      });
+    }
+    if (value !== undefined
+      && typeof value !== 'string' && typeof value !== 'number') {
+      throw new ValidationError(
+        `Invalid ${key}: must be a single value`, { field: key });
+    }
+  }
+  return normalizePagination(query);
 }

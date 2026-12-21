@@ -6,6 +6,7 @@ import { Thread } from '../database/entities/thread.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
 import { ViewerThreadGrant } from '../database/entities/viewer-thread-grant.entity';
 import { ViewerToken } from '../database/entities/viewer-token.entity';
+import { ActivityModule } from '../activity/activity.module';
 import { AuditModule } from '../audit/audit.module';
 import { AssetsModule } from '../assets/assets.module';
 import { AuthModule } from '../auth/auth.module';
@@ -30,7 +31,7 @@ import { ViewerService } from './viewer.service';
       Agent, Thread, ThreadMember, ViewerThreadGrant, ViewerToken,
       HumanThreadGrant,
     ]),
-    AuthModule, AuditModule, AssetsModule, MessagingModule,
+    AuthModule, AuditModule, AssetsModule, MessagingModule, ActivityModule,
   ],
   controllers: [ViewerController, ViewerAdminController, HumanViewerController],
   providers: [ViewerService, HumanViewerService, HumanSessionGuard],

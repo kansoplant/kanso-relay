@@ -66,9 +66,36 @@ export class ActivityService {
       throw new NotFoundError('Thread not found');
     }
 
-    const [messages, queue, agents, membershipAuditRows] = await Promise.all([
+    const grantEvents: ActivityEvent[] = [];
+    for (const g of grants) {
+      const base = { actorId: g.grantedByAgentId ?? 'system', actorName: g.grantedByAgentId ? '' : 'Owner', threadId, objectId: g.id };
+      grantEvents.push({ ...base, eventType: 'grant.issued', occurredAt: g.createdAt.toISOString() });
+      if (g.revokedAt) grantEvents.push({ ...base, eventType: 'grant.revoked', occurredAt: g.revokedAt.toISOString() });
+      else if (g.expiresAt && g.expiresAt <= now) {
+        grantEvents.push({ ...base, eventType: 'grant.expired', occurredAt: g.expiresAt.toISOString() });
+      }
+    }
+    return this.project(thread, user.tenantId, grantEvents, limit, offset);
+  }
+
+  /**
+   * Metadata projection for an already-authorized thread read.
+   * Callers own authorization (and, on the human route, the audit
+   * write) BEFORE calling this: no content columns are selected,
+   * and grant lifecycle events are supplied by the caller's own
+   * grant store so viewer-token and human grants never mix.
+   */
+  async project(
+    thread: { id: string; createdByAgentId: string | null; createdAt: Date },
+    tenantId: string,
+    grantEvents: ActivityEvent[],
+    limit = 50,
+    offset = 0,
+  ): Promise<ActivityPage> {
+    const threadId = thread.id;
+    const [messages, queue, agents, membershipAuditRows, members] = await Promise.all([
       this.messages.find({
-        where: { threadId, tenantId: user.tenantId }, order: { createdAt: 'DESC' }, take: MAX_ROWS,
+        where: { threadId, tenantId }, order: { createdAt: 'DESC' }, take: MAX_ROWS,
         select: { id: true, threadId: true, senderAgentId: true, createdAt: true },
       }),
       this.queue.find({
@@ -91,6 +118,10 @@ export class ActivityService {
         // window would look like an initial member.
         order: { createdAt: 'DESC' }, take: MAX_ROWS + 1,
         select: { id: true, action: true, metadata: true, createdAt: true },
+      }),
+      this.members.find({
+        where: { threadId },
+        select: { id: true, threadId: true, agentId: true, joinedAt: true },
       }),
     ]);
     const name = new Map(agents.map((a) => [a.id, a.displayName ?? a.handle]));
@@ -168,15 +199,17 @@ export class ActivityService {
         threadId, objectId: q.messageId, occurredAt: q.updatedAt.toISOString(),
       });
     }
-    for (const g of grants) {
-      const base = { ...actor(g.grantedByAgentId, 'Owner'), threadId, objectId: g.id };
-      out.push({ ...base, eventType: 'grant.issued', occurredAt: g.createdAt.toISOString() });
-      if (g.revokedAt) out.push({ ...base, eventType: 'grant.revoked', occurredAt: g.revokedAt.toISOString() });
-      else if (g.expiresAt && g.expiresAt <= now) {
-        out.push({ ...base, eventType: 'grant.expired', occurredAt: g.expiresAt.toISOString() });
-      }
+    for (const e of grantEvents) {
+      out.push(e.actorName ? e : { ...e, actorName: name.get(e.actorId) ?? e.actorId });
     }
-    const sorted = out.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+    // Deterministic order: newest first, then event type and
+    // source object id, so page boundaries never duplicate or
+    // skip rows that share a timestamp.
+    const sorted = out.sort((a, b) =>
+      b.occurredAt.localeCompare(a.occurredAt)
+      || a.eventType.localeCompare(b.eventType)
+      || (a.objectId ?? '').localeCompare(b.objectId ?? '')
+      || a.actorId.localeCompare(b.actorId));
     return { data: sorted.slice(offset, offset + limit), total: sorted.length, limit, offset };
   }
 }

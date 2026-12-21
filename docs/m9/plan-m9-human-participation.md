@@ -189,6 +189,38 @@ Mỗi lát cắt một PR độc lập rà soát được; không gộp nhiều 
 - Hồ sơ > Bảo mật: đổi mật khẩu, liên kết Google, thiết bị/thu hồi, mã dự
   phòng; khóa tài khoản chặn phiên/quyền ngay.
 
+### Đồng bộ giao diện hai đường xem — Phase 1: Activity cho phiên người (2026-12-21)
+- Bối cảnh: giao diện tài khoản thật (cookie) bị rút gọn so với giao diện
+  mã xem `kv_` (thiếu cột phải/tab lọc); logic lõi đăng nhập/phân quyền
+  giữ nguyên, hai đường dùng chung một giao diện, khác nhau chỉ ở quyền.
+  Kế hoạch đồng bộ v0.2 và báo cáo kiểm kê Phase 0 đã được Codex duyệt
+  (review tài liệu), Owner chốt phạm vi và cho bắt đầu Phase 1.
+- Phase 1 chỉ thêm `GET /human/:mode/:threadId/activity` cho tab Hoạt
+  động của cột phải, chưa nối giao diện. Phân quyền đúng bằng mở hội
+  thoại (Owner mặc định agent–agent trong tổ chức, người khác cần grant
+  còn hiệu lực; sai quyền/cross-tenant/grant thu hồi-hết hạn = 404 không
+  lộ tồn tại; vai monitor vào Messages = 403). Audit
+  `human.thread.activity_read` ghi trước khi truy vấn dữ liệu hoạt
+  động; audit lỗi thì từ chối. Vòng đời grant phía người lấy từ
+  `human_thread_grants`, không trộn grant mã xem: người có grant chỉ
+  thấy vòng đời grant của chính mình, Owner chỉ thấy projection theo
+  đúng cuộc + tổ chức; không trả trường user/token/session.
+- **Quyết định hoãn tìm kiếm phía cookie (defer, có chủ đích):** đợt
+  đồng bộ này không làm endpoint tìm kiếm metadata cho phiên người.
+  Lý do: phần cốt lõi là khung giao diện dùng chung; tìm kiếm phía
+  người cần projection quyền riêng (Owner mặc định thấy mọi cuộc
+  agent–agent, danh bạ phải loại trừ theo vai) — làm vội dễ nới
+  quyền. Phía người ẩn bề mặt tìm kiếm (không nút chết), phía `kv_`
+  giữ nguyên tìm kiếm metadata; không đường nào tìm theo nội dung tin
+  nhắn. Mở lại khi có lát cắt riêng kèm review phân quyền.
+  `directory` capability false ở cả hai đường (endpoint danh bạ trả
+  403 cho mã xem, phiên người không có endpoint); menu Directory cũ
+  phía mã xem là bề mặt điều hướng tìm kiếm metadata, không gọi
+  endpoint danh bạ và không nới quyền của nó.
+- Quản lý người quan sát không thuộc đường mã xem (chỉ Bearer): chỉ
+  qua giao diện Owner bằng phiên cookie độc lập, mutation giữ
+  Owner-only khi ADR-0023 còn draft.
+
 ### Lát cắt 5 — Soạn và gửi tin trong Messages
 - **Cổng chặn đầu lát cắt:** chính sách lưu trữ tin/asset dùng chung
   (đặc tả mục 5.2) đã được Owner chốt và kiểm thử hồi quy lưu trữ đạt;
