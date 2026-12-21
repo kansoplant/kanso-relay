@@ -80,9 +80,29 @@ export class HumanSessionApi {
     }
   }
 
-  async signInEmail(email: string, password: string): Promise<void> {
-    await this.client.request('/api/auth/sign-in/email',
+  /**
+   * When TOTP is already enabled the library answers with a
+   * two-factor challenge instead of a session; the caller must
+   * collect a code and finish via verifySignInCode.
+   */
+  async signInEmail(
+    email: string,
+    password: string,
+  ): Promise<{ twoFactorRequired: boolean }> {
+    const payload = await this.client.request<{
+      twoFactorRedirect?: boolean;
+    }>('/api/auth/sign-in/email',
       post({ email: email.trim(), password }));
+    return { twoFactorRequired: payload?.twoFactorRedirect === true };
+  }
+
+  /** Finish the email sign-in two-factor challenge (one code entry). */
+  async verifySignInCode(
+    code: string,
+    method: 'totp' | 'backup-code',
+  ): Promise<void> {
+    await this.client.request('/identity/sign-in/verify-code',
+      post({ code, method }));
   }
 
   /** Returns the Google URL to navigate to (server-issued). */

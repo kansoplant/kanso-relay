@@ -10,8 +10,11 @@ import {
 } from '@/components/human/auth-card';
 import { useHumanAuth } from '@/lib/human-auth';
 
-export function StepUpGatePage() {
-  const { api, refresh, signOut } = useHumanAuth();
+export function TwoFactorCodeForm({
+  onSubmit,
+}: {
+  onSubmit: (code: string, method: 'totp' | 'backup-code') => Promise<void>;
+}) {
   const [method, setMethod] = useState<'totp' | 'backup-code'>('totp');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -22,8 +25,7 @@ export function StepUpGatePage() {
     setBusy(true);
     setError(null);
     try {
-      await api.stepUp(code.trim(), method);
-      await refresh();
+      await onSubmit(code.trim(), method);
     } catch {
       setError(method === 'totp'
         ? 'Mã xác thực không đúng hoặc đã hết hạn.'
@@ -34,10 +36,7 @@ export function StepUpGatePage() {
   }
 
   return (
-    <AuthCard
-      title="Xác nhận hai lớp"
-      subtitle="Nhập mã từ ứng dụng xác thực để tiếp tục. Áp dụng cho cả phiên đăng nhập bằng Google."
-    >
+    <>
       <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-[var(--space-3)]">
         <label className={authLabelCls}>
           {method === 'totp' ? 'Mã xác thực 6 số' : 'Mã dự phòng'}
@@ -67,6 +66,23 @@ export function StepUpGatePage() {
       >
         {method === 'totp' ? 'Dùng mã dự phòng' : 'Dùng mã ứng dụng xác thực'}
       </button>
+    </>
+  );
+}
+
+export function StepUpGatePage() {
+  const { api, refresh, signOut } = useHumanAuth();
+  return (
+    <AuthCard
+      title="Xác nhận hai lớp"
+      subtitle="Nhập mã từ ứng dụng xác thực để tiếp tục. Áp dụng cho cả phiên đăng nhập bằng Google."
+    >
+      <TwoFactorCodeForm
+        onSubmit={async (code, method) => {
+          await api.stepUp(code, method);
+          await refresh();
+        }}
+      />
       <Button type="button" variant="ghost" onClick={() => void signOut()}>
         Đăng xuất
       </Button>

@@ -146,6 +146,47 @@ export class IdentityService {
     return { setCookies: result.setCookies };
   }
 
+  /**
+   * POST /identity/sign-in/verify-code — completes the library
+   * two-factor challenge issued after email+password sign-in when
+   * TOTP is already enabled (no session exists yet, only the
+   * challenge cookie). The verified code is recorded as the Relay
+   * step-up proof too, so the user enters it once, like Google.
+   */
+  async verifySignInCode(
+    headers: Record<string, string | string[] | undefined>,
+    code: string,
+    method: 'totp' | 'backup-code',
+  ): Promise<{ setCookies: string[] }> {
+    if (!code || typeof code !== 'string' || code.length > 32) {
+      throw new ValidationError('code is required', { field: 'code' });
+    }
+    const result = await this.provider.verifyTotp(headers, code, method);
+    if (!result.ok || !result.session) {
+      throw new UnauthorizedError('Verification code rejected', {
+        identityCode: 'totp_rejected',
+      });
+    }
+    const principal = await this.resolvePrincipal(result.session);
+    if (principal.membership?.status === 'active') {
+      this.store.recordStepUp(result.session.sessionId, {
+        method,
+        userId: result.session.userId,
+        organizationId: principal.membership.organizationId,
+        role: principal.membership.role,
+      });
+      await this.audit?.record({
+        actor: `human:${result.session.userId}`,
+        action: 'identity.step_up',
+        targetType: 'organization',
+        targetId: principal.membership.organizationId,
+        metadata: { method, via: 'email_sign_in' },
+        tenantId: principal.membership.organizationId,
+      }).catch(() => undefined);
+    }
+    return { setCookies: result.setCookies };
+  }
+
   async listSessions(session: IdentitySession | null) {
     const principal = await this.requireAuthority(session);
     return {

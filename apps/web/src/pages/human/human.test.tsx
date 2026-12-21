@@ -36,7 +36,8 @@ function fakeApi(overrides: Record<string, unknown> = {}) {
   return Object.assign(new HumanSessionApi(), {
     capabilities: vi.fn(async () => CAPS),
     routing: vi.fn(async () => null),
-    signInEmail: vi.fn(async () => undefined),
+    signInEmail: vi.fn(async () => ({ twoFactorRequired: false })),
+    verifySignInCode: vi.fn(async () => undefined),
     googleSignInUrl: vi.fn(async () => 'https://accounts.google.test/'),
     enableTotp: vi.fn(async () => ({
       totpURI: 'otpauth://totp/KANSO?secret=JBSWY3DPEHPK3PXP&issuer=KANSO',
@@ -119,6 +120,36 @@ describe('HumanLoginPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
     expect(await screen.findByRole('alert'))
       .toHaveTextContent('Email hoặc mật khẩu không đúng.');
+  });
+});
+
+describe('email sign-in with TOTP enabled', () => {
+  it('shows code form, wrong code errors, backup code completes', async () => {
+    const verify = vi.fn(async (_code: string, method: string) => {
+      if (method === 'totp') throw new Error('rejected');
+    });
+    const api = fakeApi({
+      signInEmail: vi.fn(async () => ({ twoFactorRequired: true })),
+      verifySignInCode: verify,
+    });
+    wrap(api, <HumanLoginPage capabilities={CAPS} />);
+    fireEvent.change(screen.getByLabelText('Email'),
+      { target: { value: 'owner@example.test' } });
+    fireEvent.change(screen.getByLabelText('Mật khẩu'),
+      { target: { value: 'OwnerPass123!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng nhập' }));
+    const code = await screen.findByLabelText('Mã xác thực hai lớp');
+    fireEvent.change(code, { target: { value: '000000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+    expect(await screen.findByRole('alert'))
+      .toHaveTextContent('Mã xác thực không đúng hoặc đã hết hạn.');
+    fireEvent.click(screen.getByRole('button', { name: 'Dùng mã dự phòng' }));
+    fireEvent.change(screen.getByLabelText('Mã dự phòng'),
+      { target: { value: 'aaaa-1111' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+    await waitFor(() => expect(verify)
+      .toHaveBeenLastCalledWith('aaaa-1111', 'backup-code'));
+    await waitFor(() => expect(api.routing).toHaveBeenCalled());
   });
 });
 
