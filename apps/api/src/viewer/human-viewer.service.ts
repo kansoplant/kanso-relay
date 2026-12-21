@@ -205,7 +205,10 @@ export class HumanViewerService {
         threadId,
         ...(access === 'grant' ? { userId: principal.userId } : {}),
       },
-      order: { createdAt: 'DESC' },
+      // Stable unique tie-breaker BEFORE the cap: >200 rows sharing
+      // the cutoff timestamp must select the same subset every call,
+      // or pages repeat/omit grant events (Codex PR #53 P2).
+      order: { createdAt: 'DESC', id: 'DESC' },
       take: 200,
       select: {
         id: true, expiresAt: true, revokedAt: true, createdAt: true,

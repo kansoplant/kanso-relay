@@ -16,7 +16,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   metadata query (audit failure denies), human grant lifecycle
   only (own-only for grant-limited humans, per-thread/per-org
   projection for Owner-default, no user/token/session fields),
-  deterministic newest-first ordering with tie-breakers, strict
+  deterministic newest-first ordering with unique id tie-breakers
+  applied before every capped source-row selection (human grants,
+  messages, queue, membership audit), strict
   validation (422, pagination defaults/clamps, no new 400).
   Cookie metadata search is explicitly deferred (rationale in
   `docs/m9/plan-m9-human-participation.md`); no UI wiring yet,

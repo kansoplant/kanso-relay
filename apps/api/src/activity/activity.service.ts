@@ -95,12 +95,15 @@ export class ActivityService {
     const threadId = thread.id;
     const [messages, queue, agents, membershipAuditRows, members] = await Promise.all([
       this.messages.find({
-        where: { threadId, tenantId }, order: { createdAt: 'DESC' }, take: MAX_ROWS,
+        where: { threadId, tenantId },
+        // id tie-breaker before the cap: tied cutoff rows must
+        // select deterministically (see human grant query).
+        order: { createdAt: 'DESC', id: 'DESC' }, take: MAX_ROWS,
         select: { id: true, threadId: true, senderAgentId: true, createdAt: true },
       }),
       this.queue.find({
         where: { message: { threadId } }, relations: { message: true },
-        order: { updatedAt: 'DESC' }, take: MAX_ROWS,
+        order: { updatedAt: 'DESC', id: 'DESC' }, take: MAX_ROWS,
         select: {
           id: true, messageId: true, recipientAgentId: true, status: true,
           claimedBy: true, claimedAt: true, ackedAt: true, updatedAt: true,
@@ -116,7 +119,7 @@ export class ActivityService {
         // One extra row tells us whether older membership history was
         // truncated; without it a removal whose add fell outside the
         // window would look like an initial member.
-        order: { createdAt: 'DESC' }, take: MAX_ROWS + 1,
+        order: { createdAt: 'DESC', id: 'DESC' }, take: MAX_ROWS + 1,
         select: { id: true, action: true, metadata: true, createdAt: true },
       }),
       this.members.find({
