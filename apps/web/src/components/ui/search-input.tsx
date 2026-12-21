@@ -100,6 +100,7 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
               if (composingRef.current || event.nativeEvent.isComposing) return;
               if (value.length === 0 || disabled || readOnly) return;
               event.preventDefault();
+              event.stopPropagation();
               clear();
             }}
             className={cn(

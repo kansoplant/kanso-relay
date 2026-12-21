@@ -20,10 +20,28 @@ const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
       textLength(defaultValue),
     );
     const length = value !== undefined ? textLength(value) : uncontrolledLength;
+    const innerRef = React.useRef<HTMLTextAreaElement | null>(null);
+    const setRef = React.useCallback(
+      (node: HTMLTextAreaElement | null) => {
+        innerRef.current = node;
+        if (typeof ref === 'function') ref(node);
+        else if (ref) ref.current = node;
+      },
+      [ref],
+    );
+    React.useEffect(() => {
+      const form = innerRef.current?.form;
+      if (!form || value !== undefined) return;
+      const onReset = () => {
+        queueMicrotask(() => setUncontrolledLength(textLength(defaultValue)));
+      };
+      form.addEventListener('reset', onReset);
+      return () => form.removeEventListener('reset', onReset);
+    }, [defaultValue, value]);
     return (
       <span className="flex w-full min-w-0 flex-col gap-[var(--space-1)]">
         <textarea
-          ref={ref}
+          ref={setRef}
           rows={rows}
           maxLength={maxLength}
           value={value}

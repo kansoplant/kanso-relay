@@ -1,5 +1,5 @@
 import { createRef, useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { Checkbox } from './input';
 import { Select } from './select';
@@ -28,7 +28,9 @@ describe('Select (native)', () => {
     const select = screen.getByLabelText(/Vai trò/);
     expect(select).toHaveAttribute('name', 'role');
     expect(select).toBeRequired();
-    expect(screen.getByRole('option', { name: 'Chọn vai trò' })).toBeDisabled();
+    const placeholder = select.querySelector('option[value=""]');
+    expect(placeholder).toBeDisabled();
+    expect(placeholder).toHaveAttribute('hidden');
     expect(screen.getByRole('option', { name: 'Admin' })).toBeDisabled();
     expect(screen.getByRole('group', { name: 'Quản trị' })).toBeInTheDocument();
     fireEvent.change(select, { target: { value: 'all' } });
@@ -179,6 +181,21 @@ describe('Textarea', () => {
     expect(screen.getByText('3/10')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Ghi chú'), { target: { value: 'abcde' } });
     expect(screen.getByText('5/10')).toBeInTheDocument();
+  });
+
+  it('counter follows a form reset back to defaultValue', async () => {
+    render(
+      <form>
+        <Textarea aria-label="Ghi chú reset" maxLength={10} defaultValue="abc" />
+        <button type="reset">Đặt lại</button>
+      </form>,
+    );
+    fireEvent.change(screen.getByLabelText('Ghi chú reset'), { target: { value: 'abcde' } });
+    expect(screen.getByText('5/10')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt lại' }));
+    await act(async () => {});
+    expect(screen.getByLabelText('Ghi chú reset')).toHaveValue('abc');
+    expect(screen.getByText('3/10')).toBeInTheDocument();
   });
 
   it('no count without maxLength; controlled value drives the count', () => {

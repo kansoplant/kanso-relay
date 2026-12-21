@@ -50,6 +50,17 @@ describe('SearchInput', () => {
     expect(input).toHaveValue('');
   });
 
+  it('Escape that clears does not bubble to a parent dialog handler', () => {
+    const onParentKeyDown = vi.fn();
+    render(
+      <div onKeyDown={onParentKeyDown}>
+        <SearchHarness />
+      </div>,
+    );
+    fireEvent.keyDown(screen.getByLabelText('Tìm hội thoại'), { key: 'Escape' });
+    expect(onParentKeyDown).not.toHaveBeenCalled();
+  });
+
   it('Enter is not intercepted (native form submit stays with the screen)', () => {
     const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
     render(
