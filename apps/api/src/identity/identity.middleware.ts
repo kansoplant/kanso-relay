@@ -94,7 +94,8 @@ export class IdentityMiddleware implements NestMiddleware {
     // token-capability (its controller applies the looser rule);
     // /api/auth/* is the library's trusted-origins check.
     if (
-      hasSessionCookie(req.headers) &&
+      (hasSessionCookie(req.headers) ||
+        path === '/identity/sign-in/verify-code') &&
       !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase()) &&
       (isIdentityPath(path) || path.startsWith('/human/')) &&
       !path.startsWith('/identity/invites/accept/')

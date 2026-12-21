@@ -39,6 +39,7 @@ import {
   type IdentityConfig,
 } from './identity-config';
 import { IdentityAuthController, IdentityController } from './identity.controller';
+import { SignInController } from './sign-in.controller';
 import {
   DisabledIdentityProvider,
   IDENTITY_PROVIDER,
@@ -181,7 +182,7 @@ export class IdentityModule implements NestModule {
         : [],
       controllers: config.enabled
         ? [
-            IdentityController, IdentityAuthController, InviteController,
+            IdentityController, IdentityAuthController, SignInController, InviteController,
             MembersController, InviteAcceptController, MemberAdminController,
           ]
         : [],

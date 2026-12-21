@@ -14,6 +14,7 @@ import {
 import { ApiError } from '@/lib/api';
 import { useHumanAuth } from '@/lib/human-auth';
 import type { IdentityCapabilitiesDto } from '@/lib/human-session-api';
+import { TwoFactorCodeForm } from './StepUpGatePage';
 
 export function HumanLoginPage({
   capabilities,
@@ -36,13 +37,18 @@ export function HumanLoginPage({
   });
   const [busy, setBusy] = useState<'password' | 'google' | null>(null);
   const [showToken, setShowToken] = useState(false);
+  const [twoFactor, setTwoFactor] = useState(false);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy('password');
     setError(null);
     try {
-      await api.signInEmail(email, password);
+      const result = await api.signInEmail(email, password);
+      if (result.twoFactorRequired) {
+        setTwoFactor(true);
+        return;
+      }
       await refresh();
     } catch (err) {
       setError(
@@ -66,6 +72,29 @@ export function HumanLoginPage({
       setError('Không bắt đầu được đăng nhập Google. Thử lại sau.');
       setBusy(null);
     }
+  }
+
+  if (twoFactor) {
+    return (
+      <AuthCard
+        title="Xác nhận hai lớp"
+        subtitle="Nhập mã từ ứng dụng xác thực để hoàn tất đăng nhập."
+      >
+        <TwoFactorCodeForm
+          onSubmit={async (code, method) => {
+            await api.verifySignInCode(code, method);
+            await refresh();
+          }}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => setTwoFactor(false)}
+        >
+          Quay lại đăng nhập
+        </Button>
+      </AuthCard>
+    );
   }
 
   if (!capabilities.identityEnabled) {

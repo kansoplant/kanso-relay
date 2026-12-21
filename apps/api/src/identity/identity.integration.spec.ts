@@ -17,6 +17,7 @@ describe('identity integration (gate + linking)', () => {
   let ownerId: string;
   let ownerTotpSecret: string;
   let ownerCookie: string;
+  let ownerBackupCodes: string[] = [];
 
   beforeAll(async () => {
     h = await createIdentityHarness();
@@ -101,6 +102,7 @@ describe('identity integration (gate + linking)', () => {
     const enableBody = (await enable.json()) as { backupCodes: string[]; totpURI: string };
     expect(enable.status).toBe(200);
     expect(enableBody.backupCodes).toHaveLength(10);
+    ownerBackupCodes = enableBody.backupCodes;
     ownerTotpSecret = new URL(enableBody.totpURI).searchParams.get('secret') as string;
     expect(ownerTotpSecret).toBeTruthy();
 
@@ -124,6 +126,37 @@ describe('identity integration (gate + linking)', () => {
       totpVerified: true,
       gate: 'ok',
     });
+  });
+
+  it('email sign-in with TOTP enabled challenges, one code entry passes gate', async () => {
+    const res = await fetch(`${h.base}/api/auth/sign-in/email`, {
+      method: 'POST',
+      headers: HEADERS,
+      body: JSON.stringify({ email: 'owner@example.test', password: 'OwnerPass123!' }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { twoFactorRedirect?: boolean };
+    expect(body.twoFactorRedirect).toBe(true);
+    const challengeCookie = cookieJar(res);
+    expect(challengeCookie).toBeTruthy();
+
+    const wrong = await fetch(`${h.base}/identity/sign-in/verify-code`, {
+      method: 'POST',
+      headers: { ...HEADERS, cookie: challengeCookie },
+      body: JSON.stringify({ code: '000000', method: 'totp' }),
+    });
+    expect(wrong.status).toBe(401);
+
+    const verified = await fetch(`${h.base}/identity/sign-in/verify-code`, {
+      method: 'POST',
+      headers: { ...HEADERS, cookie: challengeCookie },
+      body: JSON.stringify({ code: ownerBackupCodes[0], method: 'backup-code' }),
+    });
+    expect(verified.status).toBe(200);
+    const cookie = cookieJar(verified);
+    expect(cookie).toContain('session_token');
+    // Single code entry: Relay step-up proof already recorded.
+    expect((await me(cookie)).body).toMatchObject({ role: 'owner', gate: 'ok' });
   });
 
   it('same-email Google links one user; privileged gate needs step-up', async () => {

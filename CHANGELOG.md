@@ -6,6 +6,14 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (email sign-in two-factor challenge)
+
+- Email+password sign-in with TOTP already enabled no longer hangs:
+  the library's `twoFactorRedirect` challenge now renders the code
+  form (TOTP or backup code), verified via
+  `POST /identity/sign-in/verify-code`, which also records the Relay
+  step-up proof so the code is entered once, matching Google.
+
 ### Added (docs/visual canonical design source)
 
 - `docs/visual/` is the canonical source for UI design/wireframes
