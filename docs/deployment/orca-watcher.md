@@ -162,6 +162,15 @@ verifies the pinned checkpoint and clean main/HEAD independently, then runs
 `node scripts/coordinator-session.mjs resume --epoch <epoch> --verified-head <HEAD>`.
 It waits for the watcher to validate the receipt and deliver the Relay wake.
 
+If a fenced predecessor cannot attest because its exact Orca terminal has
+disappeared, the watcher may mark retirement ready only after the exact
+worktree terminal list reports that handle absent at least twice across the
+330-second grace. Its explicit checkpoint must name that predecessor, match
+clean main/HEAD and be no older than 30 minutes. Reappearance resets the grace;
+unknown/invalid terminal observations, malformed state, changed evidence or a
+stale checkpoint fail closed. The replacement still completes the normal
+packet verification and explicit `resume` before any Relay wake is delivered.
+
 An expired pending bootstrap with a live bound handle keeps the original
 packet and may still resume; the watcher never resends bootstrap mail or opens
 a second terminal. A confirmed-dead bootstrap can recover before activation,

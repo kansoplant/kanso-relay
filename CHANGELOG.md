@@ -6,6 +6,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+- Recover a fenced Coordinator takeover when Orca confirms the exact predecessor terminal absent across a 330-second grace period. The predecessor checkpoint must match its terminal and clean main/HEAD and be no older than 30 minutes; replacement bootstrap and explicit resume still precede Relay delivery. Unknown liveness, reappearance, malformed evidence and stale checkpoints fail closed. No live watcher or automation changes.
+
 - Fix PR #58 existing-target and held-delivery generation gates, add verified bounded bootstrap recovery, and install the complete Coordinator helper/config/rule set for other repositories. Document token registration, checkpoints, migration and recovery; repair documentation dash encoding. No live watcher or automation changes.
 
 - Add checkpoint-bound Orca Coordinator takeover: explicit epoch/terminal receipts, serialized inbound mailbox fencing, quiescent retirement and verified idle cleanup. Update templates and ADR-0025; no live watcher/automation change. — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)

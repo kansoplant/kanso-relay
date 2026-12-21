@@ -1,11 +1,68 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
-import { atomicJson, coordinationError, gitIdentity, pathsFor, readCoordinator, readJson, validateCheckpoint, withCoordinatorLock } from './coordinator-store.mjs';
+import { atomicJson, checkpointMaxAge, coordinationError, gitIdentity, pathsFor, readCoordinator, readJson, validateCheckpoint, withCoordinatorLock } from './coordinator-store.mjs';
 
-const MAX_CHECKPOINT_AGE_MS = 900_000;
+const DEAD_PREDECESSOR_GRACE_MS = 330_000;
 export function createCoordinatorHandoff({ workspace, recipient, inbox, launcher, identity = gitIdentity,
-  now = Date.now, uuid = randomUUID, log = () => {} }) {
+  now = Date.now, uuid = randomUUID, log = () => {},
+  deadPredecessorGraceMs = DEAD_PREDECESSOR_GRACE_MS }) {
   const paths = pathsFor(workspace);
+  async function reconcileAbsentPredecessor() {
+    try {
+      return await withCoordinatorLock(paths, async () => {
+        const state = readCoordinator(paths, recipient);
+        if (!state?.previous || state.retirementReady || state.phase !== 'fenced') {
+          return { ok: false, code: 'retirement_required' };
+        }
+        let handles;
+        try { handles = await launcher?.listHandles?.(); }
+        catch { throw coordinationError('predecessor_liveness_unknown'); }
+        if (!Array.isArray(handles) || handles.some(handle => typeof handle !== 'string')) {
+          throw coordinationError('predecessor_liveness_unknown');
+        }
+        if (handles.includes(state.previous.handle)) {
+          if (state.predecessorAbsentSince !== undefined) {
+            const present = { ...state };
+            delete present.predecessorAbsentSince;
+            delete present.predecessorAbsenceChecks;
+            atomicJson(paths.state, present);
+            log({ event: 'coordinator-predecessor-reappeared', handle: state.previous.handle,
+              epoch: state.epoch });
+          }
+          return { ok: false, code: 'retirement_required' };
+        }
+        const observedAt = now();
+        const hasSince = state.predecessorAbsentSince !== undefined;
+        const hasChecks = state.predecessorAbsenceChecks !== undefined;
+        if (!Number.isFinite(observedAt) || hasSince !== hasChecks ||
+            (hasSince && (!Number.isFinite(state.predecessorAbsentSince) ||
+              state.predecessorAbsentSince < 0 || state.predecessorAbsentSince > observedAt ||
+              !Number.isSafeInteger(state.predecessorAbsenceChecks) || state.predecessorAbsenceChecks < 1))) {
+          throw coordinationError('coordinator_state_invalid');
+        }
+        const absentSince = hasSince ? state.predecessorAbsentSince : observedAt;
+        const absenceChecks = hasChecks ? state.predecessorAbsenceChecks + 1 : 1;
+        const observed = { ...state, predecessorAbsentSince: absentSince, predecessorAbsenceChecks: absenceChecks };
+        atomicJson(paths.state, observed);
+        if (!hasSince) {
+          log({ event: 'coordinator-predecessor-absence-observed', handle: state.previous.handle,
+            epoch: state.epoch, graceMs: deadPredecessorGraceMs });
+        }
+        if (absenceChecks < 2 || observedAt - absentSince < deadPredecessorGraceMs) {
+          return { ok: false, code: 'predecessor_absence_grace' };
+        }
+        const confirmed = { ...observed, retirementMode: 'confirmed_absent', retirementReady: true,
+          predecessorAbsentConfirmedAt: observedAt };
+        const index = validateCheckpoint(paths, readJson(paths.index), { identity, now,
+          maxAgeMs: checkpointMaxAge(confirmed) });
+        if (index.terminal !== state.previous.handle) throw coordinationError('checkpoint_terminal_mismatch');
+        atomicJson(paths.state, { ...confirmed, checkpoint: index, retiredCheckpointDigest: index.digest });
+        log({ event: 'coordinator-predecessor-confirmed-absent', handle: state.previous.handle,
+          epoch: state.epoch, absentSince, confirmedAt: observedAt });
+        return { ok: true, reconciled: true };
+      });
+    } catch (e) { return { ok: false, code: e.code ?? 'predecessor_liveness_unknown' }; }
+  }
   async function prepare({ previousHandle = null, owned = false, reason = 'initial_launch' } = {}) {
     try {
       return await withCoordinatorLock(paths, () => {
@@ -26,7 +83,7 @@ export function createCoordinatorHandoff({ workspace, recipient, inbox, launcher
         if (state.previous && !state.retirementReady) throw coordinationError('retirement_required');
         const index = readJson(paths.index);
         if (state.mode === 'takeover' || index) {
-          validateCheckpoint(paths, index, { identity, now, maxAgeMs: MAX_CHECKPOINT_AGE_MS });
+          validateCheckpoint(paths, index, { identity, now, maxAgeMs: checkpointMaxAge(state) });
           if (state.previous && index.terminal !== state.previous.handle) throw coordinationError('checkpoint_terminal_mismatch');
           if (state.previous && index.digest !== state.retiredCheckpointDigest) throw coordinationError('retirement_checkpoint_changed');
           state.checkpoint = index;
@@ -47,7 +104,12 @@ export function createCoordinatorHandoff({ workspace, recipient, inbox, launcher
         if (recovered.ok) return prepare({ previousHandle, owned, reason });
         if (recovered.code !== 'handoff_pending') return recovered;
       }
-      if (e.code === 'retirement_required') await requestRetirement();
+      if (e.code === 'retirement_required') {
+        const reconciled = await reconcileAbsentPredecessor();
+        if (reconciled.ok) return prepare({ previousHandle, owned, reason });
+        if (reconciled.code !== 'retirement_required') return reconciled;
+        await requestRetirement();
+      }
       return { ok: false, code: e.code ?? 'handoff_prepare_failed' };
     }
   }
@@ -165,7 +227,7 @@ export function createCoordinatorHandoff({ workspace, recipient, inbox, launcher
         const current = identity(paths.root);
         if (current.head !== state.identity?.head || current.branch !== state.identity?.branch) throw coordinationError('checkpoint_head_mismatch');
         if (state.checkpoint) {
-          validateCheckpoint(paths, state.checkpoint, { identity, now, maxAgeMs: MAX_CHECKPOINT_AGE_MS });
+          validateCheckpoint(paths, state.checkpoint, { identity, now, maxAgeMs: checkpointMaxAge(state) });
           if (readJson(paths.index)?.digest !== state.checkpoint.digest) throw coordinationError('checkpoint_changed');
         } else if (state.mode !== 'initialize') throw coordinationError('checkpoint_missing');
         // New epoch invalidates delayed receipts from the confirmed-dead bound

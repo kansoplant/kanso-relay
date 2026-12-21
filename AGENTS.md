@@ -260,6 +260,14 @@ uses a different name, update this file in the same change).
   submits `resume --epoch <epoch> --verified-head <HEAD>` before Relay work.
   Missing/uncertain evidence requires reconciliation; never bypass the inbound
   helper's active-terminal guard using raw requests.
+- If that fenced predecessor is already dead, the watcher may substitute only
+  a confirmed-absence receipt: the exact worktree terminal list must report the
+  recorded handle absent at least twice across the 330-second grace, and the
+  predecessor's indexed checkpoint must still match its terminal, clean
+  main/HEAD and the 30-minute bound. Reappearance resets the proof. Unknown
+  liveness, malformed observations or stale/changed evidence remain blocked;
+  the replacement must still verify the packet and explicitly `resume` before
+  Relay work is delivered.
 - A replacement agent must read the latest checkpoint, verify the recorded
   HEAD and material evidence, and continue from the stated next step. It must
   not blindly trust findings or claim checks it did not verify. If the

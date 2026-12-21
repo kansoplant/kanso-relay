@@ -22,6 +22,16 @@ matching canonical clean main/HEAD and no older than 15 minutes. Unmanaged
 sessions require explicit reconciliation and are never automatically messaged
 or closed.
 
+When a fenced predecessor has already disappeared and cannot attest, the
+adapter may substitute a bounded confirmed-absence receipt. Orca must report
+the exact recorded handle absent from the exact worktree terminal list at
+least twice across a 330-second grace. The indexed checkpoint must name that
+predecessor, match clean main/HEAD and be no older than 30 minutes. Reappearance
+resets the proof. Unknown or malformed liveness evidence, corrupted absence
+state, changed identity/checkpoint or expiry fail closed. This exception only
+marks retirement ready; the replacement still performs the normal packet and
+explicit resume handshake before any Relay work is delivered.
+
 Bind each new terminal to an epoch immediately after creation. After existing
 Pool/readiness/health gates, send a coordination-only bootstrap packet naming
 initialization/takeover mode, exact current/prior handles, reason and checkpoint
@@ -66,8 +76,9 @@ later deliveries/lease renewals.
 ## Consequences
 
 - Rotation can wait for quiescence. Quota/dead sessions, uncertain prior work,
-  ambiguous claims or crashed locks require operator reconciliation; never
-  fabricate a safe receipt or abruptly kill unfinished work.
+  ambiguous claims or crashed locks require operator reconciliation unless the
+  narrow predecessor-absence proof above succeeds; never fabricate a safe
+  receipt or abruptly kill unfinished work.
 - Before upgrading, reconcile legacy terminals and publish the current
   checkpoint. Code/template updates do not restart a live watcher or change
   auto-launch/fallback settings. Deployment and real acceptance need separate

@@ -373,8 +373,7 @@ export function createTerminalLauncher({
       return { handle };
     },
 
-    /**
-     * List terminals currently in the exact worktree as
+    /** List terminals currently in the exact worktree as
      * [{ handle, status }] with status the raw bounded status string
      * or null. Used for exit detection, restart reconcile, and the
      * newly-launched readiness gate.
@@ -393,9 +392,11 @@ export function createTerminalLauncher({
           `Orca terminal list failed (exit ${code})`,
         );
       }
-      const parsed = parseJsonLoose(stdout);
+      const parsed = parseJsonLoose(stdout), result = parsed?.result ?? parsed;
+      if (result?.truncated || parsed?.truncated || result?.hostScope?.omittedHostIds?.length || parsed?.hostScope?.omittedHostIds?.length)
+        throw new LaunchError('incomplete_terminal_list', 'Orca terminal list is incomplete');
       const terminals =
-        parsed?.result?.terminals ?? parsed?.terminals ?? parsed?.agents ?? parsed;
+        result?.terminals ?? result?.agents ?? result;
       if (!Array.isArray(terminals)) {
         throw new LaunchError(
           'invalid_terminal_list',
@@ -412,7 +413,6 @@ export function createTerminalLauncher({
       }
       return rows;
     },
-
     async closeIdle(handle) {
       validateTerminalHandle(handle);
       if (!(await this.listHandles()).includes(handle)) return true;

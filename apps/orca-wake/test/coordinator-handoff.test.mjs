@@ -16,15 +16,19 @@ function fixture() {
   writeFileSync(join(workspace, file), '# Verified progress\nNext: review the pending diff.\n');
   const identity = () => ({ head, branch: 'main' });
   const sent = [], closed = [];
-  let idle = true;
-  const launcher = { closeIdle: async handle => { if (!idle) return false; closed.push(handle); return true; } };
+  let idle = true, listError = false, clock = Date.now(), handles = ['term-new', 'term-old', 'term-legacy'];
+  const launcher = { listHandles: async () => { if (listError) throw Error('unavailable'); return handles; },
+    closeIdle: async handle => { if (!idle) return false; closed.push(handle); return true; } };
   const handoff = createCoordinatorHandoff({ workspace, recipient, identity,
-    inbox: { sendWake: async args => { sent.push(args); return { ok: true }; } }, launcher });
+    inbox: { sendWake: async args => { sent.push(args); return { ok: true }; } }, launcher,
+    now: () => clock, deadPredecessorGraceMs: 100 });
   const command = (terminal, op, extra = {}) => coordinatorCommand({
-    workspace, recipient, terminal, command: op, identity, ...extra });
+    workspace, recipient, terminal, command: op, identity, now: () => clock, ...extra });
   const receive = terminal => withCoordinatorMailbox({ workspace, recipient,
     env: { ORCA_TERMINAL_HANDLE: terminal } }, async () => 'received');
-  return { workspace, paths, file, handoff, sent, closed, command, receive, setIdle: v => { idle = v; } };
+  return { workspace, paths, file, handoff, sent, closed, command, receive,
+    advance: ms => { clock += ms; }, setHandles: value => { handles = value; },
+    setIdle: v => { idle = v; }, setListError: value => { listError = value; } };
 }
 async function initial(f) {
   assert.equal((await f.handoff.prepare()).ok, true);
@@ -122,6 +126,81 @@ test('unmanaged prior terminal needs explicit quiescence but is never automatica
   await f.handoff.ensure({ handle: 'term-new' });
   assert.deepEqual(f.closed, []);
 });
+test('confirmed-dead predecessor clears retirement after a bounded grace and pins its checkpoint', async () => {
+  const f = fixture();
+  await f.command('term-legacy', 'checkpoint', { file: f.file });
+  f.setHandles([]);
+  assert.equal((await f.handoff.prepare({ previousHandle: 'term-legacy', owned: false })).code,
+    'predecessor_absence_grace');
+  f.advance(99);
+  assert.equal((await f.handoff.prepare()).code, 'predecessor_absence_grace');
+  f.advance(1);
+  assert.equal((await f.handoff.prepare()).ok, true);
+  const state = readJson(f.paths.state);
+  assert.equal(state.retirementReady, true);
+  assert.equal(state.retirementMode, 'confirmed_absent');
+  assert.equal(state.checkpoint.terminal, 'term-legacy');
+  assert.equal(state.retiredCheckpointDigest, state.checkpoint.digest);
+  assert.equal(f.sent.length, 0);
+});
+test('predecessor reappearance resets absence proof and unknown liveness fails closed', async () => {
+  const f = fixture();
+  await f.command('term-legacy', 'checkpoint', { file: f.file });
+  f.setHandles([]);
+  assert.equal((await f.handoff.prepare({ previousHandle: 'term-legacy', owned: false })).code,
+    'predecessor_absence_grace');
+  f.advance(100);
+  f.setHandles(['term-legacy']);
+  assert.equal((await f.handoff.prepare()).code, 'retirement_required');
+  assert.equal(readJson(f.paths.state).predecessorAbsentSince, undefined);
+  f.setListError(true);
+  assert.equal((await f.handoff.prepare()).code, 'predecessor_liveness_unknown');
+  f.setListError(false);
+  f.setHandles([]);
+  assert.equal((await f.handoff.prepare()).code, 'predecessor_absence_grace');
+});
+test('confirmed-dead takeover keeps its bounded checkpoint window through resume', async () => {
+  const f = fixture();
+  await f.command('term-legacy', 'checkpoint', { file: f.file });
+  f.setHandles([]);
+  assert.equal((await f.handoff.prepare({ previousHandle: 'term-legacy', owned: false })).code,
+    'predecessor_absence_grace');
+  f.advance(900_001);
+  assert.equal((await f.handoff.prepare()).ok, true);
+  assert.equal((await f.handoff.ensure({ handle: 'term-new' })).code, 'handoff_pending');
+  const state = readJson(f.paths.state);
+  await f.command('term-new', 'resume', { epoch: state.epoch, verifiedHead: head });
+  assert.equal((await f.handoff.ensure({ handle: 'term-new' })).ok, true);
+});
+test('stale checkpoint and malformed absence evidence cannot confirm a dead predecessor', async () => {
+  const stale = fixture();
+  await stale.command('term-legacy', 'checkpoint', { file: stale.file });
+  stale.setHandles([]);
+  await stale.handoff.prepare({ previousHandle: 'term-legacy', owned: false });
+  stale.advance(1_800_001);
+  assert.equal((await stale.handoff.prepare()).code, 'checkpoint_stale');
+
+  const corrupt = fixture();
+  await corrupt.command('term-legacy', 'checkpoint', { file: corrupt.file });
+  corrupt.setHandles([]);
+  await corrupt.handoff.prepare({ previousHandle: 'term-legacy', owned: false });
+  const state = readJson(corrupt.paths.state);
+  atomicJson(corrupt.paths.state, { ...state, predecessorAbsenceChecks: '1' });
+  assert.equal((await corrupt.handoff.prepare()).code, 'coordinator_state_invalid');
+
+  const confirmed = fixture();
+  await confirmed.command('term-legacy', 'checkpoint', { file: confirmed.file });
+  confirmed.setHandles([]);
+  await confirmed.handoff.prepare({ previousHandle: 'term-legacy', owned: false });
+  confirmed.advance(100);
+  assert.equal((await confirmed.handoff.prepare()).ok, true);
+  await confirmed.handoff.ensure({ handle: 'term-new' });
+  const bound = readJson(confirmed.paths.state);
+  atomicJson(confirmed.paths.state, { ...bound, predecessorAbsentConfirmedAt: 'invalid' });
+  await assert.rejects(confirmed.command('term-new', 'resume', {
+    epoch: bound.epoch, verifiedHead: head,
+  }), { code: 'coordinator_state_invalid' });
+});
 test('missing/stale checkpoint, path traversal and changed main fail closed without work delivery', async () => {
   const f = fixture();
   await assert.rejects(f.command('term-old', 'checkpoint', { file: '../outside.md' }), { code: 'checkpoint_missing' });
@@ -132,7 +211,7 @@ test('missing/stale checkpoint, path traversal and changed main fail closed with
   await f.command('term-new', 'checkpoint', { file: f.file });
   await f.command('term-new', 'retire', { epoch, quiescent: true });
   const index = readJson(f.paths.index);
-  atomicJson(f.paths.index, { ...index, updatedAt: Date.now() - 900001 });
+  atomicJson(f.paths.index, { ...index, updatedAt: 0 });
   assert.equal((await f.handoff.prepare()).code, 'checkpoint_stale');
   atomicJson(f.paths.index, { ...index, head: 'b'.repeat(40) });
   assert.equal((await f.handoff.prepare()).code, 'checkpoint_head_mismatch');

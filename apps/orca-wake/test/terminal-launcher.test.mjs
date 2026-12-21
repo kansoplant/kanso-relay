@@ -138,6 +138,20 @@ test('listHandles parses terminal list and drops invalid handles', async () => {
   ]);
 });
 
+test('listHandles rejects incomplete terminal observations', async () => {
+  for (const response of [
+    { result: { terminals: [], truncated: true } },
+    { result: { terminals: [], hostScope: { omittedHostIds: ['remote-1'] } } },
+    { result: { terminals: [] }, hostScope: { omittedHostIds: ['remote-1'] } },
+  ]) {
+    const { execImpl } = fakeExec(async () => ({
+      code: 0, stdout: JSON.stringify(response), stderr: '',
+    }));
+    const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
+    await assert.rejects(launcher.listHandles(), { code: 'incomplete_terminal_list' });
+  }
+});
+
 test('launch command is exact and caller config/command input cannot alter it', async () => {
   assert.equal(
     buildLaunchCommand('codex-tk', 5),

@@ -4,6 +4,21 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
+export const CHECKPOINT_MAX_AGE_MS = 900_000;
+export const DEAD_PREDECESSOR_CHECKPOINT_MAX_AGE_MS = 1_800_000;
+
+export function checkpointMaxAge(state) {
+  if (state?.retirementMode !== 'confirmed_absent') return CHECKPOINT_MAX_AGE_MS;
+  if (state.retirementReady !== true || typeof state.previous?.handle !== 'string' ||
+      !Number.isFinite(state.predecessorAbsentSince) ||
+      !Number.isSafeInteger(state.predecessorAbsenceChecks) || state.predecessorAbsenceChecks < 2 ||
+      !Number.isFinite(state.predecessorAbsentConfirmedAt) ||
+      state.predecessorAbsentConfirmedAt < state.predecessorAbsentSince) {
+    throw coordinationError('coordinator_state_invalid');
+  }
+  return DEAD_PREDECESSOR_CHECKPOINT_MAX_AGE_MS;
+}
+
 export function coordinationError(code) {
   return Object.assign(new Error(code), { code });
 }

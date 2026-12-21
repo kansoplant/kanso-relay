@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { relative } from 'node:path';
-import { atomicJson, checkpointFile, coordinationError, gitIdentity, pathsFor, readCoordinator, readJson, validateCheckpoint, withCoordinatorLock } from './coordinator-store.mjs';
+import { atomicJson, checkpointFile, checkpointMaxAge, coordinationError, gitIdentity, pathsFor, readCoordinator, readJson, validateCheckpoint, withCoordinatorLock } from './coordinator-store.mjs';
 
 // Called by the agent CLI, never by message transport. Attestations are
 // operational evidence, not proof that a language model understood the file.
@@ -30,7 +30,7 @@ export async function coordinatorCommand({ workspace, recipient, terminal, comma
       const current = identity(paths.root);
       if (verifiedHead !== current.head || current.head !== state.identity?.head || current.branch !== state.identity?.branch) throw coordinationError('checkpoint_head_mismatch');
       if (state.checkpoint) {
-        validateCheckpoint(paths, state.checkpoint, { identity, now, maxAgeMs: 900_000 });
+        validateCheckpoint(paths, state.checkpoint, { identity, now, maxAgeMs: checkpointMaxAge(state) });
         if (readJson(paths.index)?.digest !== state.checkpoint.digest) throw coordinationError('checkpoint_changed');
       } else if (state.mode !== 'initialize') throw coordinationError('checkpoint_missing');
       atomicJson(paths.state, { ...state, phase: 'verified', verifiedAt: now(), verifiedHead: current.head });
