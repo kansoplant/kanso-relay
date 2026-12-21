@@ -374,7 +374,9 @@ previous build; Relay entries remain queued safely throughout.
 
 - Entry/message/recipient metadata forwards through the public
   supervisor API (`ensureWakeTarget`) end to end; recipient mismatch
-  fails closed, no-progress tracking keys on real entry IDs.
+  fails closed, no-progress tracking keys on real entry IDs. Active turns
+  are not timed out solely for pending mail; no-progress requires an
+  observed idle grace after delivery/activity.
 - After rotation the adapter-owned terminal handle is authoritative:
   wakes go to that exact handle even while the old terminal is still
   alive; live terminals are never re-scanned/guessed.

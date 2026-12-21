@@ -41,7 +41,7 @@ export function createSessionSupervisor({
   // Operator-reconciled legacy terminals: { [handle]: profile }.
   // Unregistered pre-existing terminals fail closed under auto-launch.
   knownTerminals = {},
-  // Wake delivered with no claim/ACK progress beyond this is unhealthy.
+  // Pending wake plus observed idle beyond this is unhealthy; busy is activity.
   noProgressMs = 300_000,
   // Sole validated liveness snapshot for the hosting watcher process.
   // It must cover live process, fresh heartbeat, exact workspace,
@@ -75,11 +75,11 @@ export function createSessionSupervisor({
   let pendingDelivery = null;
   const { noteLaunched, markSeen, terminalExited, readTerminalStatus, waitForReady } =
     createTerminalReadiness({ launcher, now, sleep, registrationGraceMs, readinessTimeoutMs, readinessPollMs });
-  // Wake deliveries by entry/message ID for no-progress detection.
+  // First wake per entry/terminal; retries must not restart the idle grace.
   // IDs only, never content. Pruned to the rotation window.
   const deliveries = new Map();
   function recordDelivery(key, handle) {
-    if (!key) return;
+    if (!key || deliveries.get(key)?.handle === handle) return;
     deliveries.set(key, { handle, at: now() });
     for (const [k, v] of deliveries) {
       if (now() - v.at > rotationWindowMs) deliveries.delete(k);
@@ -326,7 +326,6 @@ export function createSessionSupervisor({
       profile,
       leaseId,
       lastWakeAt: prior && prior.handle === handle ? prior.at : null,
-      lastProgressAt: null,
     });
   }
 

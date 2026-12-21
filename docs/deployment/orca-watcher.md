@@ -243,6 +243,31 @@ This probe sends real Relay work and requires separate Owner authorization.
    logs. Report creation→wake and wake→ACK latency; do not invent a server
    ACK timestamp when the API does not provide one.
 
+## Pending work and agent activity
+
+A pending Relay entry alone does not prove the receiving agent is stuck.
+The watcher accepts an authoritative Orca `working`/`started` observation as
+an active turn and keeps the same healthy, Pool-leased terminal eligible for
+wakes. It does not fence or rotate that agent solely because a pending wake
+is older than five minutes while the turn is active.
+
+For a still-pending entry that was already woken, no-progress requires an
+observed `ready`/idle interval exceeding the configured bound (default five
+minutes) after both delivery and the start of that idle interval. A busy,
+blocked or unknown status breaks the idle interval; returning to ready starts
+a fresh grace. Retry notifications preserve the first wake timestamp for the
+same entry and terminal, so repeatedly sending a wake cannot hide an idle
+consumer that never claims it. A new terminal does not inherit an old idle
+timer. Activity is not evidence of task completion or a guarantee against a
+hung turn; the watcher must not infer progress from message age alone.
+
+Watcher identity/liveness, exact workspace and recipient, Pool quota/lease,
+blocked status and Coordinator epoch/fencing gates still run. Missing or
+unknown health does not become healthy merely because an agent was busy.
+This source change does not un-fence an existing retired generation, repair
+Pool ownership, deploy code, restart supervision or change fallback settings.
+Those remain separate reconciliation/deployment operations.
+
 ## Troubleshooting
 
 Pool owns runtime profile eligibility. Before each new launch the watcher

@@ -194,7 +194,7 @@ test('restart policy is bounded with backoff', () => {
 test('no-progress wake is unhealthy', () => {
   const gate = evaluatePreDeliveryHealth({
     watcherHealth: { alive: true, code: 'alive' },
-    terminal: { ...healthyTerminal, lastWakeAt: NOW - 600_000 },
+    terminal: { ...healthyTerminal, lastWakeAt: NOW - 600_000, idleSince: NOW - 600_000 },
     now: NOW,
     noProgressMs: 300_000,
   });

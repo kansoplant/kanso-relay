@@ -26,6 +26,7 @@ export const ROTATABLE_CODES = new Set([
  * @param {string} [input.terminal.quotaStatus] available|quota_exhausted|auth_required
  * @param {number|null} [input.terminal.lastWakeAt] epoch ms of last wake delivery
  * @param {number|null} [input.terminal.lastProgressAt] epoch ms of last claim/ACK progress
+ * @param {number|null} [input.terminal.idleSince] first ready observation since last non-ready status
  * @param {number} [input.now]
  * @param {number} [input.noProgressMs] wake with no progress beyond this is unhealthy
  * @returns {{ healthy: boolean, code: string, action: 'deliver'|'rotate'|'operator_reconciliation'|'fail_closed' }}
@@ -99,13 +100,12 @@ export function evaluatePreDeliveryHealth({
   if (terminal.quotaStatus !== 'available') {
     return decide('terminal_health_unknown');
   }
-  // No-progress: a wake was delivered, the entry is being presented
-  // again, and no claim/ACK progress was observed since.
+  // Pending mail is not proof a busy agent is stuck. Require an observed
+  // idle interval after delivery/activity; unknown status already fails closed.
   if (
-    typeof terminal.lastWakeAt === 'number' &&
-    now - terminal.lastWakeAt > noProgressMs &&
-    (terminal.lastProgressAt == null ||
-      terminal.lastProgressAt <= terminal.lastWakeAt)
+    terminal.status === 'ready' &&
+    Number.isFinite(terminal.lastWakeAt) && Number.isFinite(terminal.idleSince) &&
+    now - Math.max(terminal.lastWakeAt, terminal.idleSince, terminal.lastProgressAt ?? 0) > noProgressMs
   ) {
     return decide('terminal_no_progress');
   }
@@ -120,12 +120,20 @@ export function evaluatePreDeliveryHealth({
  *   -> 'available'|'quota_exhausted'|'auth_required'|'unknown'|null
  */
 export function createHealthSnapshotProvider({ getWatcherHealthSnapshot, readStatus, inspectQuota, now = () => Date.now(), noProgressMs = 300_000 } = {}) {
+  const idleObservations = new Map();
   return {
     async snapshot({ handle, workspaceExact, profileKnown, adapterManaged, profile = null, leaseId = null, lastWakeAt = null, lastProgressAt = null }) {
       let watcherHealth = null;
       try { watcherHealth = await getWatcherHealthSnapshot?.(); } catch { watcherHealth = null; }
       let status = 'unknown';
       try { status = (await readStatus?.(handle)) ?? 'unknown'; } catch { status = 'unknown'; }
+      // A fresh ready observation begins the grace after busy/unknown/blocked.
+      // Polling a non-ready status breaks idle continuity; never infer it from
+      // the age of a pending message or from a previous terminal's activity.
+      if (status !== 'ready') idleObservations.delete(handle);
+      else if (!idleObservations.has(handle)) idleObservations.set(handle, now());
+      if (idleObservations.size > 64) idleObservations.delete(idleObservations.keys().next().value);
+      const idleSince = idleObservations.get(handle) ?? null;
       let quotaStatus = 'unknown';
       let profileStatusSource = 'unknown';
       try {
@@ -139,7 +147,7 @@ export function createHealthSnapshotProvider({ getWatcherHealthSnapshot, readSta
       return {
         watcherHealth,
         now: now(), noProgressMs,
-        terminal: { handle, workspaceExact: workspaceExact === true, profileKnown: profileKnown === true, adapterManaged: adapterManaged === true, profileStatusSource, status, quotaStatus, lastWakeAt, lastProgressAt },
+        terminal: { handle, workspaceExact: workspaceExact === true, profileKnown: profileKnown === true, adapterManaged: adapterManaged === true, profileStatusSource, status, quotaStatus, lastWakeAt, lastProgressAt, idleSince },
       };
     },
     async evaluate(args) { return evaluatePreDeliveryHealth(await this.snapshot(args)); },
