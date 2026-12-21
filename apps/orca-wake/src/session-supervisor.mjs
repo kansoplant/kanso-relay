@@ -6,6 +6,7 @@ import { boundedFailCode } from './pool-client.mjs';
 import { createHealthSnapshotProvider, createHeldDeliveryStateMachine } from './health-gate.mjs';
 import { createRestartLedger, evaluateWatcherLiveness } from './watcher-lifecycle.mjs';
 import { createTerminalReadiness } from './terminal-readiness.mjs';
+import { createDeliveryHealthGuard } from './delivery-health-guard.mjs';
 
 const RECONCILE_GRACE_MS = 30_000;
 
@@ -329,6 +330,9 @@ export function createSessionSupervisor({
     });
   }
 
+  const guardDeliveryHealth = createDeliveryHealthGuard({ evaluate: evaluateTargetHealth, lease: () => active,
+    knownTerminals, handoff, rotate: rotateUnhealthy, diagnostic, autoLaunchEnabled });
+
   // Send the wake to a newly launched, ready terminal and classify
   // the outcome. Held mail stays pending under the live lease.
   async function deliverToLaunched(lease, handle, text, meta = {}) {
@@ -399,6 +403,13 @@ export function createSessionSupervisor({
   async function recheckPendingDelivery(text, meta = {}) {
     const pending = pendingDelivery;
     const status = await readTerminalStatus(pending.handle);
+    if (pending.mailSent && handoff) {
+      const blocked = handoff.deliveryGate(pending.handle, pending.epoch);
+      if (blocked) return blocked;
+    }
+    const failedHealth = await guardDeliveryHealth({ handle: pending.handle, text, meta,
+      epoch: pending.epoch, pending: true, verifyGeneration: pending.mailSent, allowAbsentRotation: false });
+    if (failedHealth) return failedHealth;
     if (handoff && !pending.mailSent &&
         (status === 'exited' || now() - pending.since > pendingDeliveryTimeoutMs)) {
       const recovery = await handoff.recoverBootstrap(pending.handle);
@@ -410,12 +421,6 @@ export function createSessionSupervisor({
         }
         return recovery;
       }
-    } else if (pending.mailSent && handoff) {
-      const blocked = handoff.deliveryGate(pending.handle, pending.epoch);
-      if (blocked) return blocked;
-    }
-    if (pending.mailSent && status === 'quota_exhausted') {
-      return rotateUnhealthy('terminal_quota_exhausted', text, meta);
     }
     if (now() - pending.since > pendingDeliveryTimeoutMs && !pending.attentionReported) {
       pending.attentionReported = true;
@@ -647,9 +652,9 @@ export function createSessionSupervisor({
       const status = launcher ? await readTerminalStatus(held.handle) : 'unknown';
       const changed = handoff?.deliveryGate(held.handle, held.epoch);
       if (changed) return changed;
-      if (active?.handle === held.handle && autoLaunchEnabled && status === 'quota_exhausted') {
-        return rotateUnhealthy('terminal_quota_exhausted', text, lastWakeMeta);
-      }
+      const failedHealth = await guardDeliveryHealth({ handle: held.handle, text, meta: lastWakeMeta,
+        epoch: held.epoch, pending: true });
+      if (failedHealth) return failedHealth;
       const decision = heldDelivery.check({ key: deliveryKey, status });
       if (decision?.action === 'delivered') {
         recordDelivery(deliveryKey, decision.handle);
@@ -691,29 +696,8 @@ export function createSessionSupervisor({
       if (blocked) return adapterManaged && autoLaunchEnabled
         ? rotateUnhealthy(blocked.code, text, lastWakeMeta) : blocked;
       const epoch = handoff?.activeGeneration(target.handle);
-      const knownProfile = adapterManaged
-        ? active.profile
-        : knownTerminals[target.handle] ?? null;
-      {
-        const gate = await evaluateTargetHealth({
-          handle: target.handle,
-          profile: knownProfile,
-          adapterManaged,
-          leaseId: adapterManaged ? active.leaseId : null,
-          deliveryKey,
-        });
-        if (gate.attention) diagnostic(gate.code, { action: 'notify_existing', handle: target.handle, entryId: deliveryKey });
-        if (!gate.healthy) {
-          if (gate.action === 'rotate') {
-            return rotateUnhealthy(gate.code, text, lastWakeMeta);
-          }
-          if (gate.code === 'terminal_absent' && adapterManaged && autoLaunchEnabled) {
-            return rotateUnhealthy('terminal_exited_early', text, lastWakeMeta);
-          }
-          diagnostic(gate.code, { action: gate.action });
-          return { ok: false, code: gate.code, action: gate.action };
-        }
-      }
+      const failedHealth = await guardDeliveryHealth({ handle: target.handle, text, meta: lastWakeMeta, epoch });
+      if (failedHealth) return failedHealth;
       const changed = handoff?.deliveryGate(target.handle, epoch);
       if (changed) return changed;
       const wake = typeof inbox.sendWake === 'function'

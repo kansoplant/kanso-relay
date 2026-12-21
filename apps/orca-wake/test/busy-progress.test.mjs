@@ -68,10 +68,12 @@ test('unknown observations and a different handle cannot inherit an idle interva
   assert.equal((await provider.evaluate(input)).code, 'healthy');
 });
 
-function supervisorFixture(t, { holdWake = false } = {}) {
+function supervisorFixture(t, { holdWake = false, bootstrapPending = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'watcher-busy-progress-'));
   let at = 1_000_000;
   let status = 'ready';
+  let quota = 'available';
+  let hold = holdWake;
   let handle = null;
   const sent = [];
   const retired = [];
@@ -85,7 +87,7 @@ function supervisorFixture(t, { holdWake = false } = {}) {
       health: async () => ({ ok: true }), refresh: async () => ({ ok: true }),
       acquire: async () => ({ leaseId: 'simulated-lease', leaseToken: 'simulated-token',
         profile: 'tk3', launcherProfile: 3, renewAfterSeconds: 60 }),
-      activate: async () => ({ ok: true }), profile: async () => ({ status: 'available' }),
+      activate: async () => ({ ok: true }), profile: async () => ({ status: quota }),
       renew: async () => ({ renewAfterSeconds: 60 }), release: async () => ({ ok: true }),
     },
     launcher: { launch: async () => ({ handle: (handle = 'term-agent') }),
@@ -96,12 +98,13 @@ function supervisorFixture(t, { holdWake = false } = {}) {
         retired.push({ previousHandle, reason });
         return { ok: false, code: 'coordinator_handoff_required' };
       },
-      bind: async () => {}, ensure: async () => ({ ok: true }),
+      bind: async () => {}, ensure: async () => bootstrapPending ? { ok: false, code: 'coordinator_bootstrap_required' } : { ok: true },
+      recoverBootstrap: async () => { throw new Error('unhealthy bootstrap must reach health guard first'); },
       activeGeneration: () => 'simulated-epoch', deliveryGate: () => null,
     },
     inbox: {
       resolveTarget: async () => { throw Object.assign(new Error('none'), { code: 'no_terminal' }); },
-      sendWake: async (wake) => { sent.push(wake); return holdWake ? { ok: false, held: true } : { ok: true }; },
+      sendWake: async (wake) => { sent.push(wake); return hold ? { ok: false, held: true } : { ok: true }; },
     },
   });
   const wake = (entryId = 'entry-1') => supervisor.ensureWakeTarget({ recipientHandle: 'test-agent',
@@ -110,7 +113,7 @@ function supervisorFixture(t, { holdWake = false } = {}) {
     try { await supervisor.shutdown(); }
     finally { rmSync(dir, { recursive: true, force: true }); }
   });
-  return { wake, sent, retired, logs, leaseStatus: () => supervisor.status(), advance: (ms) => { at += ms; }, status: (next) => { status = next; } };
+  return { wake, sent, retired, logs, hold: (next) => { hold = next; }, quota: (next) => { quota = next; }, leaseStatus: () => supervisor.status(), advance: (ms) => { at += ms; }, status: (next) => { status = next; } };
 }
 
 test('long review or idle wait keeps its terminal and pending mail triggers a reminder', async (t) => {
@@ -169,3 +172,24 @@ test('held-mail retention does not suppress explicit quota evidence', async (t) 
     assert.deepEqual(h.retired, [{ previousHandle: 'term-agent', reason }]);
   }
 });
+
+
+for (const route of ['pending', 'held', 'pending-bootstrap']) {
+  for (const failure of ['blocked', 'auth_required']) {
+    test(route + ' delivery enters guarded handoff for ' + failure, async (t) => {
+      const h = supervisorFixture(t, { holdWake: route === 'pending', bootstrapPending: route === 'pending-bootstrap' });
+      await h.wake();
+      const entry = route === 'held' ? 'entry-2' : 'entry-1';
+      if (route === 'held') { h.hold(true); await h.wake(entry); }
+      if (route === 'pending-bootstrap') h.advance(1_800_000);
+      const sentBefore = h.sent.length;
+      if (failure === 'blocked') h.status('blocked');
+      else h.quota('auth_required');
+      assert.equal((await h.wake(entry)).code, 'coordinator_handoff_required');
+      assert.deepEqual(h.retired, [{ previousHandle: 'term-agent',
+        reason: failure === 'blocked' ? 'terminal_action_required' : 'terminal_quota_exhausted' }]);
+      assert.equal(h.sent.length, sentBefore);
+      assert.equal(h.leaseStatus().activeHandle, 'term-agent');
+    });
+  }
+}

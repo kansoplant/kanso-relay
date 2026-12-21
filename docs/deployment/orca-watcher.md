@@ -258,7 +258,12 @@ and raises attention once after the bound while retaining the terminal/lease.
 Only positive failure evidence, such as verified exit, quota exhaustion or a
 blocked action, may enter the existing safe handoff/reconciliation flow.
 Unknown identity/status/Pool health still fails closed; age does not convert
-unknown evidence into permission to rotate or deliver.
+unknown evidence into permission to rotate or deliver. Pending (including
+pre-bootstrap), held and direct delivery all re-evaluate terminal and Pool
+health before confirming delivery. A blocked terminal or Pool auth_required
+result follows the same guarded rotate/handoff flow; it is not an indefinite
+external wait. Recheck the bound Coordinator epoch after asynchronous Pool
+observations, before either handoff or delivery confirmation.
 
 An active Coordinator can proactively check its own queue at safe boundaries
 with the installed helper:
