@@ -6,6 +6,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+- Fix PR #58 existing-target and held-delivery generation gates, add verified bounded bootstrap recovery, and install the complete Coordinator helper/config/rule set for other repositories. Document token registration, checkpoints, migration and recovery; repair documentation dash encoding. No live watcher or automation changes.
+
 - Add checkpoint-bound Orca Coordinator takeover: explicit epoch/terminal receipts, serialized inbound mailbox fencing, quiescent retirement and verified idle cleanup. Update templates and ADR-0025; no live watcher/automation change. — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
 ### Fixed (email sign-in two-factor challenge)

@@ -77,12 +77,16 @@ if ([string]::IsNullOrWhiteSpace($TaskName)) {
 }
 
 if ($PSCmdlet.ShouldProcess($localRoot, 'Create local watcher configuration and scripts')) {
+    & (Join-Path $PSScriptRoot 'install-coordinator.ps1') -Workspace $workspacePath `
+        -RecipientHandle $RecipientHandle -RelayUrl $RelayUrl `
+        -RelayTokenFile (Resolve-OptionalPath $RelayTokenFile) -Force:$Force
     New-Item -ItemType Directory -Path $localRoot -Force | Out-Null
     Set-Content -LiteralPath $configPath -Value $rendered -Encoding UTF8
     Copy-Item -LiteralPath (Join-Path $templateRoot 'start-orca-watcher.ps1') -Destination $runnerPath -Force
     Copy-Item -LiteralPath (Join-Path $templateRoot 'supervise-orca-watcher.ps1') -Destination $supervisorPath -Force
     Copy-Item -LiteralPath (Join-Path $templateRoot 'register-orca-watcher-task.ps1') -Destination $taskInstallerPath -Force
     Copy-Item -LiteralPath (Join-Path $templateRoot 'operator-guide.md') -Destination $operatorGuidePath -Force
+    Copy-Item -LiteralPath (Join-Path $templateRoot 'coordinator-handoff.md') -Destination (Join-Path $localRoot 'coordinator-handoff.md') -Force
 }
 
 if ($RegisterScheduledTask) {

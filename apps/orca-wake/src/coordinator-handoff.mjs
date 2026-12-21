@@ -39,6 +39,14 @@ export function createCoordinatorHandoff({ workspace, recipient, inbox, launcher
         return { ok: true };
       });
     } catch (e) {
+      if (e.code === 'handoff_reconcile_required') {
+        // A crash can occur after binding but before the Pool record is
+        // persisted. Reconcile that exact bootstrap too, never a new handle.
+        const state = readCoordinator(paths, recipient);
+        const recovered = await recoverBootstrap(state?.handle);
+        if (recovered.ok) return prepare({ previousHandle, owned, reason });
+        if (recovered.code !== 'handoff_pending') return recovered;
+      }
       if (e.code === 'retirement_required') await requestRetirement();
       return { ok: false, code: e.code ?? 'handoff_prepare_failed' };
     }
@@ -131,9 +139,44 @@ export function createCoordinatorHandoff({ workspace, recipient, inbox, launcher
       }
     });
   }
-  function isActive(handle) {
+  function activeGeneration(handle) {
     const state = readCoordinator(paths, recipient);
-    return state?.phase === 'active' && state.handle === handle && !state.recoveryRequired;
+    return state?.phase === 'active' && state.handle === handle && !state.recoveryRequired ? state.epoch : null;
   }
-  return { prepare, ensure, retireSafe, isActive, bind };
+  function deliveryGate(handle, epoch = null) {
+    try {
+      const current = activeGeneration(handle);
+      return current && (!epoch || current === epoch) ? null
+        : { ok: false, code: 'coordinator_handoff_required', action: 'operator_reconciliation' };
+    } catch (e) { return { ok: false, code: e.code ?? 'handoff_failed', action: 'fail_closed' }; }
+  }
+  async function recoverBootstrap(handle) {
+    try {
+      return await withCoordinatorLock(paths, async () => {
+        const state = readCoordinator(paths, recipient);
+        if (!state || state.recoveryRequired || !handle || state.handle !== handle ||
+            !['bootstrapping', 'verified'].includes(state.phase)) throw coordinationError('handoff_reconcile_required');
+        // Only a bootstrap has received no work. A live/unknown terminal must
+        // continue its original packet; never resend or elect a second reader.
+        const handles = await launcher.listHandles();
+        if (!Array.isArray(handles) || handles.some(h => typeof h !== 'string')) throw coordinationError('handoff_reconcile_required');
+        if (handles.includes(handle)) return { ok: false, code: 'handoff_pending', pending: true, handle };
+        if ((state.bootstrapRecoveries ?? 0) >= 3) throw coordinationError('bootstrap_recovery_limit');
+        const current = identity(paths.root);
+        if (current.head !== state.identity?.head || current.branch !== state.identity?.branch) throw coordinationError('checkpoint_head_mismatch');
+        if (state.checkpoint) {
+          validateCheckpoint(paths, state.checkpoint, { identity, now, maxAgeMs: MAX_CHECKPOINT_AGE_MS });
+          if (readJson(paths.index)?.digest !== state.checkpoint.digest) throw coordinationError('checkpoint_changed');
+        } else if (state.mode !== 'initialize') throw coordinationError('checkpoint_missing');
+        // New epoch invalidates delayed receipts from the confirmed-dead bound
+        // handle. Preserve the retired predecessor and pinned checkpoint.
+        atomicJson(paths.state, { ...state, epoch: uuid(), phase: 'fenced', handle: null,
+          bootstrapSent: false, verifiedHead: null, verifiedAt: null, createdAt: now(),
+          bootstrapRecoveries: (state.bootstrapRecoveries ?? 0) + 1 });
+        return { ok: true, recovered: true };
+      });
+    } catch (e) { return { ok: false, code: e.code ?? 'handoff_reconcile_required' }; }
+  }
+  return { prepare, ensure, retireSafe, activeGeneration, deliveryGate, recoverBootstrap,
+    isActive: handle => Boolean(activeGeneration(handle)), bind };
 }

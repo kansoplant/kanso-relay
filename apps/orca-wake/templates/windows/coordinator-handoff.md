@@ -1,4 +1,4 @@
-# Coordinator checkpoint and takeover ? protocol v1
+# Coordinator checkpoint and takeover — protocol v1
 
 Ship the reviewed adapter/helper code and templates together. Updating source
 does not authorize watcher restart, existing-terminal closure or changes to
@@ -54,3 +54,19 @@ retry. Other tabs, unmanaged terminals and the watcher controller are excluded.
 
 Tests use temporary files and stubbed Orca/Pool. Real Pool/watcher takeover,
 mailbox fencing and retirement acceptance remain a separately authorized step.
+
+Every existing-target delivery, including auto-launch-off legacy targets and
+held-mail confirmation, requires the active matching epoch/handle. A known
+profile is not a session receipt. Missing/corrupt/fenced/bootstrap state fails
+closed; do not switch off auto-launch to bypass fencing.
+
+A live bootstrap keeps its original packet after the pending timeout; it can
+still submit the exact bound resume receipt without another send or launch.
+A bootstrap confirmed absent from the exact workspace terminal list can be
+recovered only before activation/work delivery, with clean unchanged main/HEAD
+and the original valid checkpoint. Recovery fences delayed receipts with a new
+epoch and preserves the retired predecessor; it is capped at three attempts
+and the existing launch rotation limit. Unknown liveness, changed evidence,
+active generations or ambiguous Relay effects require operator reconciliation.
+An expired orphan Pool lease additionally waits for TTL plus grace; a live
+orphan terminal retains its binding and requires Pool/operator reconciliation.

@@ -21,6 +21,10 @@ Committed, reusable files:
 - `apps/orca-wake/templates/windows/supervise-orca-watcher.ps1`
 - `apps/orca-wake/templates/windows/register-orca-watcher-task.ps1`
 - `apps/orca-wake/templates/windows/operator-guide.md`
+- `apps/orca-wake/scripts/install-coordinator.ps1`
+- `apps/orca-wake/templates/windows/coordinator-handoff.md`
+- `apps/orca-wake/templates/windows/coordinator-agents.md`
+- `apps/orca-wake/templates/windows/relay-agent.local.template.json`
 
 Generated locally and ignored:
 
@@ -64,7 +68,18 @@ environment injects `KANSO_RELAY_TOKEN` / `KANSO_POOL_TOKEN` from a secret
 store. Never put a token value in the JSON file or command line.
 
 `-Workspace` is the target that Orca must wake; watcher code continues to
-come from the checkout containing the installer. Inspect the generated
+come from the checkout containing the installer. The installer also installs
+the complete helper dependency closure into that target repository:
+`scripts/{coordinator-session,relay-agent,relay-send}.mjs`,
+`apps/orca-wake/src/{coordinator-store,coordinator-checkpoint}.mjs`,
+`config/relay-agent.json`, an ignored `.local/relay-agent.local.json`,
+`.local/coordinator-handoff.md`, and additive Coordinator rules in `AGENTS.md`.
+Both repositories must ignore `.local/`. Existing identity/token references,
+policy and unrelated AGENTS rules are preserved; different existing helper
+code requires explicit `-Force` after review. Repeated installation does not
+append duplicate rules. Review and commit target helper/rule changes through
+that repository's normal PR process before using its canonical clean `main`.
+Inspect the generated
 config, then diagnose without starting a continuous watcher:
 
 ```powershell
@@ -96,6 +111,70 @@ changes Relay data and never enables the fallback automation.
 The controller command is quoted for Orca's configured Windows workspace
 shell (including MSYS/Bash) before it starts PowerShell; no shell-specific
 operator or machine path is copied into the reusable template.
+
+## Register the agent token and initial checkpoint
+
+Under separate Owner authorization, register the exact Relay recipient and its
+DM with the approved sender using the normal Relay administration workflow.
+Provision only that agent's token in a secret store or permission-restricted
+file outside Git. The installer records `tokenFile` as an absolute reference
+in the target's `.local/relay-agent.local.json`; the helper first uses
+`KANSO_RELAY_TOKEN` if supplied by the agent's environment, then the configured
+file. Watcher environment variables do not automatically reach a new agent
+terminal. Verify the target local config names the exact registered recipient,
+URL and token source; an existing local config is deliberately not overwritten.
+Never copy a token value into a command, document, checkpoint or template.
+`config/relay-agent.json` defaults to `muse-hanah` for inbound/outbound allowlists;
+any change needs separate Owner approval. Do not test another agent's token.
+
+From the intended Coordinator's real Orca terminal in the target clean `main`,
+write a bounded initial checkpoint under `.local/orca-checkpoints/` and publish:
+
+```powershell
+node scripts/coordinator-session.mjs checkpoint --file .local/orca-checkpoints/initial.md
+```
+
+Record scope/prohibitions, worktree/branch/HEAD, verified evidence, open work
+and one next step, plus task/Dispatch/Run and Relay message/thread IDs when
+applicable. Keep message contents and secrets out. The explicit
+`coordinator-current.json` index pins path/digest/HEAD and the real terminal
+identity; never choose the newest filename or fabricate ORCA_TERMINAL_HANDLE.
+Only first initialization with no prior session/index may omit the checkpoint.
+
+## Protocol migration and recovery
+
+Before an approved upgrade, stop the exact supervisor under that approval,
+settle outstanding work/children, reconcile duplicate or legacy terminals and
+publish the intended Coordinator's checkpoint. Install/review matching watcher,
+helper and AGENTS versions together, preserve local token references, then
+diagnose before the approved restart. Updating this repository alone is not a
+deployment or permission to change auto-launch/fallback settings.
+
+Existing targets with auto-launch disabled must still match an active
+Coordinator generation; registration and TUI readiness cannot bypass a fenced,
+bootstrapping or different active handle. Migration from a legacy session
+requires explicit retirement/reconciliation, not deletion of generation state.
+
+On retirement, stop receiving, settle work, refresh/publish the checkpoint and
+run `node scripts/coordinator-session.mjs retire --epoch <epoch> --quiescent`.
+The replacement reads its exact `.local/orca-coordinator/<epoch>.json` packet,
+verifies the pinned checkpoint and clean main/HEAD independently, then runs
+`node scripts/coordinator-session.mjs resume --epoch <epoch> --verified-head <HEAD>`.
+It waits for the watcher to validate the receipt and deliver the Relay wake.
+
+An expired pending bootstrap with a live bound handle keeps the original
+packet and may still resume; the watcher never resends bootstrap mail or opens
+a second terminal. A confirmed-dead bootstrap can recover before activation,
+only with unchanged verified main/HEAD/checkpoint and no ambiguous Relay work.
+Recovery issues a new epoch and exact binding, preserves the retired prior
+checkpoint, and stops after three recoveries or the normal launch rotation
+limit. Restart recovery also waits for an orphan Pool lease's TTL plus grace.
+Live orphan leases require Pool/operator reconciliation; no token is recovered
+from disk. Unknown liveness, changed/stale checkpoints, active dead readers,
+uncertain claim/ACKs, corrupt state and crashed locks fail closed. Establish
+that no request/reader/work is live and reconcile this agent's effects under
+separate authorization; never delete a live lock/state or bypass the inbound
+helper with raw requests. See the installed `coordinator-handoff.md` for details.
 
 ## Controller terminal operator rules
 
@@ -193,6 +272,8 @@ name across recipients. Both tasks may run under the same Orca app; controller
 state and recovery remain isolated by instance.
 
 To roll back, stop/unregister the Scheduled Task and restore the previous
-repository revision. Relay entries remain durable and pending. Removing
-`.local` is optional and loses only local wake/session metadata; preserve it
-for incident evidence unless an operator explicitly approves deletion.
+repository revision. Relay entries remain durable and pending. The ignored
+`.local` directory includes authoritative Coordinator generation, fencing and checkpoint
+evidence as well as wake/session metadata. Preserve it across rollback;
+deletion can remove the inbound guard and is not routine cleanup. Repair or
+remove it only after explicit reconciliation and separate Owner authorization.

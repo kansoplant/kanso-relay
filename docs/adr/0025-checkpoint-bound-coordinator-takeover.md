@@ -1,4 +1,4 @@
-# ADR-0025 ? Checkpoint-bound Coordinator takeover
+# ADR-0025 — Checkpoint-bound Coordinator takeover
 
 ## Context
 
@@ -30,6 +30,20 @@ a resume receipt. Only after validation does the watcher promote the generation
 and deliver a Relay work wake. TUI readiness or stored/held bootstrap mail is
 not a takeover receipt. First initialization with no previous session may omit
 a checkpoint; an existing index must validate.
+
+Every existing-target send and held-mail confirmation checks active epoch and
+handle, including registered legacy targets with auto-launch disabled. Health
+and profile registration do not override coordinator fencing.
+
+A pending live bootstrap may continue its original bound receipt after timeout
+without a resend or new launch. Before activation only, independently confirmed
+absence from the exact workspace terminal list permits bootstrap recovery under
+the coordinator lock, provided identity/checkpoint still validate and no Relay
+ambiguity is recorded. Issue a new epoch, invalidate the dead handle's delayed
+receipts, preserve the retired predecessor/checkpoint, and cap recovery at three
+attempts as well as the launch rotation budget. Never recover an active reader
+on absence alone. Orphan Pool sessions still require expiry plus grace; live
+or unknown handles and changed evidence require operator reconciliation.
 
 Publish the explicit index with `coordinator-session.mjs checkpoint`; never
 choose a file by filename ordering/mtime. Paths must resolve inside the ignored

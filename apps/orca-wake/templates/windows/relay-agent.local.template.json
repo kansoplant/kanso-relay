@@ -1,0 +1,6 @@
+{
+  "relayUrl": "__RELAY_URL__",
+  "agentHandle": "__RECIPIENT_HANDLE__",
+  "tokenEnvironmentVariable": "KANSO_RELAY_TOKEN",
+  "tokenFile": "__RELAY_TOKEN_FILE__"
+}
