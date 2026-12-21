@@ -275,6 +275,15 @@ test('migration timestamps normalize TypeORM renderings', () => {
   assert.equal(normalizeMigrationTimestamp('nope'), null);
 });
 
+test('migration timestamps ignore digits before the 14-digit timestamp', () => {
+  // Slice numbers sit directly before the timestamp in these class names;
+  // including them faked pending migrations and blocked trial deploys.
+  assert.equal(normalizeMigrationTimestamp('IdentityM9Slice120261218180000'), '20261218180000');
+  assert.equal(normalizeMigrationTimestamp('IdentityM9Slice220261219120000'), '20261219120000');
+  assert.equal(normalizeMigrationTimestamp('IdentityM9Slice320261219180000'), '20261219180000');
+  assert.equal(normalizeMigrationTimestamp('IdentityM9Slice120261218180000.0'), '20261218180000');
+});
+
 test('backup dir defaults outside repo and refuses in-repo override', () => {
   const home = join(path.parse(process.cwd()).root, 'home', 'op');
   const repo = join(path.parse(process.cwd()).root, 'repo', 'checkout');
