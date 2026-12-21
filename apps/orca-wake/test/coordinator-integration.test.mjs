@@ -67,6 +67,54 @@ test('supervisor sends only bootstrap until receipt, quiesces prior reader, then
   } finally {await supervisor.shutdown();}
 });
 
+test('confirmed-dead legacy predecessor self-recovers without delivering work before resume', async () => {
+  const workspace=mkdtempSync(join(tmpdir(),'dead-predecessor-integration-')), paths=pathsFor(workspace);
+  const identity=()=>({head,branch:'main'}), checkpoint='.local/orca-checkpoints/current.md';
+  mkdirSync(join(workspace,'.local/orca-checkpoints'),{recursive:true});
+  writeFileSync(join(workspace,checkpoint),'# Checkpoint\nNext: resume pending Relay work.\n');
+  let clock=1000,target='term-legacy',handles=['term-legacy'],launches=0,acquires=0;
+  const sent=[];
+  const inbox={
+    resolveTarget:async()=>{if(target)return {handle:target};throw new OrcaUnavailableError('none',{code:'no_terminal'});},
+    sendWake:async args=>{sent.push(args);return {ok:true};},
+  };
+  const launcher={
+    launch:async()=>{const handle='term-new-'+(++launches);handles.push(handle);return {handle};},
+    terminalStatus:async()=> 'ready', listHandles:async()=>handles, closeIdle:async()=>false,
+  };
+  const pool={health:async()=>({ok:true}),acquire:async()=>{acquires++;return {leaseId:'lease-1',
+    leaseToken:'synthetic-memory-only',profile:'tk3',launcherProfile:3,renewAfterSeconds:60};},
+    activate:async()=>({ok:true}),renew:async()=>({}),release:async()=>({}),fail:async()=>({}),
+    profile:async()=>({status:'available'}),refresh:async()=>({ok:true})};
+  const handoff=createCoordinatorHandoff({workspace,recipient,inbox,launcher,identity,now:()=>clock,
+    deadPredecessorGraceMs:100});
+  const sessionState=createSessionState({statePath:join(workspace,'pool-session.json')});
+  const supervisor=createSessionSupervisor({workspacePath:workspace,recipientHandle:recipient,
+    inbox,launcher,pool,handoff,sessionState,autoLaunchEnabled:true,now:()=>clock,
+    getWatcherHealthSnapshot:()=>({alive:true,code:'alive'}),
+    timers:{setTimeout:()=>({unref(){}}),clearTimeout(){}}});
+  const wake=()=>supervisor.ensureWakeTarget({text:'RELAY_IDS_ONLY',entryId:'entry-1',
+    messageId:'message-1',recipientHandle:recipient});
+  try {
+    await coordinatorCommand({workspace,recipient,terminal:'term-legacy',command:'checkpoint',
+      file:checkpoint,identity,now:()=>clock});
+    assert.equal((await wake()).code,'retirement_required');
+    assert.equal(acquires,0);assert.equal(sent.length,0);
+    target=null;handles=[];
+    assert.equal((await wake()).code,'predecessor_absence_grace');
+    clock+=100;
+    assert.equal((await wake()).code,'handoff_pending');
+    assert.equal(acquires,1);assert.equal(launches,1);assert.equal(sent.length,1);
+    assert.notEqual(sent[0].text,'RELAY_IDS_ONLY');
+    const state=readJson(paths.state);
+    assert.equal(state.retirementMode,'confirmed_absent');
+    await coordinatorCommand({workspace,recipient,terminal:'term-new-1',command:'resume',
+      epoch:state.epoch,verifiedHead:head,identity,now:()=>clock});
+    assert.equal((await wake()).ok,true);
+    assert.equal(sent.at(-1).text,'RELAY_IDS_ONLY');
+  } finally {await supervisor.shutdown();}
+});
+
 test('actual relay-agent rejects fenced and old terminal before any network request, preserves current allowlist flow', async () => {
   const workspace=mkdtempSync(join(tmpdir(),'relay-fence-integration-')), paths=pathsFor(workspace);
   mkdirSync(join(workspace,'.local'),{recursive:true});

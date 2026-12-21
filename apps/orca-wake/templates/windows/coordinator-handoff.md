@@ -60,6 +60,14 @@ held-mail confirmation, requires the active matching epoch/handle. A known
 profile is not a session receipt. Missing/corrupt/fenced/bootstrap state fails
 closed; do not switch off auto-launch to bypass fencing.
 
+A fenced predecessor that disappeared before it could attest retirement is not
+treated as quiescent immediately. The exact worktree terminal list must report
+its recorded handle absent at least twice across the 330-second grace, while
+its indexed checkpoint still names that terminal, matches clean main/HEAD and
+is no older than 30 minutes. Reappearance resets the proof. Unknown liveness,
+malformed observations or stale/changed evidence fail closed. A replacement
+still verifies the packet and explicitly resumes before Relay work delivery.
+
 A live bootstrap keeps its original packet after the pending timeout; it can
 still submit the exact bound resume receipt without another send or launch.
 A bootstrap confirmed absent from the exact workspace terminal list can be
