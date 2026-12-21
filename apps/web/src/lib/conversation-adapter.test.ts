@@ -1,0 +1,57 @@
+/** Adapter contract: single credential, capability matrix. */
+import { describe, expect, it, vi } from 'vitest';
+import type { HumanRoutingCapabilityDto } from '@kanso-relay/shared';
+import {
+  humanCookieAdapter, viewerTokenAdapter,
+} from './conversation-adapter';
+import { HumanSessionApi } from './human-session-api';
+import type { RelayApiClient } from './api';
+import type { ViewerRelayApiClient } from './viewer-api';
+
+const routing: HumanRoutingCapabilityDto = {
+  userId: 'u1', email: 'owner@example.test', displayName: 'Owner',
+  organizationId: 'org-1', role: 'owner', gate: 'ok',
+  landing: 'monitor', canMessages: true, canMonitor: true,
+  monitorScope: 'agent-agent-default',
+};
+
+describe('conversation adapters', () => {
+  it('token: search/unread on, observer/directory off, no viewers op', async () => {
+    const adapter = viewerTokenAdapter({} as ViewerRelayApiClient);
+    const caps = await adapter.capabilities();
+    expect(caps).toMatchObject({
+      transport: 'viewer-token', searchMetadata: true,
+      searchNavigation: true, directory: false, presence: false,
+      unread: true, notifications: true, observerManagement: false,
+    });
+    expect(adapter.searchMetadata).toBeTypeOf('function');
+    expect('listThreadViewers' in adapter).toBe(false);
+  });
+
+  it('human: search/unread/notifications/directory off, no search op', async () => {
+    const adapter = humanCookieAdapter(new HumanSessionApi(), routing);
+    const caps = await adapter.capabilities();
+    expect(caps).toMatchObject({
+      transport: 'human-cookie', searchMetadata: false,
+      searchNavigation: false, directory: false, presence: false,
+      unread: false, notifications: false, observerManagement: true,
+      monitorScope: 'agent-agent-default',
+    });
+    expect(adapter.searchMetadata).toBeUndefined();
+    expect('listThreadViewers' in adapter).toBe(false);
+  });
+
+  it('human api sends kind + activity with cookie only', async () => {
+    const request = vi.fn(async () => ({}));
+    const api = new HumanSessionApi(
+      { request } as unknown as RelayApiClient);
+    await api.listHumanThreads('monitor', { kind: 'group', limit: 50, offset: 0 });
+    await api.listHumanActivity('monitor', 't1', { limit: 50, offset: 0 });
+    expect(request).toHaveBeenNthCalledWith(1,
+      '/human/monitor?limit=50&offset=0&kind=group',
+      { credentials: 'include' });
+    expect(request).toHaveBeenNthCalledWith(2,
+      '/human/monitor/t1/activity?limit=50&offset=0',
+      { credentials: 'include' });
+  });
+});

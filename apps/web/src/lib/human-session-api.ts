@@ -9,6 +9,7 @@
  * says the server offers them (no dead forgot/Google buttons).
  */
 import type {
+  ActivityPage,
   HumanRoutingCapabilityDto,
   IdentityCapabilitiesDto,
   PaginatedResponse,
@@ -154,17 +155,43 @@ export class HumanSessionApi {
 
   listHumanThreads(
     mode: ViewerMode,
+    query: { kind?: 'dm' | 'group'; limit?: number; offset?: number } = {},
   ): Promise<PaginatedResponse<ThreadDto>> {
+    const params = new URLSearchParams({
+      limit: String(query.limit ?? 50),
+      offset: String(query.offset ?? 0),
+    });
+    if (query.kind) params.set('kind', query.kind);
     return this.client.request(
-      `/human/${mode}?limit=50&offset=0`, INCLUDE);
+      `/human/${mode}?${params.toString()}`, INCLUDE);
   }
 
   getHumanConversation(
     mode: ViewerMode,
     threadId: string,
+    query: { limit?: number; offset?: number } = {},
   ): Promise<ViewerConversationDto> {
+    const params = new URLSearchParams({
+      limit: String(query.limit ?? 50),
+      offset: String(query.offset ?? 0),
+    });
     return this.client.request(
-      `/human/${mode}/${encodeURIComponent(threadId)}/messages?limit=50&offset=0`,
+      `/human/${mode}/${encodeURIComponent(threadId)}/messages?${params.toString()}`,
+      INCLUDE);
+  }
+
+  /** Phase 1 endpoint: cookie Activity, same authz/audit as open. */
+  listHumanActivity(
+    mode: ViewerMode,
+    threadId: string,
+    query: { limit?: number; offset?: number } = {},
+  ): Promise<ActivityPage> {
+    const params = new URLSearchParams({
+      limit: String(query.limit ?? 50),
+      offset: String(query.offset ?? 0),
+    });
+    return this.client.request(
+      `/human/${mode}/${encodeURIComponent(threadId)}/activity?${params.toString()}`,
       INCLUDE);
   }
 

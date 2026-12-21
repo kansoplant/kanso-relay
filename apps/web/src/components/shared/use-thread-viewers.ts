@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { IdentityApi, ThreadViewer } from '@/lib/identity-api';
+import type { ThreadViewer } from '@/lib/identity-api';
+import type { OwnerObserverManager } from '@/lib/conversation-adapter';
 import { identityErrorMessage } from '@/lib/member-admin-api';
 
 /**
- * Monitor viewers of one thread + server capability. App supplies
- * the identity api at runtime for viewer sessions too; the server
- * capability (`canManageViewers`) gates the observer controls, so
- * a plain viewer sees the panel read-only or not at all.
+ * Monitor viewers of one thread + server capability, via the
+ * cookie OwnerObserverManager only (UI parity): the kv_ token
+ * workspace passes no manager, so it never fires an identity
+ * request and never borrows a browser cookie. canManageViewers
+ * is scoped per thread+session: changing either clears the old
+ * result before fetching. A failed fetch only hides this
+ * surface — it never logs out or clears workspace data.
  */
 export function useThreadViewers(
-  api: IdentityApi | null, threadId: string | null, enabled: boolean,
+  manager: OwnerObserverManager | null,
+  threadId: string | null,
+  enabled: boolean,
+  contextKey = '',
 ) {
   const [viewers, setViewers] = useState<ThreadViewer[]>([]);
   const [canManageViewers, setCanManageViewers] = useState(false);
@@ -17,15 +24,13 @@ export function useThreadViewers(
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    if (!api?.listThreadViewers || !threadId || !enabled) {
-      setViewers([]);
-      setCanManageViewers(false);
-      return;
-    }
-    setLoading(true);
+    setViewers([]);
+    setCanManageViewers(false);
     setError(null);
+    if (!manager || !threadId || !enabled) return;
+    setLoading(true);
     try {
-      const result = await api.listThreadViewers(threadId);
+      const result = await manager.listThreadViewers(threadId);
       setViewers(result.viewers.filter((v) => v.active));
       setCanManageViewers(result.canManageViewers);
     } catch (err) {
@@ -34,7 +39,7 @@ export function useThreadViewers(
     } finally {
       setLoading(false);
     }
-  }, [api, threadId, enabled]);
+  }, [manager, threadId, enabled, contextKey]);
 
   useEffect(() => { void load(); }, [load]);
   return { viewers, canManageViewers, loading, error, load };

@@ -1,0 +1,226 @@
+/**
+ * UI-parity regression: equal-scope fixtures through both
+ * transports must render the same workspace (FilterTabs, right
+ * rail Info/Documents/Activity, server order, bubble sides);
+ * capability-false surfaces stay absent; access loss clears
+ * stale content. Fixtures are simulated data, labelled as such.
+ */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import type { ThreadDto, ViewerConversationDto } from '@kanso-relay/shared';
+import { ApiError } from '@/lib/api';
+import type {
+  ConversationDataAdapter, OwnerObserverManager,
+  WorkspaceCapabilities,
+} from '@/lib/conversation-adapter';
+import { ConversationWorkspace } from './conversation-workspace';
+
+const member = (agentId: string, name: string) => ({
+  id: `m-${agentId}`, threadId: 't1', agentId, agentHandle: name.toLowerCase(),
+  agentDisplayName: name, joinedAt: '2026-12-20T00:00:00Z',
+});
+const dm: ThreadDto = {
+  id: 't1', kind: 'dm', createdByAgentId: 'a1',
+  members: [member('a1', 'Hanah'), member('a2', 'Peter')],
+  createdAt: '2026-12-20T00:00:00Z', updatedAt: '2026-12-21T02:00:00Z',
+};
+const group: ThreadDto = {
+  ...dm, id: 't2', kind: 'group',
+  members: [...dm.members, member('a3', 'Ethan')],
+  updatedAt: '2026-12-21T01:00:00Z',
+};
+const conversation: ViewerConversationDto = {
+  thread: dm, mode: 'monitor',
+  messages: {
+    data: [
+      {
+        id: 'm1', threadId: 't1', senderAgentId: 'a1',
+        senderHandle: 'hanah', status: 'acked', contentSizeBytes: 5,
+        contentFormat: 'canonical_v1', contentSchemaVersion: 1,
+        correlationId: null, replyToMessageId: null,
+        createdAt: '2026-12-21T01:00:00Z', ackedAt: null,
+        expiresAt: '2026-12-28T00:00:00Z', parts: [{ type: 'text', text: 'Việc mới nhất' }],
+      },
+      {
+        id: 'm2', threadId: 't1', senderAgentId: 'a2',
+        senderHandle: 'peter', status: 'acked', contentSizeBytes: 5,
+        contentFormat: 'canonical_v1', contentSchemaVersion: 1,
+        correlationId: null, replyToMessageId: null,
+        createdAt: '2026-12-21T02:00:00Z', ackedAt: null,
+        expiresAt: '2026-12-28T00:00:00Z',
+        parts: [
+          { type: 'text', text: 'Đã nhận việc' },
+          {
+            type: 'file', assetId: 'asset-1', filename: 'bao-cao.md',
+            mimeType: 'text/markdown', sizeBytes: 128, sha256: 'a'.repeat(64),
+          },
+        ],
+      },
+    ],
+    total: 2, limit: 50, offset: 0,
+  },
+};
+
+function caps(
+  transport: WorkspaceCapabilities['transport'],
+): WorkspaceCapabilities {
+  const human = transport === 'human-cookie';
+  return {
+    transport, canMessages: true, canMonitor: true,
+    monitorScope: human ? 'agent-agent-default' : 'granted',
+    activity: true, searchMetadata: !human, searchNavigation: !human,
+    directory: false, presence: false, unread: !human,
+    notifications: !human, observerManagement: human, readOnly: true,
+  };
+}
+
+function fakeAdapter(
+  transport: WorkspaceCapabilities['transport'],
+  overrides: Partial<ConversationDataAdapter> = {},
+): ConversationDataAdapter {
+  return {
+    capabilities: vi.fn(async () => caps(transport)),
+    listThreads: vi.fn(async (_mode, q) => ({
+      data: q.kind === 'group' ? [group]
+        : q.kind === 'dm' ? [dm] : [dm, group],
+      total: 2, limit: q.limit, offset: q.offset,
+    })),
+    getConversation: vi.fn(async () => conversation),
+    downloadAsset: vi.fn(async () => new Blob(['x'])),
+    listActivity: vi.fn(async () => ({
+      data: [{
+        eventType: 'message.acked' as const, actorId: 'a2',
+        actorName: 'Peter', threadId: 't1', objectId: 'm2',
+        occurredAt: '2026-12-21T02:00:00Z',
+      }],
+      total: 1, limit: 50, offset: 0,
+    })),
+    ...(transport === 'viewer-token'
+      ? { searchMetadata: vi.fn(async () => ({ data: [], total: 0, limit: 50 })) }
+      : {}),
+    ...overrides,
+  };
+}
+
+function renderWs(
+  adapter: ConversationDataAdapter,
+  extra: Record<string, unknown> = {},
+) {
+  return render(
+    <ConversationWorkspace adapter={adapter} mode="monitor"
+      identityKey="id-1" selfName="Owner" selfRole="Owner" {...extra} />);
+}
+
+describe.each(['viewer-token', 'human-cookie'] as const)(
+  'parity workspace (%s)', (transport) => {
+    it('FilterTabs, rail tabs, server order, bubble sides, docs/activity', async () => {
+      const adapter = fakeAdapter(transport);
+      renderWs(adapter, { unreadByThread: { t1: 3 } });
+      expect(await screen.findByText('Việc mới nhất')).toBeInTheDocument();
+      for (const label of ['Tất cả', 'Trực tiếp', 'Nhóm',
+        'Thông tin', 'Tài liệu', 'Hoạt động']) {
+        expect(screen.getByRole('tab', { name: label })).toBeInTheDocument();
+      }
+      // Server order preserved: dm (newer) listed before group.
+      const items = screen.getAllByRole('list')[0].querySelectorAll('button');
+      expect(items[0].textContent).toContain('Hanah');
+      // Monitor dm: creator left, other right.
+      expect(screen.getByText('Việc mới nhất').closest('article')?.className)
+        .toContain('mr-auto');
+      expect(screen.getByText('Đã nhận việc').closest('article')?.className)
+        .toContain('ml-auto');
+      // Unread badge only where capability allows it.
+      if (transport === 'viewer-token') {
+        expect(screen.getByLabelText('3 unread')).toBeInTheDocument();
+      } else {
+        expect(screen.queryByLabelText('3 unread')).not.toBeInTheDocument();
+      }
+      fireEvent.click(screen.getByRole('tab', { name: 'Nhóm' }));
+      await waitFor(() => expect(adapter.listThreads)
+        .toHaveBeenCalledWith('monitor',
+          expect.objectContaining({ kind: 'group' })));
+      fireEvent.click(screen.getByRole('tab', { name: 'Trực tiếp' }));
+      expect(await screen.findByText('Việc mới nhất')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('tab', { name: 'Tài liệu' }));
+      expect(await screen.findByText(/Tài liệu trong 50 tin/))
+        .toBeInTheDocument();
+      fireEvent.click(screen.getByRole('tab', { name: 'Hoạt động' }));
+      expect(await screen.findByText(/Message acked · Peter/))
+        .toBeInTheDocument();
+      expect(adapter.listActivity).toHaveBeenCalledWith(
+        'monitor', 't1', { limit: 50, offset: 0 });
+    });
+  });
+
+describe('capability-false surfaces', () => {
+  it('token workspace never touches observer manager, even if passed', async () => {
+    const manager: OwnerObserverManager = {
+      identityApi: {} as OwnerObserverManager['identityApi'],
+      listThreadViewers: vi.fn(async () => ({
+        viewers: [], canManageViewers: true,
+      })),
+    };
+    renderWs(fakeAdapter('viewer-token'), { observerManager: manager });
+    expect(await screen.findByText('Việc mới nhất')).toBeInTheDocument();
+    expect(manager.listThreadViewers).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Thêm người quan sát' }))
+      .not.toBeInTheDocument();
+  });
+
+  it('human Messages empty state is honest, tabs still work', async () => {
+    const adapter = fakeAdapter('human-cookie', {
+      listThreads: vi.fn(async () => ({
+        data: [], total: 0, limit: 50, offset: 0,
+      })),
+    });
+    render(
+      <ConversationWorkspace adapter={adapter} mode="messages"
+        identityKey="id-1" selfName="Owner" selfRole="Owner" />);
+    expect(await screen.findByText(/Chưa có hội thoại nào bạn tham gia/))
+      .toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Cá nhân' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Nhóm' })).toBeInTheDocument();
+  });
+});
+
+describe('access loss and identity switch', () => {
+  it('404 opening clears conversation and deselects the thread', async () => {
+    const adapter = fakeAdapter('human-cookie', {
+      getConversation: vi.fn(async () => {
+        throw new ApiError('NOT_FOUND', 404, 'not found');
+      }),
+    });
+    renderWs(adapter);
+    expect(await screen.findByText(/không còn khả dụng/)).toBeInTheDocument();
+    expect(screen.queryByText('Việc mới nhất')).not.toBeInTheDocument();
+    expect(screen.getByText('Chọn một hội thoại')).toBeInTheDocument();
+  });
+
+  it('401 clears context and reports identity lost', async () => {
+    const onIdentityLost = vi.fn();
+    const adapter = fakeAdapter('human-cookie', {
+      listThreads: vi.fn(async () => {
+        throw new ApiError('UNAUTHORIZED', 401, 'expired');
+      }),
+    });
+    renderWs(adapter, { onIdentityLost });
+    await waitFor(() => expect(onIdentityLost).toHaveBeenCalled());
+    expect(screen.queryByText('Hanah, Peter')).not.toBeInTheDocument();
+  });
+
+  it('identity switch clears previous data before new load resolves', async () => {
+    const first = fakeAdapter('viewer-token');
+    const pending = new Promise<never>(() => undefined);
+    const second = fakeAdapter('human-cookie', {
+      listThreads: vi.fn(() => pending),
+    });
+    const { rerender } = renderWs(first);
+    expect(await screen.findByText('Việc mới nhất')).toBeInTheDocument();
+    rerender(
+      <ConversationWorkspace adapter={second} mode="monitor"
+        identityKey="id-2" selfName="Other" selfRole="Monitor" />);
+    await waitFor(() =>
+      expect(screen.queryByText('Việc mới nhất')).not.toBeInTheDocument());
+    expect(screen.queryByText('Hanah, Peter')).not.toBeInTheDocument();
+  });
+});

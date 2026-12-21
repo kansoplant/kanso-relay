@@ -6,6 +6,24 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Changed (UI parity Phase 2 — shared conversation workspace)
+
+- Human cookie workspace and kv_ viewer workspace now render one
+  shared `ConversationWorkspace` (list, Tất cả/Trực tiếp/Cá
+  nhân/Nhóm FilterTabs, timeline bubble alignment, right rail
+  Thông tin/Tài liệu/Hoạt động, server newest-first order) over
+  two single-credential adapters (`conversation-adapter.ts`):
+  Bearer-only token vs cookie-only human, rights never combine.
+  Observer management moved out of the token path entirely —
+  cookie Owner UI only, Owner-only while ADR-0023 is draft;
+  `directory:false` on both paths; human search/unread/
+  notifications capability-false and hidden (no dead controls);
+  human Messages keeps its honest empty state. Access loss
+  (404) clears the open thread and derived Documents/Activity/
+  viewers; 401/403/identity/transport switch clears the whole
+  context. Core auth/authorization logic unchanged; `kv_` kept,
+  no trial deploy in this change.
+
 ### Added (UI parity Phase 1 — human Activity endpoint)
 
 - `GET /human/:mode/:threadId/activity` behind `HumanSessionGuard`:

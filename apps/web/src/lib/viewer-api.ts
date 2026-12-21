@@ -39,8 +39,8 @@ export function listViewerThreads(api: RelayApiClient, mode: ViewerMode, filters
   return api.request(`${path}${query({ limit: filters.limit ?? 50, offset: filters.offset ?? 0, kind: filters.kind })}`);
 }
 
-export function getViewerConversation(api: RelayApiClient, mode: ViewerMode, threadId: string): Promise<ViewerConversationDto> {
-  return api.request(`/viewer/${mode}/${encodeURIComponent(threadId)}/messages?limit=50&offset=0`);
+export function getViewerConversation(api: RelayApiClient, mode: ViewerMode, threadId: string, q: { limit?: number; offset?: number } = {}): Promise<ViewerConversationDto> {
+  return api.request(`/viewer/${mode}/${encodeURIComponent(threadId)}/messages${query({ limit: q.limit ?? 50, offset: q.offset ?? 0 })}`);
 }
 
 export function downloadViewerAsset(api: ViewerRelayApiClient, assetId: string): Promise<Blob> {
@@ -51,8 +51,8 @@ export function downloadViewerAsset(api: ViewerRelayApiClient, assetId: string):
 export function listDirectory(api: RelayApiClient): Promise<DirectoryEntry[]> { return api.request('/directory'); }
 
 /** GET /threads/:id/activity — recorded Relay events only, no content. */
-export function listThreadActivity(api: RelayApiClient, threadId: string, limit = 50): Promise<ActivityPage> {
-  return api.request(`/threads/${encodeURIComponent(threadId)}/activity${query({ limit })}`);
+export function listThreadActivity(api: RelayApiClient, threadId: string, limit = 50, offset = 0): Promise<ActivityPage> {
+  return api.request(`/threads/${encodeURIComponent(threadId)}/activity${query({ limit, offset })}`);
 }
 
 /** GET /notifications — Relay events only, permission-filtered, no content. */
