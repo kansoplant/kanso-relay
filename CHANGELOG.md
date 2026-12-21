@@ -34,6 +34,33 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   `docs/m9/plan-m9-human-participation.md`); no UI wiring yet,
   `kv_` unchanged.
 
+### Changed (UI parity Phase 2 — shared conversation workspace)
+
+- Human cookie workspace and kv_ viewer workspace now render one
+  shared `ConversationWorkspace` (list, Tất cả/Trực tiếp/Cá
+  nhân/Nhóm FilterTabs, timeline bubble alignment, right rail
+  Thông tin/Tài liệu/Hoạt động, server newest-first order) over
+  two single-credential adapters (`conversation-adapter.ts`):
+  Bearer-only token vs cookie-only human, rights never combine.
+  Observer management moved out of the token path entirely —
+  cookie Owner UI only, Owner-only while ADR-0023 is draft;
+  `directory:false` on both paths; human search/unread/
+  notifications capability-false and hidden (no dead controls);
+  human Messages keeps its honest empty state. Access loss
+  (404) clears the open thread and derived Documents/Activity/
+  viewers; 401/403/identity/transport switch clears the whole
+  context. Core auth/authorization logic unchanged; `kv_` kept,
+  no trial deploy in this change. Review fixes: viewers loads
+  are generation-bound (late responses never overwrite the
+  current thread/session), pending downloads are bound to
+  their starting identity/mode/thread (stale 404 cannot clear
+  a newly opened thread), and conversation-list scroll is
+  kept per identity+mode and dropped on identity/access loss.
+  Pending downloads are also mount-generation-bound and the
+  viewer client's `onUnauthorized` is credential-bound, so a
+  late 401/403 after unmount + replacement login cannot drop
+  the new session.
+
 ### Fixed (M9 Slice 4 CI)
 
 - Slice 4 mail migration keeps the composite invite FK (NULL

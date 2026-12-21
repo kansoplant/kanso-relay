@@ -66,6 +66,9 @@ function fakeApi(overrides: Record<string, unknown> = {}) {
     getHumanConversation: vi.fn(async () => {
       throw new Error('no thread');
     }),
+    listHumanActivity: vi.fn(async () => ({
+      data: [], total: 0, limit: 50, offset: 0,
+    })),
     ...overrides,
   }) as HumanSessionApi;
 }
@@ -171,7 +174,8 @@ describe('HumanWorkspace landing', () => {
       .toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Settings' }))
       .not.toBeInTheDocument();
-    expect(api.listHumanThreads).toHaveBeenCalledWith('monitor');
+    expect(api.listHumanThreads).toHaveBeenCalledWith('monitor',
+      { kind: undefined, limit: 50, offset: 0 });
   });
 
   it('participant lands on Messages with honest read-only empty state', async () => {
