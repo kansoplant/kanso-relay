@@ -250,6 +250,16 @@ uses a different name, update this file in the same change).
   progress at those boundaries, not logging private chain-of-thought or every
   tool call. Coordinator checkpoints additionally map Relay thread/message
   IDs to child Dispatch IDs and last known status.
+- Publish each current Coordinator checkpoint with `node scripts/coordinator-session.mjs
+  checkpoint --file .local/orca-checkpoints/<task>.md` after required refreshes.
+  This explicit index binds takeover to a known artifact (ADR-0025).
+- On watcher retirement, stop receiving work, settle commands/children, update
+  and publish the checkpoint, then attest `retire --epoch <epoch> --quiescent`
+  through that helper only when no outstanding work remains. A replacement
+  reads its epoch-specific packet and checkpoint, verifies evidence/HEAD, then
+  submits `resume --epoch <epoch> --verified-head <HEAD>` before Relay work.
+  Missing/uncertain evidence requires reconciliation; never bypass the inbound
+  helper's active-terminal guard using raw requests.
 - A replacement agent must read the latest checkpoint, verify the recorded
   HEAD and material evidence, and continue from the stated next step. It must
   not blindly trust findings or claim checks it did not verify. If the

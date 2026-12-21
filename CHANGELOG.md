@@ -4,7 +4,9 @@ All notable changes to KANSO Relay are documented here. Format follows
 Keep a Changelog; versioning is `vMAJOR.MINOR.PATCH` with milestone
 pre-releases (`-M1`, `-M2`, …) until MVP.
 
-## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
+## [Unreleased]
+
+- Add checkpoint-bound Orca Coordinator takeover: explicit epoch/terminal receipts, serialized inbound mailbox fencing, quiescent retirement and verified idle cleanup. Update templates and ADR-0025; no live watcher/automation change. — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
 ### Fixed (email sign-in two-factor challenge)
 

@@ -1,34 +1,5 @@
-// Session supervisor (ADR-0021): account-aware wake targeting.
-//
-// ensureWakeTarget(text):
-//   1. Exactly one adapter-owned healthy terminal -> existing fast path
-//      wake. An unowned terminal is never trusted or woken. With
-//      auto-launch enabled it is bypassed in favour of a freshly leased,
-//      adapter-owned terminal; with auto-launch off it fails closed.
-//   2. No terminal + AUTO_LAUNCH off -> wake-unavailable, unchanged
-//      legacy behaviour (no cooldown recorded by the watcher).
-//   3. No terminal + AUTO_LAUNCH on -> Pool health -> acquire lease ->
-//      validate profile -> create terminal
-//      `codex-tk N -c check_for_update_on_startup=false` -> activate ->
-//      readiness gate -> orchestration wake to the new handle ->
-//      renew while owned. Automated terminals disable the startup
-//      update prompt (updates are centrally managed); the adapter
-//      never auto-answers an update menu. A held orchestration
-//      receipt (recipient_delivery_held) or an action-required
-//      terminal is NOT delivery and NOT proof a turn started: the
-//      wake stays pending, no cooldown is recorded, and later ticks
-//      re-check readiness without sending duplicate mail.
-//   Ambiguous terminals and every other failure stay fail-closed:
-//   no Pool call, no guessed profile, no terminal opened, no wake
-//   success recorded, Relay entry stays pending. This layer never
-//   claims or ACKs on Relay, never closes/kills a terminal, and never
-//   switches Orca UI focus.
-//
-// The lease token lives in memory only. Non-secret session state
-// (leaseId/profile/terminalRef/timestamps/rotations) is persisted so a
-// restart can detect an orphan and enter reconcile-required instead
-// of acquiring a duplicate terminal.
-
+// Pool lifecycle and readiness remain here; checkpoint/ownership policy is
+// isolated in coordinator-handoff.mjs (ADR-0025).
 import { randomUUID } from 'node:crypto';
 
 import { boundedFailCode } from './pool-client.mjs';
@@ -39,6 +10,7 @@ const RECONCILE_GRACE_MS = 30_000;
 
 export function createSessionSupervisor({
   inbox,
+  handoff = null,
   pool = null,
   launcher = null,
   sessionState,
@@ -91,6 +63,7 @@ export function createSessionSupervisor({
   }
 
   // In-memory only; leaseToken must never reach disk or logs.
+  let predecessor = null;
   let active = null; // { leaseId, leaseToken, profile, handle, renewAfterSeconds }
   let renewTimer = null;
   let inFlight = null;
@@ -197,8 +170,10 @@ export function createSessionSupervisor({
         leaseToken: lease.leaseToken,
         failureCode: boundedFailCode(code),
       });
+      return true;
     } catch {
       diagnostic('pool_fail_report_failed', { profile: lease.profile });
+      return false;
     }
   }
 
@@ -217,6 +192,7 @@ export function createSessionSupervisor({
   }
 
   async function handleProfileUnusable(code) {
+    if (handoff) return rotateUnhealthy(code, lastWakeText, lastWakeMeta);
     const lease = active;
     if (!lease) return;
     if (pendingDelivery?.handle === lease.handle) pendingDelivery = null;
@@ -323,6 +299,7 @@ export function createSessionSupervisor({
     // the next pending entry can launch fresh. Never close/kill
     // anything ourselves.
     if (await terminalExited(active.handle)) {
+      if (handoff) await handoff.prepare({ previousHandle: active.handle, owned: true, reason: 'terminal_exited' });
       const lease = active;
       active = null;
       stopRenew();
@@ -339,6 +316,7 @@ export function createSessionSupervisor({
       diagnostic('terminal_exited_lease_released', { profile: lease.profile });
       return { ok: false, code: 'terminal_exited' };
     }
+    if (handoff) await handoff.retireSafe();
     scheduleRenew();
     return { ok: true };
   }
@@ -459,6 +437,14 @@ export function createSessionSupervisor({
       await failLeaseQuietly(lease, 'terminal_launch_failed');
       return { ok: false, code: gate.code, action: gate.action };
     }
+    if (handoff) {
+      const receipt = await handoff.ensure({ handle });
+      if (!receipt.ok) {
+        adoptActiveLease(lease, handle);
+        pendingDelivery = { handle, profile: lease.profile, mailSent: false, since: now() };
+        return receipt;
+      }
+    }
     const wake = await inbox.sendWake({ handle, text });
     if (wake?.held === true || wake?.code === 'recipient_delivery_held') {
       markSeen(handle);
@@ -552,17 +538,18 @@ export function createSessionSupervisor({
     return { ok: false, code: 'terminal_not_ready', pending: true, handle: pending.handle };
   }
 
-  // Bounded rotation for an unhealthy adapter-managed terminal:
-  // fail its lease, let Pool select a profile, open a fresh terminal
-  // and redeliver the same IDs-only wake text (same message ID /
-  // idempotency key in the text). Never kill/close the old terminal.
-  // Rotation count is bounded inside launchAndWake
-  // (maxRotations per rotationWindowMs, default 3 per 15 min).
+  // Fence and checkpoint the predecessor before retiring its lease.
   async function rotateUnhealthy(code, text, meta = {}) {
     const lease = active;
     if (!lease) return { ok: false, code };
+    if (handoff) {
+      const prepared = await handoff.prepare({ previousHandle: lease.handle, owned: true, reason: code });
+      if (!prepared.ok) return prepared;
+    }
+    predecessor = { handle: lease.handle, owned: true, reason: code };
     diagnostic(code, { profile: lease.profile, action: 'rotate' });
-    await failLeaseQuietly(lease, code === 'terminal_no_progress' ? 'terminal_launch_failed' : code);
+    const settled = await failLeaseQuietly(lease, code === 'terminal_no_progress' ? 'terminal_launch_failed' : code);
+    if (handoff && !settled) return { ok: false, code: 'pool_release_unconfirmed' };
     active = null;
     stopRenew();
     sessionState.clearSession();
@@ -587,6 +574,11 @@ export function createSessionSupervisor({
       diagnostic('orphan_session_expired_cleared', { profile: record.profile });
     }
 
+    if (handoff) {
+      const prepared = await handoff.prepare({ previousHandle: predecessor?.handle ?? record?.terminalRef ?? null,
+        owned: predecessor?.owned ?? Boolean(record), reason: predecessor?.reason ?? 'initial_launch' });
+      if (!prepared.ok) return prepared;
+    }
     const rotations = sessionState.rotationsInWindow(rotationWindowMs, now());
     if (rotations.length >= maxRotations) {
       diagnostic('rotation_limit_reached', {
@@ -625,6 +617,7 @@ export function createSessionSupervisor({
         launcherProfile: lease.launcherProfile,
         title: 'KANSO Relay agent',
       }));
+      if (handoff) await handoff.bind(handle);
     } catch (error) {
       await failLeaseQuietly(lease, 'terminal_launch_failed');
       diagnostic('terminal_launch_failed', {
@@ -737,6 +730,7 @@ export function createSessionSupervisor({
     }
     try {
       if (!target) target = await inbox.resolveTarget();
+      if (target && !target.owned) predecessor = { handle: target.handle, owned: false, reason: 'unmanaged_terminal' };
     } catch (error) {
       if (error?.code !== 'no_terminal') {
         diagnostic(error?.code ?? 'orca_unavailable');
@@ -744,13 +738,7 @@ export function createSessionSupervisor({
       }
     }
     if (target) {
-      // A terminal discovered before this adapter acquired a lease is
-      // unowned, even if an operator registered a profile mapping for it.
-      // Do not inspect it into health, wake it, close it, or otherwise
-      // treat it as a delivery target. When launching is enabled, its
-      // presence must not permanently block the pending Relay entry:
-      // acquire and bind a fresh Pool-owned terminal instead. Ambiguity
-      // never reaches this branch (resolveTarget fails closed above).
+      // Unmanaged targets require explicit takeover; they are never closed.
       const adapterManaged = Boolean(active && active.handle === target.handle);
       if (!adapterManaged && autoLaunchEnabled) {
         diagnostic('unmanaged_terminal_bypassed', {
@@ -765,6 +753,9 @@ export function createSessionSupervisor({
       // legacy/pre-existing ones with auto-launch off. Unknown
       // profile/status fails closed for operator reconciliation;
       // there is no legacy bypass.
+      if (adapterManaged && handoff && !handoff.isActive(target.handle)) {
+        return rotateUnhealthy('coordinator_handoff_required', text, lastWakeMeta);
+      }
       const knownProfile = adapterManaged
         ? active.profile
         : knownTerminals[target.handle] ?? null;

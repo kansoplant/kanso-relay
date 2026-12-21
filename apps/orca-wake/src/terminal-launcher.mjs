@@ -1,17 +1,4 @@
-// Terminal launcher (ADR-0021): open exactly one Orca terminal in the
-// exact configured worktree running the trusted local launcher
-// `codex-tk N`, where N is a validated positive integer from Pool.
-//
-// Security: Orca is spawned with an argv array (no shell). The only
-// command string ever built is
-// `${codexTkBin} ${N} -c check_for_update_on_startup=false` from the
-// trusted local config value, the validated integer, and that one
-// fixed override — never arbitrary shell or config text from an API
-// response or caller. Automated terminals disable the startup update
-// prompt because updates are centrally managed; the adapter never
-// auto-answers an update menu. Receipts are validated fail-closed.
-// This layer never closes/kills a terminal and never switches UI focus.
-
+// Exact-workspace launch/readiness and explicitly retired idle cleanup.
 import { execFile } from 'node:child_process';
 
 export class LaunchError extends Error {
@@ -424,6 +411,15 @@ export function createTerminalLauncher({
         }
       }
       return rows;
+    },
+
+    async closeIdle(handle) {
+      validateTerminalHandle(handle);
+      if (!(await this.listHandles()).includes(handle)) return true;
+      if (await this.terminalStatus(handle) !== 'ready') return false;
+      const result = await runOrca(['terminal', 'close', '--terminal', handle, '--json']);
+      if (result.code !== 0) return false;
+      return !(await this.listHandles()).includes(handle);
     },
 
     /** List terminal handles currently in the exact worktree. */

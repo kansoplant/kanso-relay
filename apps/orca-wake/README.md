@@ -108,7 +108,7 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    adapter-owned terminal that passes the health gate. A uniquely
    resolved unmanaged terminal is never woken, trusted, closed, or
    considered healthy: with auto-launch enabled it is bypassed for a
-   freshly leased, adapter-owned launch; with auto-launch disabled it
+   checkpoint-bound takeover requiring explicit quiescence before a newly leased, adapter-owned launch; with auto-launch disabled it
    fails closed. An ambiguous target always fails closed and never
    launches. With no terminal, auto-launch enabled takes the same
    Pool-owned launch path, while auto-launch disabled returns
@@ -325,8 +325,7 @@ It also checks exact-workspace terminal identity, authoritative Pool
 profile status for an adapter-owned lease, terminal not quota-exhausted /
 usage-limited / action-required, and recent claim/ACK progress
 healthy. Unhealthy adapter-managed leased terminals rotate with a
-bound (default max 3 rotations per 15 minutes), never killing the
-old terminal, redelivering the same IDs-only wake text (same message
+bound (default max 3 rotations per 15 minutes), closing only an explicitly retired idle owned terminal under ADR-0025, never abruptly killing active work, redelivering the same IDs-only wake text (same message
 ID / idempotency key). Legacy terminals, including registered known
 handles, fail closed for operator reconciliation: registration is
 routing/profile metadata only and never synthesizes availability or
@@ -406,8 +405,12 @@ observation never writes it; recording is explicit after a real restart.
 Final P1 hardening: automatic rotation and delivery health are
 available only for adapter-owned leases whose status was read from
 Pool. Known/legacy terminals are never delivery targets; auto-launch
-bypasses a uniquely resolved unmanaged terminal with a new owned
+requires explicit unmanaged-session retirement before a new owned
 terminal, while auto-launch-off requires operator reconciliation.
 Every send gate consumes one watcher-health snapshot validated from
 the heartbeat record against the live process and OS-observed process
 start identity; PID equality alone is not accepted.
+
+## Checkpoint-bound takeover (ADR-0025)
+
+New Pool terminals must complete an epoch/checkpoint handshake before receiving Relay work. The prior reader is fenced and explicitly quiesced first; the replacement verifies its packet/checkpoint and submits a resume receipt. Only the active terminal can use the inbound helper. Cleanup closes only an explicitly retired adapter-owned idle terminal. See [ADR-0025](../../docs/adr/0025-checkpoint-bound-coordinator-takeover.md) and the [operator template](templates/windows/coordinator-handoff.md) for migration, initialization, commands and fail-closed recovery. Local helper fencing is not server credential revocation. Updating code/templates does not deploy the watcher or change auto-launch/fallback values.

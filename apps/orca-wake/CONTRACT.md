@@ -308,3 +308,7 @@ command lines. No auth.json/CODEX_HOME/email/account ID exposure; no
   pre-delivery watcher snapshot requires a live process, fresh
   heartbeat, exact workspace, exact recipient and independently
   observed process identity; PID-only equality is insufficient.
+
+## Current takeover contract ? ADR-0025
+
+The historical launch-only notes above are superseded for Coordinator replacement by ADR-0025: serialize/fence inbound helpers, explicitly quiesce the prior session and publish its indexed checkpoint before acquiring a replacement; bind the new exact terminal/epoch, require its verified checkpoint receipt, then deliver work. Close only the explicitly retired adapter-owned idle predecessor and verify removal. Unmanaged or uncertain sessions require operator reconciliation. Auto-launch and fallback defaults remain unchanged. See the operator template for bootstrap/retirement commands and upgrade constraints.
