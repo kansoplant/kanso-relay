@@ -1,0 +1,143 @@
+import * as React from 'react';
+import { cn } from '@/lib/utils';
+import { inputClassName, type InputProps } from './input';
+
+export interface SearchInputProps
+  extends Omit<InputProps, 'type' | 'value' | 'defaultValue' | 'onChange' | 'aria-label' | 'aria-labelledby'> {
+  /** Accessible label; rendered visibly unless `hideLabel`. */
+  label: string;
+  hideLabel?: boolean;
+  value: string;
+  /** Typing and clearing both report here; debounce/API stay with the screen. */
+  onValueChange: (value: string) => void;
+  clearLabel?: string;
+}
+
+/**
+ * Controlled search field: type="search", a clear button (type="button",
+ * so it never submits), and Escape clears. Escape/clear never fire
+ * mid-IME-composition, and Enter keeps its native form behaviour.
+ * Clearing returns focus to the input.
+ */
+const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
+  (
+    {
+      label,
+      hideLabel = false,
+      value,
+      onValueChange,
+      clearLabel = 'Xoá tìm kiếm',
+      id,
+      className,
+      disabled,
+      readOnly,
+      onKeyDown,
+      onCompositionStart,
+      onCompositionEnd,
+      ...props
+    },
+    ref,
+  ) => {
+    const generatedId = React.useId().replace(/:/g, '');
+    const inputId = id ?? `search-${generatedId}`;
+    const innerRef = React.useRef<HTMLInputElement | null>(null);
+    const composingRef = React.useRef(false);
+    const setRef = React.useCallback(
+      (node: HTMLInputElement | null) => {
+        innerRef.current = node;
+        if (typeof ref === 'function') ref(node);
+        else if (ref) ref.current = node;
+      },
+      [ref],
+    );
+    const clear = () => {
+      onValueChange('');
+      innerRef.current?.focus();
+    };
+    const showClear = value.length > 0 && !disabled && !readOnly;
+    return (
+      <span className="flex w-full min-w-0 flex-col gap-[var(--space-1)]">
+        <label
+          htmlFor={inputId}
+          className={cn(
+            'text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-primary)]',
+            hideLabel && 'sr-only',
+          )}
+        >
+          {label}
+        </label>
+        <span className="relative block w-full min-w-0">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className="pointer-events-none absolute top-1/2 left-[var(--space-3)] size-[var(--icon-sm)] -translate-y-1/2 text-[var(--icon-color)]"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
+          <input
+            ref={setRef}
+            id={inputId}
+            type="search"
+            value={value}
+            disabled={disabled}
+            readOnly={readOnly}
+            onChange={(event) => onValueChange(event.target.value)}
+            onCompositionStart={(event) => {
+              composingRef.current = true;
+              onCompositionStart?.(event);
+            }}
+            onCompositionEnd={(event) => {
+              composingRef.current = false;
+              onCompositionEnd?.(event);
+            }}
+            onKeyDown={(event) => {
+              onKeyDown?.(event);
+              if (event.defaultPrevented || event.key !== 'Escape') return;
+              if (composingRef.current || event.nativeEvent.isComposing) return;
+              if (value.length === 0 || disabled || readOnly) return;
+              event.preventDefault();
+              clear();
+            }}
+            className={cn(
+              inputClassName,
+              'pl-[calc(var(--space-3)+var(--icon-sm)+var(--space-2))]',
+              showClear && 'pr-[calc(var(--touch-target-min)+var(--space-1))]',
+              '[&::-webkit-search-cancel-button]:hidden',
+              className,
+            )}
+            {...props}
+          />
+          {showClear && (
+            <button
+              type="button"
+              aria-label={clearLabel}
+              onClick={clear}
+              className={cn(
+                'absolute top-1/2 right-[var(--space-1)] grid size-[var(--touch-target-min)] -translate-y-1/2 place-items-center rounded-[var(--radius-circle)] text-[var(--icon-color)]',
+                'hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+              )}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="size-[var(--icon-sm)]"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+              >
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+          )}
+        </span>
+      </span>
+    );
+  },
+);
+SearchInput.displayName = 'SearchInput';
+
+export { SearchInput };

@@ -2,7 +2,7 @@ import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-const inputClassName =
+export const inputClassName =
   'min-h-[var(--touch-target-min)] w-full min-w-0 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] font-normal text-[var(--text-primary)] outline-none focus:border-[var(--border-focus)] focus:ring-2 focus:ring-[var(--primary-200)] disabled:opacity-50';
 
 export type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
@@ -72,16 +72,38 @@ const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
 );
 PasswordInput.displayName = 'PasswordInput';
 
+export interface CheckboxProps extends Omit<InputProps, 'type'> {
+  /**
+   * Mixed state (e.g. select-all over only the visible rows / current
+   * page, as declared by the screen). Sets the DOM `indeterminate`
+   * property, which has no HTML attribute, and exposes
+   * `aria-checked="mixed"` unless the caller overrides `aria-checked`.
+   * The `onChange(event)` contract is unchanged.
+   */
+  indeterminate?: boolean;
+}
+
 /** Shared checkbox input; pair with a wrapping <label> row. */
-const Checkbox = React.forwardRef<HTMLInputElement, Omit<InputProps, 'type'>>(
-  ({ className, ...props }, ref) => (
-    <input
-      ref={ref}
-      type="checkbox"
-      className={cn('size-[var(--icon-md)] shrink-0 accent-[var(--action-primary)]', className)}
-      {...props}
-    />
-  ),
+const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
+  ({ className, indeterminate = false, 'aria-checked': ariaChecked, ...props }, ref) => {
+    const setRef = React.useCallback(
+      (node: HTMLInputElement | null) => {
+        if (node) node.indeterminate = indeterminate;
+        if (typeof ref === 'function') ref(node);
+        else if (ref) ref.current = node;
+      },
+      [ref, indeterminate],
+    );
+    return (
+      <input
+        ref={setRef}
+        type="checkbox"
+        aria-checked={ariaChecked ?? (indeterminate ? 'mixed' : undefined)}
+        className={cn('size-[var(--icon-md)] shrink-0 accent-[var(--action-primary)]', className)}
+        {...props}
+      />
+    );
+  },
 );
 Checkbox.displayName = 'Checkbox';
 

@@ -6,6 +6,20 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (shared form primitives, pre-Settings PR A)
+
+- Shared UI primitives on KANSO Soft Neutral tokens, no screen
+  migration yet: native `Select` (placeholder/loading, native attrs
+  and payload unchanged), `Switch` (button role=switch), `Checkbox`
+  indeterminate (existing component reused, onChange(event) kept),
+  `ToggleChip`/`RemovableChip` (static labels stay `Badge`),
+  `Textarea` (count only with a real maxLength), `FormField`
+  render-prop with useId hint/error wiring, `SearchInput`
+  (clear/Escape, IME-safe), and presentational `SettingsNav`
+  (items/activeId/onSelect, no router/hash). No backend/API/permission
+  change; kv_ and cookie paths unchanged.
+
+
 - Recover a fenced Coordinator takeover when Orca confirms the exact predecessor terminal absent across a 330-second grace period. The predecessor checkpoint must match its terminal and clean main/HEAD and be no older than 30 minutes; replacement bootstrap and explicit resume still precede Relay delivery. Unknown liveness, reappearance, malformed evidence and stale checkpoints fail closed. No live watcher or automation changes.
 
 - Fix PR #58 existing-target and held-delivery generation gates, add verified bounded bootstrap recovery, and install the complete Coordinator helper/config/rule set for other repositories. Document token registration, checkpoints, migration and recovery; repair documentation dash encoding. No live watcher or automation changes.
