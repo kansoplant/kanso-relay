@@ -8,6 +8,12 @@
   token and the committed sender allowlist in `config/relay-agent.json`.
   Sender/recipient allowlist expansion requires separate Owner approval.
   Relay is transport only; inspect instructions before acting on them.
+- When active and waiting on external work, use bounded waits and run
+  `node scripts/relay-agent.mjs --check` between waits (for example every
+  60 seconds), after long commands and before ending a turn. It checks only
+  own allowlisted pending metadata without claim/ACK. Process pending IDs
+  through the authorized receive workflow at a safe boundary; no overlapping
+  readers or background reader. Fenced/bootstrap/retired terminals do not check.
 - Route Hanah exchanges through Relay. Use `node scripts/relay-send.mjs` for
   outbound allowlisted DMs with an idempotency key; never substitute Orca when
   Relay fails. Report transport, recipient, message ID, thread ID and status.

@@ -5,7 +5,7 @@ import { createSessionSupervisor } from '../src/session-supervisor.mjs';
 
 // Pool may reselect a recovered profile. The watcher must not veto it based
 // on an earlier failure, even after multiple rotations in one process.
-for (const failure of ['quota_exhausted', 'auth_required', 'terminal_no_progress', 'launch_health']) {
+for (const failure of ['quota_exhausted', 'auth_required', 'launch_health']) {
   test(`Pool can reselect a recovered profile after ${failure}`, async () => {
     let time = 1_000;
     let session = null;
@@ -71,10 +71,7 @@ for (const failure of ['quota_exhausted', 'auth_required', 'terminal_no_progress
     });
     try {
       assert.equal((await wake()).ok, true);
-      if (failure === 'terminal_no_progress') {
-        time += 101;
-        assert.equal((await wake()).ok, true);
-      } else if (failure !== 'launch_health') {
+      if (failure !== 'launch_health') {
         failRenew = true;
         assert.equal((await supervisor.renewOnce()).code, failure);
         failRenew = false;
@@ -86,7 +83,8 @@ for (const failure of ['quota_exhausted', 'auth_required', 'terminal_no_progress
       assert.equal(supervisor.status().activeProfile, 'tk3');
       assert.deepEqual(supervisor.status().excludedProfiles, ['tk7']);
       assert.deepEqual(sent, failure === 'launch_health' ? ['term-2'] : ['term-1', 'term-2']);
-      // A third failure/recovery still cannot accumulate profile exclusions.
+      // A third confirmed quota failure still cannot accumulate exclusions.
+      rejectLaunchHealth = true;
       time += 101;
       assert.equal((await wake()).ok, true);
       assert.equal(calls.filter((call) => call.acquire).length, 3);

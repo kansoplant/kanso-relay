@@ -6,7 +6,7 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
-- Keep an Orca agent that reports an active turn eligible for Relay wakes while work is running. Detect pending-wake no-progress only after an observed idle grace period, restart that grace after busy/unknown observations, and retain the first wake time across retries. Quota, identity, fencing and blocked-terminal checks remain enforced; no live watcher or automation changes.
+- Preserve Orca Coordinator sessions during long work or external waits: pending/delivery age raises attention and reminders only, never fencing, lease release or replacement. Keep explicit quota/blocked/exit and generation checks. Add guarded `relay-agent.mjs --check` for proactive, allowlisted metadata-only inbox checks between bounded waits; update Coordinator guidance and ADR-0026. No live watcher or automation changes.
 
 - Recover a fenced Coordinator takeover when Orca confirms the exact predecessor terminal absent across a 330-second grace period. The predecessor checkpoint must match its terminal and clean main/HEAD and be no older than 30 minutes; replacement bootstrap and explicit resume still precede Relay delivery. Unknown liveness, reappearance, malformed evidence and stale checkpoints fail closed. No live watcher or automation changes.
 

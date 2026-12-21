@@ -243,30 +243,51 @@ This probe sends real Relay work and requires separate Owner authorization.
    logs. Report creation→wake and wake→ACK latency; do not invent a server
    ACK timestamp when the API does not provide one.
 
-## Pending work and agent activity
+## Pending work, waiting and proactive inbox checks
 
-A pending Relay entry alone does not prove the receiving agent is stuck.
-The watcher accepts an authoritative Orca `working`/`started` observation as
-an active turn and keeps the same healthy, Pool-leased terminal eligible for
-wakes. It does not fence or rotate that agent solely because a pending wake
-is older than five minutes while the turn is active.
+A pending entry, an old wake or an idle terminal does not prove an agent is
+stuck: it may be waiting for Hanah, a child, a long command or an external
+service. Pending-age and delivery-age timeouts are advisory only. They never
+fence/retire a Coordinator, release its Pool lease, or launch a replacement.
+The watcher already probes pending metadata on each tick. After an observed
+idle grace (default five minutes) it logs attention and can remind the same
+healthy terminal under the existing cooldown. It preserves the first wake
+timestamp across retries. An active `working`/`started` turn is not timed out
+for pending mail. Mail stored as held in Orca is not resent: it is rechecked
+and raises attention once after the bound while retaining the terminal/lease.
+Only positive failure evidence, such as verified exit, quota exhaustion or a
+blocked action, may enter the existing safe handoff/reconciliation flow.
+Unknown identity/status/Pool health still fails closed; age does not convert
+unknown evidence into permission to rotate or deliver.
 
-For a still-pending entry that was already woken, no-progress requires an
-observed `ready`/idle interval exceeding the configured bound (default five
-minutes) after both delivery and the start of that idle interval. A busy,
-blocked or unknown status breaks the idle interval; returning to ready starts
-a fresh grace. Retry notifications preserve the first wake timestamp for the
-same entry and terminal, so repeatedly sending a wake cannot hide an idle
-consumer that never claims it. A new terminal does not inherit an old idle
-timer. Activity is not evidence of task completion or a guarantee against a
-hung turn; the watcher must not infer progress from message age alone.
+An active Coordinator can proactively check its own queue at safe boundaries
+with the installed helper:
 
-Watcher identity/liveness, exact workspace and recipient, Pool quota/lease,
-blocked status and Coordinator epoch/fencing gates still run. Missing or
-unknown health does not become healthy merely because an agent was busy.
-This source change does not un-fence an existing retired generation, repair
-Pool ownership, deploy code, restart supervision or change fallback settings.
-Those remain separate reconciliation/deployment operations.
+```powershell
+node scripts/relay-agent.mjs --check
+```
+
+This validates the complete pending snapshot and sender allowlist, then
+returns count and entry/message IDs only. It never claims or ACKs, never
+prints token/content, and retains the exclusive mailbox and active-generation
+checks. A fenced, bootstrapping or wrong terminal is rejected before network
+access. An empty queue returns idle. An incomplete snapshot or unauthorized
+sender stops the check rather than silently ignoring work.
+
+When waiting for long external work, use bounded waits and check between
+waits (for example every 60 seconds), after long commands, and before ending
+a turn. If entries are pending, reconcile their IDs and use the authorized
+inbound workflow at a safe boundary; do not run overlapping readers or treat
+receipt as task completion. Do not enable a new background reader/automation,
+claim another agent's queue, bypass fencing, or interrupt unsafe work just to
+check. The check mode does not change the existing receive/ACK lifecycle.
+For existing installations, deploy the matching helper and review/update the
+Coordinator waiting instructions together; additive installer rules do not
+silently replace an existing AGENTS protocol block.
+
+This source change does not un-fence a retired generation, repair Pool
+ownership, deploy code, restart supervision or change fallback settings.
+Those remain separate reconciliation/deployment operations (ADR-0026).
 
 ## Troubleshooting
 

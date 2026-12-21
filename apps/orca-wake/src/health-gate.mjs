@@ -10,7 +10,6 @@
 export const ROTATABLE_CODES = new Set([
   'terminal_quota_exhausted',
   'terminal_action_required',
-  'terminal_no_progress',
 ]);
 
 /**
@@ -28,7 +27,7 @@ export const ROTATABLE_CODES = new Set([
  * @param {number|null} [input.terminal.lastProgressAt] epoch ms of last claim/ACK progress
  * @param {number|null} [input.terminal.idleSince] first ready observation since last non-ready status
  * @param {number} [input.now]
- * @param {number} [input.noProgressMs] wake with no progress beyond this is unhealthy
+ * @param {number} [input.noProgressMs] idle pending-wake age before advisory attention
  * @returns {{ healthy: boolean, code: string, action: 'deliver'|'rotate'|'operator_reconciliation'|'fail_closed' }}
  */
 export function evaluatePreDeliveryHealth({
@@ -39,6 +38,7 @@ export function evaluatePreDeliveryHealth({
 } = {}) {
   const decide = (code) => {
     if (code === 'healthy') return { healthy: true, code, action: 'deliver' };
+    if (code === 'terminal_no_progress') return { healthy: true, code, action: 'deliver', attention: true };
     if (
       ROTATABLE_CODES.has(code) &&
       terminal.adapterManaged === true &&
@@ -157,8 +157,8 @@ export function createHealthSnapshotProvider({ getWatcherHealthSnapshot, readSta
 /**
  * Shared held-delivery state machine for launched, owned and existing
  * targets. Held mail is stored by Orca: never resend it. Later ticks
- * only re-check readiness; no progress past the bound surfaces
- * terminal_no_progress instead of another send.
+ * only re-check readiness. Age raises attention once, never retirement
+ * or another send: held mail is already stored for this terminal.
  */
 export function createHeldDeliveryStateMachine({ now = () => Date.now(), noProgressMs = 300_000 } = {}) {
   let held = null; // { handle, key, since, mailSent }
@@ -171,7 +171,10 @@ export function createHeldDeliveryStateMachine({ now = () => Date.now(), noProgr
       if (!held || (key != null && held.key != null && key !== held.key)) return null;
       if (!held.mailSent) return { action: status === 'ready' || status === 'started' ? 'send_once' : 'wait', handle: held.handle };
       if (status === 'ready' || status === 'started') { const h = held.handle; held = null; return { action: 'delivered', handle: h }; }
-      if (now() - held.since > noProgressMs) return { action: 'no_progress', code: 'terminal_no_progress', handle: held.handle, heldSince: held.since };
+      if (now() - held.since > noProgressMs && !held.attentionReported) {
+        held.attentionReported = true;
+        return { action: 'wait_held', code: 'recipient_delivery_held', handle: held.handle, attention: true };
+      }
       return { action: 'wait_held', code: 'recipient_delivery_held', handle: held.handle };
     },
   };

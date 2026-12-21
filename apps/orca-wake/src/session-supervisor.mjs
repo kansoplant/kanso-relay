@@ -41,7 +41,7 @@ export function createSessionSupervisor({
   // Operator-reconciled legacy terminals: { [handle]: profile }.
   // Unregistered pre-existing terminals fail closed under auto-launch.
   knownTerminals = {},
-  // Pending wake plus observed idle beyond this is unhealthy; busy is activity.
+  // Pending wake plus observed idle beyond this raises attention, never retires.
   noProgressMs = 300_000,
   // Sole validated liveness snapshot for the hosting watcher process.
   // It must cover live process, fresh heartbeat, exact workspace,
@@ -414,15 +414,12 @@ export function createSessionSupervisor({
       const blocked = handoff.deliveryGate(pending.handle, pending.epoch);
       if (blocked) return blocked;
     }
-    if (now() - pending.since > pendingDeliveryTimeoutMs) {
-      const lease = active;
-      pendingDelivery = null;
-      active = null;
-      stopRenew();
-      sessionState.clearSession();
-      if (lease) await failLeaseQuietly(lease, 'terminal_launch_failed');
-      diagnostic('pending_delivery_timeout', { profile: pending.profile });
-      return { ok: false, code: 'terminal_launch_failed' };
+    if (pending.mailSent && status === 'quota_exhausted') {
+      return rotateUnhealthy('terminal_quota_exhausted', text, meta);
+    }
+    if (now() - pending.since > pendingDeliveryTimeoutMs && !pending.attentionReported) {
+      pending.attentionReported = true;
+      diagnostic('pending_delivery_timeout', { profile: pending.profile, action: 'wait_existing' });
     }
     if (status === 'exited') {
       const lease = active;
@@ -484,7 +481,7 @@ export function createSessionSupervisor({
     }
     predecessor = { handle: lease.handle, owned: true, reason: code };
     diagnostic(code, { profile: lease.profile, action: 'rotate' });
-    const settled = await failLeaseQuietly(lease, code === 'terminal_no_progress' ? 'terminal_launch_failed' : code);
+    const settled = await failLeaseQuietly(lease, code);
     if (handoff && !settled) return { ok: false, code: 'pool_release_unconfirmed' };
     active = null;
     stopRenew();
@@ -650,19 +647,15 @@ export function createSessionSupervisor({
       const status = launcher ? await readTerminalStatus(held.handle) : 'unknown';
       const changed = handoff?.deliveryGate(held.handle, held.epoch);
       if (changed) return changed;
+      if (active?.handle === held.handle && autoLaunchEnabled && status === 'quota_exhausted') {
+        return rotateUnhealthy('terminal_quota_exhausted', text, lastWakeMeta);
+      }
       const decision = heldDelivery.check({ key: deliveryKey, status });
       if (decision?.action === 'delivered') {
         recordDelivery(deliveryKey, decision.handle);
         return { ok: true, via: 'existing', handle: decision.handle, heldDelivered: true };
       }
-      if (decision?.action === 'no_progress') {
-        heldDelivery.clear();
-        if (active && active.handle === decision.handle && autoLaunchEnabled) {
-          return rotateUnhealthy('terminal_no_progress', text, lastWakeMeta);
-        }
-        diagnostic('terminal_no_progress', { action: 'operator_reconciliation' });
-        return { ok: false, code: 'terminal_no_progress', action: 'operator_reconciliation', handle: decision.handle };
-      }
+      if (decision?.attention) diagnostic('terminal_no_progress', { action: 'wait_existing', handle: decision.handle });
       if (decision) {
         // Held mail already stored: never resend.
         return { ok: false, code: 'recipient_delivery_held', pending: true, handle: decision.handle };
@@ -709,6 +702,7 @@ export function createSessionSupervisor({
           leaseId: adapterManaged ? active.leaseId : null,
           deliveryKey,
         });
+        if (gate.attention) diagnostic(gate.code, { action: 'notify_existing', handle: target.handle, entryId: deliveryKey });
         if (!gate.healthy) {
           if (gate.action === 'rotate') {
             return rotateUnhealthy(gate.code, text, lastWakeMeta);

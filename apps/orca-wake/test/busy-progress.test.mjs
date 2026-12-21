@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHealthSnapshotProvider, evaluatePreDeliveryHealth } from '../src/health-gate.mjs';
+import { createHealthSnapshotProvider, createHeldDeliveryStateMachine, evaluatePreDeliveryHealth } from '../src/health-gate.mjs';
 import { createSessionSupervisor } from '../src/session-supervisor.mjs';
 import { createSessionState } from '../src/session-state.mjs';
 
@@ -68,17 +68,18 @@ test('unknown observations and a different handle cannot inherit an idle interva
   assert.equal((await provider.evaluate(input)).code, 'healthy');
 });
 
-function supervisorFixture(t) {
+function supervisorFixture(t, { holdWake = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'watcher-busy-progress-'));
   let at = 1_000_000;
   let status = 'ready';
   let handle = null;
   const sent = [];
   const retired = [];
+  const logs = [];
   const sessionState = createSessionState({ statePath: join(dir, 'session.json'), now: () => at });
   const supervisor = createSessionSupervisor({ now: () => at, sessionState,
     autoLaunchEnabled: true, recipientHandle: 'test-agent', workspacePath: '/test-workspace',
-    getWatcherHealthSnapshot: () => ({ alive: true }),
+    getWatcherHealthSnapshot: () => ({ alive: true }), log: (entry) => logs.push(entry),
     timers: { setTimeout: () => ({ unref() {} }), clearTimeout: () => {} },
     pool: {
       health: async () => ({ ok: true }), refresh: async () => ({ ok: true }),
@@ -100,7 +101,7 @@ function supervisorFixture(t) {
     },
     inbox: {
       resolveTarget: async () => { throw Object.assign(new Error('none'), { code: 'no_terminal' }); },
-      sendWake: async (wake) => { sent.push(wake); return { ok: true }; },
+      sendWake: async (wake) => { sent.push(wake); return holdWake ? { ok: false, held: true } : { ok: true }; },
     },
   });
   const wake = (entryId = 'entry-1') => supervisor.ensureWakeTarget({ recipientHandle: 'test-agent',
@@ -109,10 +110,10 @@ function supervisorFixture(t) {
     try { await supervisor.shutdown(); }
     finally { rmSync(dir, { recursive: true, force: true }); }
   });
-  return { wake, sent, retired, advance: (ms) => { at += ms; }, status: (next) => { status = next; } };
+  return { wake, sent, retired, logs, leaseStatus: () => supervisor.status(), advance: (ms) => { at += ms; }, status: (next) => { status = next; } };
 }
 
-test('long review keeps its terminal and receives new mail; idle timeout still fences', async (t) => {
+test('long review or idle wait keeps its terminal and pending mail triggers a reminder', async (t) => {
   const h = supervisorFixture(t);
   assert.equal((await h.wake()).via, 'launched');
   h.status('started');
@@ -126,6 +127,45 @@ test('long review keeps its terminal and receives new mail; idle timeout still f
   h.advance(120_000);
   assert.equal((await h.wake()).ok, true);
   h.advance(180_001);
-  assert.equal((await h.wake()).code, 'coordinator_handoff_required');
-  assert.deepEqual(h.retired, [{ previousHandle: 'term-agent', reason: 'terminal_no_progress' }]);
+  assert.equal((await h.wake()).ok, true);
+  assert.equal(h.retired.length, 0);
+  assert.equal(h.leaseStatus().activeHandle, 'term-agent');
+  assert.ok(h.logs.some((entry) => entry.code === 'terminal_no_progress' && entry.action === 'notify_existing'));
+  assert.ok(h.sent.every((wake) => wake.handle === 'term-agent'));
+});
+
+
+test('held mail only raises attention once and is never resent or retired for age', () => {
+  let at = 0;
+  const held = createHeldDeliveryStateMachine({ now: () => at });
+  held.record({ handle: 'term-held', key: 'entry-held' });
+  at = GRACE + 1;
+  assert.equal(held.check({ key: 'entry-held', status: 'unknown' }).attention, true);
+  assert.equal(held.check({ key: 'entry-held', status: 'unknown' }).attention, undefined);
+  assert.equal(held.current().handle, 'term-held');
+  assert.equal(held.check({ key: 'entry-held', status: 'started' }).action, 'delivered');
+});
+
+test('launched held mail survives a long external wait without releasing its lease', async (t) => {
+  const h = supervisorFixture(t, { holdWake: true });
+  assert.equal((await h.wake()).pending, true);
+  h.status('unknown');
+  h.advance(1_800_000);
+  assert.equal((await h.wake()).pending, true);
+  assert.equal(h.leaseStatus().activeHandle, 'term-agent');
+  assert.equal(h.retired.length, 0);
+  assert.equal(h.sent.length, 1);
+  h.status('started');
+  assert.equal((await h.wake()).ok, true);
+  assert.equal(h.sent.length, 1);
+});
+
+test('held-mail retention does not suppress explicit quota evidence', async (t) => {
+  for (const [status, reason] of [['quota_exhausted', 'terminal_quota_exhausted']]) {
+    const h = supervisorFixture(t, { holdWake: true });
+    await h.wake();
+    h.status(status);
+    assert.equal((await h.wake()).code, 'coordinator_handoff_required');
+    assert.deepEqual(h.retired, [{ previousHandle: 'term-agent', reason }]);
+  }
 });
