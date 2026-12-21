@@ -1,0 +1,487 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cài đặt — Thương hiệu — KANSO Relay</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#285446',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#193B32',
+        'primary-focus': '#326653',
+        'primary-container': '#E4EEE7',
+        'on-primary-container': '#193B32',
+        'primary-border': '#C9DED2',
+        'canvas': '#F7F8F7',
+        'surface': '#FFFFFF',
+        'sidebar': '#F0F3F2',
+        'subtle': '#EDF0EE',
+        'hover': '#E9EEEB',
+        'selected': '#DFEAE3',
+        'on-surface': '#24332D',
+        'on-surface-secondary': '#53645C',
+        'on-surface-muted': '#5F6F66',
+        'border-default': '#DDE4DF',
+        'border-strong': '#CCD6D0',
+        'message-incoming': '#EEF1EF',
+        'message-outgoing': '#E0EBE3',
+        'message-system': '#F0F3F2',
+        'success': '#32815C',
+        'on-success': '#FFFFFF',
+        'success-bg': '#E5F1E9',
+        'warning': '#B48A3D',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#F6EFDF',
+        'error': '#B95353',
+        'on-error': '#FFFFFF',
+        'error-bg': '#F7E8E8',
+        'info': '#527C98',
+        'on-info': '#070707',
+        'info-bg': '#E6EEF4',
+        'offline': '#9AA39E',
+        'offline-bg': '#EDF0EE',
+        'avatar-sage': '#D5E3D8',
+        'avatar-blue': '#DCE5EB',
+        'avatar-sand': '#EAE1D5',
+        'avatar-lavender': '#E5DFEB',
+        'avatar-neutral': '#E4E7E5',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'bubble': '18px',
+        'full': '999px',
+      },
+      spacing: {
+        'space-1': '4px',
+        'space-2': '8px',
+        'space-3': '12px',
+        'space-4': '16px',
+        'space-5': '20px',
+        'space-6': '24px',
+        'space-8': '32px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.02em', fontWeight: '600' }],
+        'title-md': ['17px', { lineHeight: '22px', letterSpacing: '-0.01em', fontWeight: '600' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['15px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '140ms',
+        'panel-slide': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'panel-slide': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'panel-slide': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <style>
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-canvas text-on-surface font-body antialiased selection:bg-selected selection:text-on-surface">
+
+  <div class="flex min-h-[1024px] w-full bg-canvas text-on-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- 1. Left Navigation Sidebar -->
+    <aside class="hidden md:flex w-[76px] shrink-0 flex-col items-center border-r border-border-default bg-sidebar py-space-4 justify-between">
+      <div class="flex flex-col items-center gap-space-6 w-full">
+        <div aria-label="KANSO Relay" class="grid place-items-center w-10 h-10 rounded-lg bg-primary text-on-primary shadow-sm">
+          <span class="font-title text-title-md">K</span>
+        </div>
+        <nav aria-label="Điều hướng chính" class="flex flex-col items-center gap-space-2 w-full px-space-1">
+          <a href="#dashboard" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="3" width="7" height="9" rx="1.5"></rect><rect x="14" y="3" width="7" height="5" rx="1.5"></rect><rect x="14" y="12" width="7" height="9" rx="1.5"></rect><rect x="3" y="16" width="7" height="5" rx="1.5"></rect></svg>
+            <span class="font-label text-label-sm max-w-full truncate">Dashboard</span>
+          </a>
+          <a href="#messenger" class="relative flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors">
+            <span class="relative">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 5h16v11H9l-5 4z"></path></svg>
+              <span class="absolute -right-2 -top-1.5 inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-primary text-on-primary"><span class="font-label text-label-sm tabular-nums">3</span></span>
+            </span>
+            <span class="font-label text-label-sm max-w-full truncate">Messenger</span>
+          </a>
+          <a href="#monitor" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            <span class="font-label text-label-sm max-w-full truncate">Monitor</span>
+          </a>
+          <a href="#directory" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            <span class="font-label text-label-sm max-w-full truncate">Danh bạ</span>
+          </a>
+          <a href="#settings" aria-current="page" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg bg-selected text-primary-hover transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            <span class="font-label text-label-sm max-w-full truncate">Cài đặt</span>
+          </a>
+        </nav>
+      </div>
+      <div class="w-full flex flex-col items-center pt-space-3 border-t border-border-default px-space-1">
+        <a href="#profile" aria-label="Hồ sơ cá nhân" class="flex flex-col items-center gap-space-1 py-space-1 w-[68px] rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors">
+          <div class="relative inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-sage text-primary-hover shrink-0">
+            <span class="font-label text-label-md">MA</span>
+            <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-success ring-2 ring-sidebar" aria-hidden="true"></span>
+          </div>
+          <span class="font-label text-label-sm max-w-full truncate">Hồ sơ</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- 2. Main Settings Shell -->
+    <div class="flex-1 min-w-0 flex flex-col min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <header class="bg-surface border-b border-border-default px-space-6 py-space-4 shrink-0">
+        <div class="max-w-[1280px] mx-auto flex items-center justify-between gap-space-4">
+          <div class="min-w-0">
+            <div class="flex items-center gap-space-2">
+              <h1 class="font-title text-title-lg text-on-surface">Cài đặt tổ chức</h1>
+              <span class="px-space-2 py-0.5 rounded-xs bg-subtle border border-border-default font-label text-label-sm text-on-surface-secondary">Dữ liệu mô phỏng</span>
+            </div>
+            <p class="font-body text-body-sm text-on-surface-secondary mt-0.5">Quản trị thành viên, agent, thương hiệu, bảo mật hệ thống và nhật ký kiểm toán.</p>
+          </div>
+          <div class="relative flex items-center gap-space-2 shrink-0">
+            <button id="notif-bell-btn" type="button" aria-label="Thông báo (3 chưa đọc)" class="relative inline-flex items-center justify-center w-10 h-10 rounded-sm border border-border-default bg-surface text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+              <span id="notif-badge" class="absolute -right-1.5 -top-1.5 inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-primary text-on-primary ring-2 ring-surface"><span class="font-label text-label-sm tabular-nums">3</span></span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="flex-1 w-full grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] items-stretch">
+        <!-- Internal Settings Menu -->
+        <aside aria-label="Menu Cài đặt tổ chức" class="bg-surface border-b lg:border-b-0 lg:border-r border-border-default p-space-4 flex flex-col gap-space-1">
+          <a href="#/settings/members" class="flex items-center gap-space-3 px-space-3 py-space-2 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface font-label text-label-md transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            <span>Thành viên</span>
+          </a>
+          <a href="#/settings/agents" class="flex items-center gap-space-3 px-space-3 py-space-2 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface font-label text-label-md transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="8" width="18" height="12" rx="2"></rect><path d="M12 2v6"></path><circle cx="12" cy="2" r="1"></circle><path d="M9 14h.01"></path><path d="M15 14h.01"></path></svg>
+            <span>Agent và mã</span>
+          </a>
+          <a href="#/settings/branding" aria-current="page" class="flex items-center gap-space-3 px-space-3 py-space-2 rounded-sm bg-selected text-primary-hover font-label text-label-md transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+            <span>Thương hiệu</span>
+          </a>
+          <a href="#/settings/security" class="flex items-center gap-space-3 px-space-3 py-space-2 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface font-label text-label-md transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+            <span>Bảo mật hệ thống</span>
+          </a>
+          <a href="#/settings/audit" class="flex items-center gap-space-3 px-space-3 py-space-2 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface font-label text-label-md transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+            <span>Nhật ký kiểm toán</span>
+          </a>
+          <div class="mt-space-2 pt-space-2 border-t border-border-default px-space-3 py-space-1">
+            <span class="font-mono text-mono-sm text-on-surface-muted">/settings/branding</span>
+          </div>
+        </aside>
+
+        <!-- Right Column: 6 nhóm con Thương hiệu -->
+        <section class="flex flex-col gap-space-5 min-w-0 p-space-6 max-w-[1040px]">
+          <div>
+            <h2 class="font-title text-title-md text-on-surface">Thương hiệu &amp; Tùy biến giao diện</h2>
+            <p class="font-body text-body-sm text-on-surface-secondary mt-0.5">Sáu nhóm cấu hình độc lập: mỗi nhóm có nút Lưu riêng và xem trước trực tiếp trước khi áp dụng.</p>
+          </div>
+
+          <!-- 6 Sub-group Pills -->
+          <div class="flex flex-wrap items-center gap-space-2 border-b border-border-default pb-space-3">
+            <button type="button" data-group="brand" class="brand-tab px-space-3 py-space-1 rounded-sm bg-selected text-primary-hover font-label text-label-md">Thương hiệu</button>
+            <button type="button" data-group="appearance" class="brand-tab px-space-3 py-space-1 rounded-sm text-on-surface-secondary hover:bg-hover font-label text-label-md">Giao diện</button>
+            <button type="button" data-group="email" class="brand-tab px-space-3 py-space-1 rounded-sm text-on-surface-secondary hover:bg-hover font-label text-label-md">Email</button>
+            <button type="button" data-group="locale" class="brand-tab px-space-3 py-space-1 rounded-sm text-on-surface-secondary hover:bg-hover font-label text-label-md">Ngôn ngữ &amp; Định dạng</button>
+            <button type="button" data-group="legal" class="brand-tab px-space-3 py-space-1 rounded-sm text-on-surface-secondary hover:bg-hover font-label text-label-md">Hỗ trợ &amp; Pháp lý</button>
+            <button type="button" data-group="history" class="brand-tab px-space-3 py-space-1 rounded-sm text-on-surface-secondary hover:bg-hover font-label text-label-md">Lịch sử thay đổi</button>
+          </div>
+
+          <!-- 7.1 Thương hiệu -->
+          <div id="group-brand" class="brand-panel bg-surface rounded-md border border-border-default p-space-6 flex flex-col gap-space-5">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-space-4">
+              <div>
+                <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Tên ứng dụng</label>
+                <input type="text" value="KANSO Relay" class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+                <p class="font-label text-label-sm text-on-surface-muted mt-1">Đang dùng mặc định hệ thống</p>
+              </div>
+              <div>
+                <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Tên pháp lý / Tổ chức</label>
+                <input type="text" value="Công ty TNHH Công nghệ KANSO" class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+              </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-space-4 pt-space-2 border-t border-border-default">
+              <div class="flex items-center gap-space-4">
+                <div class="grid place-items-center w-14 h-14 rounded-lg bg-primary text-on-primary font-title text-title-lg shrink-0">K</div>
+                <div class="flex flex-col gap-space-2">
+                  <span class="font-label text-label-md text-on-surface">Logo tổ chức</span>
+                  <div class="flex items-center gap-space-2">
+                    <button type="button" class="px-space-3 py-1 rounded-sm border border-border-default bg-surface hover:bg-hover font-label text-label-sm">Tải lên</button>
+                    <button type="button" class="px-space-3 py-1 rounded-sm border border-border-default bg-surface hover:bg-error-bg text-error font-label text-label-sm">Xóa</button>
+                  </div>
+                </div>
+              </div>
+              <div class="flex items-center gap-space-4">
+                <div class="grid place-items-center w-10 h-10 rounded-md bg-primary text-on-primary font-label text-label-md shrink-0">K</div>
+                <div class="flex flex-col gap-space-1">
+                  <span class="font-label text-label-md text-on-surface">Biểu tượng nhỏ (Favicon)</span>
+                  <span class="font-body text-body-sm text-on-surface-secondary">PNG/SVG · 32×32px</span>
+                </div>
+              </div>
+            </div>
+            <div class="flex justify-end pt-space-3 border-t border-border-default">
+              <button type="button" disabled class="save-group-btn px-space-4 py-space-2 rounded-sm bg-primary text-on-primary opacity-45 cursor-not-allowed font-label text-label-md">Lưu Thương hiệu</button>
+            </div>
+          </div>
+
+          <!-- 7.2 Giao diện (Color + Login Page Preview) -->
+          <div id="group-appearance" hidden class="brand-panel bg-surface rounded-md border border-border-default p-space-6 grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-space-6">
+            <div class="flex flex-col gap-space-4">
+              <div>
+                <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Màu chủ đạo</label>
+                <div class="flex items-center gap-space-3">
+                  <span class="w-9 h-9 rounded-sm bg-primary border border-border-strong shrink-0"></span>
+                  <input type="text" value="#285446" class="w-36 font-mono text-mono-sm px-space-3 py-space-2 rounded-sm border border-border-default bg-surface">
+                  <span class="font-label text-label-sm text-on-surface-muted">Đang dùng mặc định</span>
+                </div>
+              </div>
+              <div>
+                <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Tiêu đề trang đăng nhập</label>
+                <input type="text" value="Đăng nhập vào KANSO Relay" class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+              </div>
+              <div>
+                <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Dòng chào</label>
+                <input type="text" value="Không gian điều phối trao đổi giữa người và agent." class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+              </div>
+              <div class="flex justify-end pt-space-3 border-t border-border-default">
+                <button type="button" disabled class="save-group-btn px-space-4 py-space-2 rounded-sm bg-primary text-on-primary opacity-45 cursor-not-allowed font-label text-label-md">Lưu Giao diện</button>
+              </div>
+            </div>
+            <!-- Mini Login Preview -->
+            <div class="rounded-md border border-border-default bg-canvas p-space-4 flex flex-col gap-space-3">
+              <span class="font-label text-label-sm text-on-surface-secondary">Xem trước trang đăng nhập</span>
+              <div class="rounded-sm border border-border-default bg-surface p-space-4 flex flex-col items-center text-center gap-space-3">
+                <div class="grid place-items-center w-9 h-9 rounded-md bg-primary text-on-primary font-title text-title-sm">K</div>
+                <div>
+                  <p class="font-title text-title-sm text-on-surface">Đăng nhập vào KANSO Relay</p>
+                  <p class="font-body text-body-sm text-on-surface-secondary mt-0.5">Không gian điều phối trao đổi giữa người và agent.</p>
+                </div>
+                <div class="w-full h-8 rounded-sm bg-primary text-on-primary grid place-items-center font-label text-label-sm">Tiếp tục</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 7.3 Email -->
+          <div id="group-email" hidden class="brand-panel bg-surface rounded-md border border-border-default p-space-6 grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-space-6">
+            <div class="flex flex-col gap-space-4">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-space-4">
+                <div>
+                  <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Tên người gửi</label>
+                  <input type="text" value="KANSO Relay" class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+                </div>
+                <div>
+                  <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Địa chỉ gửi</label>
+                  <input type="email" value="noreply@kanso.relay" class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+                </div>
+              </div>
+              <div>
+                <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Địa chỉ nhận trả lời (Reply-To)</label>
+                <input type="email" value="support@kanso.relay" class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+              </div>
+              <div>
+                <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Mẫu thư đang xem trước</label>
+                <select class="w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+                  <option>Lời mời tham gia tổ chức</option>
+                  <option>Đặt lại mật khẩu</option>
+                  <option>Thông báo quyết định cần duyệt</option>
+                </select>
+              </div>
+              <div class="flex justify-end pt-space-3 border-t border-border-default">
+                <button type="button" disabled class="save-group-btn px-space-4 py-space-2 rounded-sm bg-primary text-on-primary opacity-45 cursor-not-allowed font-label text-label-md">Lưu Email</button>
+              </div>
+            </div>
+            <!-- Email Preview -->
+            <div class="rounded-md border border-border-default bg-canvas p-space-4 flex flex-col gap-space-2">
+              <span class="font-label text-label-sm text-on-surface-secondary">Xem trước mẫu thư</span>
+              <div class="rounded-sm border border-border-default bg-surface p-space-4 flex flex-col gap-space-3">
+                <div class="flex items-center gap-space-2">
+                  <span class="grid place-items-center w-6 h-6 rounded-xs bg-primary text-on-primary font-label text-label-sm">K</span>
+                  <span class="font-label text-label-md text-on-surface">KANSO Relay</span>
+                </div>
+                <p class="font-body text-body-sm text-on-surface">Bạn được mời tham gia không gian làm việc <strong>KANSO Relay</strong>.</p>
+                <div class="inline-block px-space-3 py-space-2 rounded-sm bg-primary text-on-primary font-label text-label-sm text-center">Chấp nhận lời mời</div>
+                <p class="font-label text-label-sm text-on-surface-muted border-t border-border-default pt-space-2">Công ty TNHH Công nghệ KANSO</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 7.4 Ngôn ngữ & Định dạng -->
+          <div id="group-locale" hidden class="brand-panel bg-surface rounded-md border border-border-default p-space-6 flex flex-col gap-space-4">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-space-4">
+              <div>
+                <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Ngôn ngữ mặc định</label>
+                <select class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+                  <option selected>Tiếng Việt (vi)</option>
+                  <option>English (en)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Múi giờ mặc định</label>
+                <select class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+                  <option selected>Asia/Ho_Chi_Minh (UTC+7)</option>
+                  <option>UTC (UTC+0)</option>
+                </select>
+              </div>
+              <div>
+                <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Định dạng ngày giờ</label>
+                <select class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+                  <option selected>DD/MM/YYYY HH:mm</option>
+                  <option>YYYY-MM-DD HH:mm</option>
+                </select>
+              </div>
+            </div>
+            <div class="rounded-sm bg-canvas border border-border-default px-space-4 py-space-3">
+              <span class="font-label text-label-sm text-on-surface-secondary">Ví dụ hiển thị trực tiếp: </span>
+              <span class="font-mono text-mono-sm text-on-surface tabular-nums">21/12/2026 08:20 (UTC+7)</span>
+            </div>
+            <div class="flex justify-end pt-space-3 border-t border-border-default">
+              <button type="button" disabled class="save-group-btn px-space-4 py-space-2 rounded-sm bg-primary text-on-primary opacity-45 cursor-not-allowed font-label text-label-md">Lưu Định dạng</button>
+            </div>
+          </div>
+
+          <!-- 7.5 Hỗ trợ & Pháp lý -->
+          <div id="group-legal" hidden class="brand-panel bg-surface rounded-md border border-border-default p-space-6 flex flex-col gap-space-4">
+            <div>
+              <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Email / Kênh hỗ trợ</label>
+              <input type="text" value="support@kanso.relay" class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-space-4">
+              <div>
+                <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Liên kết Điều khoản sử dụng</label>
+                <input type="url" value="https://kanso.relay/terms" class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+              </div>
+              <div>
+                <label class="block font-label text-label-sm text-on-surface-secondary mb-1">Liên kết Chính sách riêng tư</label>
+                <input type="url" value="https://kanso.relay/privacy" class="brand-input w-full px-space-3 py-space-2 rounded-sm border border-border-default bg-surface font-body text-body-sm">
+              </div>
+            </div>
+            <div class="flex justify-end pt-space-3 border-t border-border-default">
+              <button type="button" disabled class="save-group-btn px-space-4 py-space-2 rounded-sm bg-primary text-on-primary opacity-45 cursor-not-allowed font-label text-label-md">Lưu Hỗ trợ &amp; Pháp lý</button>
+            </div>
+          </div>
+
+          <!-- 7.6 Lịch sử thay đổi -->
+          <div id="group-history" hidden class="brand-panel bg-surface rounded-md border border-border-default overflow-hidden">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-border-default bg-subtle">
+                  <th class="px-space-4 py-space-3 font-label text-label-sm text-on-surface-secondary">Thời gian</th>
+                  <th class="px-space-4 py-space-3 font-label text-label-sm text-on-surface-secondary">Người sửa</th>
+                  <th class="px-space-4 py-space-3 font-label text-label-sm text-on-surface-secondary">Nhóm</th>
+                  <th class="px-space-4 py-space-3 font-label text-label-sm text-on-surface-secondary">Tóm tắt thay đổi</th>
+                  <th class="px-space-4 py-space-3 font-label text-label-sm text-on-surface-secondary text-right">Khôi phục</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border-default">
+                <tr>
+                  <td class="px-space-4 py-space-3 font-body text-body-sm text-on-surface-secondary tabular-nums">18/12/2026 14:15</td>
+                  <td class="px-space-4 py-space-3 font-label text-label-md text-on-surface">Minh Anh</td>
+                  <td class="px-space-4 py-space-3 font-body text-body-sm text-on-surface-secondary">Email</td>
+                  <td class="px-space-4 py-space-3 font-body text-body-sm text-on-surface">Cập nhật địa chỉ Reply-To → support@kanso.relay</td>
+                  <td class="px-space-4 py-space-3 text-right">
+                    <button type="button" class="restore-history-btn px-space-2 py-1 rounded-sm border border-border-default bg-surface hover:bg-hover font-label text-label-sm text-on-surface">Khôi phục</button>
+                  </td>
+                </tr>
+                <tr>
+                  <td class="px-space-4 py-space-3 font-body text-body-sm text-on-surface-secondary tabular-nums">10/12/2026 09:30</td>
+                  <td class="px-space-4 py-space-3 font-label text-label-md text-on-surface">Minh Anh</td>
+                  <td class="px-space-4 py-space-3 font-body text-body-sm text-on-surface-secondary">Thương hiệu</td>
+                  <td class="px-space-4 py-space-3 font-body text-body-sm text-on-surface">Cập nhật tên pháp lý tổ chức</td>
+                  <td class="px-space-4 py-space-3 text-right">
+                    <button type="button" class="restore-history-btn px-space-2 py-1 rounded-sm border border-border-default bg-surface hover:bg-hover font-label text-label-sm text-on-surface">Khôi phục</button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast" hidden role="status" aria-live="polite" class="fixed bottom-6 right-6 z-50 px-space-4 py-space-3 rounded-md bg-on-surface text-surface shadow-lg font-label text-label-md"></div>
+
+  <script>
+    (function () {
+      const toast = document.getElementById('toast');
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.hidden = false;
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => { toast.hidden = true; }, 2600);
+      }
+
+      const tabs = document.querySelectorAll('.brand-tab');
+      const panels = document.querySelectorAll('.brand-panel');
+      tabs.forEach(t => {
+        t.addEventListener('click', () => {
+          tabs.forEach(x => {
+            x.classList.remove('bg-selected', 'text-primary-hover');
+            x.classList.add('text-on-surface-secondary');
+          });
+          t.classList.add('bg-selected', 'text-primary-hover');
+          t.classList.remove('text-on-surface-secondary');
+          const id = 'group-' + t.dataset.group;
+          panels.forEach(p => { p.hidden = p.id !== id; });
+        });
+      });
+
+      document.querySelectorAll('.brand-input').forEach(inp => {
+        inp.addEventListener('input', () => {
+          const panel = inp.closest('.brand-panel');
+          const btn = panel.querySelector('.save-group-btn');
+          if (btn) {
+            btn.disabled = false;
+            btn.classList.remove('opacity-45', 'cursor-not-allowed');
+          }
+        });
+      });
+
+      document.querySelectorAll('.save-group-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          btn.disabled = true;
+          btn.classList.add('opacity-45', 'cursor-not-allowed');
+          showToast('Đã lưu thay đổi và ghi vào Lịch sử.');
+        });
+      });
+
+      document.querySelectorAll('.restore-history-btn').forEach(btn => {
+        btn.addEventListener('click', () => showToast('Đã khôi phục bản ghi cấu hình mới.'));
+      });
+    })();
+  </script>
+
+
+</body></html>
