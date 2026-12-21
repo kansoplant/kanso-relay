@@ -117,11 +117,9 @@ export function migrationGate(repo, applied) {
   };
 }
 
-/** Normalize TypeORM migration ids (class name / bigint rendering) to
- * digit strings so format never fakes a pending-migration gate.
- * Migration timestamps are 14 digits (YYYYMMDDHHmmss); class names may
- * carry digits immediately before the timestamp (e.g. a slice number in
- * IdentityM9Slice120261218180000), so only the final 14 digits count. */
+/** Normalize TypeORM migration ids to digit strings so format never
+ * fakes a pending gate. Timestamps are 14 digits; class names may carry
+ * digits before them (IdentityM9Slice1<ts>), so take the final 14. */
 export function normalizeMigrationTimestamp(value) {
   const digits = String(value).trim().replace(/\.0+$/, '').match(/(\d+)$/)?.[1];
   if (!digits) return null;
