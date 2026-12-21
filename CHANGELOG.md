@@ -6,6 +6,25 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (shared components PR B — DropdownMenu + Table helpers)
+
+- `DropdownMenu` on Radix (`@radix-ui/react-dropdown-menu`, the only new
+  dependency approved for the pre-Settings shared-components slice):
+  token-styled trigger/content/item/checkbox/radio/label/separator/
+  submenu, destructive variant kept in its own separated group, and an
+  IME guard so Enter/Escape during composition neither activate an item
+  nor close the menu.
+- Table helpers on the existing primitives: caption/footer, right/center
+  alignment, empty and loading rows (single `role="status"` announcement),
+  sortable header (`aria-sort` on the `<th>`, `type="button"` control),
+  select-all header checkbox with indeterminate state, per-row select
+  cell, and opt-in mobile cards (`table-cards.tsx`) that a screen renders
+  explicitly — tables are never auto-converted.
+- `AccessibleDialog` Escape layering: with a menu open inside the dialog,
+  the first Escape closes only the menu; Escape during IME composition
+  no longer closes the dialog. No screen, backend, API or permission
+  changes; nothing is wired into a live screen yet.
+
 - Recover a fenced Coordinator takeover when Orca confirms the exact predecessor terminal absent across a 330-second grace period. The predecessor checkpoint must match its terminal and clean main/HEAD and be no older than 30 minutes; replacement bootstrap and explicit resume still precede Relay delivery. Unknown liveness, reappearance, malformed evidence and stale checkpoints fail closed. No live watcher or automation changes.
 
 - Fix PR #58 existing-target and held-delivery generation gates, add verified bounded bootstrap recovery, and install the complete Coordinator helper/config/rule set for other repositories. Document token registration, checkpoints, migration and recovery; repair documentation dash encoding. No live watcher or automation changes.

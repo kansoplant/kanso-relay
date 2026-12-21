@@ -48,6 +48,13 @@ export function AccessibleDialog({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // IME composition: Escape cancels the composition, not the dialog.
+        if (event.isComposing) return;
+        // A menu open inside the dialog is the topmost layer: its own
+        // Escape handler closes only the menu. This capture listener
+        // must not also close the dialog underneath it.
+        const target = event.target;
+        if (target instanceof Element && target.closest('[role="menu"]')) return;
         event.preventDefault();
         onCloseRef.current();
         return;
