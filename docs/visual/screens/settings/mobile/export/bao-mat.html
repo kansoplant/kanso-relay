@@ -1,0 +1,172 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cài đặt Mobile — Bảo mật — KANSO Relay</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#285446',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#193B32',
+        'primary-focus': '#326653',
+        'primary-container': '#E4EEE7',
+        'on-primary-container': '#193B32',
+        'primary-border': '#C9DED2',
+        'canvas': '#F7F8F7',
+        'surface': '#FFFFFF',
+        'sidebar': '#F0F3F2',
+        'subtle': '#EDF0EE',
+        'hover': '#E9EEEB',
+        'selected': '#DFEAE3',
+        'on-surface': '#24332D',
+        'on-surface-secondary': '#53645C',
+        'on-surface-muted': '#5F6F66',
+        'border-default': '#DDE4DF',
+        'border-strong': '#CCD6D0',
+        'message-incoming': '#EEF1EF',
+        'message-outgoing': '#E0EBE3',
+        'message-system': '#F0F3F2',
+        'success': '#32815C',
+        'on-success': '#FFFFFF',
+        'success-bg': '#E5F1E9',
+        'warning': '#B48A3D',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#F6EFDF',
+        'error': '#B95353',
+        'on-error': '#FFFFFF',
+        'error-bg': '#F7E8E8',
+        'info': '#527C98',
+        'on-info': '#070707',
+        'info-bg': '#E6EEF4',
+        'offline': '#9AA39E',
+        'offline-bg': '#EDF0EE',
+        'avatar-sage': '#D5E3D8',
+        'avatar-blue': '#DCE5EB',
+        'avatar-sand': '#EAE1D5',
+        'avatar-lavender': '#E5DFEB',
+        'avatar-neutral': '#E4E7E5',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'bubble': '18px',
+        'full': '999px',
+      },
+      spacing: {
+        'space-1': '4px',
+        'space-2': '8px',
+        'space-3': '12px',
+        'space-4': '16px',
+        'space-5': '20px',
+        'space-6': '24px',
+        'space-8': '32px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.02em', fontWeight: '600' }],
+        'title-md': ['17px', { lineHeight: '22px', letterSpacing: '-0.01em', fontWeight: '600' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['15px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '140ms',
+        'panel-slide': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'panel-slide': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'panel-slide': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+</head>
+<body class="bg-canvas text-on-surface font-body antialiased selection:bg-selected selection:text-on-surface">
+  <div class="min-h-[884px] w-full bg-canvas text-on-surface flex flex-col" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <header class="sticky top-0 z-20 bg-surface border-b border-border-default px-space-4 py-space-3">
+      <div class="flex items-center gap-space-2 min-w-0">
+        <a href="#settings" aria-label="Quay lại Cài đặt" class="inline-flex items-center justify-center w-11 h-11 -ml-space-2 rounded-sm text-on-surface-secondary hover:bg-hover shrink-0">
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"></path></svg>
+        </a>
+        <h1 class="font-title text-title-lg text-on-surface truncate" data-design-text-token="title-lg">Bảo mật hệ thống</h1>
+      </div>
+    </header>
+
+    <main class="flex-1 px-space-4 py-space-4 flex flex-col gap-space-4">
+      <!-- Auth Policies -->
+      <section class="flex flex-col gap-space-2">
+        <h2 class="px-space-1 font-label text-label-sm uppercase tracking-wider text-on-surface-muted">Xác thực &amp; phiên</h2>
+        <div class="rounded-md border border-border-default bg-surface divide-y divide-border-default">
+          <div class="p-space-4 flex items-center justify-between gap-space-3">
+            <div class="min-w-0">
+              <p class="font-label text-label-md text-on-surface">Bắt buộc 2FA</p>
+              <p class="font-body text-body-sm text-on-surface-secondary">Áp dụng cho Owner và Quản trị</p>
+            </div>
+            <span class="px-space-2 py-0.5 rounded-full bg-success-bg font-label text-label-sm text-on-surface shrink-0">Đang bật</span>
+          </div>
+          <div class="p-space-4 flex items-center justify-between gap-space-3">
+            <div class="min-w-0">
+              <p class="font-label text-label-md text-on-surface">Thời hạn phiên thiết bị</p>
+              <p class="font-body text-body-sm text-on-surface-secondary">Đăng xuất tự động khi hết hạn</p>
+            </div>
+            <span class="font-label text-label-md text-on-surface tabular-nums shrink-0">7 ngày</span>
+          </div>
+          <div class="p-space-4 flex items-center justify-between gap-space-3">
+            <div class="min-w-0">
+              <p class="font-label text-label-md text-on-surface">Đăng nhập SSO (SAML)</p>
+              <p class="font-body text-body-sm text-on-surface-secondary">Okta / Google Workspace</p>
+            </div>
+            <span class="px-space-2 py-0.5 rounded-full bg-subtle font-label text-label-sm text-on-surface-muted shrink-0">Chưa bật</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Network / Webhook -->
+      <section class="flex flex-col gap-space-2">
+        <h2 class="px-space-1 font-label text-label-sm uppercase tracking-wider text-on-surface-muted">Mạng &amp; chữ ký A2A</h2>
+        <div class="rounded-md border border-border-default bg-surface divide-y divide-border-default">
+          <div class="p-space-4 flex items-center justify-between gap-space-3">
+            <div class="min-w-0">
+              <p class="font-label text-label-md text-on-surface">Danh sách IP cho phép</p>
+              <p class="font-mono text-mono-sm text-on-surface-secondary">3 dải IP đang áp dụng</p>
+            </div>
+            <button type="button" class="px-space-3 py-space-1 min-h-[36px] rounded-sm border border-border-default bg-canvas font-label text-label-sm text-on-surface-secondary shrink-0">Chỉnh sửa</button>
+          </div>
+          <div class="p-space-4 flex items-center justify-between gap-space-3">
+            <div class="min-w-0">
+              <p class="font-label text-label-md text-on-surface">Xác minh chữ ký HMAC</p>
+              <p class="font-body text-body-sm text-on-surface-secondary">Bắt buộc với mọi webhook A2A</p>
+            </div>
+            <span class="px-space-2 py-0.5 rounded-full bg-success-bg font-label text-label-sm text-on-surface shrink-0">Đang bật</span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+
+</body></html>
