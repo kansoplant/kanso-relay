@@ -260,6 +260,35 @@ describe('stale download and per-mode list scroll (Codex PR #54)', () => {
     expect(screen.getByText('Chọn một hội thoại')).toBeInTheDocument();
   });
 
+  it.each([401, 403])(
+    'download %s after unmount + replacement login keeps new session',
+    async (status) => {
+      let rejectDownload!: (e: unknown) => void;
+      const pending = new Promise<Blob>((_res, rej) => {
+        rejectDownload = rej;
+      });
+      const onIdentityLost = vi.fn();
+      const first = fakeAdapter('viewer-token', {
+        downloadAsset: vi.fn(() => pending),
+      });
+      const view = renderWs(first, { onIdentityLost });
+      expect(await screen.findByText('Đã nhận việc')).toBeInTheDocument();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Tải xuống' })[0]);
+      view.unmount();
+      // Replacement login mounts a fresh workspace/identity.
+      const onIdentityLost2 = vi.fn();
+      render(
+        <ConversationWorkspace adapter={fakeAdapter('viewer-token')}
+          mode="monitor" identityKey="id-2" selfName="Other"
+          selfRole="Viewer" onIdentityLost={onIdentityLost2} />);
+      expect(await screen.findByText('Việc mới nhất')).toBeInTheDocument();
+      rejectDownload(new ApiError('UNAUTHORIZED', status, 'expired'));
+      await actFlush();
+      expect(onIdentityLost).not.toHaveBeenCalled();
+      expect(onIdentityLost2).not.toHaveBeenCalled();
+      expect(screen.getByText('Việc mới nhất')).toBeInTheDocument();
+    });
+
   it('list scroll is kept per mode and dropped on identity switch', async () => {
     const adapter = fakeAdapter('human-cookie');
     const { container, rerender } = renderWs(adapter);

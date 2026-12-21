@@ -28,6 +28,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   their starting identity/mode/thread (stale 404 cannot clear
   a newly opened thread), and conversation-list scroll is
   kept per identity+mode and dropped on identity/access loss.
+  Pending downloads are also mount-generation-bound and the
+  viewer client's `onUnauthorized` is credential-bound, so a
+  late 401/403 after unmount + replacement login cannot drop
+  the new session.
 
 ### Added (UI parity Phase 1 — human Activity endpoint)
 

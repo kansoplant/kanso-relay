@@ -6,7 +6,7 @@ import {
 } from './conversation-adapter';
 import { HumanSessionApi } from './human-session-api';
 import type { RelayApiClient } from './api';
-import type { ViewerRelayApiClient } from './viewer-api';
+import { ViewerRelayApiClient } from './viewer-api';
 
 const routing: HumanRoutingCapabilityDto = {
   userId: 'u1', email: 'owner@example.test', displayName: 'Owner',
@@ -39,6 +39,47 @@ describe('conversation adapters', () => {
     });
     expect(adapter.searchMetadata).toBeUndefined();
     expect('listThreadViewers' in adapter).toBe(false);
+  });
+
+  it('viewer download 401: onUnauthorized only for current credential/context', async () => {
+    const onUnauthorized = vi.fn();
+    let resolveFetch!: (r: Response) => void;
+    const fetchImpl = vi.fn(() => new Promise<Response>((res) => {
+      resolveFetch = res;
+    }));
+    const api = new ViewerRelayApiClient({
+      baseUrl: 'https://relay.example.test', onUnauthorized,
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+    const adapter = viewerTokenAdapter(api);
+    const unauthorized = () => new Response(
+      JSON.stringify({ error: { code: 'UNAUTHORIZED', message: 'x' } }),
+      { status: 401, headers: { 'Content-Type': 'application/json' } });
+
+    // Replacement login re-tokens the shared client while the old
+    // download is pending: its late 401 must not drop the new session.
+    api.setToken('old-token');
+    const stale = adapter.downloadAsset('a1');
+    const staleExpect = expect(stale).rejects.toMatchObject({ status: 401 });
+    api.setToken('new-token');
+    resolveFetch(unauthorized());
+    await staleExpect;
+    expect(onUnauthorized).not.toHaveBeenCalled();
+
+    // Same credential but caller context no longer current (unmount).
+    const unmounted = adapter.downloadAsset('a1', { isCurrent: () => false });
+    const unmountedExpect = expect(unmounted)
+      .rejects.toMatchObject({ status: 401 });
+    resolveFetch(unauthorized());
+    await unmountedExpect;
+    expect(onUnauthorized).not.toHaveBeenCalled();
+
+    // Current credential + current context: identity loss still fires.
+    const current = adapter.downloadAsset('a1', { isCurrent: () => true });
+    const currentExpect = expect(current).rejects.toMatchObject({ status: 401 });
+    resolveFetch(unauthorized());
+    await currentExpect;
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
   it('human api sends kind + activity with cookie only', async () => {

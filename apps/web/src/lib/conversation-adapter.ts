@@ -54,7 +54,14 @@ export interface ConversationDataAdapter {
     mode: ViewerMode, threadId: string,
     q: { limit: number; offset: number },
   ): Promise<ViewerConversationDto>;
-  downloadAsset(assetId: string): Promise<Blob>;
+  /**
+   * isCurrent gates identity-loss side effects inside the client
+   * (viewer onUnauthorized): a download that outlives its
+   * workspace mount/identity must not drop a replacement session.
+   */
+  downloadAsset(
+    assetId: string, opts?: { isCurrent?: () => boolean },
+  ): Promise<Blob>;
   listActivity(
     mode: ViewerMode, threadId: string,
     q: { limit: number; offset: number },
@@ -109,7 +116,7 @@ export function viewerTokenAdapter(
     }),
     getConversation: (mode, threadId, q) =>
       getViewerConversation(api, mode, threadId, q),
-    downloadAsset: (assetId) => downloadViewerAsset(api, assetId),
+    downloadAsset: (assetId, opts) => downloadViewerAsset(api, assetId, opts),
     listActivity: (_mode, threadId, q) =>
       listThreadActivity(api, threadId, q.limit, q.offset),
     searchMetadata: (q, limit) => searchMetadata(api, q, limit),

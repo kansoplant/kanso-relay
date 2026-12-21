@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import type {
   ConversationDataAdapter,
 } from '@/lib/conversation-adapter';
@@ -8,9 +8,13 @@ import type { ViewerMode } from '@kanso-relay/shared';
  * A pending download is bound to the identity/transport/mode/
  * thread (and context epoch) it started in: a stale failure —
  * e.g. a 404 arriving after the user opened another thread —
- * must not clear the newly opened thread. Only a failure in
- * the still-current context is handed to onFailure, which
- * performs access-loss clearing.
+ * must not clear the newly opened thread. Unmount invalidates
+ * the mount generation, so a failure landing after logout +
+ * replacement login cannot report identity loss against the
+ * new session. Only a failure in the still-current mounted
+ * context is handed to onFailure (access-loss clearing); the
+ * adapter also receives isCurrent so client-level identity-loss
+ * side effects (viewer onUnauthorized) gate on the same check.
  */
 export function useBoundDownload(opts: {
   adapter: ConversationDataAdapter;
@@ -23,21 +27,30 @@ export function useBoundDownload(opts: {
   const { adapter, identityKey, mode, threadId, epochRef } = opts;
   const current = useRef({ adapter, identityKey, mode, threadId });
   current.current = { adapter, identityKey, mode, threadId };
+  const mountGen = useRef(0);
+  useEffect(() => {
+    mountGen.current += 1;
+    return () => { mountGen.current += 1; };
+  }, []);
 
   return useCallback(async (assetId: string) => {
     const started = {
-      adapter, identityKey, mode, threadId, epoch: epochRef.current,
+      adapter, identityKey, mode, threadId,
+      epoch: epochRef.current, mount: mountGen.current,
     };
-    try {
-      return await adapter.downloadAsset(assetId);
-    } catch (err) {
+    const isCurrent = () => {
       const now = current.current;
-      const stillCurrent = now.adapter === started.adapter
+      return mountGen.current === started.mount
+        && now.adapter === started.adapter
         && now.identityKey === started.identityKey
         && now.mode === started.mode
         && now.threadId === started.threadId
         && epochRef.current === started.epoch;
-      if (stillCurrent) opts.onFailure(err, started.threadId ?? undefined);
+    };
+    try {
+      return await adapter.downloadAsset(assetId, { isCurrent });
+    } catch (err) {
+      if (isCurrent()) opts.onFailure(err, started.threadId ?? undefined);
       throw err;
     }
   }, [adapter, identityKey, mode, threadId, epochRef, opts]);
