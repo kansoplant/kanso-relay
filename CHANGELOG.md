@@ -22,7 +22,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   (404) clears the open thread and derived Documents/Activity/
   viewers; 401/403/identity/transport switch clears the whole
   context. Core auth/authorization logic unchanged; `kv_` kept,
-  no trial deploy in this change.
+  no trial deploy in this change. Review fixes: viewers loads
+  are generation-bound (late responses never overwrite the
+  current thread/session), pending downloads are bound to
+  their starting identity/mode/thread (stale 404 cannot clear
+  a newly opened thread), and conversation-list scroll is
+  kept per identity+mode and dropped on identity/access loss.
 
 ### Added (UI parity Phase 1 — human Activity endpoint)
 

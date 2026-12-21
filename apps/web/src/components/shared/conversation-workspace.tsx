@@ -23,6 +23,7 @@ import { AddObserverDialog, ThreadViewersPanel } from './thread-viewers-panel';
 import {
   useConversationWorkspace, type OpenThreadRequest,
 } from './use-conversation-workspace';
+import { useListScroll } from './use-list-scroll';
 
 export type { OpenThreadRequest };
 
@@ -44,6 +45,8 @@ export function ConversationWorkspace(props: {
   const [railOpen, setRailOpen] = useState(false);
   const [addObserverOpen, setAddObserverOpen] = useState(false);
   const timelineRef = useRef<HTMLDivElement>(null);
+  const { listRef, onScroll } = useListScroll(
+    props.identityKey, mode, ws.contextEpoch, state.loaded);
   const active = ws.conversation?.thread.id === state.selected
     ? ws.conversation : null;
   const thread = state.threads.find((t) => t.id === state.selected);
@@ -83,7 +86,8 @@ export function ConversationWorkspace(props: {
             { value: 'group', label: 'Nhóm' },
           ]}
           onChange={(kind) => ws.patch(mode, { kind, pinned: null })} />
-        <div className="min-h-0 flex-1 overflow-y-auto" role="list">
+        <div ref={listRef} data-list-scroll onScroll={onScroll}
+          className="min-h-0 flex-1 overflow-y-auto" role="list">
           {ws.loading && !state.loaded
             && <p role="status" className="p-4">Đang tải hội thoại…</p>}
           {ws.error

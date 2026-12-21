@@ -1,8 +1,7 @@
 /**
  * Shared conversation state, both entry paths (UI parity).
- * 404 on the open thread clears it + derived data and deselects;
- * 401/403/identity change clears the whole context. Server order
- * is authoritative — the client never re-sorts.
+ * 404 clears the open thread; 401/403/identity change clears
+ * the whole context. Server order is authoritative.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -14,6 +13,7 @@ import {
   type WorkspaceCapabilities,
 } from '@/lib/conversation-adapter';
 import { useThreadViewers } from './use-thread-viewers';
+import { useBoundDownload } from './use-bound-download';
 import type { RailTab } from './right-rail';
 
 export interface ModeState {
@@ -36,20 +36,25 @@ export function useConversationWorkspace(opts: {
   onIdentityLost?: () => void;
 }) {
   const { adapter, mode, identityKey, observerManager, openRequest } = opts;
-  const [capabilities, setCapabilities] =
-    useState<WorkspaceCapabilities | null>(null);
+  const [capabilities, setCapabilities] = useState<WorkspaceCapabilities | null>(null);
   const [byMode, setByMode] = useState<Record<ViewerMode, ModeState>>(
     { messages: emptyMode(), monitor: emptyMode() });
-  const [conversation, setConversation] =
-    useState<ViewerConversationDto | null>(null);
+  const [conversation, setConversation] = useState<ViewerConversationDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [railTab, setRailTab] = useState<RailTab>('info');
   const [activity, setActivity] = useState<ActivityEvent[] | null>(null);
-  const [activityState, setActivityState] =
-    useState<'loading' | 'error' | 'ok'>('ok');
+  const [activityState, setActivityState] = useState<'loading' | 'error' | 'ok'>('ok');
   const [activityError, setActivityError] = useState('');
   const listSeq = useRef(0);
+  // Bumped on identity/access loss: derived UI state and
+  // pending downloads bound to the old context get dropped.
+  const [contextEpoch, setContextEpoch] = useState(0);
+  const epochRef = useRef(0);
+  const bumpEpoch = useCallback(() => {
+    epochRef.current += 1;
+    setContextEpoch(epochRef.current);
+  }, []);
   const state = byMode[mode];
 
   const patch = useCallback((m: ViewerMode, part: Partial<ModeState>) =>
@@ -57,10 +62,11 @@ export function useConversationWorkspace(opts: {
 
   const clearContext = useCallback(() => {
     listSeq.current += 1;
+    bumpEpoch();
     setByMode({ messages: emptyMode(), monitor: emptyMode() });
     setConversation(null); setActivity(null); setError(null);
     setRailTab('info');
-  }, []);
+  }, [bumpEpoch]);
 
   const identityRef = useRef(identityKey);
   useEffect(() => {
@@ -86,7 +92,7 @@ export function useConversationWorkspace(opts: {
       return true;
     }
     if (status === 404 && threadId) {
-      // Access lost: drop thread + derived data, no stale content.
+      bumpEpoch(); // access lost: drop thread + derived data
       setConversation(null); setActivity(null);
       setByMode((prev) => ({
         ...prev,
@@ -102,7 +108,7 @@ export function useConversationWorkspace(opts: {
       return true;
     }
     return false;
-  }, [clearContext, mode, opts]);
+  }, [bumpEpoch, clearContext, mode, opts]);
 
   useEffect(() => {
     if (!openRequest) return;
@@ -180,19 +186,14 @@ export function useConversationWorkspace(opts: {
     mode === 'monitor' && !!capabilities?.observerManagement,
     identityKey);
 
-  const downloadAsset = useCallback(async (assetId: string) => {
-    try {
-      return await adapter.downloadAsset(assetId);
-    } catch (err) {
-      // Clearing unmounts cards, revoking in-app blob URLs.
-      handleFailure(err, state.selected ?? undefined);
-      throw err;
-    }
-  }, [adapter, handleFailure, state.selected]);
+  const downloadAsset = useBoundDownload({
+    adapter, identityKey, mode, threadId: state.selected,
+    epochRef, onFailure: handleFailure,
+  });
 
   return {
     capabilities, state, patch, conversation, loading, error,
     railTab, setRailTab, activity, activityState, activityError,
-    viewersState, downloadAsset, clearContext,
+    viewersState, downloadAsset, clearContext, contextEpoch,
   };
 }

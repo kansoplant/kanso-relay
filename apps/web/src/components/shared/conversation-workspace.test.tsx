@@ -224,3 +224,71 @@ describe('access loss and identity switch', () => {
     expect(screen.queryByText('Hanah, Peter')).not.toBeInTheDocument();
   });
 });
+
+describe('stale download and per-mode list scroll (Codex PR #54)', () => {
+  it('stale download 404 does not clear the newly opened thread', async () => {
+    let rejectDownload!: (e: unknown) => void;
+    const pending = new Promise<Blob>((_res, rej) => { rejectDownload = rej; });
+    const adapter = fakeAdapter('human-cookie', {
+      downloadAsset: vi.fn(() => pending),
+    });
+    renderWs(adapter);
+    expect(await screen.findByText('Đã nhận việc')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Tải xuống' })[0]);
+    // Move to the group thread before the download fails.
+    const items = screen.getAllByRole('list')[0].querySelectorAll('button');
+    fireEvent.click(items[1]);
+    await waitFor(() => expect(adapter.getConversation)
+      .toHaveBeenCalledWith('monitor', 't2', expect.anything()));
+    rejectDownload(new ApiError('NOT_FOUND', 404, 'gone'));
+    await actFlush();
+    expect(screen.queryByText(/không còn khả dụng/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Chọn một hội thoại')).not.toBeInTheDocument();
+  });
+
+  it('current download 404 still clears the open thread', async () => {
+    let rejectDownload!: (e: unknown) => void;
+    const pending = new Promise<Blob>((_res, rej) => { rejectDownload = rej; });
+    const adapter = fakeAdapter('human-cookie', {
+      downloadAsset: vi.fn(() => pending),
+    });
+    renderWs(adapter);
+    expect(await screen.findByText('Đã nhận việc')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Tải xuống' })[0]);
+    rejectDownload(new ApiError('NOT_FOUND', 404, 'gone'));
+    expect(await screen.findByText(/không còn khả dụng/)).toBeInTheDocument();
+    expect(screen.getByText('Chọn một hội thoại')).toBeInTheDocument();
+  });
+
+  it('list scroll is kept per mode and dropped on identity switch', async () => {
+    const adapter = fakeAdapter('human-cookie');
+    const { container, rerender } = renderWs(adapter);
+    expect(await screen.findByText('Việc mới nhất')).toBeInTheDocument();
+    const list = () => container.querySelector('[data-list-scroll]') as HTMLElement;
+    list().scrollTop = 120;
+    fireEvent.scroll(list());
+    rerender(
+      <ConversationWorkspace adapter={adapter} mode="messages"
+        identityKey="id-1" selfName="Owner" selfRole="Owner" />);
+    await waitFor(() => expect(list().scrollTop).toBe(0));
+    list().scrollTop = 30;
+    fireEvent.scroll(list());
+    rerender(
+      <ConversationWorkspace adapter={adapter} mode="monitor"
+        identityKey="id-1" selfName="Owner" selfRole="Owner" />);
+    await waitFor(() => expect(list().scrollTop).toBe(120));
+    rerender(
+      <ConversationWorkspace adapter={adapter} mode="messages"
+        identityKey="id-1" selfName="Owner" selfRole="Owner" />);
+    await waitFor(() => expect(list().scrollTop).toBe(30));
+    rerender(
+      <ConversationWorkspace adapter={adapter} mode="messages"
+        identityKey="id-2" selfName="Other" selfRole="Monitor" />);
+    await waitFor(() => expect(list().scrollTop).toBe(0));
+  });
+});
+
+async function actFlush() {
+  await waitFor(() => undefined);
+  await new Promise((r) => setTimeout(r, 0));
+}
