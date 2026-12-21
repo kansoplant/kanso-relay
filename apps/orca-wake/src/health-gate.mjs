@@ -155,7 +155,7 @@ export function createHealthSnapshotProvider({ getWatcherHealthSnapshot, readSta
 export function createHeldDeliveryStateMachine({ now = () => Date.now(), noProgressMs = 300_000 } = {}) {
   let held = null; // { handle, key, since, mailSent }
   return {
-    record({ handle, key = null, mailSent = true }) { held = { handle, key, mailSent, since: now() }; return { ...held }; },
+    record({ handle, key = null, mailSent = true, epoch = null }) { held = { handle, key, mailSent, epoch, since: now() }; return { ...held }; },
     current() { return held ? { ...held } : null; },
     clear() { held = null; },
     /** Decide a re-presentation. Returns null when nothing held for key. */

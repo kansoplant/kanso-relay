@@ -64,6 +64,11 @@ Set-OptionalEnvironmentValue 'KANSO_POOL_TOKEN_FILE' ([string]$config.pool.token
 Set-OptionalEnvironmentValue 'ORCA_AGENT_SELECTOR' ([string]$config.orca.agentSelector)
 Set-OptionalEnvironmentValue 'AUTO_LAUNCH_EXCLUDE_PROFILES' ([string]$config.pool.excludeProfiles)
 
+if ($config.coordinator -and (([int]$config.coordinator.protocolVersion -ne 1) -or
+    ([string]$config.coordinator.checkpointIndexFile -ne '.local/orca-checkpoints/coordinator-current.json'))) {
+    throw 'Unsupported Coordinator handoff protocol/index; use the reviewed template'
+}
+
 $command = $Mode.ToLowerInvariant()
 if ($Mode -eq 'Watch') {
     if ([string]::IsNullOrWhiteSpace($env:ORCA_TERMINAL_HANDLE)) {

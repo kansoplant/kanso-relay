@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // orca-wake CLI: probe | watch [--once] | precheck | diagnose
 //
-// Wake-only adapter between KANSO Relay (source of truth) and an
-// Orca-managed agent. Nothing here claims or ACKs. The token and
+// Wake-only Relay/Orca bridge: never claims or ACKs. The token and
 // message content are never printed or logged; output is queue
 // metadata (entry/message IDs, timestamps) only.
 //
@@ -21,6 +20,7 @@ import { runTick, runPrecheck } from '../src/watcher.mjs';
 import { createPoolClient } from '../src/pool-client.mjs';
 import { createTerminalLauncher, validateLauncherBin } from '../src/terminal-launcher.mjs';
 import { createSessionState } from '../src/session-state.mjs';
+import { createCoordinatorHandoff } from '../src/coordinator-handoff.mjs';
 import { createSessionSupervisor } from '../src/session-supervisor.mjs';
 import { observeProcessIdentity } from '../src/process-identity.mjs';
 import {
@@ -274,8 +274,12 @@ function makeSupervisor(config, inbox, log, getWatcherHealthSnapshot) {
   const sessionState = createSessionState({
     statePath: poolConfig.sessionStatePath,
   });
+  const launcher = createTerminalLauncher({ orcaBin: config.orcaBin,
+    workspacePath: config.workspacePath, codexTkBin: poolConfig.codexTkBin });
   return createSessionSupervisor({
     inbox,
+    handoff: createCoordinatorHandoff({ workspace: config.workspacePath,
+      recipient: config.recipientHandle, inbox, launcher, log }),
     pool: poolConfig.autoLaunchEnabled
       ? createPoolClient({
           baseUrl: poolConfig.poolUrl,
@@ -285,11 +289,7 @@ function makeSupervisor(config, inbox, log, getWatcherHealthSnapshot) {
     // Launcher doubles as terminal-status surface for the mandatory
     // health gate, so it exists even with auto-launch off (launch
     // itself stays gated by autoLaunchEnabled in the supervisor).
-    launcher: createTerminalLauncher({
-      orcaBin: config.orcaBin,
-      workspacePath: config.workspacePath,
-      codexTkBin: poolConfig.codexTkBin,
-    }),
+    launcher,
     sessionState,
     autoLaunchEnabled: poolConfig.autoLaunchEnabled,
     ttlSeconds: poolConfig.poolLeaseTtlSeconds,

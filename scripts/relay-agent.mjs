@@ -211,7 +211,7 @@ function requireAuthorizedMessage(message, expectedId, allowedSenders) {
   }
 }
 
-export async function runRelayAgent({ env = process.env, cwd = process.cwd(), fetchImpl = globalThis.fetch, git = execFileSync } = {}) {
+async function runRelayAgentInner({ env = process.env, cwd = process.cwd(), fetchImpl = globalThis.fetch, git = execFileSync } = {}) {
   if (typeof fetchImpl !== 'function') {
     throw new RelayAgentError('This command requires Node.js 20 or newer', {
       code: 'runtime_unsupported',
@@ -314,6 +314,26 @@ export async function runRelayAgent({ env = process.env, cwd = process.cwd(), fe
     })),
     acked,
   };
+}
+
+export function resolveCoordinatorWorkspace({ cwd = process.cwd(), git = execFileSync } = {}) {
+  try {
+    const common = git('git', ['rev-parse', '--git-common-dir'], {
+      cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return canonicalWorkspaceFromCommonDir(common, cwd);
+  } catch { return path.resolve(cwd); }
+}
+
+export async function runRelayAgent(args = {}) {
+  const env = args.env ?? process.env;
+  const configPath = resolveConfigPath({ env, cwd: args.cwd, git: args.git });
+  let config;
+  try { config = JSON.parse(await readFile(configPath, 'utf8')); }
+  catch { throw new RelayAgentError('Cannot read Relay agent config', { code: 'config_unavailable' }); }
+  const { withCoordinatorMailbox } = await import('../apps/orca-wake/src/coordinator-store.mjs');
+  return withCoordinatorMailbox({ workspace: resolveCoordinatorWorkspace(args),
+    recipient: config.agentHandle, env }, () => runRelayAgentInner(args));
 }
 
 async function main() {

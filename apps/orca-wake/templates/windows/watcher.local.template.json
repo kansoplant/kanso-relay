@@ -40,5 +40,9 @@
     "restartWindowMs": 900000,
     "stateFile": "relay-watcher-controller.json",
     "logFile": "relay-watcher-supervisor.log"
+  },
+  "coordinator": {
+    "protocolVersion": 1,
+    "checkpointIndexFile": ".local/orca-checkpoints/coordinator-current.json"
   }
 }

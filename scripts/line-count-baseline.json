@@ -17,11 +17,11 @@
             "path": "apps/orca-wake/src/pool-client.mjs"
         },
         {
-            "maxLines": 895,
+            "maxLines": 831,
             "path": "apps/orca-wake/src/session-supervisor.mjs"
         },
         {
-            "maxLines": 490,
+            "maxLines": 486,
             "path": "apps/orca-wake/src/terminal-launcher.mjs"
         },
         {
