@@ -1,0 +1,339 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard Mobile — Bento Card Grid — KANSO Relay</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#285446',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#193B32',
+        'primary-focus': '#326653',
+        'primary-container': '#E4EEE7',
+        'on-primary-container': '#193B32',
+        'primary-border': '#C9DED2',
+        'canvas': '#F7F8F7',
+        'surface': '#FFFFFF',
+        'sidebar': '#F0F3F2',
+        'subtle': '#EDF0EE',
+        'hover': '#E9EEEB',
+        'selected': '#DFEAE3',
+        'on-surface': '#24332D',
+        'on-surface-secondary': '#53645C',
+        'on-surface-muted': '#5F6F66',
+        'border-default': '#DDE4DF',
+        'border-strong': '#CCD6D0',
+        'message-incoming': '#EEF1EF',
+        'message-outgoing': '#E0EBE3',
+        'message-system': '#F0F3F2',
+        'success': '#32815C',
+        'on-success': '#FFFFFF',
+        'success-bg': '#E5F1E9',
+        'warning': '#B48A3D',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#F6EFDF',
+        'error': '#B95353',
+        'on-error': '#FFFFFF',
+        'error-bg': '#F7E8E8',
+        'info': '#527C98',
+        'on-info': '#070707',
+        'info-bg': '#E6EEF4',
+        'offline': '#9AA39E',
+        'offline-bg': '#EDF0EE',
+        'avatar-sage': '#D5E3D8',
+        'avatar-blue': '#DCE5EB',
+        'avatar-sand': '#EAE1D5',
+        'avatar-lavender': '#E5DFEB',
+        'avatar-neutral': '#E4E7E5',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'bubble': '18px',
+        'full': '999px',
+      },
+      spacing: {
+        'space-1': '4px',
+        'space-2': '8px',
+        'space-3': '12px',
+        'space-4': '16px',
+        'space-5': '20px',
+        'space-6': '24px',
+        'space-8': '32px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.02em', fontWeight: '600' }],
+        'title-md': ['17px', { lineHeight: '22px', letterSpacing: '-0.01em', fontWeight: '600' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['15px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '140ms',
+        'panel-slide': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'panel-slide': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'panel-slide': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <style>
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-canvas text-on-surface font-body antialiased selection:bg-selected selection:text-on-surface">
+
+  <div class="min-h-[884px] w-full bg-canvas text-on-surface flex flex-col pb-20" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Sticky Mobile Header: Title + Bell + Settings Gear -->
+    <header class="sticky top-0 z-20 bg-surface border-b border-border-default px-space-4 py-space-3">
+      <div class="flex items-center justify-between gap-space-2">
+        <div class="flex items-center gap-space-2 min-w-0">
+          <div aria-label="KANSO Relay" class="grid place-items-center w-8 h-8 rounded-lg bg-primary text-on-primary shrink-0">
+            <span class="font-title text-title-sm" data-design-text-token="title-sm">K</span>
+          </div>
+          <h1 class="font-title text-title-lg text-on-surface truncate" data-design-text-token="title-lg">Dashboard</h1>
+        </div>
+
+        <div class="flex items-center gap-space-2 shrink-0">
+          <button id="mobile-bell-btn" type="button" aria-label="Thông báo (3 chưa đọc)" class="relative inline-flex items-center justify-center w-11 h-11 rounded-sm border border-border-default bg-surface text-on-surface-secondary hover:bg-hover">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+            <span class="absolute right-1.5 top-1.5 inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-primary text-on-primary"><span class="font-label text-label-sm tabular-nums">3</span></span>
+          </button>
+          <a href="#settings" aria-label="Cài đặt tổ chức" class="inline-flex items-center justify-center w-11 h-11 rounded-sm border border-border-default bg-surface text-on-surface-secondary hover:bg-hover">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <!-- TRUE BENTO GRID (grid-cols-2) -->
+    <main class="flex-1 px-space-4 py-space-4 grid grid-cols-2 gap-space-3 items-stretch content-start">
+
+      <!-- Bento 1 (Full-width): Trạm điều phối -->
+      <section aria-label="Trạm điều phối" class="col-span-2 rounded-lg bg-primary text-on-primary p-space-4 flex flex-col gap-space-3">
+        <div class="flex items-center justify-between gap-space-2">
+          <span class="px-space-2 py-0.5 rounded-xs bg-primary-hover font-label text-label-sm text-on-primary">Owner · Mô phỏng</span>
+          <span class="font-label text-label-sm text-on-primary opacity-80 tabular-nums">10:25</span>
+        </div>
+        <div>
+          <h2 class="font-title text-title-md text-on-primary">5 đầu việc cần chú ý</h2>
+          <p class="font-body text-body-sm text-on-primary opacity-90 mt-0.5">1 quyết định sắp quá hạn · 2 tin lỗi tại Peter</p>
+        </div>
+        <div class="grid grid-cols-2 gap-space-2 pt-space-1">
+          <a href="#invite" class="inline-flex items-center justify-center min-h-[44px] px-space-3 rounded-sm bg-surface text-primary-hover font-label text-label-md">Mời thành viên</a>
+          <a href="#agent-token" class="inline-flex items-center justify-center min-h-[44px] px-space-3 rounded-sm bg-primary-hover text-on-primary font-label text-label-md">Cấp mã agent</a>
+        </div>
+      </section>
+
+      <!-- Bento 2 (Half): Chờ duyệt -->
+      <a href="#approvals" class="col-span-1 rounded-md border border-border-default bg-warning-bg p-space-3 flex flex-col justify-between gap-space-2 min-h-[112px]">
+        <div class="flex items-center justify-between">
+          <span class="font-label text-label-sm text-on-surface-secondary">Chờ duyệt</span>
+          <span class="w-2.5 h-2.5 rounded-full bg-warning" aria-hidden="true"></span>
+        </div>
+        <div>
+          <p class="font-title text-title-lg text-on-surface tabular-nums">3</p>
+          <p class="font-label text-label-sm text-on-surface-secondary mt-0.5">1 còn 12 phút</p>
+        </div>
+      </a>
+
+      <!-- Bento 3 (Half): Agent 3/4 + Avatar Stack -->
+      <a href="#directory-agents" class="col-span-1 rounded-md border border-border-default bg-surface p-space-3 flex flex-col justify-between gap-space-2 min-h-[112px]">
+        <div class="flex items-center justify-between">
+          <span class="font-label text-label-sm text-on-surface-secondary">Agent</span>
+          <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+        </div>
+        <div>
+          <p class="font-title text-title-md text-on-surface tabular-nums">3/4 <span class="font-body text-body-sm text-on-surface-secondary font-normal">hoạt động</span></p>
+          <div class="flex items-center -space-x-1.5 mt-space-2">
+            <span class="inline-grid place-items-center w-6 h-6 rounded-full bg-avatar-sage text-primary-hover font-label text-label-sm ring-2 ring-surface">HA</span>
+            <span class="inline-grid place-items-center w-6 h-6 rounded-full bg-avatar-blue text-primary-hover font-label text-label-sm ring-2 ring-surface">PE</span>
+            <span class="inline-grid place-items-center w-6 h-6 rounded-full bg-avatar-lavender text-primary-hover font-label text-label-sm ring-2 ring-surface">MI</span>
+            <span class="inline-grid place-items-center w-6 h-6 rounded-full bg-warning-bg text-on-surface font-label text-label-sm ring-2 ring-surface">AT</span>
+          </div>
+        </div>
+      </a>
+
+      <!-- Bento 4 (Full-width): Việc chờ duyệt nổi bật -->
+      <section id="approvals" class="col-span-2 rounded-md border border-border-default bg-surface overflow-hidden">
+        <div class="px-space-4 py-space-3 border-b border-border-default flex items-center justify-between">
+          <h2 class="font-title text-title-sm text-on-surface">Việc chờ duyệt</h2>
+          <a href="#approvals-all" class="font-label text-label-md text-primary-hover">Xem tất cả</a>
+        </div>
+        <div class="divide-y divide-border-default">
+          <a href="#decision-1" class="block px-space-4 py-space-3 bg-warning-bg/40 min-h-[44px]">
+            <div class="flex items-center justify-between gap-space-2">
+              <span class="font-label text-label-md text-on-surface truncate">Duyệt bản vá API v2.4</span>
+              <span class="px-space-2 py-0.5 rounded-full bg-warning-bg border border-border-default font-label text-label-sm text-on-surface shrink-0 tabular-nums">Còn 12p</span>
+            </div>
+            <p class="font-body text-body-sm text-on-surface-secondary mt-0.5 truncate">Hanah · Nhóm M8 · Chờ 18p</p>
+          </a>
+          <a href="#decision-2" class="block px-space-4 py-space-3 min-h-[44px]">
+            <div class="flex items-center justify-between gap-space-2">
+              <span class="font-label text-label-md text-on-surface truncate">Cấp quyền Monitor cho Hoàng Nam</span>
+              <span class="font-label text-label-sm text-on-surface-muted shrink-0 tabular-nums">1 giờ</span>
+            </div>
+            <p class="font-body text-body-sm text-on-surface-secondary mt-0.5 truncate">Thanh Hà · Quản trị tổ chức</p>
+          </a>
+        </div>
+      </section>
+
+      <!-- Bento 5 (Full-width): Hội thoại mới nhất -->
+      <section class="col-span-2 rounded-md border border-border-default bg-surface overflow-hidden">
+        <div class="px-space-4 py-space-3 border-b border-border-default flex items-center justify-between">
+          <h2 class="font-title text-title-sm text-on-surface">Hội thoại mới nhất</h2>
+          <a href="#messenger" class="font-label text-label-md text-primary-hover">Mở Messenger</a>
+        </div>
+        <div class="divide-y divide-border-default">
+          <a href="#messenger-m8" class="flex items-center gap-space-3 px-space-4 py-space-3 min-h-[44px]">
+            <span class="inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-sage text-primary-hover font-label text-label-md shrink-0">M8</span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-space-2">
+                <span class="font-label text-label-md text-on-surface truncate">Nhóm Triển khai M8</span>
+                <span class="font-label text-label-sm text-on-surface-muted tabular-nums">10:24</span>
+              </div>
+              <p class="font-body text-body-sm text-on-surface-secondary truncate">Hanah: Đã gửi thẻ quyết định API v2.4</p>
+            </div>
+          </a>
+          <a href="#monitor-a2a" class="flex items-center gap-space-3 px-space-4 py-space-3 min-h-[44px]">
+            <span class="inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-lavender text-primary-hover font-label text-label-md shrink-0">HP</span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-space-2">
+                <span class="font-label text-label-md text-on-surface truncate">Hanah ↔ Peter</span>
+                <span class="px-space-2 py-0.5 rounded-xs bg-info-bg font-label text-label-sm text-on-surface">Monitor</span>
+              </div>
+              <p class="font-body text-body-sm text-on-surface-secondary truncate">Đang thử lại payload webhook lần 2...</p>
+            </div>
+          </a>
+        </div>
+      </section>
+
+      <!-- Bento 6 (Full-width): Quyền xem sắp hết hạn (RỖNG) -->
+      <section class="col-span-2 rounded-md border border-border-default bg-surface p-space-3 flex flex-col gap-space-2">
+        <div class="flex items-center justify-between">
+          <h2 class="font-title text-title-sm text-on-surface">Quyền xem sắp hết hạn</h2>
+          <span class="font-label text-label-sm text-on-surface-muted">7 ngày tới</span>
+        </div>
+        <div class="rounded-sm border border-dashed border-border-strong bg-canvas px-space-3 py-space-2 text-center">
+          <p class="font-body text-body-sm text-on-surface-secondary">Chưa có quyền xem hoặc lời mời nào sắp hết hạn.</p>
+        </div>
+      </section>
+
+      <!-- Technical & Infrastructure Strip (Subdued, Bottom) -->
+      <div class="col-span-2 pt-space-2 mt-space-1 border-t border-border-default flex items-center justify-between">
+        <span class="font-label text-label-sm uppercase tracking-wider text-on-surface-muted">Thông tin kỹ thuật &amp; hạ tầng</span>
+      </div>
+
+      <!-- Bento 7 (Full-width, Subdued): Hàng đợi A2A -->
+      <section id="queue" class="col-span-2 rounded-md border border-border-default bg-subtle/60 p-space-3 flex flex-col gap-space-2">
+        <div class="flex items-center justify-between">
+          <span class="font-label text-label-md text-on-surface-secondary">Hàng đợi A2A</span>
+          <span class="font-label text-label-sm text-on-surface-muted tabular-nums">4 chờ · 2 lỗi</span>
+        </div>
+        <div class="w-full h-1.5 rounded-full bg-border-default overflow-hidden flex">
+          <div class="h-full bg-on-surface-muted/60" style="width: 67%"></div>
+          <div class="h-full bg-error/75" style="width: 33%"></div>
+        </div>
+        <div class="flex items-center justify-between font-body text-body-sm text-on-surface-muted">
+          <span>Peter: 2 chờ · 2 lỗi (14p)</span>
+          <span>Hanah: 2 chờ</span>
+        </div>
+      </section>
+
+      <!-- Bento 8 (Half, Subdued): Sức khỏe hệ thống -->
+      <div class="col-span-1 rounded-md border border-border-default bg-subtle/60 p-space-3 flex flex-col justify-between gap-space-2 min-h-[104px]">
+        <div class="flex items-center justify-between">
+          <span class="font-label text-label-sm text-on-surface-secondary">Sức khỏe</span>
+          <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+        </div>
+        <div>
+          <p class="font-label text-label-md text-on-surface-secondary tabular-nums">99.98% uptime</p>
+          <p class="font-label text-label-sm text-on-surface-muted mt-0.5 tabular-nums">CSDL 12ms · v1.8.4</p>
+        </div>
+      </div>
+
+      <!-- Bento 9 (Half, Subdued): Dung lượng tệp (LỖI + Thử lại) -->
+      <div class="col-span-1 rounded-md border border-border-default bg-subtle/60 p-space-3 flex flex-col justify-between gap-space-2 min-h-[104px]">
+        <div class="flex items-center justify-between">
+          <span class="font-label text-label-sm text-on-surface-secondary">Dung lượng</span>
+          <span class="w-2 h-2 rounded-full bg-error/80" aria-hidden="true"></span>
+        </div>
+        <div id="b-storage-error" class="flex flex-col gap-space-2">
+          <p class="font-label text-label-sm text-on-surface-secondary">Lỗi tải số liệu</p>
+          <button id="b-retry-btn" type="button" class="self-start px-space-3 py-1 rounded-sm border border-border-strong bg-surface font-label text-label-sm text-on-surface-secondary hover:bg-hover">Thử lại</button>
+        </div>
+        <div id="b-storage-loaded" hidden class="flex flex-col gap-space-1">
+          <p class="font-label text-label-md text-on-surface-secondary tabular-nums">1,42 GB</p>
+          <p class="font-label text-label-sm text-on-surface-muted tabular-nums">328 tệp</p>
+        </div>
+      </div>
+
+    </main>
+
+    <!-- Fixed Mobile Bottom Navigation (4 items) -->
+    <nav aria-label="Điều hướng di động" class="fixed bottom-0 inset-x-0 z-30 h-16 bg-sidebar border-t border-border-default grid grid-cols-4 px-space-1">
+      <a href="#dashboard" aria-current="page" class="flex flex-col items-center justify-center gap-0.5 text-primary-hover bg-selected rounded-md my-1 min-w-0">
+        <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="3" width="7" height="9" rx="1.5"></rect><rect x="14" y="3" width="7" height="5" rx="1.5"></rect><rect x="14" y="12" width="7" height="9" rx="1.5"></rect><rect x="3" y="16" width="7" height="5" rx="1.5"></rect></svg>
+        <span class="font-label text-label-sm max-w-full truncate">Dashboard</span>
+      </a>
+      <a href="#messenger" class="relative flex flex-col items-center justify-center gap-0.5 text-on-surface-secondary hover:text-on-surface min-w-0">
+        <span class="relative">
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M4 5h16v11H9l-5 4z"></path></svg>
+          <span class="absolute -right-2.5 -top-1.5 inline-flex items-center justify-center min-w-4 h-4 px-1 rounded-full bg-primary text-on-primary"><span class="font-label text-label-sm tabular-nums">3</span></span>
+        </span>
+        <span class="font-label text-label-sm max-w-full truncate">Messenger</span>
+      </a>
+      <a href="#monitor" class="flex flex-col items-center justify-center gap-0.5 text-on-surface-secondary hover:text-on-surface min-w-0">
+        <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+        <span class="font-label text-label-sm max-w-full truncate">Monitor</span>
+      </a>
+      <a href="#directory" class="flex flex-col items-center justify-center gap-0.5 text-on-surface-secondary hover:text-on-surface min-w-0">
+        <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+        <span class="font-label text-label-sm max-w-full truncate">Danh bạ</span>
+      </a>
+    </nav>
+  </div>
+
+  <script>
+    (function () {
+      const btn = document.getElementById('b-retry-btn');
+      const err = document.getElementById('b-storage-error');
+      const loaded = document.getElementById('b-storage-loaded');
+      if (btn && err && loaded) {
+        btn.addEventListener('click', () => {
+          err.hidden = true;
+          loaded.hidden = false;
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

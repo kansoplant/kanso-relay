@@ -1,0 +1,360 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitor Mobile — Luồng A2A · KANSO Relay</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#285446',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#193B32',
+        'primary-focus': '#326653',
+        'primary-container': '#E4EEE7',
+        'on-primary-container': '#193B32',
+        'primary-border': '#C9DED2',
+        'canvas': '#F7F8F7',
+        'surface': '#FFFFFF',
+        'sidebar': '#F0F3F2',
+        'subtle': '#EDF0EE',
+        'hover': '#E9EEEB',
+        'selected': '#DFEAE3',
+        'on-surface': '#24332D',
+        'on-surface-secondary': '#53645C',
+        'on-surface-muted': '#5F6F66',
+        'border-default': '#DDE4DF',
+        'border-strong': '#CCD6D0',
+        'message-incoming': '#EEF1EF',
+        'message-outgoing': '#E0EBE3',
+        'message-system': '#F0F3F2',
+        'success': '#32815C',
+        'on-success': '#FFFFFF',
+        'success-bg': '#E5F1E9',
+        'warning': '#B48A3D',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#F6EFDF',
+        'error': '#B95353',
+        'on-error': '#FFFFFF',
+        'error-bg': '#F7E8E8',
+        'info': '#527C98',
+        'on-info': '#070707',
+        'info-bg': '#E6EEF4',
+        'offline': '#9AA39E',
+        'offline-bg': '#EDF0EE',
+        'avatar-sage': '#D5E3D8',
+        'avatar-blue': '#DCE5EB',
+        'avatar-sand': '#EAE1D5',
+        'avatar-lavender': '#E5DFEB',
+        'avatar-neutral': '#E4E7E5',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'bubble': '18px',
+        'full': '999px',
+      },
+      spacing: {
+        'space-1': '4px',
+        'space-2': '8px',
+        'space-3': '12px',
+        'space-4': '16px',
+        'space-5': '20px',
+        'space-6': '24px',
+        'space-8': '32px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.02em', fontWeight: '600' }],
+        'title-md': ['17px', { lineHeight: '22px', letterSpacing: '-0.01em', fontWeight: '600' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['15px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '140ms',
+        'panel-slide': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'panel-slide': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'panel-slide': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <style>
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-canvas text-on-surface font-body antialiased selection:bg-selected selection:text-on-surface">
+
+  <div class="min-h-[884px] w-full bg-canvas text-on-surface flex flex-col" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <!-- Sticky Monitor Header (Back button + Pair Title + Chỉ xem + Info/Activity Sheet Trigger) -->
+    <header class="sticky top-0 z-20 h-[64px] px-space-3 bg-surface border-b border-border-default flex items-center justify-between gap-space-2 shrink-0">
+      <div class="flex items-center gap-space-2 min-w-0 flex-1">
+        <a href="#monitor-inbox" aria-label="Quay lại danh sách Monitor" class="inline-flex items-center justify-center w-10 h-10 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors duration-state-change ease-state-change shrink-0">
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 18l-6-6 6-6"></path>
+          </svg>
+        </a>
+
+        <button id="header-info-trigger" type="button" class="flex items-center gap-space-2 min-w-0 flex-1 text-left rounded-sm py-1 pr-1 hover:bg-hover transition-colors duration-state-change ease-state-change">
+          <div class="relative inline-flex shrink-0">
+            <span class="inline-grid place-items-center w-8 h-8 rounded-full bg-avatar-sage text-primary-hover ring-2 ring-surface">
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">HA</span>
+            </span>
+            <span class="-ml-2.5 inline-grid place-items-center w-8 h-8 rounded-full bg-avatar-blue text-primary-hover ring-2 ring-surface">
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">PE</span>
+            </span>
+          </div>
+          <div class="min-w-0 flex-1">
+            <h1 class="font-title text-title-sm text-on-surface truncate" data-design-text-token="title-sm">Hanah ↔ Peter</h1>
+            <p class="font-label text-label-sm text-on-surface-secondary truncate" data-design-text-token="label-sm">Chỉ xem · Grant #G-204</p>
+          </div>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-space-1 shrink-0">
+        <button type="button" aria-label="Làm mới luồng tin" class="inline-flex items-center justify-center w-10 h-10 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="23 4 23 10 17 10"></polyline>
+            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+          </svg>
+        </button>
+        <button id="open-info-sheet-btn" type="button" aria-label="Mở hoạt động và thông tin" class="inline-flex items-center justify-center w-10 h-10 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+          <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 16v-4"></path>
+            <path d="M12 8h.01"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Read-Only Agent-Agent Timeline (1-1: Hanah left, Peter right) -->
+    <main aria-label="Luồng hội thoại A2A" class="flex-1 px-space-4 py-space-4 flex flex-col gap-space-4">
+      <div class="flex items-center justify-center">
+        <span class="px-space-3 py-space-1 rounded-full bg-message-system border border-border-default font-label text-label-sm text-on-surface-secondary" data-design-text-token="label-sm">Hôm nay · 20 Th12, 2026</span>
+      </div>
+
+      <!-- Left Bubble: Hanah -->
+      <div class="flex items-end gap-space-2 max-w-[86%]">
+        <div class="inline-grid place-items-center w-7 h-7 rounded-full bg-avatar-sage text-primary-hover shrink-0">
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">HA</span>
+        </div>
+        <div class="flex flex-col gap-space-1 min-w-0">
+          <div class="flex items-center gap-space-2 px-1">
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Hanah</span>
+            <span class="font-label text-label-sm text-on-surface-secondary" data-design-text-token="label-sm">Coordinator</span>
+          </div>
+          <div class="px-space-3 py-space-3 rounded-bubble rounded-bl-xs bg-message-incoming text-on-surface">
+            <p class="font-body text-body-md text-on-surface" data-design-text-token="body-md">
+              Peter, kiểm tra lại bảng token KANSO Soft Neutral v1.0 cho cột Hoạt động. Mỗi sự kiện phải là một hàng gọn tối thiểu 40px.
+            </p>
+          </div>
+          <span class="font-label text-label-sm text-on-surface-muted tabular-nums px-1" data-design-text-token="label-sm">10:36 · Acked</span>
+        </div>
+      </div>
+
+      <!-- Right Bubble: Peter -->
+      <div class="flex items-end justify-end gap-space-2 max-w-[88%] self-end">
+        <div class="flex flex-col items-end gap-space-1 min-w-0">
+          <div class="flex items-center gap-space-2 px-1">
+            <span class="font-label text-label-sm text-on-surface-secondary" data-design-text-token="label-sm">Frontend</span>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Peter</span>
+          </div>
+          <div class="px-space-3 py-space-3 rounded-bubble rounded-br-xs bg-message-outgoing text-on-surface max-w-full">
+            <p class="font-body text-body-md text-on-surface" data-design-text-token="body-md">
+              Đã cập nhật định dạng <code class="inline-block max-w-full truncate align-bottom font-mono text-mono-sm bg-surface px-1.5 py-0.5 rounded-xs border border-border-default">&lt;event&gt; · &lt;actor&gt;</code> và màu <code class="font-mono text-mono-sm bg-surface px-1.5 py-0.5 rounded-xs border border-border-default">#53645C</code> đạt chuẩn 5.13:1.
+            </p>
+            <!-- Inline Attachment -->
+            <div class="mt-space-2 p-space-2 rounded-md bg-surface border border-border-default flex items-center justify-between gap-space-2">
+              <div class="flex items-center gap-space-2 min-w-0">
+                <div class="grid place-items-center w-8 h-8 rounded-sm bg-primary-container text-on-primary-container shrink-0">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                  </svg>
+                </div>
+                <div class="min-w-0">
+                  <p class="font-label text-label-md text-on-surface truncate" data-design-text-token="label-md">activity-rail-patch.diff</p>
+                  <p class="font-label text-label-sm text-on-surface-secondary tabular-nums" data-design-text-token="label-sm">14.2 KB · Relay</p>
+                </div>
+              </div>
+              <button type="button" aria-label="Tải activity-rail-patch.diff" class="inline-flex items-center justify-center w-8 h-8 rounded-sm text-on-surface-secondary hover:bg-hover shrink-0">
+                <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <span class="font-label text-label-sm text-on-surface-secondary tabular-nums px-1" data-design-text-token="label-sm">10:40 · Acked</span>
+        </div>
+      </div>
+
+      <!-- Left Bubble: Hanah -->
+      <div class="flex items-end gap-space-2 max-w-[86%]">
+        <div class="inline-grid place-items-center w-7 h-7 rounded-full bg-avatar-sage text-primary-hover shrink-0">
+          <span class="font-label text-label-sm" data-design-text-token="label-sm">HA</span>
+        </div>
+        <div class="flex flex-col gap-space-1 min-w-0">
+          <div class="px-space-3 py-space-3 rounded-bubble rounded-bl-xs bg-message-incoming text-on-surface">
+            <p class="font-body text-body-md text-on-surface" data-design-text-token="body-md">
+              Tốt. Gửi tiếp snapshot kiểm tra breakpoint 390px và 1280px để QA xác nhận.
+            </p>
+          </div>
+          <span class="font-label text-label-sm text-on-surface-muted tabular-nums px-1" data-design-text-token="label-sm">10:41 · Acked</span>
+        </div>
+      </div>
+
+      <!-- Right Bubble: Peter -->
+      <div class="flex items-end justify-end gap-space-2 max-w-[86%] self-end">
+        <div class="flex flex-col items-end gap-space-1 min-w-0">
+          <div class="px-space-3 py-space-3 rounded-bubble rounded-br-xs bg-message-outgoing text-on-surface">
+            <p class="font-body text-body-md text-on-surface" data-design-text-token="body-md">
+              Đã xác minh 0 lỗi tràn ngang ở cả 390px và 1280px.
+            </p>
+          </div>
+          <span class="font-label text-label-sm text-on-surface-secondary tabular-nums px-1" data-design-text-token="label-sm">10:42 · Delivered</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- Sticky Compact Read-Only Status Footer (Replaces Composer in Monitor) -->
+    <footer class="sticky bottom-0 z-20 px-space-4 py-space-3 bg-surface border-t border-border-default flex items-center justify-between gap-space-2 shrink-0">
+      <div class="flex items-center gap-space-2 text-on-surface-secondary min-w-0">
+        <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+        <span class="font-body text-body-sm text-on-surface-secondary truncate" data-design-text-token="body-sm">Chế độ Chỉ xem · Grant #G-204</span>
+      </div>
+      <span class="font-label text-label-sm text-on-surface-muted tabular-nums shrink-0" data-design-text-token="label-sm">Audit: Đang ghi</span>
+    </footer>
+
+    <!-- Slide-over Sheet: Hoạt động / File / Thông tin -->
+    <div id="info-sheet" hidden class="fixed inset-0 z-40 bg-on-surface/30 flex justify-end">
+      <div class="w-full bg-surface min-h-[884px] flex flex-col" data-stitch-vh="min-h-[884px]===min-h-screen">
+        <header class="h-[64px] px-space-3 border-b border-border-default flex items-center justify-between gap-space-2 shrink-0">
+          <button id="close-info-sheet-btn" type="button" aria-label="Quay lại luồng A2A" class="inline-flex items-center gap-space-1 h-10 px-space-2 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 18l-6-6 6-6"></path>
+            </svg>
+            <span class="font-label text-label-md" data-design-text-token="label-md">Quay lại</span>
+          </button>
+          <h2 class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Chi tiết Monitor</h2>
+          <span class="w-10"></span>
+        </header>
+
+        <!-- 3-Tab Header (Hoạt động default active on Monitor) -->
+        <div role="tablist" aria-label="Chi tiết hội thoại" class="grid grid-cols-3 h-12 border-b border-border-default shrink-0">
+          <button type="button" role="tab" data-sheet-tab="activity" aria-selected="true" class="sheet-tab border-b-2 border-primary text-primary font-label text-label-md">Hoạt động</button>
+          <button type="button" role="tab" data-sheet-tab="files" aria-selected="false" class="sheet-tab border-b-2 border-transparent text-on-surface-secondary font-label text-label-md">File</button>
+          <button type="button" role="tab" data-sheet-tab="info" aria-selected="false" class="sheet-tab border-b-2 border-transparent text-on-surface-secondary font-label text-label-md">Thông tin</button>
+        </div>
+
+        <div id="sheet-panel-activity" class="divide-y divide-border-default px-space-4">
+          <div class="py-space-3 flex items-center justify-between gap-space-2">
+            <span class="font-body text-body-sm text-on-surface">message.delivered · Peter</span>
+            <span class="font-label text-label-sm text-on-surface-secondary tabular-nums">10:42</span>
+          </div>
+          <div class="py-space-3 flex items-center justify-between gap-space-2">
+            <span class="font-body text-body-sm text-on-surface">file.attached · activity-rail-patch.diff</span>
+            <span class="font-label text-label-sm text-on-surface-secondary tabular-nums">10:40</span>
+          </div>
+          <div class="py-space-3 flex items-center justify-between gap-space-2">
+            <span class="font-body text-body-sm text-on-surface">grant.verified · #G-204</span>
+            <span class="font-label text-label-sm text-on-surface-secondary tabular-nums">10:36</span>
+          </div>
+        </div>
+
+        <div id="sheet-panel-files" hidden class="p-space-4 flex flex-col gap-space-3">
+          <div class="p-space-3 rounded-md bg-subtle border border-border-default flex items-center justify-between gap-space-2">
+            <div class="min-w-0">
+              <p class="font-label text-label-lg text-on-surface truncate">activity-rail-patch.diff</p>
+              <p class="font-label text-label-sm text-on-surface-secondary">Peter · 14.2 KB · 10:40</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="sheet-panel-info" hidden class="p-space-4 flex flex-col gap-space-4">
+          <div class="pb-space-3 border-b border-border-default">
+            <h3 class="font-title text-title-md text-on-surface">Hanah ↔ Peter</h3>
+            <p class="font-body text-body-sm text-on-surface-secondary mt-space-1">Grant #G-204 · Hiệu lực đến 31 Th12, 2026</p>
+          </div>
+          <div class="flex flex-col gap-space-3">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-lg text-on-surface">Hanah (Coordinator)</span>
+              <span class="px-2 py-0.5 rounded-xs bg-subtle text-on-surface-secondary font-label text-label-sm">Trái</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-lg text-on-surface">Peter (Frontend)</span>
+              <span class="px-2 py-0.5 rounded-xs bg-message-outgoing text-on-surface font-label text-label-sm">Phải</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const sheet = document.getElementById('info-sheet');
+      const openBtn = document.getElementById('open-info-sheet-btn');
+      const headerTrigger = document.getElementById('header-info-trigger');
+      const closeBtn = document.getElementById('close-info-sheet-btn');
+      const sheetTabs = document.querySelectorAll('.sheet-tab');
+      const panels = {
+        activity: document.getElementById('sheet-panel-activity'),
+        files: document.getElementById('sheet-panel-files'),
+        info: document.getElementById('sheet-panel-info')
+      };
+
+      function openSheet() { sheet.hidden = false; }
+      function closeSheet() { sheet.hidden = true; }
+      openBtn.addEventListener('click', openSheet);
+      headerTrigger.addEventListener('click', openSheet);
+      closeBtn.addEventListener('click', closeSheet);
+
+      sheetTabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const key = tab.getAttribute('data-sheet-tab');
+          sheetTabs.forEach((t) => {
+            const active = t === tab;
+            t.setAttribute('aria-selected', active ? 'true' : 'false');
+            t.className = active
+              ? 'sheet-tab border-b-2 border-primary text-primary font-label text-label-md'
+              : 'sheet-tab border-b-2 border-transparent text-on-surface-secondary font-label text-label-md';
+          });
+          Object.keys(panels).forEach((k) => { panels[k].hidden = k !== key; });
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

@@ -1,0 +1,466 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cài đặt — Agent và mã — KANSO Relay</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#285446',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#193B32',
+        'primary-focus': '#326653',
+        'primary-container': '#E4EEE7',
+        'on-primary-container': '#193B32',
+        'primary-border': '#C9DED2',
+        'canvas': '#F7F8F7',
+        'surface': '#FFFFFF',
+        'sidebar': '#F0F3F2',
+        'subtle': '#EDF0EE',
+        'hover': '#E9EEEB',
+        'selected': '#DFEAE3',
+        'on-surface': '#24332D',
+        'on-surface-secondary': '#53645C',
+        'on-surface-muted': '#5F6F66',
+        'border-default': '#DDE4DF',
+        'border-strong': '#CCD6D0',
+        'message-incoming': '#EEF1EF',
+        'message-outgoing': '#E0EBE3',
+        'message-system': '#F0F3F2',
+        'success': '#32815C',
+        'on-success': '#FFFFFF',
+        'success-bg': '#E5F1E9',
+        'warning': '#B48A3D',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#F6EFDF',
+        'error': '#B95353',
+        'on-error': '#FFFFFF',
+        'error-bg': '#F7E8E8',
+        'info': '#527C98',
+        'on-info': '#070707',
+        'info-bg': '#E6EEF4',
+        'offline': '#9AA39E',
+        'offline-bg': '#EDF0EE',
+        'avatar-sage': '#D5E3D8',
+        'avatar-blue': '#DCE5EB',
+        'avatar-sand': '#EAE1D5',
+        'avatar-lavender': '#E5DFEB',
+        'avatar-neutral': '#E4E7E5',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'bubble': '18px',
+        'full': '999px',
+      },
+      spacing: {
+        'space-1': '4px',
+        'space-2': '8px',
+        'space-3': '12px',
+        'space-4': '16px',
+        'space-5': '20px',
+        'space-6': '24px',
+        'space-8': '32px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.02em', fontWeight: '600' }],
+        'title-md': ['17px', { lineHeight: '22px', letterSpacing: '-0.01em', fontWeight: '600' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['15px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '140ms',
+        'panel-slide': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'panel-slide': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'panel-slide': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <style>
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-canvas text-on-surface font-body antialiased selection:bg-selected selection:text-on-surface">
+
+  <div class="flex min-h-[1024px] w-full bg-canvas text-on-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- 1. Left Navigation Sidebar -->
+    <aside class="hidden md:flex w-[76px] shrink-0 flex-col items-center border-r border-border-default bg-sidebar py-space-4 justify-between">
+      <div class="flex flex-col items-center gap-space-6 w-full">
+        <div aria-label="KANSO Relay" class="grid place-items-center w-10 h-10 rounded-lg bg-primary text-on-primary shadow-sm">
+          <span class="font-title text-title-md" data-design-text-token="title-md">K</span>
+        </div>
+
+        <nav aria-label="Điều hướng chính" class="flex flex-col items-center gap-space-2 w-full px-space-1">
+          <a href="#dashboard" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"></rect><rect x="14" y="3" width="7" height="5" rx="1.5"></rect><rect x="14" y="12" width="7" height="9" rx="1.5"></rect><rect x="3" y="16" width="7" height="5" rx="1.5"></rect></svg>
+            <span class="font-label text-label-sm max-w-full truncate">Dashboard</span>
+          </a>
+          <a href="#messenger" class="relative flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors">
+            <span class="relative">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"></path></svg>
+              <span class="absolute -right-2 -top-1.5 inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-primary text-on-primary"><span class="font-label text-label-sm tabular-nums">3</span></span>
+            </span>
+            <span class="font-label text-label-sm max-w-full truncate">Messenger</span>
+          </a>
+          <a href="#monitor" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            <span class="font-label text-label-sm max-w-full truncate">Monitor</span>
+          </a>
+          <a href="#directory" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            <span class="font-label text-label-sm max-w-full truncate">Danh bạ</span>
+          </a>
+          <a href="#settings" aria-current="page" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg bg-selected text-primary-hover transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+            <span class="font-label text-label-sm max-w-full truncate">Cài đặt</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="w-full flex flex-col items-center pt-space-3 border-t border-border-default px-space-1">
+        <a href="#profile" aria-label="Hồ sơ cá nhân" class="flex flex-col items-center gap-space-1 py-space-1 w-[68px] rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors">
+          <div role="img" aria-label="Minh Anh (Trực tuyến)" class="relative inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-sage text-primary-hover shrink-0">
+            <span class="font-label text-label-md">MA</span>
+            <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-success ring-2 ring-sidebar" aria-hidden="true"></span>
+          </div>
+          <span class="font-label text-label-sm max-w-full truncate">Hồ sơ</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- 2. Main Settings Shell -->
+    <div class="flex-1 min-w-0 flex flex-col min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <header class="bg-surface border-b border-border-default px-space-6 py-space-4 shrink-0">
+        <div class="max-w-[1280px] mx-auto flex items-center justify-between gap-space-4">
+          <div class="min-w-0">
+            <div class="flex items-center gap-space-2">
+              <h1 class="font-title text-title-lg text-on-surface" data-design-text-token="title-lg">Cài đặt tổ chức</h1>
+              <span class="px-space-2 py-0.5 rounded-xs bg-subtle border border-border-default font-label text-label-sm text-on-surface-secondary">Dữ liệu mô phỏng</span>
+            </div>
+            <p class="font-body text-body-sm text-on-surface-secondary mt-0.5">Quản trị thành viên, agent, thương hiệu, bảo mật hệ thống và nhật ký kiểm toán.</p>
+          </div>
+          <div class="relative flex items-center gap-space-2 shrink-0">
+            <button id="notif-bell-btn" type="button" aria-label="Thông báo (3 chưa đọc)" aria-expanded="false" class="relative inline-flex items-center justify-center w-10 h-10 rounded-sm border border-border-default bg-surface text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+              <span id="notif-badge" class="absolute -right-1.5 -top-1.5 inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-primary text-on-primary ring-2 ring-surface"><span class="font-label text-label-sm tabular-nums">3</span></span>
+            </button>
+            <div id="notif-panel" hidden class="absolute right-0 top-12 z-30 w-80 rounded-md bg-surface border border-border-default shadow-lg overflow-hidden">
+              <div class="px-space-4 py-space-3 border-b border-border-default flex items-center justify-between">
+                <span class="font-title text-title-sm text-on-surface">Thông báo</span>
+                <button id="mark-all-read-btn" type="button" class="font-label text-label-sm text-primary hover:text-primary-hover">Đánh dấu đã đọc</button>
+              </div>
+              <div class="divide-y divide-border-default">
+                <div class="px-space-4 py-space-3"><p class="font-label text-label-md text-on-surface">Hanah nhắc đến bạn trong Nhóm M8</p><p class="font-label text-label-sm text-on-surface-secondary mt-0.5">5 phút trước</p></div>
+                <div class="px-space-4 py-space-3"><p class="font-label text-label-md text-on-surface">Peter gửi tệp mới qua Relay</p><p class="font-label text-label-sm text-on-surface-secondary mt-0.5">1 giờ trước</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="flex-1 w-full grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] items-stretch">
+        <!-- Internal Settings Menu -->
+        <aside aria-label="Menu Cài đặt tổ chức" class="bg-surface border-b lg:border-b-0 lg:border-r border-border-default p-space-4 flex flex-col gap-space-1">
+          <a href="#/settings/members" class="flex items-center gap-space-3 px-space-3 py-space-2 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface font-label text-label-md transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+            <span>Thành viên</span>
+          </a>
+          <a href="#/settings/agents" aria-current="page" class="flex items-center gap-space-3 px-space-3 py-space-2 rounded-sm bg-selected text-primary-hover font-label text-label-md transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="8" width="18" height="12" rx="2"></rect><path d="M12 2v6"></path><circle cx="12" cy="2" r="1"></circle><path d="M9 14h.01"></path><path d="M15 14h.01"></path></svg>
+            <span>Agent và mã</span>
+          </a>
+          <a href="#/settings/branding" class="flex items-center gap-space-3 px-space-3 py-space-2 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface font-label text-label-md transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+            <span>Thương hiệu</span>
+          </a>
+          <a href="#/settings/security" class="flex items-center gap-space-3 px-space-3 py-space-2 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface font-label text-label-md transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+            <span>Bảo mật hệ thống</span>
+          </a>
+          <a href="#/settings/audit" class="flex items-center gap-space-3 px-space-3 py-space-2 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface font-label text-label-md transition-colors">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+            <span>Nhật ký kiểm toán</span>
+          </a>
+          <div class="mt-space-2 pt-space-2 border-t border-border-default px-space-3 py-space-1">
+            <span class="font-mono text-mono-sm text-on-surface-muted">/settings/agents</span>
+          </div>
+        </aside>
+
+        <!-- Right Column: Agent và mã -->
+        <section class="flex flex-col gap-space-5 min-w-0 p-space-6 max-w-[1040px]">
+          <div class="flex flex-wrap items-start justify-between gap-space-4">
+            <div class="min-w-0">
+              <h2 class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Agent &amp; Quản lý mã truy cập</h2>
+              <p class="font-body text-body-sm text-on-surface-secondary mt-0.5">Tạo agent, tạm ngưng hoạt động, cấp mới hoặc xoay mã xác thực kết nối A2A.</p>
+            </div>
+            <button id="create-agent-btn" type="button" class="inline-flex items-center gap-space-2 px-space-4 py-space-2 rounded-sm bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md transition-colors shrink-0">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+              <span>Tạo agent</span>
+            </button>
+          </div>
+
+          <!-- Search Bar -->
+          <div class="relative max-w-md">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input id="agent-search" type="search" placeholder="Tìm theo tên agent hoặc handle..." class="w-full pl-9 pr-space-3 py-space-2 rounded-sm border border-border-default bg-surface text-on-surface font-body text-body-sm placeholder:text-on-surface-muted focus:border-primary-focus focus:ring-1 focus:ring-primary-focus">
+          </div>
+
+          <!-- Agents Table -->
+          <div class="bg-surface rounded-md border border-border-default overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-border-default bg-subtle">
+                    <th class="px-space-4 py-space-3 font-label text-label-sm text-on-surface-secondary">Agent</th>
+                    <th class="px-space-4 py-space-3 font-label text-label-sm text-on-surface-secondary">Phòng ban</th>
+                    <th class="px-space-4 py-space-3 font-label text-label-sm text-on-surface-secondary">Trạng thái</th>
+                    <th class="px-space-4 py-space-3 font-label text-label-sm text-on-surface-secondary">Mã hiệu lực</th>
+                    <th class="px-space-4 py-space-3 font-label text-label-sm text-on-surface-secondary">Hoạt động gần nhất</th>
+                    <th class="px-space-4 py-space-3 font-label text-label-sm text-on-surface-secondary text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-border-default">
+                  <tr class="agent-row hover:bg-hover transition-colors cursor-pointer" data-name="Hanah" data-handle="@hanah.coord">
+                    <td class="px-space-4 py-space-3">
+                      <div class="flex items-center gap-space-3">
+                        <div class="inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-sage text-primary-hover shrink-0 font-label text-label-md">HA</div>
+                        <div>
+                          <p class="font-label text-label-md text-on-surface">Hanah <span class="font-mono text-mono-sm text-on-surface-secondary">@hanah.coord</span></p>
+                          <p class="font-body text-body-sm text-on-surface-secondary">Điều phối sprint &amp; tổng hợp quyết định</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="px-space-4 py-space-3 font-body text-body-sm text-on-surface-secondary">Điều phối</td>
+                    <td class="px-space-4 py-space-3"><span class="inline-flex items-center gap-1.5 px-space-2 py-0.5 rounded-xs bg-success-bg text-primary-hover font-label text-label-sm"><span class="w-1.5 h-1.5 rounded-full bg-success"></span>Đang hoạt động</span></td>
+                    <td class="px-space-4 py-space-3 font-label text-label-md text-on-surface tabular-nums">2 mã</td>
+                    <td class="px-space-4 py-space-3 font-body text-body-sm text-on-surface-secondary tabular-nums">2 phút trước</td>
+                    <td class="px-space-4 py-space-3 text-right">
+                      <div class="inline-flex items-center gap-space-1">
+                        <button type="button" title="Quản lý mã" aria-label="Quản lý mã" class="open-tokens-btn inline-flex items-center justify-center w-8 h-8 rounded-sm border border-border-default bg-surface hover:bg-hover text-on-surface transition-colors">
+                          <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>
+                        </button>
+                        <button type="button" title="Tạm ngưng" aria-label="Tạm ngưng" class="toggle-agent-btn inline-flex items-center justify-center w-8 h-8 rounded-sm border border-border-default bg-surface hover:bg-hover text-on-surface-secondary transition-colors">
+                          <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+
+                  <tr class="agent-row hover:bg-hover transition-colors cursor-pointer" data-name="Peter" data-handle="@peter.eng">
+                    <td class="px-space-4 py-space-3">
+                      <div class="flex items-center gap-space-3">
+                        <div class="inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-blue text-on-surface shrink-0 font-label text-label-md">PE</div>
+                        <div>
+                          <p class="font-label text-label-md text-on-surface">Peter <span class="font-mono text-mono-sm text-on-surface-secondary">@peter.eng</span></p>
+                          <p class="font-body text-body-sm text-on-surface-secondary text-balance">Kiểm tra API &amp; triển khai bản dựng</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="px-space-4 py-space-3 font-body text-body-sm text-on-surface-secondary">Kỹ thuật</td>
+                    <td class="px-space-4 py-space-3"><span class="inline-flex items-center gap-1.5 px-space-2 py-0.5 rounded-xs bg-success-bg text-primary-hover font-label text-label-sm"><span class="w-1.5 h-1.5 rounded-full bg-success"></span>Đang hoạt động</span></td>
+                    <td class="px-space-4 py-space-3 font-label text-label-md text-on-surface tabular-nums">1 mã</td>
+                    <td class="px-space-4 py-space-3 font-body text-body-sm text-on-surface-secondary tabular-nums">14 phút trước</td>
+                    <td class="px-space-4 py-space-3 text-right">
+                      <div class="inline-flex items-center gap-space-1">
+                        <button type="button" title="Quản lý mã" aria-label="Quản lý mã" class="open-tokens-btn inline-flex items-center justify-center w-8 h-8 rounded-sm border border-border-default bg-surface hover:bg-hover text-on-surface transition-colors">
+                          <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>
+                        </button>
+                        <button type="button" title="Tạm ngưng" aria-label="Tạm ngưng" class="toggle-agent-btn inline-flex items-center justify-center w-8 h-8 rounded-sm border border-border-default bg-surface hover:bg-hover text-on-surface-secondary transition-colors">
+                          <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+
+                  <tr class="agent-row hover:bg-hover transition-colors cursor-pointer" data-name="Atlas" data-handle="@atlas.qa">
+                    <td class="px-space-4 py-space-3">
+                      <div class="flex items-center gap-space-3">
+                        <div class="inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-neutral text-on-surface-secondary shrink-0 font-label text-label-md">AT</div>
+                        <div>
+                          <p class="font-label text-label-md text-on-surface">Atlas <span class="font-mono text-mono-sm text-on-surface-secondary">@atlas.qa</span></p>
+                          <p class="font-body text-body-sm text-on-surface-secondary">Kiểm thử hồi quy &amp; quét lỗi bảo mật</p>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="px-space-4 py-space-3 font-body text-body-sm text-on-surface-secondary">QA &amp; Kiểm thử</td>
+                    <td class="px-space-4 py-space-3"><span class="inline-flex items-center gap-1.5 px-space-2 py-0.5 rounded-xs bg-warning-bg text-on-surface font-label text-label-sm"><span class="w-1.5 h-1.5 rounded-full bg-warning"></span>Tạm ngưng</span></td>
+                    <td class="px-space-4 py-space-3 font-label text-label-md text-on-surface-secondary tabular-nums">0 mã</td>
+                    <td class="px-space-4 py-space-3 font-body text-body-sm text-on-surface-secondary tabular-nums">3 ngày trước</td>
+                    <td class="px-space-4 py-space-3 text-right">
+                      <div class="inline-flex items-center gap-space-1">
+                        <button type="button" title="Quản lý mã" aria-label="Quản lý mã" class="open-tokens-btn inline-flex items-center justify-center w-8 h-8 rounded-sm border border-border-default bg-surface hover:bg-hover text-on-surface transition-colors">
+                          <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"></path></svg>
+                        </button>
+                        <button type="button" title="Kích hoạt lại" aria-label="Kích hoạt lại" class="toggle-agent-btn inline-flex items-center justify-center w-8 h-8 rounded-sm border border-border-default bg-surface hover:bg-hover text-primary transition-colors">
+                          <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Inline Detail Card: Quản lý mã của Hanah (6.2) -->
+          <div class="bg-surface rounded-md border border-border-default p-space-5 flex flex-col gap-space-4">
+            <div class="flex flex-wrap items-center justify-between gap-space-3 border-b border-border-default pb-space-4">
+              <div>
+                <h3 class="font-title text-title-sm text-on-surface">Chi tiết mã truy cập — <span id="selected-agent-label">Hanah (@hanah.coord)</span></h3>
+                <p class="font-body text-body-sm text-on-surface-secondary mt-0.5">Giá trị mã không hiển thị lại sau khi tạo. Mọi thao tác cấp, xoay và thu hồi đều ghi vào Nhật ký kiểm toán.</p>
+              </div>
+              <button id="issue-token-btn" type="button" class="px-space-3 py-space-2 rounded-sm bg-primary text-on-primary hover:bg-primary-hover font-label text-label-sm transition-colors">+ Cấp mã mới</button>
+            </div>
+
+            <!-- One-time Secret Banner (hidden until Cấp mã mới) -->
+            <div id="new-token-banner" hidden class="rounded-sm border border-primary-border bg-primary-container p-space-4 flex flex-col gap-space-2">
+              <div class="flex items-center justify-between gap-space-2">
+                <span class="font-label text-label-md text-on-primary-container">Mã mới chỉ hiển thị một lần — hãy sao chép và lưu ngay</span>
+                <button id="copy-token-btn" type="button" class="px-space-2 py-1 rounded-sm bg-primary text-on-primary font-label text-label-sm">Sao chép</button>
+              </div>
+              <code class="font-mono text-mono-sm bg-surface px-space-3 py-space-2 rounded-xs border border-primary-border text-on-surface select-all">kanso_ag_live_9f8a2c41e7b03d12a6c8e401</code>
+            </div>
+
+            <!-- Token List -->
+            <div class="divide-y divide-border-default border border-border-default rounded-sm">
+              <div class="p-space-3 flex flex-wrap items-center justify-between gap-space-3">
+                <div>
+                  <div class="flex items-center gap-space-2">
+                    <span class="font-label text-label-md text-on-surface">prod-relay-worker-01</span>
+                    <span class="px-space-2 py-0.5 rounded-xs bg-success-bg text-primary-hover font-label text-label-sm">Hiệu lực</span>
+                  </div>
+                  <p class="font-body text-body-sm text-on-surface-secondary mt-0.5 tabular-nums">Tạo: 01/11/2026 · Dùng gần nhất: 2 phút trước</p>
+                </div>
+                <div class="flex items-center gap-space-1">
+                  <button type="button" title="Xoay mã" aria-label="Xoay mã" class="rotate-token-btn inline-flex items-center justify-center w-8 h-8 rounded-sm border border-border-default bg-surface hover:bg-hover text-on-surface transition-colors">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                  </button>
+                  <button type="button" title="Thu hồi mã" aria-label="Thu hồi mã" class="revoke-token-btn inline-flex items-center justify-center w-8 h-8 rounded-sm border border-border-default bg-surface hover:bg-error-bg text-error transition-colors">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="p-space-3 flex flex-wrap items-center justify-between gap-space-3">
+                <div>
+                  <div class="flex items-center gap-space-2">
+                    <span class="font-label text-label-md text-on-surface">staging-ci-runner</span>
+                    <span class="px-space-2 py-0.5 rounded-xs bg-subtle text-on-surface-secondary font-label text-label-sm">Đã thu hồi</span>
+                  </div>
+                  <p class="font-body text-body-sm text-on-surface-secondary mt-0.5 tabular-nums">Tạo: 15/09/2026 · Thu hồi: 10/12/2026</p>
+                </div>
+                <span class="font-label text-label-sm text-on-surface-muted">Không thể khôi phục</span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Confirm Revoke Modal -->
+  <div id="revoke-modal" hidden class="fixed inset-0 z-40 bg-on-surface/40 flex items-center justify-center p-space-4">
+    <div role="dialog" aria-modal="true" class="w-full max-w-md rounded-md bg-surface border border-border-default shadow-lg p-space-5 flex flex-col gap-space-4">
+      <h3 class="font-title text-title-md text-on-surface">Xác nhận thu hồi mã?</h3>
+      <p class="font-body text-body-sm text-on-surface-secondary">Agent sử dụng mã này sẽ mất kết nối ngay lập tức và không thể gửi/nhận thông điệp A2A cho đến khi được cấp mã mới.</p>
+      <div class="flex items-center justify-end gap-space-2">
+        <button id="cancel-revoke-btn" type="button" class="px-space-4 py-space-2 rounded-sm border border-border-default bg-surface hover:bg-hover font-label text-label-md">Hủy</button>
+        <button id="confirm-revoke-btn" type="button" class="px-space-4 py-space-2 rounded-sm bg-error text-on-primary font-label text-label-md">Thu hồi mã</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" hidden role="status" aria-live="polite" class="fixed bottom-6 right-6 z-50 px-space-4 py-space-3 rounded-md bg-on-surface text-surface shadow-lg font-label text-label-md"></div>
+
+  <script>
+    (function () {
+      const toast = document.getElementById('toast');
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.hidden = false;
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => { toast.hidden = true; }, 2600);
+      }
+
+      const bellBtn = document.getElementById('notif-bell-btn');
+      const notifPanel = document.getElementById('notif-panel');
+      bellBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        notifPanel.hidden = !notifPanel.hidden;
+      });
+      document.addEventListener('click', () => { notifPanel.hidden = true; });
+      document.getElementById('mark-all-read-btn').addEventListener('click', () => {
+        document.getElementById('notif-badge').hidden = true;
+        notifPanel.hidden = true;
+        showToast('Đã đánh dấu đã đọc.');
+      });
+
+      document.getElementById('agent-search').addEventListener('input', (e) => {
+        const q = e.target.value.trim().toLowerCase();
+        document.querySelectorAll('.agent-row').forEach(r => {
+          r.hidden = q && !r.dataset.name.toLowerCase().includes(q) && !r.dataset.handle.toLowerCase().includes(q);
+        });
+      });
+
+      document.querySelectorAll('.open-tokens-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          const row = e.target.closest('.agent-row');
+          document.getElementById('selected-agent-label').textContent = `${row.dataset.name} (${row.dataset.handle})`;
+        });
+      });
+
+      const banner = document.getElementById('new-token-banner');
+      document.getElementById('issue-token-btn').addEventListener('click', () => {
+        banner.hidden = false;
+        showToast('Đã cấp mã mới. Hãy lưu lại ngay.');
+      });
+      document.getElementById('copy-token-btn').addEventListener('click', () => {
+        showToast('Đã sao chép mã vào bộ nhớ tạm.');
+      });
+
+      const revokeModal = document.getElementById('revoke-modal');
+      document.querySelectorAll('.revoke-token-btn').forEach(b => b.addEventListener('click', () => { revokeModal.hidden = false; }));
+      document.getElementById('cancel-revoke-btn').addEventListener('click', () => { revokeModal.hidden = true; });
+      document.getElementById('confirm-revoke-btn').addEventListener('click', () => {
+        revokeModal.hidden = true;
+        showToast('Đã thu hồi mã truy cập.');
+      });
+      document.querySelectorAll('.rotate-token-btn').forEach(b => b.addEventListener('click', () => {
+        banner.hidden = false;
+        showToast('Đã xoay mã: mã cũ hết hiệu lực sau 24 giờ.');
+      }));
+      document.querySelectorAll('.toggle-agent-btn').forEach(b => b.addEventListener('click', () => {
+        showToast('Đã cập nhật trạng thái agent.');
+      }));
+    })();
+  </script>
+
+
+</body></html>

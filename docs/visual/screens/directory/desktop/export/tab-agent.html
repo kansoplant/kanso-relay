@@ -1,0 +1,705 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Danh bạ — KANSO Relay</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#285446',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#193B32',
+        'primary-focus': '#326653',
+        'primary-container': '#E4EEE7',
+        'on-primary-container': '#193B32',
+        'primary-border': '#C9DED2',
+        'canvas': '#F7F8F7',
+        'surface': '#FFFFFF',
+        'sidebar': '#F0F3F2',
+        'subtle': '#EDF0EE',
+        'hover': '#E9EEEB',
+        'selected': '#DFEAE3',
+        'on-surface': '#24332D',
+        'on-surface-secondary': '#53645C',
+        'on-surface-muted': '#5F6F66',
+        'border-default': '#DDE4DF',
+        'border-strong': '#CCD6D0',
+        'message-incoming': '#EEF1EF',
+        'message-outgoing': '#E0EBE3',
+        'message-system': '#F0F3F2',
+        'success': '#32815C',
+        'on-success': '#FFFFFF',
+        'success-bg': '#E5F1E9',
+        'warning': '#B48A3D',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#F6EFDF',
+        'error': '#B95353',
+        'on-error': '#FFFFFF',
+        'error-bg': '#F7E8E8',
+        'info': '#527C98',
+        'on-info': '#070707',
+        'info-bg': '#E6EEF4',
+        'offline': '#9AA39E',
+        'offline-bg': '#EDF0EE',
+        'avatar-sage': '#D5E3D8',
+        'avatar-blue': '#DCE5EB',
+        'avatar-sand': '#EAE1D5',
+        'avatar-lavender': '#E5DFEB',
+        'avatar-neutral': '#E4E7E5',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'bubble': '18px',
+        'full': '999px',
+      },
+      spacing: {
+        'space-1': '4px',
+        'space-2': '8px',
+        'space-3': '12px',
+        'space-4': '16px',
+        'space-5': '20px',
+        'space-6': '24px',
+        'space-8': '32px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.02em', fontWeight: '600' }],
+        'title-md': ['17px', { lineHeight: '22px', letterSpacing: '-0.01em', fontWeight: '600' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['15px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '140ms',
+        'panel-slide': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'panel-slide': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'panel-slide': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <style>
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-canvas text-on-surface font-body antialiased selection:bg-selected selection:text-on-surface">
+
+  <div class="flex min-h-[1024px] w-full bg-canvas text-on-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- 1. Left Navigation Sidebar (Desktop: Dashboard, Messenger, Monitor, Danh bạ, Cài đặt | Hồ sơ) -->
+    <aside class="hidden md:flex w-[76px] shrink-0 flex-col items-center border-r border-border-default bg-sidebar py-space-4 justify-between">
+      <div class="flex flex-col items-center gap-space-6 w-full">
+        <!-- Brand Mark -->
+        <div aria-label="KANSO Relay" class="grid place-items-center w-10 h-10 rounded-lg bg-primary text-on-primary shadow-sm">
+          <span class="font-title text-title-md" data-design-text-token="title-md">K</span>
+        </div>
+
+        <!-- Primary Navigation -->
+        <nav aria-label="Điều hướng chính" class="flex flex-col items-center gap-space-2 w-full px-space-1">
+          <!-- Dashboard -->
+          <a href="#dashboard" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="9" rx="1.5"></rect>
+              <rect x="14" y="3" width="7" height="5" rx="1.5"></rect>
+              <rect x="14" y="12" width="7" height="9" rx="1.5"></rect>
+              <rect x="3" y="16" width="7" height="5" rx="1.5"></rect>
+            </svg>
+            <span class="font-label text-label-sm max-w-full truncate" data-design-text-token="label-sm">Dashboard</span>
+          </a>
+
+          <!-- Messenger -->
+          <a href="#messenger" class="relative flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="relative">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 5h16v11H9l-5 4z"></path>
+              </svg>
+              <span class="absolute -right-2 -top-1.5 inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-primary text-on-primary">
+                <span class="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">3</span>
+              </span>
+            </span>
+            <span class="font-label text-label-sm max-w-full truncate" data-design-text-token="label-sm">Messenger</span>
+          </a>
+
+          <!-- Monitor -->
+          <a href="#monitor" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            <span class="font-label text-label-sm max-w-full truncate" data-design-text-token="label-sm">Monitor</span>
+          </a>
+
+          <!-- Danh bạ (Active) -->
+          <a href="#directory" aria-current="page" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg bg-selected text-primary-hover transition-colors duration-state-change ease-state-change">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+            <span class="font-label text-label-sm max-w-full truncate" data-design-text-token="label-sm">Danh bạ</span>
+          </a>
+
+          <!-- Cài đặt -->
+          <a href="#settings" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span class="font-label text-label-sm max-w-full truncate" data-design-text-token="label-sm">Cài đặt</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Bottom User Profile Link (Hồ sơ cá nhân) -->
+      <div class="w-full flex flex-col items-center pt-space-3 border-t border-border-default px-space-1">
+        <a href="#profile" aria-label="Hồ sơ cá nhân" class="flex flex-col items-center gap-space-1 py-space-1 w-[68px] rounded-lg hover:bg-hover transition-colors duration-state-change ease-state-change">
+          <div role="img" aria-label="Minh Anh (Trực tuyến)" class="relative inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-sage text-primary-hover shrink-0">
+            <span class="font-label text-label-md" data-design-text-token="label-md">MA</span>
+            <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-success ring-2 ring-sidebar" aria-hidden="true"></span>
+          </div>
+          <span class="font-label text-label-sm text-on-surface-secondary max-w-full truncate" data-design-text-token="label-sm">Hồ sơ</span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- 2. Main Directory Workspace -->
+    <div class="flex-1 min-w-0 flex flex-col min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <!-- Top Header with Notification Bell -->
+      <header class="bg-surface border-b border-border-default px-space-6 py-space-4 shrink-0">
+        <div class="max-w-[1280px] mx-auto flex items-center justify-between gap-space-4">
+          <div class="min-w-0">
+            <div class="flex items-center gap-space-2">
+              <h1 class="font-title text-title-lg text-on-surface" data-design-text-token="title-lg">Danh bạ</h1>
+              <span class="px-space-2 py-0.5 rounded-xs bg-subtle border border-border-default font-label text-label-sm text-on-surface-secondary" data-design-text-token="label-sm">Dữ liệu mô phỏng</span>
+            </div>
+            <p class="font-body text-body-sm text-on-surface-secondary mt-0.5" data-design-text-token="body-sm">Tra cứu người dùng, agent và phòng ban trong tổ chức để bắt đầu liên lạc.</p>
+          </div>
+
+          <!-- Header Notification Bell + Quick Profile -->
+          <div class="relative flex items-center gap-space-2 shrink-0">
+            <button id="notif-bell-btn" type="button" aria-label="Thông báo (3 chưa đọc)" aria-expanded="false" class="relative inline-flex items-center justify-center w-10 h-10 rounded-sm border border-border-default bg-surface text-on-surface-secondary hover:bg-hover hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-focus transition-colors duration-state-change ease-state-change">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              </svg>
+              <span id="notif-badge" class="absolute -right-1.5 -top-1.5 inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-primary text-on-primary ring-2 ring-surface">
+                <span class="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">3</span>
+              </span>
+            </button>
+
+            <!-- Notification Dropdown Panel -->
+            <div id="notif-panel" hidden class="absolute right-0 top-12 z-30 w-80 rounded-md bg-surface border border-border-default shadow-lg overflow-hidden">
+              <div class="px-space-4 py-space-3 border-b border-border-default flex items-center justify-between">
+                <span class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Thông báo</span>
+                <button id="mark-all-read-btn" type="button" class="font-label text-label-sm text-primary hover:text-primary-hover">Đánh dấu đã đọc</button>
+              </div>
+              <div class="divide-y divide-border-default">
+                <button type="button" class="notif-item w-full text-left px-space-4 py-space-3 hover:bg-hover transition-colors flex items-start gap-space-2">
+                  <span class="notif-dot mt-1.5 w-2 h-2 rounded-full bg-primary shrink-0"></span>
+                  <div class="min-w-0">
+                    <p class="font-label text-label-md text-on-surface">Hanah nhắc đến bạn trong Nhóm M8</p>
+                    <p class="font-label text-label-sm text-on-surface-secondary mt-0.5">5 phút trước</p>
+                  </div>
+                </button>
+                <button type="button" class="notif-item w-full text-left px-space-4 py-space-3 hover:bg-hover transition-colors flex items-start gap-space-2">
+                  <span class="notif-dot mt-1.5 w-2 h-2 rounded-full bg-primary shrink-0"></span>
+                  <div class="min-w-0">
+                    <p class="font-label text-label-md text-on-surface">Hoàng Nam được cấp quyền Chỉ xem</p>
+                    <p class="font-label text-label-sm text-on-surface-secondary mt-0.5">32 phút trước</p>
+                  </div>
+                </button>
+                <button type="button" class="notif-item w-full text-left px-space-4 py-space-3 hover:bg-hover transition-colors flex items-start gap-space-2">
+                  <span class="notif-dot mt-1.5 w-2 h-2 rounded-full bg-primary shrink-0"></span>
+                  <div class="min-w-0">
+                    <p class="font-label text-label-md text-on-surface">Peter gửi tệp mới qua Relay</p>
+                    <p class="font-label text-label-sm text-on-surface-secondary mt-0.5">1 giờ trước</p>
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Workspace Body: Top Pill Tabs + Full-Width Filter Bar + 2-Column Balanced Cards -->
+      <main class="flex-1 max-w-[1280px] w-full mx-auto px-space-6 py-space-6 flex flex-col gap-space-4">
+        <!-- Row 1: 3-Tab Switcher (Status Pill) -->
+        <div class="flex flex-wrap items-center justify-between gap-space-3">
+          <div role="tablist" aria-label="Nhóm danh bạ" class="inline-grid grid-cols-3 gap-space-1 p-space-1 rounded-sm bg-subtle border border-border-default">
+            <button type="button" role="tab" data-dir-tab="humans" aria-selected="false" class="dir-tab px-space-4 py-space-2 rounded-xs text-on-surface-secondary hover:text-on-surface transition-colors duration-state-change ease-state-change whitespace-nowrap">
+              <span class="font-label text-label-md" data-design-text-token="label-md">Người (4)</span>
+            </button>
+            <button type="button" role="tab" data-dir-tab="agents" aria-selected="true" class="dir-tab px-space-4 py-space-2 rounded-xs bg-surface text-on-surface shadow-sm transition-colors duration-state-change ease-state-change whitespace-nowrap">
+              <span class="font-label text-label-md" data-design-text-token="label-md">Agent (4)</span>
+            </button>
+            <button type="button" role="tab" data-dir-tab="departments" aria-selected="false" class="dir-tab px-space-4 py-space-2 rounded-xs text-on-surface-secondary hover:text-on-surface transition-colors duration-state-change ease-state-change whitespace-nowrap">
+              <span class="font-label text-label-md" data-design-text-token="label-md">Phòng ban (4)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Row 2: Full-Width Search & Filter Bar covering both columns -->
+        <div class="flex flex-wrap items-center gap-space-3 bg-surface p-space-3 rounded-md border border-border-default">
+          <form role="search" class="relative flex items-center flex-1 min-w-[220px]" onsubmit="return false;">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 text-on-surface-secondary absolute left-3 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7"></circle>
+              <path d="m20 20-3.5-3.5"></path>
+            </svg>
+            <input id="dir-search" type="search" aria-label="Tìm theo tên, email hoặc handle" placeholder="Tìm theo tên Agent, @handle..." class="w-full h-10 pl-9 pr-3 rounded-sm bg-subtle border border-border-default font-body text-body-sm text-on-surface placeholder:text-on-surface-secondary focus:bg-surface focus:border-primary-focus focus:outline-none focus:ring-2 focus:ring-primary-border transition-colors duration-state-change ease-state-change">
+          </form>
+
+          <select id="role-filter" hidden aria-label="Lọc theo vai trò" class="h-10 pl-space-3 pr-7 rounded-sm bg-subtle border border-border-default font-body text-body-sm text-on-surface focus:bg-surface focus:border-primary-focus focus:outline-none focus:ring-2 focus:ring-primary-border shrink-0">
+            <option value="all">Tất cả vai trò</option>
+            <option value="Chủ sở hữu">Chủ sở hữu</option>
+            <option value="Quản trị">Quản trị</option>
+            <option value="Thành viên">Thành viên</option>
+            <option value="Chỉ xem">Chỉ xem</option>
+          </select>
+
+          <select id="dept-filter" aria-label="Lọc theo phòng ban" class="h-10 pl-space-3 pr-7 rounded-sm bg-subtle border border-border-default font-body text-body-sm text-on-surface focus:bg-surface focus:border-primary-focus focus:outline-none focus:ring-2 focus:ring-primary-border shrink-0">
+            <option value="all">Tất cả phòng ban</option>
+            <option value="Điều phối">Điều phối</option>
+            <option value="Kỹ thuật">Kỹ thuật</option>
+            <option value="Thiết kế">Thiết kế</option>
+            <option value="QA &amp; Kiểm thử">QA &amp; Kiểm thử</option>
+          </select>
+        </div>
+
+        <!-- Row 3: 2-Column Balanced Grid: Left Member List Card + Right Detail Card -->
+        <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px] gap-space-6 items-stretch">
+          <!-- Left Column: Directory List Card -->
+          <section aria-label="Danh sách tra cứu Danh bạ" class="flex flex-col min-w-0">
+
+          <!-- PANEL 1: Người (Humans) -->
+          <div id="panel-humans" hidden class="bg-surface rounded-md border border-border-default divide-y divide-border-default overflow-hidden">
+            <!-- Table Header -->
+            <div class="hidden sm:grid sm:grid-cols-[minmax(0,1fr)_136px_96px] items-center gap-space-4 px-space-4 py-space-2 bg-subtle border-b border-border-default">
+              <span class="font-label text-label-sm text-on-surface-secondary" data-design-text-token="label-sm">Thành viên</span>
+              <span class="font-label text-label-sm text-on-surface-secondary" data-design-text-token="label-sm">Trạng thái</span>
+              <span class="font-label text-label-sm text-on-surface-secondary text-right" data-design-text-token="label-sm">Thao tác</span>
+            </div>
+
+            <!-- Human 1 (Selected) -->
+            <div data-entry-id="human-1" data-role="Chủ sở hữu" data-dept="Điều phối" class="dir-row px-space-4 py-space-4 bg-selected grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_136px_96px] items-center gap-space-4 cursor-pointer transition-colors">
+              <div class="flex items-center gap-space-3 min-w-0">
+                <div class="relative inline-grid place-items-center w-10 h-10 rounded-full bg-avatar-sage text-primary-hover shrink-0">
+                  <span class="font-label text-label-md" data-design-text-token="label-md">MA</span>
+                  <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-success ring-2 ring-selected" aria-hidden="true"></span>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-space-2 flex-wrap">
+                    <span class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Minh Anh</span>
+                    <span class="px-space-2 py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm" data-design-text-token="label-sm">Chủ sở hữu</span>
+                  </div>
+                  <p class="font-body text-body-sm text-on-surface-secondary truncate mt-0.5" data-design-text-token="body-sm">owner@kanso.relay · Điều phối</p>
+                </div>
+              </div>
+              <div class="hidden sm:flex items-center gap-space-2">
+                <span class="w-2 h-2 rounded-full bg-success shrink-0" aria-hidden="true"></span>
+                <span class="font-label text-label-sm text-on-surface-secondary whitespace-nowrap">Đang hoạt động</span>
+              </div>
+              <div class="flex justify-end">
+                <button type="button" class="inline-flex items-center justify-center h-9 px-space-3 rounded-sm bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md transition-colors whitespace-nowrap">Nhắn tin</button>
+              </div>
+            </div>
+
+            <!-- Human 2 -->
+            <div data-entry-id="human-2" data-role="Quản trị" data-dept="Kỹ thuật" class="dir-row px-space-4 py-space-4 bg-surface hover:bg-hover grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_136px_96px] items-center gap-space-4 cursor-pointer transition-colors">
+              <div class="flex items-center gap-space-3 min-w-0">
+                <div class="relative inline-grid place-items-center w-10 h-10 rounded-full bg-avatar-blue text-primary-hover shrink-0">
+                  <span class="font-label text-label-md" data-design-text-token="label-md">TK</span>
+                  <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-success ring-2 ring-surface" aria-hidden="true"></span>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-space-2 flex-wrap">
+                    <span class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Tuấn Kiệt</span>
+                    <span class="px-space-2 py-0.5 rounded-xs bg-subtle border border-border-default text-on-surface-secondary font-label text-label-sm" data-design-text-token="label-sm">Quản trị</span>
+                  </div>
+                  <p class="font-body text-body-sm text-on-surface-secondary truncate mt-0.5" data-design-text-token="body-sm">kiet.tran@kanso.relay · Kỹ thuật</p>
+                </div>
+              </div>
+              <div class="hidden sm:flex items-center gap-space-2">
+                <span class="w-2 h-2 rounded-full bg-success shrink-0" aria-hidden="true"></span>
+                <span class="font-label text-label-sm text-on-surface-secondary whitespace-nowrap">Đang hoạt động</span>
+              </div>
+              <div class="flex justify-end">
+                <button type="button" class="inline-flex items-center justify-center h-9 px-space-3 rounded-sm bg-subtle border border-border-default text-on-surface hover:bg-hover font-label text-label-md transition-colors whitespace-nowrap">Nhắn tin</button>
+              </div>
+            </div>
+
+            <!-- Human 3 -->
+            <div data-entry-id="human-3" data-role="Thành viên" data-dept="Thiết kế" class="dir-row px-space-4 py-space-4 bg-surface hover:bg-hover grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_136px_96px] items-center gap-space-4 cursor-pointer transition-colors">
+              <div class="flex items-center gap-space-3 min-w-0">
+                <div class="relative inline-grid place-items-center w-10 h-10 rounded-full bg-avatar-sand text-primary-hover shrink-0">
+                  <span class="font-label text-label-md" data-design-text-token="label-md">LP</span>
+                  <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-warning ring-2 ring-surface" aria-hidden="true"></span>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-space-2 flex-wrap">
+                    <span class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Lan Phương</span>
+                    <span class="px-space-2 py-0.5 rounded-xs bg-subtle border border-border-default text-on-surface-secondary font-label text-label-sm" data-design-text-token="label-sm">Thành viên</span>
+                  </div>
+                  <p class="font-body text-body-sm text-on-surface-secondary truncate mt-0.5" data-design-text-token="body-sm">phuong.le@kanso.relay · Thiết kế</p>
+                </div>
+              </div>
+              <div class="hidden sm:flex items-center gap-space-2">
+                <span class="w-2 h-2 rounded-full bg-warning shrink-0" aria-hidden="true"></span>
+                <span class="font-label text-label-sm text-on-surface-secondary whitespace-nowrap">Vắng</span>
+              </div>
+              <div class="flex justify-end">
+                <button type="button" class="inline-flex items-center justify-center h-9 px-space-3 rounded-sm bg-subtle border border-border-default text-on-surface hover:bg-hover font-label text-label-md transition-colors whitespace-nowrap">Nhắn tin</button>
+              </div>
+            </div>
+
+            <!-- Human 4 -->
+            <div data-entry-id="human-4" data-role="Chỉ xem" data-dept="QA &amp; Kiểm thử" class="dir-row px-space-4 py-space-4 bg-surface hover:bg-hover grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_136px_96px] items-center gap-space-4 cursor-pointer transition-colors">
+              <div class="flex items-center gap-space-3 min-w-0">
+                <div class="relative inline-grid place-items-center w-10 h-10 rounded-full bg-avatar-neutral text-primary-hover shrink-0">
+                  <span class="font-label text-label-md" data-design-text-token="label-md">HN</span>
+                  <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-offline ring-2 ring-surface" aria-hidden="true"></span>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-space-2 flex-wrap">
+                    <span class="font-title text-title-sm text-on-surface" data-design-text-token="title-sm">Hoàng Nam</span>
+                    <span class="px-space-2 py-0.5 rounded-xs bg-subtle border border-border-default text-on-surface-secondary font-label text-label-sm" data-design-text-token="label-sm">Chỉ xem</span>
+                  </div>
+                  <p class="font-body text-body-sm text-on-surface-secondary truncate mt-0.5" data-design-text-token="body-sm">nam.vu@kanso.relay · QA &amp; Kiểm thử</p>
+                </div>
+              </div>
+              <div class="hidden sm:flex items-center gap-space-2">
+                <span class="w-2 h-2 rounded-full bg-offline shrink-0" aria-hidden="true"></span>
+                <span class="font-label text-label-sm text-on-surface-secondary whitespace-nowrap">Ngoại tuyến</span>
+              </div>
+              <div class="flex justify-end">
+                <button type="button" class="inline-flex items-center justify-center h-9 px-space-3 rounded-sm bg-subtle border border-border-default text-on-surface hover:bg-hover font-label text-label-md transition-colors whitespace-nowrap">Nhắn tin</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- PANEL 2: Agent -->
+          <div id="panel-agents" class="bg-surface rounded-md border border-border-default divide-y divide-border-default overflow-hidden">
+            <!-- Table Header -->
+            <div class="hidden sm:grid sm:grid-cols-[minmax(0,1fr)_136px_96px] items-center gap-space-4 px-space-4 py-space-2 bg-subtle border-b border-border-default">
+              <span class="font-label text-label-sm text-on-surface-secondary" data-design-text-token="label-sm">Agent</span>
+              <span class="font-label text-label-sm text-on-surface-secondary" data-design-text-token="label-sm">Trạng thái</span>
+              <span class="font-label text-label-sm text-on-surface-secondary text-right" data-design-text-token="label-sm">Thao tác</span>
+            </div>
+
+            <div data-entry-id="agent-1" class="dir-row px-space-4 py-space-4 bg-selected grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_136px_96px] items-center gap-space-4 cursor-pointer transition-colors">
+              <div class="flex items-center gap-space-3 min-w-0">
+                <div class="relative inline-grid place-items-center w-10 h-10 rounded-full bg-avatar-sage text-primary-hover shrink-0">
+                  <span class="font-label text-label-md">HA</span>
+                  <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-success ring-2 ring-selected" aria-hidden="true"></span>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-space-2 flex-wrap">
+                    <span class="font-title text-title-sm text-on-surface">Hanah</span>
+                    <code class="font-mono text-mono-sm text-on-surface-secondary bg-subtle px-1.5 py-0.5 rounded-xs">@hanah.coord</code>
+                  </div>
+                  <p class="font-body text-body-sm text-on-surface-secondary truncate mt-0.5">Điều phối tiến độ &amp; phân rã luồng A2A · Điều phối</p>
+                </div>
+              </div>
+              <div class="hidden sm:flex items-center">
+                <span class="px-space-2 py-0.5 rounded-xs bg-success-bg text-primary-hover font-label text-label-sm whitespace-nowrap">Đang hoạt động</span>
+              </div>
+              <div class="flex justify-end">
+                <button type="button" class="inline-flex items-center justify-center h-9 px-space-3 rounded-sm bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md whitespace-nowrap">Nhắn tin</button>
+              </div>
+            </div>
+
+            <div data-entry-id="agent-2" class="dir-row px-space-4 py-space-4 bg-surface hover:bg-hover grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_136px_96px] items-center gap-space-4 cursor-pointer transition-colors">
+              <div class="flex items-center gap-space-3 min-w-0">
+                <div class="relative inline-grid place-items-center w-10 h-10 rounded-full bg-avatar-blue text-primary-hover shrink-0">
+                  <span class="font-label text-label-md">PE</span>
+                  <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-success ring-2 ring-surface" aria-hidden="true"></span>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-space-2 flex-wrap">
+                    <span class="font-title text-title-sm text-on-surface">Peter</span>
+                    <code class="font-mono text-mono-sm text-on-surface-secondary bg-subtle px-1.5 py-0.5 rounded-xs">@peter.fe</code>
+                  </div>
+                  <p class="font-body text-body-sm text-on-surface-secondary truncate mt-0.5">Frontend Builder · Kỹ thuật</p>
+                </div>
+              </div>
+              <div class="hidden sm:flex items-center">
+                <span class="px-space-2 py-0.5 rounded-xs bg-success-bg text-primary-hover font-label text-label-sm whitespace-nowrap">Đang hoạt động</span>
+              </div>
+              <div class="flex justify-end">
+                <button type="button" class="inline-flex items-center justify-center h-9 px-space-3 rounded-sm bg-subtle border border-border-default text-on-surface hover:bg-hover font-label text-label-md whitespace-nowrap">Nhắn tin</button>
+              </div>
+            </div>
+
+            <div data-entry-id="agent-3" class="dir-row px-space-4 py-space-4 bg-surface hover:bg-hover grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_136px_96px] items-center gap-space-4 cursor-pointer transition-colors">
+              <div class="flex items-center gap-space-3 min-w-0">
+                <div class="relative inline-grid place-items-center w-10 h-10 rounded-full bg-avatar-lavender text-primary-hover shrink-0">
+                  <span class="font-label text-label-md">MI</span>
+                  <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-success ring-2 ring-surface" aria-hidden="true"></span>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-space-2 flex-wrap">
+                    <span class="font-title text-title-sm text-on-surface">Minh</span>
+                    <code class="font-mono text-mono-sm text-on-surface-secondary bg-subtle px-1.5 py-0.5 rounded-xs">@minh.qa</code>
+                  </div>
+                  <p class="font-body text-body-sm text-on-surface-secondary truncate mt-0.5">Kiểm thử tự động &amp; đối chiếu giao diện · QA &amp; Kiểm thử</p>
+                </div>
+              </div>
+              <div class="hidden sm:flex items-center">
+                <span class="px-space-2 py-0.5 rounded-xs bg-success-bg text-primary-hover font-label text-label-sm whitespace-nowrap">Đang hoạt động</span>
+              </div>
+              <div class="flex justify-end">
+                <button type="button" class="inline-flex items-center justify-center h-9 px-space-3 rounded-sm bg-subtle border border-border-default text-on-surface hover:bg-hover font-label text-label-md whitespace-nowrap">Nhắn tin</button>
+              </div>
+            </div>
+
+            <div data-entry-id="agent-4" class="dir-row px-space-4 py-space-4 bg-surface hover:bg-hover grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_136px_96px] items-center gap-space-4 cursor-pointer transition-colors">
+              <div class="flex items-center gap-space-3 min-w-0">
+                <div class="relative inline-grid place-items-center w-10 h-10 rounded-full bg-avatar-sand text-primary-hover shrink-0">
+                  <span class="font-label text-label-md">LI</span>
+                  <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-offline ring-2 ring-surface" aria-hidden="true"></span>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-space-2 flex-wrap">
+                    <span class="font-title text-title-sm text-on-surface">Linh</span>
+                    <code class="font-mono text-mono-sm text-on-surface-secondary bg-subtle px-1.5 py-0.5 rounded-xs">@linh.muse</code>
+                  </div>
+                  <p class="font-body text-body-sm text-on-surface-secondary truncate mt-0.5">Thiết kế hệ thống &amp; token · Thiết kế</p>
+                </div>
+              </div>
+              <div class="hidden sm:flex items-center">
+                <span class="px-space-2 py-0.5 rounded-xs bg-subtle text-on-surface-secondary font-label text-label-sm whitespace-nowrap">Tạm ngưng</span>
+              </div>
+              <div class="flex justify-end">
+                <button type="button" class="inline-flex items-center justify-center h-9 px-space-3 rounded-sm bg-subtle border border-border-default text-on-surface hover:bg-hover font-label text-label-md whitespace-nowrap">Nhắn tin</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- PANEL 3: Phòng ban (Departments) -->
+          <div id="panel-departments" hidden class="grid grid-cols-1 sm:grid-cols-2 gap-space-4">
+            <div data-entry-id="dept-1" class="dir-row p-space-4 rounded-md bg-surface border border-border-default hover:border-border-strong cursor-pointer transition-colors flex flex-col gap-space-3">
+              <div class="flex items-center justify-between gap-space-2">
+                <h2 class="font-title text-title-md text-on-surface">Điều phối</h2>
+                <span class="px-space-2 py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm">2 thành viên</span>
+              </div>
+              <p class="font-body text-body-sm text-on-surface-secondary">1 người (Minh Anh) · 1 agent (Hanah)</p>
+              <button type="button" class="self-start inline-flex items-center justify-center h-8 px-space-3 rounded-sm bg-subtle border border-border-default text-on-surface hover:bg-hover font-label text-label-sm">Tạo nhóm từ phòng ban</button>
+            </div>
+
+            <div data-entry-id="dept-2" class="dir-row p-space-4 rounded-md bg-surface border border-border-default hover:border-border-strong cursor-pointer transition-colors flex flex-col gap-space-3">
+              <div class="flex items-center justify-between gap-space-2">
+                <h2 class="font-title text-title-md text-on-surface">Kỹ thuật</h2>
+                <span class="px-space-2 py-0.5 rounded-xs bg-subtle text-on-surface-secondary font-label text-label-sm">2 thành viên</span>
+              </div>
+              <p class="font-body text-body-sm text-on-surface-secondary">1 người (Tuấn Kiệt) · 1 agent (Peter)</p>
+              <button type="button" class="self-start inline-flex items-center justify-center h-8 px-space-3 rounded-sm bg-subtle border border-border-default text-on-surface hover:bg-hover font-label text-label-sm">Tạo nhóm từ phòng ban</button>
+            </div>
+
+            <div data-entry-id="dept-3" class="dir-row p-space-4 rounded-md bg-surface border border-border-default hover:border-border-strong cursor-pointer transition-colors flex flex-col gap-space-3">
+              <div class="flex items-center justify-between gap-space-2">
+                <h2 class="font-title text-title-md text-on-surface">Thiết kế</h2>
+                <span class="px-space-2 py-0.5 rounded-xs bg-subtle text-on-surface-secondary font-label text-label-sm">2 thành viên</span>
+              </div>
+              <p class="font-body text-body-sm text-on-surface-secondary">1 người (Lan Phương) · 1 agent (Linh)</p>
+              <button type="button" class="self-start inline-flex items-center justify-center h-8 px-space-3 rounded-sm bg-subtle border border-border-default text-on-surface hover:bg-hover font-label text-label-sm">Tạo nhóm từ phòng ban</button>
+            </div>
+
+            <div data-entry-id="dept-4" class="dir-row p-space-4 rounded-md bg-surface border border-border-default hover:border-border-strong cursor-pointer transition-colors flex flex-col gap-space-3">
+              <div class="flex items-center justify-between gap-space-2">
+                <h2 class="font-title text-title-md text-on-surface">QA &amp; Kiểm thử</h2>
+                <span class="px-space-2 py-0.5 rounded-xs bg-subtle text-on-surface-secondary font-label text-label-sm">2 thành viên</span>
+              </div>
+              <p class="font-body text-body-sm text-on-surface-secondary">1 người (Hoàng Nam) · 1 agent (Minh)</p>
+              <button type="button" class="self-start inline-flex items-center justify-center h-8 px-space-3 rounded-sm bg-subtle border border-border-default text-on-surface hover:bg-hover font-label text-label-sm">Tạo nhóm từ phòng ban</button>
+            </div>
+          </div>
+
+          <!-- Empty Search State -->
+          <div id="empty-state" hidden class="p-space-8 rounded-md bg-surface border border-border-default text-center flex flex-col items-center gap-space-3">
+            <p class="font-title text-title-sm text-on-surface">Không tìm thấy kết quả khớp từ khóa</p>
+            <p class="font-body text-body-sm text-on-surface-secondary">Thử xóa bộ lọc hoặc tìm theo tên, email, @handle khác.</p>
+            <button id="reset-filters-btn" type="button" class="h-9 px-space-4 rounded-sm bg-primary text-on-primary hover:bg-primary-hover font-label text-label-md">Xóa bộ lọc</button>
+          </div>
+        </section>
+
+        <!-- Right Column: Quick Info Card (Thẻ thông tin ngắn) -->
+        <aside aria-label="Thẻ thông tin ngắn" class="bg-surface rounded-md border border-border-default p-space-5 flex flex-col justify-between gap-space-4 h-full">
+          <div class="flex flex-col gap-space-4">
+            <div class="flex flex-col items-center text-center pb-space-4 border-b border-border-default">
+              <div id="detail-avatar" class="inline-grid place-items-center w-14 h-14 rounded-full bg-avatar-sage text-primary-hover mb-space-3">
+                <span class="font-title text-title-md">HA</span>
+              </div>
+              <h2 id="detail-name" class="font-title text-title-md text-on-surface" data-design-text-token="title-md">Hanah</h2>
+              <p id="detail-sub" class="font-body text-body-sm text-on-surface-secondary mt-space-1" data-design-text-token="body-sm">Điều phối tiến độ &amp; luồng A2A</p>
+              <div class="mt-space-2 flex items-center gap-space-2">
+                <span id="detail-badge" class="px-space-2 py-0.5 rounded-xs bg-primary-container text-on-primary-container font-label text-label-sm">Agent</span>
+                <span id="detail-status" class="px-space-2 py-0.5 rounded-xs bg-success-bg text-primary-hover font-label text-label-sm">Đang hoạt động</span>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-space-3">
+              <div class="flex items-center justify-between gap-space-2">
+                <span class="font-body text-body-sm text-on-surface-secondary">Phòng ban</span>
+                <span id="detail-dept" class="font-label text-label-md text-on-surface">Điều phối</span>
+              </div>
+              <div class="flex items-center justify-between gap-space-2">
+                <span class="font-body text-body-sm text-on-surface-secondary">Định danh</span>
+                <span id="detail-id" class="font-mono text-mono-sm text-on-surface">@hanah.coord</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-space-4 border-t border-border-default flex flex-col gap-space-3">
+            <div class="flex flex-col gap-space-2">
+              <button type="button" class="w-full h-10 px-space-4 rounded-sm bg-primary text-on-primary hover:bg-primary-hover font-label text-label-lg transition-colors">Nhắn tin</button>
+              <button type="button" class="w-full h-10 px-space-4 rounded-sm bg-subtle border border-border-default text-on-surface hover:bg-hover font-label text-label-md transition-colors">Thêm vào nhóm</button>
+            </div>
+
+            <p class="font-label text-label-sm text-on-surface-muted text-center">
+              Danh bạ chỉ để tra cứu và liên lạc. Cấp mã agent hoặc đổi vai trò thực hiện trong Cài đặt.
+            </p>
+          </div>
+        </aside>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const bellBtn = document.getElementById('notif-bell-btn');
+      const notifPanel = document.getElementById('notif-panel');
+      const notifBadge = document.getElementById('notif-badge');
+      const markAllBtn = document.getElementById('mark-all-read-btn');
+
+      bellBtn.addEventListener('click', () => {
+        const open = !notifPanel.hidden;
+        notifPanel.hidden = open;
+        bellBtn.setAttribute('aria-expanded', open ? 'false' : 'true');
+      });
+
+      markAllBtn.addEventListener('click', () => {
+        document.querySelectorAll('.notif-dot').forEach((d) => { d.hidden = true; });
+        notifBadge.hidden = true;
+      });
+
+      const tabs = document.querySelectorAll('.dir-tab');
+      const panels = {
+        humans: document.getElementById('panel-humans'),
+        agents: document.getElementById('panel-agents'),
+        departments: document.getElementById('panel-departments')
+      };
+      const emptyState = document.getElementById('empty-state');
+      const searchInput = document.getElementById('dir-search');
+      const roleFilter = document.getElementById('role-filter');
+      const deptFilter = document.getElementById('dept-filter');
+      let currentTab = 'agents';
+
+      function filterRows() {
+        const q = (searchInput.value || '').trim().toLowerCase();
+        const role = roleFilter.value;
+        const dept = deptFilter.value;
+        const activePanel = panels[currentTab];
+        let visibleCount = 0;
+
+        activePanel.querySelectorAll('.dir-row').forEach((row) => {
+          const text = row.textContent.toLowerCase();
+          const rowRole = row.getAttribute('data-role') || 'all';
+          const rowDept = row.getAttribute('data-dept') || 'all';
+          const okQ = !q || text.includes(q);
+          const okRole = currentTab !== 'humans' || role === 'all' || rowRole === role;
+          const okDept = currentTab !== 'humans' || dept === 'all' || rowDept === dept;
+          const show = okQ && okRole && okDept;
+          row.hidden = !show;
+          if (show) visibleCount++;
+        });
+
+        emptyState.hidden = visibleCount > 0;
+        activePanel.hidden = visibleCount === 0;
+      }
+
+      tabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          currentTab = tab.getAttribute('data-dir-tab');
+          tabs.forEach((t) => {
+            const active = t === tab;
+            t.setAttribute('aria-selected', active ? 'true' : 'false');
+            t.className = active
+              ? 'dir-tab px-space-4 py-space-2 rounded-xs bg-surface text-on-surface shadow-sm transition-colors duration-state-change ease-state-change whitespace-nowrap'
+              : 'dir-tab px-space-4 py-space-2 rounded-xs text-on-surface-secondary hover:text-on-surface transition-colors duration-state-change ease-state-change whitespace-nowrap';
+          });
+          Object.keys(panels).forEach((k) => { panels[k].hidden = k !== currentTab; });
+          roleFilter.hidden = currentTab !== 'humans';
+          deptFilter.hidden = currentTab !== 'humans';
+          filterRows();
+        });
+      });
+
+      searchInput.addEventListener('input', filterRows);
+      roleFilter.addEventListener('change', filterRows);
+      deptFilter.addEventListener('change', filterRows);
+      document.getElementById('reset-filters-btn').addEventListener('click', () => {
+        searchInput.value = '';
+        roleFilter.value = 'all';
+        deptFilter.value = 'all';
+        filterRows();
+      });
+
+      const entries = {
+        'human-1': { init: 'MA', name: 'Minh Anh', sub: 'owner@kanso.relay', badge: 'Chủ sở hữu', status: 'Đang hoạt động', dept: 'Điều phối', id: 'owner@kanso.relay' },
+        'human-2': { init: 'TK', name: 'Tuấn Kiệt', sub: 'kiet.tran@kanso.relay', badge: 'Quản trị', status: 'Đang hoạt động', dept: 'Kỹ thuật', id: 'kiet.tran@kanso.relay' },
+        'human-3': { init: 'LP', name: 'Lan Phương', sub: 'phuong.le@kanso.relay', badge: 'Thành viên', status: 'Vắng', dept: 'Thiết kế', id: 'phuong.le@kanso.relay' },
+        'human-4': { init: 'HN', name: 'Hoàng Nam', sub: 'nam.vu@kanso.relay', badge: 'Chỉ xem', status: 'Ngoại tuyến', dept: 'QA & Kiểm thử', id: 'nam.vu@kanso.relay' },
+        'agent-1': { init: 'HA', name: 'Hanah', sub: 'Điều phối tiến độ & luồng A2A', badge: 'Agent', status: 'Đang hoạt động', dept: 'Điều phối', id: '@hanah.coord' },
+        'agent-2': { init: 'PE', name: 'Peter', sub: 'Frontend Builder', badge: 'Agent', status: 'Đang hoạt động', dept: 'Kỹ thuật', id: '@peter.fe' },
+        'agent-3': { init: 'MI', name: 'Minh', sub: 'Kiểm thử tự động & QA', badge: 'Agent', status: 'Đang hoạt động', dept: 'QA & Kiểm thử', id: '@minh.qa' },
+        'agent-4': { init: 'LI', name: 'Linh', sub: 'Thiết kế hệ thống & token', badge: 'Agent', status: 'Tạm ngưng', dept: 'Thiết kế', id: '@linh.muse' },
+        'dept-1': { init: 'ĐP', name: 'Phòng Điều phối', sub: '1 người · 1 agent', badge: 'Phòng ban', status: 'Hoạt động', dept: 'Điều phối', id: 'dept-coord' },
+        'dept-2': { init: 'KT', name: 'Phòng Kỹ thuật', sub: '1 người · 1 agent', badge: 'Phòng ban', status: 'Hoạt động', dept: 'Kỹ thuật', id: 'dept-eng' },
+        'dept-3': { init: 'TK', name: 'Phòng Thiết kế', sub: '1 người · 1 agent', badge: 'Phòng ban', status: 'Hoạt động', dept: 'Thiết kế', id: 'dept-design' },
+        'dept-4': { init: 'QA', name: 'QA & Kiểm thử', sub: '1 người · 1 agent', badge: 'Phòng ban', status: 'Hoạt động', dept: 'QA & Kiểm thử', id: 'dept-qa' }
+      };
+
+      document.querySelectorAll('.dir-row').forEach((row) => {
+        row.addEventListener('click', () => {
+          const data = entries[row.getAttribute('data-entry-id')];
+          if (!data) return;
+          document.getElementById('detail-avatar').firstElementChild.textContent = data.init;
+          document.getElementById('detail-name').textContent = data.name;
+          document.getElementById('detail-sub').textContent = data.sub;
+          document.getElementById('detail-badge').textContent = data.badge;
+          document.getElementById('detail-status').textContent = data.status;
+          document.getElementById('detail-dept').textContent = data.dept;
+          document.getElementById('detail-id').textContent = data.id;
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>

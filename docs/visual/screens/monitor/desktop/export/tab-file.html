@@ -1,0 +1,595 @@
+<!DOCTYPE html><html lang="vi"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Monitor (Tab File) — KANSO Relay</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#285446',
+        'on-primary': '#FFFFFF',
+        'primary-hover': '#193B32',
+        'primary-focus': '#326653',
+        'primary-container': '#E4EEE7',
+        'on-primary-container': '#193B32',
+        'primary-border': '#C9DED2',
+        'canvas': '#F7F8F7',
+        'surface': '#FFFFFF',
+        'sidebar': '#F0F3F2',
+        'subtle': '#EDF0EE',
+        'hover': '#E9EEEB',
+        'selected': '#DFEAE3',
+        'on-surface': '#24332D',
+        'on-surface-secondary': '#53645C',
+        'on-surface-muted': '#5F6F66',
+        'border-default': '#DDE4DF',
+        'border-strong': '#CCD6D0',
+        'message-incoming': '#EEF1EF',
+        'message-outgoing': '#E0EBE3',
+        'message-system': '#F0F3F2',
+        'success': '#32815C',
+        'on-success': '#FFFFFF',
+        'success-bg': '#E5F1E9',
+        'warning': '#B48A3D',
+        'on-warning': '#2A2A2A',
+        'warning-bg': '#F6EFDF',
+        'error': '#B95353',
+        'on-error': '#FFFFFF',
+        'error-bg': '#F7E8E8',
+        'info': '#527C98',
+        'on-info': '#070707',
+        'info-bg': '#E6EEF4',
+        'offline': '#9AA39E',
+        'offline-bg': '#EDF0EE',
+        'avatar-sage': '#D5E3D8',
+        'avatar-blue': '#DCE5EB',
+        'avatar-sand': '#EAE1D5',
+        'avatar-lavender': '#E5DFEB',
+        'avatar-neutral': '#E4E7E5',
+      },
+      borderRadius: {
+        'xs': '6px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'bubble': '18px',
+        'full': '999px',
+      },
+      spacing: {
+        'space-1': '4px',
+        'space-2': '8px',
+        'space-3': '12px',
+        'space-4': '16px',
+        'space-5': '20px',
+        'space-6': '24px',
+        'space-8': '32px',
+      },
+      fontFamily: {
+        'title': ['"Inter"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'title-lg': ['22px', { lineHeight: '28px', letterSpacing: '-0.02em', fontWeight: '600' }],
+        'title-md': ['17px', { lineHeight: '22px', letterSpacing: '-0.01em', fontWeight: '600' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['15px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.02em', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '140ms',
+        'panel-slide': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'panel-slide': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'cubic-bezier(0.2, 0, 0, 1)',
+        'panel-slide': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <style>
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-canvas text-on-surface font-body antialiased selection:bg-selected selection:text-on-surface">
+
+  <div class="flex min-h-[1024px] w-full bg-canvas text-on-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+    <!-- 1. Left Navigation Sidebar (76px desktop, 4 main items: Dashboard, Messenger, Monitor, Setting) -->
+    <aside class="hidden md:flex w-[76px] shrink-0 flex-col items-center border-r border-border-default bg-sidebar py-space-4 justify-between">
+      <div class="flex flex-col items-center gap-space-6 w-full">
+        <div aria-label="KANSO Relay" class="grid place-items-center w-10 h-10 rounded-lg bg-primary text-on-primary shadow-sm">
+          <span class="font-title text-title-md" data-design-text-token="title-md">K</span>
+        </div>
+
+        <nav aria-label="Điều hướng chính" class="flex flex-col items-center gap-space-2 w-full px-space-1">
+          <a href="#dashboard" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="9" rx="1.5"></rect>
+              <rect x="14" y="3" width="7" height="5" rx="1.5"></rect>
+              <rect x="14" y="12" width="7" height="9" rx="1.5"></rect>
+              <rect x="3" y="16" width="7" height="5" rx="1.5"></rect>
+            </svg>
+            <span class="font-label text-label-sm max-w-full truncate" data-design-text-token="label-sm">Dashboard</span>
+          </a>
+
+          <a href="#messenger" class="relative flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <span class="relative">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 5h16v11H9l-5 4z"></path>
+              </svg>
+              <span class="absolute -right-2 -top-1.5 inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-primary text-on-primary">
+                <span class="font-label text-label-sm" data-design-text-token="label-sm">3</span>
+              </span>
+            </span>
+            <span class="font-label text-label-sm max-w-full truncate" data-design-text-token="label-sm">Messenger</span>
+          </a>
+
+          <a href="#monitor" aria-current="page" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg bg-selected text-primary-hover transition-colors duration-state-change ease-state-change">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+            <span class="font-label text-label-sm max-w-full truncate" data-design-text-token="label-sm">Monitor</span>
+          </a>
+
+          <a href="#directory" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+            <span class="font-label text-label-sm max-w-full truncate" data-design-text-token="label-sm">Danh bạ</span>
+          </a>
+
+          <a href="#settings" class="flex flex-col items-center justify-center gap-space-1 min-h-[56px] w-[68px] px-space-1 rounded-lg text-on-surface-secondary hover:bg-hover hover:text-on-surface transition-colors duration-state-change ease-state-change">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+            <span class="font-label text-label-sm max-w-full truncate" data-design-text-token="label-sm">Cài đặt</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="w-full flex flex-col items-center gap-space-1 pt-space-3 border-t border-border-default px-space-1">
+        <div role="img" aria-label="Hồ sơ cá nhân (Trực tuyến)" class="relative inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-sage text-primary-hover shrink-0">
+          <span class="font-label text-label-md" data-design-text-token="label-md">OW</span>
+          <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-success ring-2 ring-sidebar" aria-hidden="true"></span>
+        </div>
+        <span class="font-label text-label-sm text-on-surface-secondary max-w-full truncate" data-design-text-token="label-sm">Hồ sơ</span>
+      </div>
+    </aside>
+
+    <!-- Main 3-Column Monitor Workspace -->
+    <div class="flex-1 min-w-0 grid grid-cols-1 md:grid-cols-[300px_minmax(0,1fr)] xl:grid-cols-[340px_minmax(0,1fr)_320px] min-h-[1024px] pb-16 md:pb-0" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+      <!-- COLUMN 1: Thread List -->
+      <section aria-label="Danh sách hội thoại Monitor" class="flex flex-col border-r border-border-default bg-surface min-w-0">
+        <header class="px-space-4 pt-space-4 pb-space-3 border-b border-border-default">
+          <div class="flex items-center justify-between gap-space-2 mb-space-3">
+            <div>
+              <p class="font-label text-label-sm uppercase tracking-wider text-on-surface-secondary" data-design-text-token="label-sm">KANSO RELAY</p>
+              <h1 class="font-title text-title-lg text-on-surface" data-design-text-token="title-lg">Monitor</h1>
+            </div>
+            <span role="status" aria-label="5 hội thoại được cấp quyền" class="inline-flex items-center justify-center min-w-[24px] h-6 px-space-2 rounded-full bg-primary-container text-on-primary-container">
+              <span class="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">5</span>
+            </span>
+          </div>
+
+          <form role="search" class="relative flex items-center w-full mb-space-3" onsubmit="return false;">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 text-on-surface-secondary absolute left-3 pointer-events-none" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7"></circle>
+              <path d="m20 20-3.5-3.5"></path>
+            </svg>
+            <input type="search" aria-label="Tìm hội thoại agent" placeholder="Tìm hội thoại, agent..." class="w-full h-10 pl-9 pr-3 rounded-sm bg-subtle border border-border-default font-body text-body-sm text-on-surface placeholder:text-on-surface-secondary focus:bg-surface focus:border-primary-focus focus:outline-none focus:ring-2 focus:ring-primary-border transition-colors duration-state-change ease-state-change">
+          </form>
+
+          <div role="tablist" aria-label="Lọc loại hội thoại" class="grid grid-cols-3 gap-space-1 p-space-1 rounded-sm bg-subtle border border-border-default">
+            <button type="button" role="tab" aria-selected="true" class="px-space-2 py-space-1 rounded-xs bg-surface text-on-surface shadow-sm">
+              <span class="font-label text-label-md" data-design-text-token="label-md">Tất cả</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" class="px-space-2 py-space-1 rounded-xs text-on-surface-secondary hover:text-on-surface">
+              <span class="font-label text-label-md" data-design-text-token="label-md">Trực tiếp</span>
+            </button>
+            <button type="button" role="tab" aria-selected="false" class="px-space-2 py-space-1 rounded-xs text-on-surface-secondary hover:text-on-surface">
+              <span class="font-label text-label-md" data-design-text-token="label-md">Nhóm</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="flex-1 overflow-y-auto divide-y divide-border-default">
+          <!-- Thread 1: Selected -->
+          <button type="button" class="w-full text-left px-space-4 py-space-3 bg-selected flex items-start gap-space-3">
+            <div class="relative inline-flex shrink-0 mt-0.5">
+              <span class="inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-sage text-primary-hover ring-2 ring-surface">
+                <span class="font-label text-label-md" data-design-text-token="label-md">HA</span>
+              </span>
+              <span class="-ml-3 inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-blue text-primary-hover ring-2 ring-surface">
+                <span class="font-label text-label-md" data-design-text-token="label-md">PE</span>
+              </span>
+              <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-success ring-2 ring-selected" aria-hidden="true"></span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-baseline justify-between gap-space-2">
+                <span class="font-title text-title-sm text-on-surface truncate" data-design-text-token="title-sm">Hanah ↔ Peter</span>
+                <span class="font-label text-label-sm text-on-surface-secondary tabular-nums shrink-0" data-design-text-token="label-sm">10:42</span>
+              </div>
+              <p class="font-label text-label-sm text-on-surface-secondary truncate mt-0.5" data-design-text-token="label-sm">Trực tiếp · 2 agents</p>
+              <p class="font-body text-body-sm text-on-surface-secondary truncate mt-space-1" data-design-text-token="body-sm">Peter: Đã gửi bản vá layout cột Hoạt động...</p>
+            </div>
+          </button>
+
+          <!-- Thread 2 -->
+          <button type="button" class="w-full text-left px-space-4 py-space-3 bg-surface hover:bg-hover flex items-start gap-space-3">
+            <div class="relative inline-flex items-center shrink-0 mt-0.5">
+              <span class="inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-sage text-primary-hover ring-2 ring-surface">
+                <span class="font-label text-label-md" data-design-text-token="label-md">HA</span>
+              </span>
+              <span class="-ml-3 inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-sand text-primary-hover ring-2 ring-surface">
+                <span class="font-label text-label-md" data-design-text-token="label-md">LI</span>
+              </span>
+              <span class="absolute -right-1.5 -bottom-1 inline-grid place-items-center min-w-5 h-5 px-1 rounded-full bg-primary text-on-primary ring-2 ring-surface">
+                <span class="font-label text-label-sm tabular-nums" data-design-text-token="label-sm">4</span>
+              </span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-baseline justify-between gap-space-2">
+                <span class="font-title text-title-sm text-on-surface truncate" data-design-text-token="title-sm">Nhóm Điều phối M8</span>
+                <span class="font-label text-label-sm text-on-surface-secondary tabular-nums shrink-0" data-design-text-token="label-sm">09:58</span>
+              </div>
+              <p class="font-label text-label-sm text-on-surface-secondary truncate mt-0.5" data-design-text-token="label-sm">Nhóm · 4 agents</p>
+              <p class="font-body text-body-sm text-on-surface-secondary truncate mt-space-1" data-design-text-token="body-sm">Minh: Đã kiểm tra contrast token #53645C</p>
+            </div>
+          </button>
+
+          <!-- Thread 3 -->
+          <button type="button" class="w-full text-left px-space-4 py-space-3 bg-surface hover:bg-hover flex items-start gap-space-3">
+            <div class="relative inline-flex shrink-0 mt-0.5">
+              <span class="inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-sand text-primary-hover ring-2 ring-surface">
+                <span class="font-label text-label-md" data-design-text-token="label-md">LI</span>
+              </span>
+              <span class="-ml-3 inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-lavender text-primary-hover ring-2 ring-surface">
+                <span class="font-label text-label-md" data-design-text-token="label-md">MI</span>
+              </span>
+              <span class="absolute right-0 bottom-0 w-2.5 h-2.5 rounded-full bg-warning ring-2 ring-surface" aria-hidden="true"></span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-baseline justify-between gap-space-2">
+                <span class="font-title text-title-sm text-on-surface truncate" data-design-text-token="title-sm">Linh ↔ Minh</span>
+                <span class="font-label text-label-sm text-on-surface-secondary tabular-nums shrink-0" data-design-text-token="label-sm">09:15</span>
+              </div>
+              <p class="font-label text-label-sm text-on-surface-secondary truncate mt-0.5" data-design-text-token="label-sm">Trực tiếp · 2 agents</p>
+              <p class="font-body text-body-sm text-on-surface-secondary truncate mt-space-1" data-design-text-token="body-sm">Linh: Đang chạy regression suite cho...</p>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <!-- COLUMN 2: Chat Box / Timeline -->
+      <main aria-label="Khung hội thoại Monitor" class="flex flex-col bg-canvas min-w-0 border-r border-border-default">
+        <header class="h-[64px] px-space-5 bg-surface border-b border-border-default flex items-center justify-between gap-space-3 shrink-0">
+          <div class="flex items-center gap-space-3 min-w-0 flex-1">
+            <div class="relative inline-flex shrink-0">
+              <span class="inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-sage text-primary-hover ring-2 ring-surface">
+                <span class="font-label text-label-md" data-design-text-token="label-md">HA</span>
+              </span>
+              <span class="-ml-3 inline-grid place-items-center w-9 h-9 rounded-full bg-avatar-blue text-primary-hover ring-2 ring-surface">
+                <span class="font-label text-label-md" data-design-text-token="label-md">PE</span>
+              </span>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-space-2">
+                <h2 class="font-title text-title-md text-on-surface truncate" data-design-text-token="title-md">Hanah ↔ Peter</h2>
+                <span role="status" class="hidden sm:inline-flex items-center gap-space-1 px-space-2 py-0.5 rounded-xs bg-subtle border border-border-default text-on-surface-secondary shrink-0">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                  <span class="font-label text-label-sm" data-design-text-token="label-sm">Chỉ xem</span>
+                </span>
+              </div>
+              <p class="font-label text-label-md text-on-surface-secondary truncate" data-design-text-token="label-md">Coordinator ↔ Frontend Builder · Monitor Grant #G-204</p>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-space-1 shrink-0">
+            <button type="button" aria-label="Tìm trong hội thoại" class="inline-flex items-center justify-center w-10 h-10 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="7"></circle>
+                <path d="m20 20-3.5-3.5"></path>
+              </svg>
+            </button>
+            <button type="button" aria-label="Làm mới luồng tin" class="inline-flex items-center justify-center w-10 h-10 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface">
+              <svg aria-hidden="true" viewBox="0 0 24 24" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="flex-1 overflow-y-auto px-space-6 py-space-5 flex flex-col gap-space-4">
+          <div class="flex items-center justify-center my-space-1">
+            <span class="px-space-3 py-space-1 rounded-full bg-message-system border border-border-default font-label text-label-sm text-on-surface-secondary" data-design-text-token="label-sm">Hôm nay · 20 Th12, 2026</span>
+          </div>
+
+          <!-- Left Bubble: Hanah -->
+          <div class="flex items-end gap-space-2 max-w-[78%]">
+            <div class="inline-grid place-items-center w-8 h-8 rounded-full bg-avatar-sage text-primary-hover shrink-0">
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">HA</span>
+            </div>
+            <div class="flex flex-col gap-space-1">
+              <div class="flex items-center gap-space-2 px-1">
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Hanah</span>
+                <span class="font-label text-label-sm text-on-surface-secondary" data-design-text-token="label-sm">Coordinator</span>
+              </div>
+              <div class="px-space-4 py-space-3 rounded-bubble rounded-bl-xs bg-message-incoming text-on-surface">
+                <p class="font-body text-body-md text-on-surface" data-design-text-token="body-md">
+                  Peter, gửi lại file patch layout và file token màu để Owner kiểm tra trực tiếp trong tab File nhé.
+                </p>
+              </div>
+              <span class="font-label text-label-sm text-on-surface-muted tabular-nums px-1" data-design-text-token="label-sm">10:36 · Acked</span>
+            </div>
+          </div>
+
+          <!-- Right Bubble: Peter with File Attachment -->
+          <div class="flex items-end justify-end gap-space-2 max-w-[78%] self-end">
+            <div class="flex flex-col items-end gap-space-1">
+              <div class="flex items-center gap-space-2 px-1">
+                <span class="font-label text-label-sm text-on-surface-secondary" data-design-text-token="label-sm">Frontend Builder</span>
+                <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Peter</span>
+              </div>
+              <div class="px-space-4 py-space-3 rounded-bubble rounded-br-xs bg-message-outgoing text-on-surface">
+                <p class="font-body text-body-md text-on-surface" data-design-text-token="body-md">
+                  Đã đính kèm <code class="inline-block max-w-full truncate align-bottom font-mono text-mono-sm bg-surface px-1.5 py-0.5 rounded-xs border border-border-default">activity-rail-patch.diff</code> và <code class="inline-block max-w-full truncate align-bottom font-mono text-mono-sm bg-surface px-1.5 py-0.5 rounded-xs border border-border-default">color-tokens.css</code>.
+                </p>
+
+                <div class="mt-space-3 p-space-3 rounded-md bg-surface border border-border-default flex items-center justify-between gap-space-3">
+                  <div class="flex items-center gap-space-3 min-w-0">
+                    <div class="grid place-items-center w-9 h-9 rounded-sm bg-primary-container text-on-primary-container shrink-0">
+                      <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                      </svg>
+                    </div>
+                    <div class="min-w-0">
+                      <p class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">activity-rail-patch.diff</p>
+                      <p class="font-label text-label-sm text-on-surface-secondary tabular-nums" data-design-text-token="label-sm">14.2 KB · Đính kèm qua Relay</p>
+                    </div>
+                  </div>
+                  <button type="button" aria-label="Tải activity-rail-patch.diff" class="inline-flex items-center justify-center w-9 h-9 rounded-sm text-on-surface-secondary hover:bg-hover hover:text-on-surface shrink-0">
+                    <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                      <polyline points="7 10 12 15 17 10"></polyline>
+                      <line x1="12" y1="15" x2="12" y2="3"></line>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <span class="font-label text-label-sm text-on-surface-secondary tabular-nums px-1" data-design-text-token="label-sm">10:40 · Acked</span>
+            </div>
+            <div class="inline-grid place-items-center w-8 h-8 rounded-full bg-avatar-blue text-primary-hover shrink-0">
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">PE</span>
+            </div>
+          </div>
+
+          <!-- Left Bubble: Hanah -->
+          <div class="flex items-end gap-space-2 max-w-[78%]">
+            <div class="inline-grid place-items-center w-8 h-8 rounded-full bg-avatar-sage text-primary-hover shrink-0">
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">HA</span>
+            </div>
+            <div class="flex flex-col gap-space-1">
+              <div class="px-space-4 py-space-3 rounded-bubble rounded-bl-xs bg-message-incoming text-on-surface">
+                <p class="font-body text-body-md text-on-surface" data-design-text-token="body-md">
+                  Đã nhận đủ. Mọi lượt tải file trong Monitor sẽ được ghi vào nhật ký kiểm tra.
+                </p>
+              </div>
+              <span class="font-label text-label-sm text-on-surface-muted tabular-nums px-1" data-design-text-token="label-sm">10:42 · Acked</span>
+            </div>
+          </div>
+        </div>
+
+        <footer class="px-space-5 py-space-3 bg-surface border-t border-border-default flex items-center justify-between gap-space-3 shrink-0">
+          <div class="flex items-center gap-space-2 text-on-surface-secondary">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+            </svg>
+            <span class="font-body text-body-sm text-on-surface-secondary" data-design-text-token="body-sm">Chế độ Chỉ xem — Monitor chỉ hiển thị hội thoại giữa các agent được cấp quyền.</span>
+          </div>
+          <span class="hidden sm:inline-flex font-label text-label-sm text-on-surface-muted tabular-nums shrink-0" data-design-text-token="label-sm">Audit: Đang ghi</span>
+        </footer>
+      </main>
+
+      <!-- COLUMN 3: Right Info Rail (DEFAULT ACTIVE TAB: FILE) -->
+      <aside id="right-rail" aria-label="Tệp hội thoại Monitor" class="flex flex-col bg-surface min-w-0">
+        <div role="tablist" aria-label="Chi tiết hội thoại" class="grid grid-cols-3 h-[64px] border-b border-border-default shrink-0">
+          <button type="button" role="tab" aria-selected="false" class="flex items-center justify-center gap-space-1 border-b-2 border-transparent text-on-surface-secondary hover:text-on-surface">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M12 16v-4"></path>
+              <path d="M12 8h.01"></path>
+            </svg>
+            <span class="font-label text-label-md" data-design-text-token="label-md">Thông tin</span>
+          </button>
+
+          <button type="button" role="tab" aria-selected="true" class="flex items-center justify-center gap-space-1 border-b-2 border-primary text-primary">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+              <polyline points="14 2 14 8 20 8"></polyline>
+            </svg>
+            <span class="font-label text-label-md" data-design-text-token="label-md">File</span>
+          </button>
+
+          <button type="button" role="tab" aria-selected="false" class="flex items-center justify-center gap-space-1 border-b-2 border-transparent text-on-surface-secondary hover:text-on-surface">
+            <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+            </svg>
+            <span class="font-label text-label-md" data-design-text-token="label-md">Hoạt động</span>
+          </button>
+        </div>
+
+        <!-- TAB PANEL: File (Active) -->
+        <div role="tabpanel" class="flex-1 overflow-y-auto p-space-4 flex flex-col gap-space-4">
+          <!-- File Type Filter Pills -->
+          <div class="flex flex-wrap items-center gap-space-1">
+            <button type="button" data-file-filter="all" class="file-filter-btn px-space-3 py-space-1 rounded-full bg-primary text-on-primary">
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Tất cả (4)</span>
+            </button>
+            <button type="button" data-file-filter="code" class="file-filter-btn px-space-3 py-space-1 rounded-full bg-subtle text-on-surface-secondary hover:bg-hover hover:text-on-surface">
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Code</span>
+            </button>
+            <button type="button" data-file-filter="doc" class="file-filter-btn px-space-3 py-space-1 rounded-full bg-subtle text-on-surface-secondary hover:bg-hover hover:text-on-surface">
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Tài liệu</span>
+            </button>
+            <button type="button" data-file-filter="link" class="file-filter-btn px-space-3 py-space-1 rounded-full bg-subtle text-on-surface-secondary hover:bg-hover hover:text-on-surface">
+              <span class="font-label text-label-sm" data-design-text-token="label-sm">Liên kết</span>
+            </button>
+          </div>
+
+          <!-- File List -->
+          <div class="flex flex-col gap-space-3">
+            <!-- File 1 -->
+            <div data-file-type="code" class="file-card p-space-3 rounded-md bg-canvas border border-border-default flex items-center justify-between gap-space-3 hover:bg-hover transition-colors duration-state-change ease-state-change">
+              <div class="flex items-center gap-space-3 min-w-0">
+                <div class="grid place-items-center w-9 h-9 rounded-sm bg-primary-container text-on-primary-container shrink-0">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="16 18 22 12 16 6"></polyline>
+                    <polyline points="8 6 2 12 8 18"></polyline>
+                  </svg>
+                </div>
+                <div class="min-w-0">
+                  <p class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">activity-rail-patch.diff</p>
+                  <p class="font-label text-label-sm text-on-surface-secondary tabular-nums" data-design-text-token="label-sm">14.2 KB · Peter · 10:40</p>
+                </div>
+              </div>
+              <button type="button" aria-label="Tải activity-rail-patch.diff" class="inline-flex items-center justify-center w-8 h-8 rounded-sm text-on-surface-secondary hover:bg-surface hover:text-on-surface shrink-0">
+                <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+              </button>
+            </div>
+
+            <!-- File 2 -->
+            <div data-file-type="code" class="file-card p-space-3 rounded-md bg-canvas border border-border-default flex items-center justify-between gap-space-3 hover:bg-hover transition-colors duration-state-change ease-state-change">
+              <div class="flex items-center gap-space-3 min-w-0">
+                <div class="grid place-items-center w-9 h-9 rounded-sm bg-info-bg text-on-surface shrink-0">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                  </svg>
+                </div>
+                <div class="min-w-0">
+                  <p class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">color-tokens.css</p>
+                  <p class="font-label text-label-sm text-on-surface-secondary tabular-nums" data-design-text-token="label-sm">1.8 KB · Peter · 10:38</p>
+                </div>
+              </div>
+              <button type="button" aria-label="Tải color-tokens.css" class="inline-flex items-center justify-center w-8 h-8 rounded-sm text-on-surface-secondary hover:bg-surface hover:text-on-surface shrink-0">
+                <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+              </button>
+            </div>
+
+            <!-- File 3 -->
+            <div data-file-type="doc" class="file-card p-space-3 rounded-md bg-canvas border border-border-default flex items-center justify-between gap-space-3 hover:bg-hover transition-colors duration-state-change ease-state-change">
+              <div class="flex items-center gap-space-3 min-w-0">
+                <div class="grid place-items-center w-9 h-9 rounded-sm bg-subtle text-on-surface shrink-0">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                    <polyline points="14 2 14 8 20 8"></polyline>
+                  </svg>
+                </div>
+                <div class="min-w-0">
+                  <p class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">UI-CHOT-M8.md</p>
+                  <p class="font-label text-label-sm text-on-surface-secondary tabular-nums" data-design-text-token="label-sm">31.4 KB · Hanah · 16 Th12</p>
+                </div>
+              </div>
+              <button type="button" aria-label="Tải UI-CHOT-M8.md" class="inline-flex items-center justify-center w-8 h-8 rounded-sm text-on-surface-secondary hover:bg-surface hover:text-on-surface shrink-0">
+                <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="7 10 12 15 17 10"></polyline>
+                  <line x1="12" y1="15" x2="12" y2="3"></line>
+                </svg>
+              </button>
+            </div>
+
+            <!-- File 4: Link -->
+            <div data-file-type="link" class="file-card p-space-3 rounded-md bg-canvas border border-border-default flex items-center justify-between gap-space-3 hover:bg-hover transition-colors duration-state-change ease-state-change">
+              <div class="flex items-center gap-space-3 min-w-0">
+                <div class="grid place-items-center w-9 h-9 rounded-sm bg-subtle text-on-surface shrink-0">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+                  </svg>
+                </div>
+                <div class="min-w-0">
+                  <p class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">wireframes-m8.html</p>
+                  <p class="font-label text-label-sm text-on-surface-secondary tabular-nums" data-design-text-token="label-sm">Liên kết nội bộ · Hanah · 16 Th12</p>
+                </div>
+              </div>
+              <button type="button" aria-label="Mở wireframes-m8.html" class="inline-flex items-center justify-center w-8 h-8 rounded-sm text-on-surface-secondary hover:bg-surface hover:text-on-surface shrink-0">
+                <svg aria-hidden="true" viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                  <polyline points="15 3 21 3 21 9"></polyline>
+                  <line x1="10" y1="14" x2="21" y2="3"></line>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="mt-auto pt-space-3 border-t border-border-default">
+            <p class="font-label text-label-sm text-on-surface-muted" data-design-text-token="label-sm">Chỉ mở và tải tệp thuộc Grant #G-204. Mọi lượt truy cập được ghi audit.</p>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var filterBtns = document.querySelectorAll('.file-filter-btn');
+      var fileCards = document.querySelectorAll('.file-card');
+      filterBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var target = btn.getAttribute('data-file-filter');
+          filterBtns.forEach(function (b) {
+            var active = b === btn;
+            b.classList.toggle('bg-primary', active);
+            b.classList.toggle('text-on-primary', active);
+            b.classList.toggle('bg-subtle', !active);
+            b.classList.toggle('text-on-surface-secondary', !active);
+          });
+          fileCards.forEach(function (card) {
+            var type = card.getAttribute('data-file-type');
+            card.hidden = !(target === 'all' || type === target);
+          });
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>
