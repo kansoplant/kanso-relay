@@ -6,6 +6,24 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (UI parity Phase 1 — human Activity endpoint)
+
+- `GET /human/:mode/:threadId/activity` behind `HumanSessionGuard`:
+  same authority as opening the conversation (Owner agent–agent
+  default in-tenant, otherwise an active human grant; otherwise a
+  non-disclosing 404; monitor role on Messages is 403), audit
+  `human.thread.activity_read` recorded before any activity
+  metadata query (audit failure denies), human grant lifecycle
+  only (own-only for grant-limited humans, per-thread/per-org
+  projection for Owner-default, no user/token/session fields),
+  deterministic newest-first ordering with unique id tie-breakers
+  applied before every capped source-row selection (human grants,
+  messages, queue, membership audit), strict
+  validation (422, pagination defaults/clamps, no new 400).
+  Cookie metadata search is explicitly deferred (rationale in
+  `docs/m9/plan-m9-human-participation.md`); no UI wiring yet,
+  `kv_` unchanged.
+
 ### Fixed (M9 Slice 4 CI)
 
 - Slice 4 mail migration keeps the composite invite FK (NULL

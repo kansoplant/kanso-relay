@@ -153,3 +153,28 @@ describe('ActivityService membership lifecycle', () => {
     ]);
   });
 });
+
+describe('ActivityService deterministic ordering/pagination', () => {
+  it('same-timestamp events order stably; pages concat without dup/skip', async () => {
+    const at = d('2026-12-17T01:00:00Z');
+    const messages = Array.from({ length: 5 }, (_, i) => ({
+      id: `m${i}`, threadId: 't1', senderAgentId: 'peter', createdAt: at,
+    }));
+    const { service } = svc({ messages, queue: [], grants: [] });
+    const all = await service.list(me, 't1', 100, 0);
+    const again = await service.list(me, 't1', 100, 0);
+    expect(again.data).toEqual(all.data);
+    const pages = [];
+    for (let offset = 0; offset < all.total; offset += 2) {
+      pages.push(...(await service.list(me, 't1', 2, offset)).data);
+    }
+    expect(pages).toEqual(all.data);
+    const beyond = await service.list(me, 't1', 2, all.total + 10);
+    expect(beyond.data).toEqual([]);
+    expect(beyond.total).toBe(all.total);
+    // Tie-break: same instant -> eventType, then objectId ascending.
+    const tied = all.data.filter((e) => e.occurredAt === at.toISOString());
+    expect(tied.map((e) => e.objectId)).toEqual(
+      [...tied.map((e) => e.objectId)].sort());
+  });
+});

@@ -55,6 +55,22 @@ export class HumanViewerController {
       principal, mode, assertUuid(threadId, 'threadId'), query);
   }
 
+  @Get(':mode/:threadId/activity')
+  activity(
+    @CurrentHuman() principal: HumanPrincipal,
+    @Param('mode') mode: string,
+    @Param('threadId') threadId: string,
+    @Query() query: Record<string, unknown>,
+  ) {
+    if (mode !== 'messages' && mode !== 'monitor') {
+      throw new ValidationError('mode must be messages or monitor', {
+        field: 'mode',
+      });
+    }
+    return this.human.getActivity(
+      principal, mode, assertUuid(threadId, 'threadId'), query);
+  }
+
   @Get('assets/:assetId/download')
   async download(
     @CurrentHuman() principal: HumanPrincipal,
