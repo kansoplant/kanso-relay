@@ -33,6 +33,16 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   late 401/403 after unmount + replacement login cannot drop
   the new session.
 
+### Added (docs/visual canonical design source)
+
+- `docs/visual/` is the canonical source for UI design/wireframes
+  (Owner decision 2026-12-21): one folder per screen under
+  `screens/` holding screenshots, the untouched design-tool export
+  (e.g. Google Stitch html/css) and a decision note distinguishing
+  `reference` / `approved` / `superseded`; only `approved` screens
+  are a coding/acceptance basis. No secrets or real data; tokens and
+  shared components in `docs/design/` remain the standard.
+
 ### Added (UI parity Phase 1 — human Activity endpoint)
 
 - `GET /human/:mode/:threadId/activity` behind `HumanSessionGuard`:
