@@ -211,7 +211,7 @@ function requireAuthorizedMessage(message, expectedId, allowedSenders) {
   }
 }
 
-async function runRelayAgentInner({ env = process.env, cwd = process.cwd(), fetchImpl = globalThis.fetch, git = execFileSync } = {}) {
+async function runRelayAgentInner({ env = process.env, cwd = process.cwd(), fetchImpl = globalThis.fetch, git = execFileSync, checkOnly = false } = {}) {
   if (typeof fetchImpl !== 'function') {
     throw new RelayAgentError('This command requires Node.js 20 or newer', {
       code: 'runtime_unsupported',
@@ -250,6 +250,12 @@ async function runRelayAgentInner({ env = process.env, cwd = process.cwd(), fetc
       retry: true,
     });
     requireAuthorizedMessage(metadata, messageId, allowedSenders);
+  }
+
+  if (checkOnly) {
+    return { status: 'pending', recipient: agentHandle, count: pending.length,
+      pending: pending.map((entry) => ({ entryId: entry.id, messageId: entry.messageId })),
+      messages: [], acked: [] };
   }
 
   // Claim exactly once. Retrying an ambiguous mutation could take a second batch.
@@ -338,7 +344,11 @@ export async function runRelayAgent(args = {}) {
 
 async function main() {
   try {
-    const result = await runRelayAgent();
+    const argv = process.argv.slice(2);
+    if (argv.length > 1 || (argv.length === 1 && argv[0] !== '--check')) {
+      throw new RelayAgentError('Usage: relay-agent.mjs [--check]', { code: 'invalid_arguments' });
+    }
+    const result = await runRelayAgent({ checkOnly: argv[0] === '--check' });
     process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   } catch (error) {
     const code = error instanceof RelayAgentError ? error.code : 'unexpected_error';

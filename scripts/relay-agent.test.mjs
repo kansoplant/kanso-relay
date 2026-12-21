@@ -317,3 +317,51 @@ test('explicit config path wins over git discovery', () => {
   });
   assert.equal(resolved, path.join(worktree, 'custom', 'config.json'));
 });
+
+test('--check reports allowlisted pending IDs without claim, ACK, content or token', async () => {
+  const fx = await fixture();
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({ route: new URL(url).pathname, method: options.method });
+    if (url.includes('/queue?')) return response(200, queueBody());
+    if (url.includes('/messages/')) return response(200, { ...metadata(), text: 'simulated content excluded' });
+    throw new Error('check must not mutate Relay');
+  };
+  const result = await runRelayAgent({ ...fx, fetchImpl, checkOnly: true });
+  assert.equal(result.status, 'pending');
+  assert.equal(result.count, 1);
+  assert.deepEqual(result.pending, [{ entryId: ENTRY_ID, messageId: MESSAGE_ID }]);
+  assert.deepEqual(result.messages, []);
+  assert.deepEqual(result.acked, []);
+  assert.deepEqual(calls, [{ route: '/queue', method: 'GET' }, { route: `/messages/${MESSAGE_ID}`, method: 'GET' }]);
+  assert.equal(JSON.stringify(result).includes('simulated content excluded'), false);
+  assert.equal(JSON.stringify(result).includes(TOKEN), false);
+});
+
+test('--check rejects unauthorized senders and incomplete snapshots without mutations', async () => {
+  for (const unauthorized of [true, false]) {
+    const fx = await fixture();
+    const fetchImpl = async (url, options) => {
+      assert.equal(options.method, 'GET');
+      if (url.includes('/queue?')) return response(200, unauthorized ? queueBody() : { ...queueBody(), total: 2 });
+      return response(200, metadata('other-agent'));
+    };
+    await assert.rejects(runRelayAgent({ ...fx, fetchImpl, checkOnly: true }),
+      (error) => error.code === (unauthorized ? 'sender_not_authorized' : 'queue_snapshot_invalid'));
+  }
+});
+
+test('--check cannot bypass a fenced coordinator or bootstrap by avoiding claim', async () => {
+  for (const phase of ['fenced', 'bootstrapping', 'active']) {
+    const fx = await fixture();
+    const dir = path.join(fx.cwd, '.local', 'orca-coordinator');
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, 'state.json'), JSON.stringify({ version: 1, workspace: fx.cwd,
+      recipient: 'codex-coordinator-ks-relay', epoch: '11111111-1111-4111-8111-111111111111',
+      phase, handle: 'different-terminal' }));
+    let calls = 0;
+    await assert.rejects(runRelayAgent({ ...fx, checkOnly: true, fetchImpl: async () => { calls++; } }),
+      (error) => error.code === 'coordinator_not_active');
+    assert.equal(calls, 0);
+  }
+});

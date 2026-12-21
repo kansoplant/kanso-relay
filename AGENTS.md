@@ -130,6 +130,13 @@ uses a different name, update this file in the same change).
   committed allowlist defaults to `muse-hanah` only; expanding it requires
   separate Owner approval. The command enforces that sender boundary and
   must never print the token or pass it on a command line.
+- While the current Coordinator is active, proactively check pending work with
+  `node scripts/relay-agent.mjs --check` between bounded external waits (for
+  example every 60 seconds), after long commands and before ending a turn.
+  This mode returns allowlisted pending metadata only; it does not claim/ACK.
+  Handle pending IDs through the authorized inbound workflow at a safe boundary,
+  without overlapping readers. Fenced/bootstrap/retired terminals must not check
+  or receive; never bypass their guard or start an unsolicited background reader.
 - This standing authorization does not authorize repository edits,
   deploys, automation enablement/state changes, or secret handling
   beyond reading the configured Relay token for that bounded workflow.

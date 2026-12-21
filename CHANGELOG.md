@@ -6,6 +6,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+- Preserve Orca Coordinator sessions during long work or external waits: pending/delivery age raises attention and reminders only, never fencing, lease release or replacement. Keep explicit quota/blocked/exit and generation checks. Add guarded `relay-agent.mjs --check` for proactive, allowlisted metadata-only inbox checks between bounded waits; update Coordinator guidance and ADR-0026. No live watcher or automation changes. Pending, held and direct delivery share the same health/generation guard so blocked actions and Pool authentication failures enter guarded handoff instead of waiting indefinitely.
+
 - Recover a fenced Coordinator takeover when Orca confirms the exact predecessor terminal absent across a 330-second grace period. The predecessor checkpoint must match its terminal and clean main/HEAD and be no older than 30 minutes; replacement bootstrap and explicit resume still precede Relay delivery. Unknown liveness, reappearance, malformed evidence and stale checkpoints fail closed. No live watcher or automation changes.
 
 - Fix PR #58 existing-target and held-delivery generation gates, add verified bounded bootstrap recovery, and install the complete Coordinator helper/config/rule set for other repositories. Document token registration, checkpoints, migration and recovery; repair documentation dash encoding. No live watcher or automation changes.

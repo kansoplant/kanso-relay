@@ -374,7 +374,9 @@ previous build; Relay entries remain queued safely throughout.
 
 - Entry/message/recipient metadata forwards through the public
   supervisor API (`ensureWakeTarget`) end to end; recipient mismatch
-  fails closed, no-progress tracking keys on real entry IDs.
+  fails closed, no-progress tracking keys on real entry IDs. Active turns
+  and idle external waits are not retired for pending age. An observed
+  idle grace raises attention/reminders only (ADR-0026).
 - After rotation the adapter-owned terminal handle is authoritative:
   wakes go to that exact handle even while the old terminal is still
   alive; live terminals are never re-scanned/guessed.
@@ -397,7 +399,7 @@ omitted configured or entry recipient fails closed. One
 HealthSnapshot provider assembles all gate observations; unknown
 Pool/profile health is never healthy. One shared held-delivery state
 machine covers launched/owned/existing targets: held mail is never
-resent, no-progress is tracked and surfaces after the bound. Restart
+resent; age raises attention after the bound without retirement. Restart
 bound is read from a supervisor-owned persisted restart ledger with
 independent workspace/recipient/OS-process-identity validation. Health
 observation never writes it; recording is explicit after a real restart.

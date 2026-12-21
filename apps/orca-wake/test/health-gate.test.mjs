@@ -191,15 +191,17 @@ test('restart policy is bounded with backoff', () => {
   assert.equal(limited.code, 'restart_limit_reached');
 });
 
-test('no-progress wake is unhealthy', () => {
+test('no-progress wake is advisory and still targets the existing terminal', () => {
   const gate = evaluatePreDeliveryHealth({
     watcherHealth: { alive: true, code: 'alive' },
-    terminal: { ...healthyTerminal, lastWakeAt: NOW - 600_000 },
+    terminal: { ...healthyTerminal, lastWakeAt: NOW - 600_000, idleSince: NOW - 600_000 },
     now: NOW,
     noProgressMs: 300_000,
   });
   assert.equal(gate.code, 'terminal_no_progress');
-  assert.equal(gate.action, 'rotate');
+  assert.equal(gate.healthy, true);
+  assert.equal(gate.attention, true);
+  assert.equal(gate.action, 'deliver');
 });
 
 function harness({ maxRotations = 3, autoLaunchEnabled = true, knownTerminals = {}, getWatcherHealthSnapshot, recipientHandle = 'codex-coordinator-ks-relay', sendResult, terminalStatus = 'ready', nowFn } = {}) {

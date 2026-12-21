@@ -661,9 +661,9 @@ test('readiness gate: action-required timeout sends nothing, next tick sends onc
   assert.equal(pool.calls.filter((c) => c[0] === 'fail').length, 0);
   assert.equal(supervisor.status().pendingDelivery.mailSent, false);
 
-  // Still blocked: re-check only, still no send, no second launch.
+  status = 'unknown'; // Unproven readiness must not send or launch again.
   const second = await supervisor.ensureWakeTarget({ text: TEXT });
-  assert.equal(second.code, 'terminal_not_ready');
+  assert.equal(second.code, 'terminal_status_unknown');
   assert.equal(sends, 0);
   assert.equal(pool.calls.filter((c) => c[0] === 'acquire').length, 1);
   assert.equal(launcher.calls.length, 1);
@@ -710,8 +710,8 @@ test('held receipt: no wake success/cooldown, re-check delivers without duplicat
   assert.ok(logs.some((l) => l.code === 'recipient_delivery_held'));
   assert.equal(supervisor.status().pendingDelivery.mailSent, true);
 
-  // Still action-required: re-check only, no duplicate mail.
-  status = 'blocked';
+  // Unknown readiness: re-check only, no duplicate mail.
+  status = 'unknown';
   const second = await tick();
   assert.deepEqual(second.woken, []);
   assert.equal(sends, 1);
