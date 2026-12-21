@@ -6,6 +6,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased] — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (deploy CLI migration timestamp parsing)
+
+- `normalizeMigrationTimestamp` now takes only the final 14 digits of a
+  migration class name, so slice numbers directly before the timestamp
+  (`IdentityM9Slice120261218180000`) no longer fake pending migrations
+  and block trial deploys at the migration gate.
+
 ### Fixed (email sign-in two-factor challenge)
 
 - Email+password sign-in with TOTP already enabled no longer hangs:
