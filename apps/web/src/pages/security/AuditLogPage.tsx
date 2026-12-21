@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Select } from '@/components/ui/select';
 import type { AuditLogDto } from '@kanso-relay/shared';
 import { Button } from '@/components/ui/button';
 import {
@@ -133,9 +134,8 @@ export function AuditLogPage({ client }: AuditLogPageProps) {
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium text-neutral-700">
           Action
-          <select
+          <Select
             aria-label="Filter by action"
-            className="rounded-md border border-neutral-300 bg-white px-2 py-2 text-sm"
             value={action}
             onChange={(event) => setAction(event.target.value)}
           >
@@ -145,7 +145,7 @@ export function AuditLogPage({ client }: AuditLogPageProps) {
                 {name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium text-neutral-700">
           Target type

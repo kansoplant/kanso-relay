@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Select } from '@/components/ui/select';
 import type { AgentDto, AllowlistEntryDto } from '@kanso-relay/shared';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -163,9 +164,8 @@ export function AllowlistPage({ client }: AllowlistPageProps) {
       >
         <label className="flex flex-col gap-1 text-sm font-medium text-neutral-700">
           Sender
-          <select
+          <Select
             aria-label="Sender agent"
-            className="rounded-md border border-neutral-300 bg-white px-2 py-2 text-sm"
             value={senderId}
             onChange={(event) => setSenderId(event.target.value)}
           >
@@ -174,13 +174,12 @@ export function AllowlistPage({ client }: AllowlistPageProps) {
                 {agent.handle}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium text-neutral-700">
           May message (recipient)
-          <select
+          <Select
             aria-label="Recipient agent"
-            className="rounded-md border border-neutral-300 bg-white px-2 py-2 text-sm"
             value={recipientId}
             onChange={(event) => setRecipientId(event.target.value)}
           >
@@ -189,7 +188,7 @@ export function AllowlistPage({ client }: AllowlistPageProps) {
                 {agent.handle}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <Button type="submit" disabled={adding || !senderId || !recipientId}>
           {adding ? 'Adding…' : 'Add row'}
@@ -199,9 +198,8 @@ export function AllowlistPage({ client }: AllowlistPageProps) {
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <label className="flex flex-1 flex-col gap-1 text-sm font-medium text-neutral-700 sm:max-w-xs">
           Filter by sender
-          <select
+          <Select
             aria-label="Filter by sender"
-            className="rounded-md border border-neutral-300 bg-white px-2 py-2 text-sm"
             value={senderFilter}
             onChange={(event) => setSenderFilter(event.target.value)}
           >
@@ -211,7 +209,7 @@ export function AllowlistPage({ client }: AllowlistPageProps) {
                 {agent.handle}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
 

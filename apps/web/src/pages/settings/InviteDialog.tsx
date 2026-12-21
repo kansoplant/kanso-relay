@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Select } from '@/components/ui/select';
 import { AccessibleDialog } from '@/components/AccessibleDialog';
 import { Button } from '@/components/ui/button';
 import { Input, Radio } from '@/components/ui/input';
@@ -156,16 +157,15 @@ export function InviteDialog({
             {selected.size > 0 && (
               <label className="flex flex-col gap-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-primary)]">
                 Hạn quyền xem
-                <select value={expiryDays}
+                <Select value={expiryDays}
                   onChange={(e) => setExpiryDays(e.target.value)}
-                  aria-label="Hạn quyền xem"
-                  className="min-h-[var(--touch-target-min)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] text-[var(--text-primary)]">
+                  aria-label="Hạn quyền xem">
                   {GRANT_EXPIRY_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             )}
           </>

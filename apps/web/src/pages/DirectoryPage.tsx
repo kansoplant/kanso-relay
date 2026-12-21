@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Select } from '@/components/ui/select';
 import type { DirectoryEntry, PresenceStatus } from '@kanso-relay/shared';
 import { Avatar, EmptyState, FilterTabs, GroupAvatar, SearchPanel } from '@/components/shared';
 import { useApi } from '@/lib/auth';
@@ -30,9 +31,8 @@ export function DirectoryPage({onOpenThread}:{onOpenThread?:(threadId:string,mod
     className="mt-[var(--space-3)] w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]"/>
    <div className="mt-[var(--space-3)]"><SearchPanel onOpenThread={onOpenThread}
     onOpenDirectory={id=>{const e=rows.find(r=>r.id===id); if(e){setKind(e.kind); setStatus('all'); setSearch(''); setSelectedId(e.id);}}}/></div>
-   <select aria-label="Lọc trạng thái" value={status} onChange={e=>setStatus(e.target.value as typeof status)}
-    className="mt-[var(--space-2)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]">
-    <option value="all">Tất cả trạng thái</option><option value="active">Đang hoạt động</option><option value="inactive">Chưa hoạt động</option></select></header>
+   <Select className="mt-[var(--space-2)]" aria-label="Lọc trạng thái" value={status} onChange={e=>setStatus(e.target.value as typeof status)}>
+    <option value="all">Tất cả trạng thái</option><option value="active">Đang hoạt động</option><option value="inactive">Chưa hoạt động</option></Select></header>
    <FilterTabs tabs={TABS} value={kind} onChange={setKind} label="Loại Directory"/>
    {loading?<p role="status" className="p-[var(--space-4)] text-[var(--text-secondary)]">Đang tải Directory…</p>
    :error?<p role="alert" className="p-[var(--space-4)] text-[var(--status-error)]">{error}</p>

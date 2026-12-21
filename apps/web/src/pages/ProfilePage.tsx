@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
+import { Select } from '@/components/ui/select';
 import type { ProfilePreferences } from '@kanso-relay/shared';
 import { Avatar } from '@/components/shared';
 import { useApi } from '@/lib/auth';
 import { getProfilePreferences, updateProfilePreferences } from '@/lib/viewer-api';
 const label = 'block text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]';
-const input = 'mt-[var(--space-1)] w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]';
 /** M8.5 Profile: frame + real preferences. Password/2FA/sessions are M9. */
 export function ProfilePage({ displayName, handle, role }: { displayName?: string; handle?: string; role: string }) {
   const api = useApi();
@@ -29,20 +29,20 @@ export function ProfilePage({ displayName, handle, role }: { displayName?: strin
       {!prefs && !error ? <p role="status" className="mt-[var(--space-2)] text-[var(--text-secondary)]">Đang tải tùy chọn…</p> : null}
       {prefs ? <div className="mt-[var(--space-3)] space-y-[var(--space-3)]">
         <label className={label}>Giao diện
-          <select aria-label="Giao diện" className={input} value={prefs.theme}
+          <Select aria-label="Giao diện" value={prefs.theme}
             onChange={(e) => setPrefs({ ...prefs, theme: e.target.value as ProfilePreferences['theme'] })}>
             <option value="system">Theo hệ thống</option><option value="light">Sáng</option><option value="dark">Tối</option>
-          </select></label>
+          </Select></label>
         <label className={label}>Mật độ
-          <select aria-label="Mật độ" className={input} value={prefs.density}
+          <Select aria-label="Mật độ" value={prefs.density}
             onChange={(e) => setPrefs({ ...prefs, density: e.target.value as ProfilePreferences['density'] })}>
             <option value="comfortable">Thoải mái</option><option value="compact">Gọn</option>
-          </select></label>
+          </Select></label>
         <label className={label}>Ngôn ngữ
-          <select aria-label="Ngôn ngữ" className={input} value={prefs.language}
+          <Select aria-label="Ngôn ngữ" value={prefs.language}
             onChange={(e) => setPrefs({ ...prefs, language: e.target.value as ProfilePreferences['language'] })}>
             <option value="vi">Tiếng Việt</option><option value="en">English</option>
-          </select></label>
+          </Select></label>
         <label className="flex min-h-11 items-center gap-[var(--space-2)] text-[var(--text-primary)]">
           <input type="checkbox" checked={prefs.notificationsEnabled}
             onChange={(e) => setPrefs({ ...prefs, notificationsEnabled: e.target.checked })} />

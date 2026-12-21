@@ -6,6 +6,16 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (shared component migration, pre-Settings PR C)
+
+- Migrate all 16 raw `<select>` elements (settings grants/invite,
+  security tokens/monitor grants/audit/allowlist, Profile, Directory,
+  thread viewers) to the shared native `Select`, and the ThreadPicker
+  selected-thread chips to shared `RemovableChip`. Values, defaults,
+  required/disabled state, onChange(event) payloads, step-up/revoke
+  flows and the cookie vs kv_ boundary are unchanged; no new
+  requests, no backend/API/permission change.
+
 ### Added (shared form primitives, pre-Settings PR A)
 
 - Shared UI primitives on KANSO Soft Neutral tokens, no screen

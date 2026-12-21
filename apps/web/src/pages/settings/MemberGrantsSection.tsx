@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type {
@@ -115,13 +116,12 @@ export function MemberGrantsSection({
       </label>
       <label className="flex flex-col gap-[var(--space-1)] font-medium text-[var(--text-primary)]">
         Hạn quyền xem
-        <select value={expiryDays} onChange={(e) => setExpiryDays(e.target.value)}
-          aria-label="Hạn quyền xem"
-          className="min-h-[var(--touch-target-min)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] text-[var(--text-primary)]">
+        <Select value={expiryDays} onChange={(e) => setExpiryDays(e.target.value)}
+          aria-label="Hạn quyền xem">
           {GRANT_EXPIRY_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>{option.label}</option>
           ))}
-        </select>
+        </Select>
       </label>
       <div className="flex flex-wrap justify-end gap-[var(--space-2)]">
         <Button variant="outline" disabled={busy}
