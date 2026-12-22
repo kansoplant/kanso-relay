@@ -31,6 +31,8 @@
  */
 import { getApiBaseUrl, RelayApiClient } from './api';
 import { createMemberAdminApi, type MemberAdminApi } from './member-admin-api';
+import { createSettingsAgentsApi, type SettingsAgentsApi } from './settings-agents-api';
+export type { SettingsAgent, SettingsAgentToken, SettingsIssuedToken } from './settings-agents-api';
 export type { HumanGrant, MemberCapabilities, ThreadOption, ThreadViewer } from './member-admin-api';
 
 export type MemberRole = 'owner' | 'admin' | 'participant' | 'monitor';
@@ -95,7 +97,7 @@ export interface AcceptInviteResult {
   redirectTo: string | null;
 }
 
-export interface IdentityApi extends Partial<MemberAdminApi> {
+export interface IdentityApi extends Partial<MemberAdminApi>, Partial<SettingsAgentsApi> {
   listMembers(): Promise<MembersResult>;
   listInvites(): Promise<Invite[]>;
   createInvite(body: { email: string; role: InviteRole; threadIds?: string[]; grantExpiresAt?: string }): Promise<Invite>;
@@ -210,6 +212,7 @@ export function createIdentityApi(source: RelayApiClient): IdentityApi {
   } as RelayApiClient;
   return {
     ...createMemberAdminApi(client),
+    ...createSettingsAgentsApi(client),
     async listMembers() {
       const payload: unknown = await client.request('/identity/members', { credentials: 'include' });
       const body = rec(payload);

@@ -6,6 +6,31 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Settings M9 S2 — Agent và mã, Owner-only)
+
+- Settings > Agent và mã for the cookie-session workspace (menu
+  visible to Owner only): agent list (name/handle/status, no
+  token count or search in v1), create agent, suspend/reactivate
+  with consequence confirm, and an agent detail dialog listing
+  tokens by prefix/status/created/last-used with issue (plaintext
+  shown exactly once + copy + warning), rotate and revoke.
+  Shared components and the shared step-up dialog/coordinator;
+  loading/empty/error-with-retry states, mobile stacked cards.
+- New cookie-session backend `/identity/settings/*`
+  (HumanSessionGuard/CSRF, separate from Bearer `/admin/*`;
+  cookie+Bearer is 403): every endpoint Owner-only server-side
+  (Admin denied even calling the API directly, including
+  suspend/reactivate), tenant from the principal, cross-tenant
+  404, strict bodies (client never chooses scope — Settings
+  issues messaging tokens only, `scope` in a body is 422),
+  fresh 5-minute step-up proof via the privileged gate,
+  audit-first atomic mutations (audit failure rolls back),
+  concurrent rotate single-winner, idempotent revoke/suspend,
+  plaintext once after commit (never logged/audited), and a
+  120/minute tenant+user rate limit (429 + Retry-After, no
+  mutation while limited). Legacy `kr_` admin path and `kv_`
+  are untouched; no migration.
+
 ### Added (Settings M9 S1 — frame + Members)
 
 - Organisation Settings frame for the cookie-session workspace:

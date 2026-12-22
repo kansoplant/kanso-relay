@@ -1,0 +1,106 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { IdentityApi, SettingsAgent } from '@/lib/identity-api';
+import { identityErrorMessage } from '@/lib/member-admin-api';
+import { useStepUpCoordinator } from './use-step-up-coordinator';
+
+const PAGE_SIZE = 50;
+
+/** State + actions for Settings > Agent và mã (S2, Owner-only). */
+export function useAgents(api: IdentityApi) {
+  const [agents, setAgents] = useState<SettingsAgent[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const offsetRef = useRef(0);
+  const stepUp = useStepUpCoordinator(
+    api.stepUp ? (code, method) => api.stepUp!(code, method) : undefined);
+  const { runWithStepUp } = stepUp;
+
+  const load = useCallback(async () => {
+    if (!api.listSettingsAgents) {
+      setError('Chỉ Owner mới quản lý được agent và mã.');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const page = await runWithStepUp(() =>
+        api.listSettingsAgents!({ limit: PAGE_SIZE, offset: 0 }));
+      offsetRef.current = page.data.length;
+      setAgents(page.data);
+      setTotal(page.total);
+    } catch (err) {
+      setError(identityErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [api, runWithStepUp]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const loadMore = useCallback(async () => {
+    if (!api.listSettingsAgents || busyId) return;
+    setBusyId('more');
+    try {
+      const page = await runWithStepUp(() => api.listSettingsAgents!({
+        limit: PAGE_SIZE, offset: offsetRef.current,
+      }));
+      offsetRef.current += page.data.length;
+      setAgents((prev) => [...prev, ...page.data]);
+      setTotal(page.total);
+    } catch (err) {
+      setError(identityErrorMessage(err));
+    } finally {
+      setBusyId(null);
+    }
+  }, [api, busyId, runWithStepUp]);
+
+  const run = useCallback(async (
+    id: string, fn: () => Promise<void>, done: string,
+  ): Promise<boolean> => {
+    if (busyId) return false;
+    setBusyId(id);
+    setError(null);
+    setNotice(null);
+    try {
+      await runWithStepUp(fn);
+      setNotice(done);
+      await load();
+      return true;
+    } catch (err) {
+      setError(identityErrorMessage(err));
+      return false;
+    } finally {
+      setBusyId(null);
+    }
+  }, [busyId, load, runWithStepUp]);
+
+  const create = useCallback(
+    (handle: string, displayName: string) => run('create', async () => {
+      await api.createSettingsAgent!({
+        handle, ...(displayName ? { displayName } : {}),
+      });
+    }, `Đã tạo agent ${handle}.`),
+    [api, run],
+  );
+  const suspend = useCallback(
+    (agent: SettingsAgent) => run(agent.id, async () => {
+      await api.suspendSettingsAgent!(agent.id);
+    }, `Đã tạm ngưng agent ${agent.handle}. Mọi mã của agent này bị từ chối xác thực ngay.`),
+    [api, run],
+  );
+  const reactivate = useCallback(
+    (agent: SettingsAgent) => run(agent.id, async () => {
+      await api.reactivateSettingsAgent!(agent.id);
+    }, `Đã kích hoạt lại agent ${agent.handle}.`),
+    [api, run],
+  );
+
+  return {
+    agents, total, loading, error, notice, busyId,
+    load, loadMore, create, suspend, reactivate, stepUp,
+  };
+}

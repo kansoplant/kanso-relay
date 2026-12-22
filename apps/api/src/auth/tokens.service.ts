@@ -18,7 +18,7 @@
  */
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, type EntityManager } from 'typeorm';
 import { Agent } from '../database/entities/agent.entity';
 import {
   AgentToken,
@@ -266,5 +266,38 @@ export class TokensService {
       tenantId: saved.tenantId,
     });
     return toAgentTokenDto(saved);
+  }
+
+  /**
+   * Transaction-scoped writes for Settings S2 (identity module):
+   * the caller owns the transaction, row locks and the
+   * audit-first row; token writes stay with the table owner
+   * (ARCHITECTURE.md §4, no cross-module writes). Plaintext
+   * never reaches these methods — hash + prefix only.
+   */
+  async insertTokenTx(
+    manager: EntityManager,
+    input: {
+      id: string; tenantId: string; agentId: string;
+      tokenHash: string; tokenPrefix: string;
+      scope: TokenScope; expiresAt: Date | null;
+    },
+  ): Promise<AgentToken> {
+    const tokens = manager.getRepository(AgentToken);
+    return tokens.save(tokens.create({ ...input }));
+  }
+
+  async markTokenRotatedTx(
+    manager: EntityManager, tokenId: string, at: Date,
+  ): Promise<void> {
+    await manager.getRepository(AgentToken)
+      .update(tokenId, { rotatedAt: at, revokedAt: at });
+  }
+
+  async revokeTokenTx(
+    manager: EntityManager, token: AgentToken, at: Date,
+  ): Promise<AgentToken> {
+    token.revokedAt = at;
+    return manager.getRepository(AgentToken).save(token);
   }
 }

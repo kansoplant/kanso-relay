@@ -15,7 +15,7 @@
  */
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { QueryFailedError, Repository, type EntityManager } from 'typeorm';
 import { Agent, AgentStatus } from '../database/entities/agent.entity';
 import { AuditService } from '../audit/audit.service';
 import {
@@ -225,6 +225,33 @@ export class AgentsService {
       });
     }
     return toAgentDto(saved);
+  }
+
+  /**
+   * Transaction-scoped writes for Settings S2 (identity module):
+   * the caller owns the transaction, the actor-membership lock
+   * and the audit-first row; the write itself stays with the
+   * table owner (ARCHITECTURE.md §4, no cross-module writes).
+   */
+  async insertAgentTx(
+    manager: EntityManager,
+    input: {
+      id: string; tenantId: string; handle: string;
+      displayName: string | null;
+    },
+  ): Promise<Agent> {
+    const agents = manager.getRepository(Agent);
+    return agents.save(agents.create({
+      id: input.id, tenantId: input.tenantId, handle: input.handle,
+      displayName: input.displayName, status: AgentStatus.Active,
+    }));
+  }
+
+  async updateAgentStatusTx(
+    manager: EntityManager, agent: Agent, status: AgentStatus,
+  ): Promise<Agent> {
+    agent.status = status;
+    return manager.getRepository(Agent).save(agent);
   }
 
   private async findAgentOrThrow(id: string, tenantId: string): Promise<Agent> {

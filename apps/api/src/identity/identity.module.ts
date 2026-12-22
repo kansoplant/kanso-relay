@@ -16,7 +16,11 @@ import { DynamicModule, MiddlewareConsumer, Module, NestModule } from '@nestjs/c
 import { getDataSourceToken, getRepositoryToken, TypeOrmModule } from '@nestjs/typeorm';
 import { Pool } from 'pg';
 import type { DataSource, Repository } from 'typeorm';
+import { AgentsModule } from '../agents/agents.module';
+import { AgentsService } from '../agents/agents.service';
 import { AuditModule } from '../audit/audit.module';
+import { AuthModule } from '../auth/auth.module';
+import { TokensService } from '../auth/tokens.service';
 import { AuditService } from '../audit/audit.service';
 import { HumanInvite } from '../database/entities/human-invite.entity';
 import {
@@ -69,9 +73,16 @@ import { MemberAdminService } from './member-admin.service';
 import type { MemberAdminStore } from './member-admin-store';
 import { MemoryMemberAdminStore } from './memory-member-admin-store';
 import { PgMemberAdminStore } from './pg-member-admin-store';
+import { HumanSessionGuard } from './human-session.guard';
+import { SettingsAgentsController } from './settings-agents.controller';
+import { SettingsAgentsService } from './settings-agents.service';
+import type { SettingsAgentsStore } from './settings-agents-store';
+import { MemorySettingsAgentsStore } from './memory-settings-agents-store';
+import { PgSettingsAgentsStore } from './pg-settings-agents-store';
 
 export const INVITE_STORE = 'INVITE_STORE';
 export const MEMBER_ADMIN_STORE = 'MEMBER_ADMIN_STORE';
+export const SETTINGS_AGENTS_STORE = 'SETTINGS_AGENTS_STORE';
 
 export interface IdentityModuleOptions {
   config?: Partial<IdentityConfig>;
@@ -86,6 +97,8 @@ export interface IdentityModuleOptions {
   mailSender?: MailSender;
   /** Test seam: pre-seeded memory invite store. */
   inviteStore?: InviteStore;
+  /** Test seam: pre-seeded memory Settings agents store. */
+  settingsAgentsStore?: SettingsAgentsStore;
 }
 
 function createPgPool(): Pool {
@@ -178,12 +191,17 @@ export class IdentityModule implements NestModule {
               IdentityInviteBinding,
             ]),
             AuditModule,
+            // Settings S2 writes go through the table owners'
+            // transaction-scoped methods (ARCHITECTURE.md §4).
+            AgentsModule,
+            AuthModule,
           ]
         : [],
       controllers: config.enabled
         ? [
             IdentityController, IdentityAuthController, SignInController, InviteController,
             MembersController, InviteAcceptController, MemberAdminController,
+            SettingsAgentsController,
           ]
         : [],
       providers: [
@@ -313,13 +331,50 @@ export class IdentityModule implements NestModule {
               new InviteRateLimiter(clock)),
           inject: [IdentityStoreService, INVITE_STORE],
         },
+        {
+          provide: SETTINGS_AGENTS_STORE,
+          useFactory: (
+            identityStore: IdentityStoreService,
+            dataSource: DataSource | null,
+            audit: AuditService | null,
+            agents: AgentsService | null,
+            tokens: TokensService | null,
+          ): SettingsAgentsStore => {
+            if (options.settingsAgentsStore) {
+              return options.settingsAgentsStore;
+            }
+            if (!usePostgres) {
+              return new MemorySettingsAgentsStore(identityStore);
+            }
+            if (!dataSource || !agents || !tokens) {
+              throw new Error('identity postgres mode requires a DataSource');
+            }
+            return new PgSettingsAgentsStore(
+              dataSource, audit, agents, tokens);
+          },
+          inject: [
+            IdentityStoreService,
+            { token: getDataSourceToken(), optional: true },
+            { token: AuditService, optional: true },
+            { token: AgentsService, optional: true },
+            { token: TokensService, optional: true },
+          ],
+        },
+        {
+          provide: SettingsAgentsService,
+          useFactory: (store: SettingsAgentsStore) =>
+            new SettingsAgentsService(store, clock),
+          inject: [SETTINGS_AGENTS_STORE],
+        },
+        HumanSessionGuard,
         IdentityMiddleware,
       ],
       exports: [
         IDENTITY_CONFIG, IDENTITY_PROVIDER, IdentityStoreService,
         IdentityService, SinkMailAdapter, INVITE_STORE, InviteService,
         InviteAcceptService, MailOutboxService, MemberAdminService,
-        MEMBER_ADMIN_STORE,
+        MEMBER_ADMIN_STORE, SETTINGS_AGENTS_STORE, SettingsAgentsService,
+        HumanSessionGuard,
       ],
     };
   }
