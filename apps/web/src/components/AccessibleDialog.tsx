@@ -50,6 +50,10 @@ export function AccessibleDialog({
       // A control inside already handled this key (e.g. SearchInput
       // clearing its query on Escape): the dialog must not also act.
       if (event.defaultPrevented) return;
+      // Escape mid-IME-composition belongs to the IME (it cancels the
+      // composition); it must not close the dialog. keyCode 229 is the
+      // legacy "IME processing" signal some browsers still send.
+      if (event.key === 'Escape' && (event.isComposing || event.keyCode === 229)) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onCloseRef.current();

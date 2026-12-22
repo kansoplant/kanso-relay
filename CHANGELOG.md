@@ -41,7 +41,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   silently on the first option. `AccessibleDialog` now listens for
   Escape in the bubble phase, so an inner control (e.g. `SearchInput`
   clearing its query) handles Escape first and the dialog closes on
-  the next, unhandled Escape. No backend/API/permission
+  the next, unhandled Escape. Escape mid-IME-composition neither
+  clears the search nor closes the dialog. No backend/API/permission
   change; kv_ and cookie paths unchanged.
 
 ### Fixed (deploy CLI migration timestamp parsing)
