@@ -1,14 +1,31 @@
-import type { ReactNode } from 'react';
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Avatar, GroupAvatar } from './avatar';
 
 export function FilterTabs<T extends string>({ tabs, value, onChange, label }: {
   tabs: readonly { value: T; label: string }[]; value: T; onChange: (v: T) => void; label: string;
 }) {
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  // Roving tabindex + arrow/Home/End keys (WAI-ARIA tabs pattern).
+  const onKeyDown = (event: KeyboardEvent, index: number) => {
+    const last = tabs.length - 1;
+    const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+      : event.key === 'ArrowLeft' ? (index + last) % tabs.length
+        : event.key === 'Home' ? 0
+          : event.key === 'End' ? last : null;
+    if (next === null) return;
+    event.preventDefault();
+    onChange(tabs[next].value);
+    refs.current[next]?.focus();
+  };
   return (
     <div role="tablist" aria-label={label} className="flex gap-4 border-b border-[var(--border-default)] px-4">
-      {tabs.map((t) => (
-        <button key={t.value} role="tab" aria-selected={value === t.value} onClick={() => onChange(t.value)}
+      {tabs.map((t, index) => (
+        <button key={t.value} role="tab" aria-selected={value === t.value}
+          tabIndex={value === t.value ? 0 : -1}
+          ref={(el) => { refs.current[index] = el; }}
+          onKeyDown={(event) => onKeyDown(event, index)}
+          onClick={() => onChange(t.value)}
           className={cn('min-h-11 border-b-2 border-transparent text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)] [transition:var(--transition-interactive)]',
             value === t.value && 'border-[var(--action-primary)] font-semibold text-[var(--primary-900)]')}>
           {t.label}
@@ -18,8 +35,11 @@ export function FilterTabs<T extends string>({ tabs, value, onChange, label }: {
   );
 }
 
-export function ConversationListItem({ title, preview, time, unread, selected, group, members, memberCount, onSelect }: {
-  title: string; preview?: string; time?: string; unread?: number; selected?: boolean;
+export function ConversationListItem({ title, preview, time, timeLabel, unread, selected, group, members, memberCount, onSelect }: {
+  title: string; preview?: string; time?: string;
+  /** Accessible name for the time (e.g. thread updated-at source). */
+  timeLabel?: string;
+  unread?: number; selected?: boolean;
   /** Shown member names for stacked avatar (max 3 rendered). */
   group?: boolean; members?: string[];
   /** Total group size, independent of how many member names are shown. */
@@ -33,7 +53,7 @@ export function ConversationListItem({ title, preview, time, unread, selected, g
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
           <strong className="truncate text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]">{title}</strong>
-          {time ? <time className="shrink-0 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] text-[var(--text-muted)]">{time}</time> : null}
+          {time ? <time aria-label={timeLabel} className="shrink-0 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] text-[var(--text-muted)]">{time}</time> : null}
         </span>
         {preview ? <span className="mt-0.5 block truncate text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">{preview}</span> : null}
       </span>

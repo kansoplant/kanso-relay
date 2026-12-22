@@ -1,18 +1,20 @@
 import { cn } from '@/lib/utils';
 import { NavIcon } from '@/components/shared/nav-icons';
-import { NAV_ITEMS, type Route } from '@/lib/routes';
+import { NAV_ITEMS, type NavItem, type Route } from '@/lib/routes';
 
 
 /** Mobile bottom navigation with unread badge. */
-export function WorkspaceMobileNav({ route, unread, onRoute }: {
+export function WorkspaceMobileNav({ route, unread, onRoute, items = NAV_ITEMS }: {
   route: Route;
   unread: number;
   onRoute: (route: Route) => void;
+  /** Capability-gated destinations; no empty/dead tabs. */
+  items?: NavItem[];
 }) {
   return (
     <nav aria-label="Chính"
       className="flex border-t border-[var(--border-default)] bg-[var(--bg-surface)] md:hidden">
-      {NAV_ITEMS.map((item) => (
+      {items.map((item) => (
         <button key={item.route} type="button" aria-label={item.label}
           aria-current={route === item.route ? 'page' : undefined}
           onClick={() => onRoute(item.route)}

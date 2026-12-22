@@ -226,9 +226,9 @@ describe('MessagesPage Monitor grant scope', () => {
     fireEvent.click(await screen.findByText('muse-hanah, muse-peter'));
     expect(await screen.findByText(/acked · 128 B/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Hoạt động' }));
-    expect(await screen.findByText('Message queued · muse-peter')).toBeInTheDocument();
+    expect(await screen.findByText('Tin đã vào hàng đợi truyền · muse-peter')).toBeInTheDocument();
     expect(api.request).toHaveBeenCalledWith(expect.stringContaining('/threads/thread-dm/activity'));
     // The acked status in the timeline must not become an Activity row.
-    expect(screen.queryByText(/Message acked/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Đã xác nhận truyền tin/)).not.toBeInTheDocument();
   });
 });

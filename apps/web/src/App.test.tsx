@@ -56,7 +56,7 @@ describe('App', () => {
     render(<App />);
 
     expect((await screen.findAllByText('No threads yet.')).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('button', { name: 'Messages' })[0]).toHaveAttribute('aria-current', 'page');
+    expect(screen.getAllByRole('button', { name: 'Messenger' })[0]).toHaveAttribute('aria-current', 'page');
   });
 
 
@@ -71,6 +71,13 @@ describe('App', () => {
     render(<App />);
     expect(await screen.findByText(/Chưa có hội thoại nào được chia sẻ/)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Monitor' })[0]).toHaveAttribute('aria-current', 'page');
+    // kv_ capability nav: canonical /monitor, no dead Settings tab,
+    // notifications capability kept.
+    expect(window.location.pathname).toBe('/monitor');
+    expect(screen.queryByRole('button', { name: 'Settings' }))
+      .not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Notifications' }).length)
+      .toBeGreaterThan(0);
   });
 
   // UI parity single-credential contract: a kv_ viewer session
@@ -124,7 +131,7 @@ describe('App', () => {
     expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
   });
 
-  it('navigates between Messages and Directory and back without losing list', async () => {
+  it('navigates between Messenger and Directory and back without losing list', async () => {
     sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, 'kr_admin');
     installFetchMock((url) => {
       if (url.endsWith('/me')) return { status: 200, body: adminMe() };
@@ -159,7 +166,7 @@ describe('App', () => {
 
     expect((await screen.findAllByText('No threads yet.')).length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole('button', { name: 'Monitor' })[0]);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Messages' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Messenger' })[0]);
     expect(screen.getAllByText('No threads yet.').length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole('button', { name: 'Directory' })[0]);
     expect(await screen.findByRole('heading', { name: 'Directory' })).toBeInTheDocument();

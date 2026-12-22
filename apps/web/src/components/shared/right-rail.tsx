@@ -1,10 +1,13 @@
-import type { ReactNode } from 'react';
+import {
+  useEffect, useRef, useState,
+  type KeyboardEvent, type ReactNode,
+} from 'react';
 import { cn } from '@/lib/utils';
 
 export type RailTab = 'info' | 'documents' | 'activity';
 const tabs: { value: RailTab; label: string }[] = [
   { value: 'info', label: 'Thông tin' },
-  { value: 'documents', label: 'Tài liệu' },
+  { value: 'documents', label: 'File' },
   { value: 'activity', label: 'Hoạt động' },
 ];
 
@@ -12,18 +15,36 @@ const tabs: { value: RailTab; label: string }[] = [
 export function RightRail({ tab, onTabChange, children }: {
   tab: RailTab; onTabChange: (t: RailTab) => void; children: ReactNode;
 }) {
+  const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const onKeyDown = (event: KeyboardEvent, index: number) => {
+    const last = tabs.length - 1;
+    const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+      : event.key === 'ArrowLeft' ? (index + last) % tabs.length
+        : event.key === 'Home' ? 0
+          : event.key === 'End' ? last : null;
+    if (next === null) return;
+    event.preventDefault();
+    onTabChange(tabs[next].value);
+    refs.current[next]?.focus();
+  };
   return (
     <aside aria-label="Thông tin hội thoại" className="flex h-full min-h-0 w-[min(var(--right-rail-width),var(--right-rail-sheet-max))] shrink-0 flex-col border-l border-[var(--border-default)] bg-[var(--bg-surface)]">
       <div role="tablist" aria-label="Cột phải" className="flex shrink-0 border-b border-[var(--border-default)] px-2">
-        {tabs.map((t) => (
-          <button key={t.value} role="tab" aria-selected={tab === t.value} onClick={() => onTabChange(t.value)}
+        {tabs.map((t, index) => (
+          <button key={t.value} role="tab" aria-selected={tab === t.value}
+            tabIndex={tab === t.value ? 0 : -1}
+            ref={(el) => { refs.current[index] = el; }}
+            onKeyDown={(event) => onKeyDown(event, index)}
+            onClick={() => onTabChange(t.value)}
             className={cn('min-h-11 flex-1 border-b-2 border-transparent text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]',
               tab === t.value && 'border-[var(--action-primary)] font-semibold text-[var(--primary-900)]')}>
             {t.label}
           </button>
         ))}
       </div>
-      <div data-rail-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{children}</div>
+      <div data-rail-scroll role="tabpanel"
+        aria-label={tabs.find((t) => t.value === tab)?.label}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{children}</div>
     </aside>
   );
 }
@@ -49,6 +70,63 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
       <svg aria-hidden viewBox="0 0 24 24" className="size-7 text-[var(--icon-color)]" fill="none" stroke="currentColor" strokeWidth="1.75"><path d="M4 5h16v11H9l-5 4z" /></svg>
       <strong className="text-[length:var(--text-subheadline)] leading-[var(--leading-subheadline)] text-[var(--text-primary)]">{title}</strong>
       {hint ? <span className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">{hint}</span> : null}
+    </div>
+  );
+}
+
+/**
+ * Right-rail slide-over state (mobile/tablet): dialog semantics,
+ * Escape closes, focus moves to Đóng on open and returns to the
+ * opener on close. Context change (mode/thread/identity) closes
+ * it so no stale rail content survives a permission change.
+ */
+export function useRailSlideover(resetDeps: unknown[]) {
+  const [railOpen, setRailOpen] = useState(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
+  const openRail = () => {
+    returnFocusRef.current = document.activeElement as HTMLElement | null;
+    setRailOpen(true);
+  };
+  const closeRail = () => {
+    setRailOpen(false);
+    returnFocusRef.current?.focus?.();
+  };
+  useEffect(() => { setRailOpen(false); }, resetDeps);
+  useEffect(() => {
+    if (!railOpen) return;
+    closeRef.current?.focus();
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') closeRail();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [railOpen]);
+  return { railOpen, openRail, closeRail, closeRef };
+}
+
+export function RailSlideover({ rail, tab, onTabChange, children }: {
+  rail: ReturnType<typeof useRailSlideover>;
+  tab: RailTab;
+  onTabChange: (t: RailTab) => void;
+  children: ReactNode;
+}) {
+  const { railOpen, closeRail, closeRef } = rail;
+  return (
+    <div role={railOpen ? 'dialog' : undefined}
+      aria-modal={railOpen || undefined}
+      aria-label={railOpen ? 'Thông tin hội thoại' : undefined}
+      className={railOpen
+        ? 'fixed inset-y-0 right-0 z-40 flex min-h-0 shadow-[var(--shadow-lg)] xl:static xl:h-full xl:shadow-none'
+        : 'hidden min-h-0 xl:flex xl:h-full'}>
+      <RightRail tab={tab} onTabChange={onTabChange}>
+        {railOpen && (
+          <button ref={closeRef} type="button"
+            className="mb-2 min-h-11 xl:hidden"
+            onClick={closeRail}>Đóng</button>
+        )}
+        {children}
+      </RightRail>
     </div>
   );
 }

@@ -1,37 +1,37 @@
 /**
- * Workspace navigation adapter (M9 Settings S1): binds the human
- * workspace's local route state to the History API so Settings
- * deep-links, refresh and Back/Forward work. Canonical paths exist
- * for Settings sections (/settings/<menu>, see
- * settings-navigation.ts); Messages/Monitor/Profile keep the root
- * path with the route carried in history state, so Back returns
- * to the exact screen without inventing unchốt URLs for them.
- * Redirects (default/404/forbidden/canonical) use replaceState so
- * Back never lands on a URL that immediately redirects again.
+ * Human workspace navigation (Settings S1 + visual V0/V1):
+ * canonical URLs /messenger[/<id>], /monitor[/<id>],
+ * /settings/<menu>, /profile (`/messenger`, not the `/messages`
+ * API prefix). Reload/deep-link/Back-Forward restore mode +
+ * thread; forbidden/unknown paths redirect (replace) to the
+ * landing root without leaking metadata. Server checks access.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HumanRole } from '@kanso-relay/shared';
+import { conversationPath, parseConversationPath }
+  from '@/lib/conversation-url';
 import {
-  canEnterSettings, isSettingsPath, resolveSettingsPath,
-  settingsPath, SETTINGS_BASE_PATH,
+  canEnterSettings, settingsPath, SETTINGS_BASE_PATH,
   type SettingsCapabilities, type SettingsSectionId,
 } from '../settings/settings-navigation';
+import {
+  deriveWorkspaceRoute, PROFILE_PATH,
+  type HumanRoute, type NavState,
+} from './workspace-navigation-derive';
 
-export type HumanRoute = 'messages' | 'monitor' | 'settings' | 'profile';
-
+export type { HumanRoute };
 export interface WorkspaceNavigation {
   route: HumanRoute;
-  /** Active Settings section; null = mobile menu list. */
   section: SettingsSectionId | null;
+  threadId: string | null;
   isMobile: boolean;
   navigate: (route: HumanRoute) => void;
   navigateSection: (section: SettingsSectionId) => void;
   backToSettingsMenu: () => void;
-}
-
-interface NavState {
-  route: HumanRoute;
-  section: SettingsSectionId | null;
+  selectThread: (
+    threadId: string | null,
+    options?: { replace?: boolean; mode?: 'messages' | 'monitor' }) => void;
+  threadUnavailable: (threadId: string) => void;
 }
 
 const MOBILE_QUERY = '(max-width: 767px)';
@@ -42,7 +42,6 @@ function readIsMobile(): boolean {
 }
 
 interface Options {
-  /** False while routing is still loading: never redirect yet. */
   ready: boolean;
   role: HumanRole | null;
   landing: 'messages' | 'monitor';
@@ -57,72 +56,36 @@ export function useWorkspaceNavigation(options: Options): WorkspaceNavigation {
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
-  const derive = useCallback((pathname: string, mobile: boolean,
-    historyRoute?: unknown): { state: NavState; redirectTo?: string } => {
-    const opts = optionsRef.current;
-    if (isSettingsPath(pathname)) {
-      const resolved = resolveSettingsPath(
-        pathname, opts.role, opts.capabilities, mobile);
-      if (resolved.kind === 'section') {
-        return { state: { route: 'settings', section: resolved.section } };
-      }
-      if (resolved.kind === 'menu') {
-        return { state: { route: 'settings', section: null } };
-      }
-      if (isSettingsPath(resolved.to)) {
-        const target = resolveSettingsPath(
-          resolved.to, opts.role, opts.capabilities, mobile);
-        return {
-          state: {
-            route: 'settings',
-            section: target.kind === 'section' ? target.section : null,
-          },
-          redirectTo: resolved.to,
-        };
-      }
-      return {
-        state: { route: opts.landing, section: null },
-        redirectTo: resolved.to,
-      };
-    }
-    const candidate = historyRoute as HumanRoute | undefined;
-    const allowed = candidate === 'profile'
-      || (candidate === 'messages' && opts.canMessages)
-      || (candidate === 'monitor' && opts.canMonitor);
-    return {
-      state: { route: allowed ? candidate : opts.landing, section: null },
-    };
-  }, []);
+  const derive = useCallback((pathname: string, mobile: boolean) =>
+    deriveWorkspaceRoute(pathname, mobile, optionsRef.current), []);
 
   const [nav, setNav] = useState<NavState>(() =>
-    derive(window.location.pathname, readIsMobile(),
-      (window.history.state as { route?: unknown } | null)?.route).state);
+    derive(window.location.pathname, readIsMobile()).state);
   const navRef = useRef(nav);
   navRef.current = nav;
-  // Until the user navigates, the URL is the source of truth: the
-  // first render may precede the routing response (role unknown),
-  // so re-derive when the role arrives instead of losing a
-  // deep-link to the landing screen.
+  // URL is source of truth until user navigates; re-derive when
+  // routing arrives. Auto-select (replace) waits for that derive.
   const touchedRef = useRef(false);
+  const derivedRef = useRef(false);
 
   useEffect(() => {
     if (touchedRef.current || !ready) return;
     const { state, redirectTo } = derive(
-      window.location.pathname, readIsMobile(),
-      (window.history.state as { route?: unknown } | null)?.route);
+      window.location.pathname, readIsMobile());
     if (redirectTo && redirectTo !== window.location.pathname) {
       window.history.replaceState(state, '', redirectTo);
     }
     setNav((prev) => (prev.route === state.route
-      && prev.section === state.section ? prev : state));
+      && prev.section === state.section
+      && prev.threadId === state.threadId ? prev : state));
+    derivedRef.current = true;
   }, [derive, ready, role]);
 
   useEffect(() => {
-    const onPopState = (event: PopStateEvent) => {
+    const onPopState = () => {
       touchedRef.current = true;
-      const { state, redirectTo } = derive(window.location.pathname,
-        readIsMobile(),
-        (event.state as { route?: unknown } | null)?.route);
+      const { state, redirectTo } = derive(
+        window.location.pathname, readIsMobile());
       if (redirectTo && redirectTo !== window.location.pathname) {
         window.history.replaceState(state, '', redirectTo);
       }
@@ -140,8 +103,7 @@ export function useWorkspaceNavigation(options: Options): WorkspaceNavigation {
     return () => query.removeEventListener('change', onChange);
   }, []);
 
-  // Leaving the mobile menu list for a desktop viewport: the menu
-  // column is always visible there, so land on the default section.
+  // Mobile menu list -> desktop: land on the default section.
   useEffect(() => {
     if (isMobile || nav.route !== 'settings' || nav.section !== null) return;
     const { state, redirectTo } = derive(SETTINGS_BASE_PATH, false);
@@ -149,26 +111,41 @@ export function useWorkspaceNavigation(options: Options): WorkspaceNavigation {
     setNav(state);
   }, [isMobile, nav, derive]);
 
-  // Role lost Settings access while it is open (downgrade/refresh).
+  // Lost Settings/mode access while open: clear to landing root.
   useEffect(() => {
-    if (nav.route !== 'settings' || canEnterSettings(role)) return;
-    const state: NavState = { route: landing, section: null };
-    window.history.replaceState(state, '', '/');
+    const lostSettings = nav.route === 'settings' && !canEnterSettings(role);
+    const lostMode = (nav.route === 'messages' && !options.canMessages)
+      || (nav.route === 'monitor' && !options.canMonitor);
+    if (!ready || (!lostSettings && !lostMode)) return;
+    const state: NavState = { route: landing, section: null, threadId: null };
+    window.history.replaceState(state, '', conversationPath(landing));
     setNav(state);
-  }, [nav.route, role, landing]);
+  }, [nav.route, role, landing, ready,
+    options.canMessages, options.canMonitor]);
 
-  const push = useCallback((state: NavState, path: string) => {
+  const push = useCallback((state: NavState, path: string,
+    replace = false) => {
     touchedRef.current = true;
     if (navRef.current.route === state.route
       && navRef.current.section === state.section
+      && navRef.current.threadId === state.threadId
       && window.location.pathname === path) return;
-    window.history.pushState(state, '', path);
+    if (replace) window.history.replaceState(state, '', path);
+    else window.history.pushState(state, '', path);
     setNav(state);
   }, []);
 
   const navigate = useCallback((route: HumanRoute) => {
-    if (route !== 'settings') {
-      push({ route, section: null }, '/');
+    if (route === 'profile') {
+      push({ route, section: null, threadId: null }, PROFILE_PATH);
+      return;
+    }
+    if (route === 'messages' || route === 'monitor') {
+      // Re-tap keeps thread; switching mode lands on list root.
+      const threadId = navRef.current.route === route
+        ? navRef.current.threadId : null;
+      push({ route, section: null, threadId },
+        conversationPath(route, threadId));
       return;
     }
     if (!canEnterSettings(optionsRef.current.role)) return;
@@ -178,15 +155,46 @@ export function useWorkspaceNavigation(options: Options): WorkspaceNavigation {
   }, [derive, push]);
 
   const navigateSection = useCallback((section: SettingsSectionId) => {
-    push({ route: 'settings', section }, settingsPath(section));
+    push({ route: 'settings', section, threadId: null },
+      settingsPath(section));
   }, [push]);
 
   const backToSettingsMenu = useCallback(() => {
-    push({ route: 'settings', section: null }, SETTINGS_BASE_PATH);
+    push({ route: 'settings', section: null, threadId: null },
+      SETTINGS_BASE_PATH);
   }, [push]);
 
+  const selectThread = useCallback((
+    threadId: string | null,
+    selectOptions?: { replace?: boolean; mode?: 'messages' | 'monitor' },
+  ) => {
+    // Drop notifies before routing resolves, from a stale mode,
+    // or for a mode without capability.
+    const opts = optionsRef.current;
+    if (!opts.ready) return;
+    if (selectOptions?.replace && !derivedRef.current) return;
+    const current = navRef.current;
+    if (selectOptions?.mode && selectOptions.mode !== current.route) return;
+    // Notify racing a redirect to another mode: stale screen.
+    const urlMode = parseConversationPath(window.location.pathname)?.mode;
+    if (urlMode && urlMode !== current.route) return;
+    if (current.route === 'messages' && !opts.canMessages) return;
+    if (current.route === 'monitor' && !opts.canMonitor) return;
+    if (current.route !== 'messages' && current.route !== 'monitor') return;
+    push(
+      { route: current.route, section: null, threadId },
+      conversationPath(current.route, threadId),
+      selectOptions?.replace ?? false);
+  }, [push]);
+
+  const threadUnavailable = useCallback((threadId: string) => {
+    if (navRef.current.threadId !== threadId) return;
+    selectThread(null, { replace: true });
+  }, [selectThread]);
+
   return {
-    route: nav.route, section: nav.section, isMobile,
-    navigate, navigateSection, backToSettingsMenu,
-  };
+    route: nav.route, section: nav.section, threadId: nav.threadId,
+    isMobile, navigate, navigateSection, backToSettingsMenu,
+    selectThread, threadUnavailable };
+
 }

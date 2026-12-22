@@ -5,27 +5,25 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
-  ActivityEvent, ThreadDto, ViewerConversationDto, ViewerMode,
+  ViewerConversationDto, ViewerMode,
 } from '@kanso-relay/shared';
 import {
   adapterErrorStatus, type ConversationDataAdapter,
-  type OwnerObserverManager, type ThreadKindFilter,
-  type WorkspaceCapabilities,
+  type OwnerObserverManager, type WorkspaceCapabilities,
 } from '@/lib/conversation-adapter';
 import { useThreadViewers } from './use-thread-viewers';
 import { useBoundDownload } from './use-bound-download';
+import { useWorkspaceActivity } from './use-workspace-activity';
+import { useWorkspaceThreadList } from './use-workspace-thread-list';
 import type { RailTab } from './right-rail';
 
-export interface ModeState {
-  threads: ThreadDto[]; selected: string | null;
-  pinned: string | null; kind: ThreadKindFilter; loaded: boolean;
-}
-const emptyMode = (): ModeState => ({
-  threads: [], selected: null, pinned: null, kind: 'all', loaded: false,
-});
-export interface OpenThreadRequest {
-  mode: ViewerMode; threadId: string; nonce: number;
-}
+export type {
+  ModeState, OpenThreadRequest, SelectThreadOptions,
+} from './workspace-mode-state';
+import {
+  emptyMode, type ModeState, type OpenThreadRequest,
+  type SelectThreadOptions,
+} from './workspace-mode-state';
 
 export function useConversationWorkspace(opts: {
   adapter: ConversationDataAdapter;
@@ -34,8 +32,19 @@ export function useConversationWorkspace(opts: {
   observerManager?: OwnerObserverManager | null;
   openRequest?: OpenThreadRequest | null;
   onIdentityLost?: () => void;
+  /** Controlled URL selection; undefined = uncontrolled. */
+  selectedThreadId?: string | null;
+  onSelectThread?: (
+    threadId: string | null, options: SelectThreadOptions) => void;
+  /** Thread vanished / no longer authorised: parent replaces URL. */
+  onThreadUnavailable?: (threadId: string) => void;
 }) {
-  const { adapter, mode, identityKey, observerManager, openRequest } = opts;
+  const {
+    adapter, mode, identityKey, observerManager, openRequest,
+    selectedThreadId,
+  } = opts;
+  const callbacksRef = useRef(opts);
+  callbacksRef.current = opts;
   const [capabilities, setCapabilities] = useState<WorkspaceCapabilities | null>(null);
   const [byMode, setByMode] = useState<Record<ViewerMode, ModeState>>(
     { messages: emptyMode(), monitor: emptyMode() });
@@ -43,12 +52,7 @@ export function useConversationWorkspace(opts: {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [railTab, setRailTab] = useState<RailTab>('info');
-  const [activity, setActivity] = useState<ActivityEvent[] | null>(null);
-  const [activityState, setActivityState] = useState<'loading' | 'error' | 'ok'>('ok');
-  const [activityError, setActivityError] = useState('');
-  const listSeq = useRef(0);
-  // Bumped on identity/access loss: derived UI state and
-  // pending downloads bound to the old context get dropped.
+  // Bumped on identity/access loss: derived state/downloads drop.
   const [contextEpoch, setContextEpoch] = useState(0);
   const epochRef = useRef(0);
   const bumpEpoch = useCallback(() => {
@@ -56,17 +60,45 @@ export function useConversationWorkspace(opts: {
     setContextEpoch(epochRef.current);
   }, []);
   const state = byMode[mode];
+  const byModeRef = useRef(byMode);
+  byModeRef.current = byMode;
 
   const patch = useCallback((m: ViewerMode, part: Partial<ModeState>) =>
     setByMode((prev) => ({ ...prev, [m]: { ...prev[m], ...part } })), []);
 
+  /** User/auto selection: update state and mirror into the URL. */
+  const select = useCallback((
+    threadId: string | null, options: SelectThreadOptions = {},
+  ) => {
+    patch(mode, { selected: threadId, pinned: threadId });
+    callbacksRef.current.onSelectThread?.(
+      threadId, { ...options, mode });
+  }, [mode, patch]);
+
+  // URL is the source of truth when controlled: deep-link,
+  // reload and Back/Forward arrive here as a prop change.
+  useEffect(() => {
+    if (selectedThreadId === undefined) return;
+    setByMode((prev) => (prev[mode].selected === selectedThreadId
+      ? prev
+      : {
+        ...prev,
+        [mode]: {
+          ...prev[mode], selected: selectedThreadId,
+          pinned: selectedThreadId,
+        },
+      }));
+  }, [mode, selectedThreadId]);
+
   const clearContext = useCallback(() => {
-    listSeq.current += 1;
     bumpEpoch();
     setByMode({ messages: emptyMode(), monitor: emptyMode() });
-    setConversation(null); setActivity(null); setError(null);
+    setConversation(null); setError(null);
     setRailTab('info');
-  }, [bumpEpoch]);
+    // Clear thread in URL too: Back cannot resurrect old context.
+    callbacksRef.current.onSelectThread?.(
+      null, { replace: true, mode });
+  }, [bumpEpoch, mode]);
 
   const identityRef = useRef(identityKey);
   useEffect(() => {
@@ -88,12 +120,12 @@ export function useConversationWorkspace(opts: {
     const status = adapterErrorStatus(err);
     if (status === 401 || status === 403) {
       clearContext();
-      opts.onIdentityLost?.();
+      callbacksRef.current.onIdentityLost?.();
       return true;
     }
     if (status === 404 && threadId) {
       bumpEpoch(); // access lost: drop thread + derived data
-      setConversation(null); setActivity(null);
+      setConversation(null);
       setByMode((prev) => ({
         ...prev,
         [mode]: {
@@ -105,10 +137,11 @@ export function useConversationWorkspace(opts: {
         },
       }));
       setError('Hội thoại này không còn khả dụng với quyền hiện tại.');
+      callbacksRef.current.onThreadUnavailable?.(threadId);
       return true;
     }
     return false;
-  }, [bumpEpoch, clearContext, mode, opts]);
+  }, [bumpEpoch, clearContext, mode]);
 
   useEffect(() => {
     if (!openRequest) return;
@@ -118,35 +151,15 @@ export function useConversationWorkspace(opts: {
     });
   }, [openRequest, patch]);
 
-  useEffect(() => {
-    const seq = ++listSeq.current;
-    setLoading(true);
-    adapter.listThreads(mode, {
-      kind: state.kind, limit: 50, offset: 0,
-    }).then((page) => {
-      if (seq !== listSeq.current) return;
-      setByMode((prev) => ({
-        ...prev,
-        [mode]: {
-          ...prev[mode], threads: page.data, loaded: true,
-          selected: prev[mode].selected
-            && (prev[mode].pinned === prev[mode].selected
-              || page.data.some((t) => t.id === prev[mode].selected))
-            ? prev[mode].selected : (page.data[0]?.id ?? null),
-        },
-      }));
-      setError(null);
-    }).catch((err: unknown) => {
-      if (seq !== listSeq.current) return;
-      if (!handleFailure(err)) {
-        setError(err instanceof Error
-          ? err.message : 'Không tải được danh sách hội thoại.');
-      }
-    }).finally(() => { if (seq === listSeq.current) setLoading(false); });
-  }, [adapter, mode, state.kind, identityKey, handleFailure]);
+  useWorkspaceThreadList({
+    adapter, mode, kind: state.kind, identityKey, byModeRef,
+    setByMode, setLoading, setError, onFailure: handleFailure,
+    onSelectThread: callbacksRef.current.onSelectThread,
+    clearSignal: contextEpoch,
+  });
 
   useEffect(() => {
-    setConversation(null); setActivity(null);
+    setConversation(null);
     if (!state.selected) return;
     let live = true;
     adapter.getConversation(mode, state.selected, { limit: 50, offset: 0 })
@@ -163,23 +176,11 @@ export function useConversationWorkspace(opts: {
     return () => { live = false; };
   }, [adapter, mode, state.selected, identityKey, handleFailure]);
 
-  useEffect(() => {
-    setActivity(null);
-    if (railTab !== 'activity' || !state.selected) return;
-    let live = true;
-    setActivityState('loading');
-    adapter.listActivity(mode, state.selected, { limit: 50, offset: 0 })
-      .then((page) => {
-        if (live) { setActivity(page.data); setActivityState('ok'); }
-      })
-      .catch((err: unknown) => {
-        if (!live) return;
-        if (handleFailure(err, state.selected ?? undefined)) return;
-        setActivityError(err instanceof Error ? err.message : '');
-        setActivityState('error');
-      });
-    return () => { live = false; };
-  }, [adapter, mode, railTab, state.selected, identityKey, handleFailure]);
+  const { activity, activityState, activityError } =
+    useWorkspaceActivity({
+      adapter, mode, railTab, selected: state.selected, identityKey,
+      clearSignal: contextEpoch, onFailure: handleFailure,
+    });
 
   const viewersState = useThreadViewers(
     observerManager ?? null, state.selected,
@@ -192,7 +193,7 @@ export function useConversationWorkspace(opts: {
   });
 
   return {
-    capabilities, state, patch, conversation, loading, error,
+    capabilities, state, patch, select, conversation, loading, error,
     railTab, setRailTab, activity, activityState, activityError,
     viewersState, downloadAsset, clearContext, contextEpoch,
   };

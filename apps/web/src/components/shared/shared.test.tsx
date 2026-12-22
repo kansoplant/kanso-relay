@@ -39,7 +39,7 @@ describe('shared UI components (M8.5 Slice 1)', () => {
     expect(screen.getByText('Đã kiểm tra')).toBeTruthy();
     expect(screen.getByText('Content')).toBeTruthy();
   });
-  it('right rail has Thông tin/Tài liệu/Hoạt động and activity row is event · actor', () => {
+  it('right rail has Thông tin/File/Hoạt động and activity row is event · actor', () => {
     render(<RightRail tab="activity" onTabChange={() => undefined}><ActivityRow event="Message acked" actor="Peter" time="21:47" /></RightRail>);
     expect(screen.getByRole('tab', { name: 'Hoạt động' })).toBeTruthy();
     expect(screen.getByText('Message acked · Peter').className).toContain('leading-[var(--activity-title-leading)]');
@@ -87,7 +87,7 @@ describe('shared UI components (M8.5 Slice 1)', () => {
     render(<ConversationRailContent tab="documents" thread={thread} permission="Tham gia"
       documents={docs} onDownload={async () => new Blob()} />);
     expect(screen.getByText('moss.png')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: 'Liên kết' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Liên kết' }));
     expect(screen.getByText('https://example.com/ke-hoach')).toBeTruthy();
     expect(screen.queryByText('moss.png')).toBeNull();
   });
@@ -99,14 +99,14 @@ describe('shared UI components (M8.5 Slice 1)', () => {
         { eventType: 'message.acked', actorId: 'peter', actorName: 'Peter', threadId: 't1', objectId: 'm1', occurredAt: '2026-12-17T02:00:00Z' },
         { eventType: 'grant.issued', actorId: 'owner', actorName: 'Owner', threadId: 't1', objectId: 'g1', occurredAt: '2026-12-17T01:30:00Z' },
       ]} />);
-    expect(screen.getByText('Message acked · Peter')).toBeTruthy();
-    expect(screen.getByText('Monitor grant issued · Owner')).toBeTruthy();
+    expect(screen.getByText('Đã xác nhận truyền tin (ACK) · Peter')).toBeTruthy();
+    expect(screen.getByText('Đã cấp quyền Monitor · Owner')).toBeTruthy();
   });
   it('admin metadata view never lists documents', () => {
     const thread = { id: 't1', kind: 'dm' as const, createdByAgentId: null,
       createdAt: '2026-12-17T01:00:00Z', updatedAt: '2026-12-17T02:00:00Z', members: [] };
     render(<ConversationRailContent tab="documents" thread={thread}
       permission="Metadata only" documents={null} />);
-    expect(screen.getByText('Tài liệu cần quyền xem nội dung')).toBeTruthy();
+    expect(screen.getByText('File cần quyền xem nội dung')).toBeTruthy();
   });
 });

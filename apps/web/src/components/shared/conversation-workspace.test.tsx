@@ -118,7 +118,7 @@ describe.each(['viewer-token', 'human-cookie'] as const)(
       renderWs(adapter, { unreadByThread: { t1: 3 } });
       expect(await screen.findByText('Việc mới nhất')).toBeInTheDocument();
       for (const label of ['Tất cả', 'Trực tiếp', 'Nhóm',
-        'Thông tin', 'Tài liệu', 'Hoạt động']) {
+        'Thông tin', 'File', 'Hoạt động']) {
         expect(screen.getByRole('tab', { name: label })).toBeInTheDocument();
       }
       // Server order preserved: dm (newer) listed before group.
@@ -141,11 +141,11 @@ describe.each(['viewer-token', 'human-cookie'] as const)(
           expect.objectContaining({ kind: 'group' })));
       fireEvent.click(screen.getByRole('tab', { name: 'Trực tiếp' }));
       expect(await screen.findByText('Việc mới nhất')).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('tab', { name: 'Tài liệu' }));
-      expect(await screen.findByText(/Tài liệu trong 50 tin/))
+      fireEvent.click(screen.getByRole('tab', { name: 'File' }));
+      expect(await screen.findByText(/File trong tối đa 50 tin đã tải/))
         .toBeInTheDocument();
       fireEvent.click(screen.getByRole('tab', { name: 'Hoạt động' }));
-      expect(await screen.findByText(/Message acked · Peter/))
+      expect(await screen.findByText(/Đã xác nhận truyền tin \(ACK\) · Peter/))
         .toBeInTheDocument();
       expect(adapter.listActivity).toHaveBeenCalledWith(
         'monitor', 't1', { limit: 50, offset: 0 });

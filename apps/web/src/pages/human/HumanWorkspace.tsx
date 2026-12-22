@@ -8,8 +8,11 @@
  * Owner/Admin; mobile puts the gear (and, once a notifications
  * capability exists, the bell) in the header and keeps only
  * Messages/Monitor in the bottom nav. Profile opens from the
- * avatar. Settings URLs are canonical (/settings/<menu>) via the
- * navigation adapter; Participant/Monitor never see Settings.
+ * avatar. URLs are canonical via the navigation adapter
+ * (/messenger[/<id>], /monitor[/<id>], /settings/<menu>,
+ * /profile); Participant/Monitor never see Settings. Mobile
+ * bottom nav is capability-gated: only usable modes render, no
+ * empty Dashboard/Danh bạ tabs (V0 contract).
  */
 import { useMemo } from 'react';
 import type { ViewerMode } from '@kanso-relay/shared';
@@ -58,7 +61,7 @@ export function HumanWorkspace() {
   const showNotifications = false;
   const sidebarNav: Array<{ route: HumanRoute; label: string }> = [
     ...(routing.canMessages
-      ? [{ route: 'messages' as const, label: 'Messages' }] : []),
+      ? [{ route: 'messages' as const, label: 'Messenger' }] : []),
     ...(routing.canMonitor
       ? [{ route: 'monitor' as const, label: 'Monitor' }] : []),
     ...(showSettings
@@ -151,6 +154,9 @@ export function HumanWorkspace() {
             <HumanProfilePage api={identityApi} />
           ) : (
             <ConversationWorkspace adapter={adapter} mode={mode}
+              selectedThreadId={navigation.threadId}
+              onSelectThread={navigation.selectThread}
+              onThreadUnavailable={navigation.threadUnavailable}
               identityKey={`human-cookie:${routing.userId}:${routing.organizationId ?? ''}:${routing.role ?? ''}`}
               observerManager={observerManager}
               selfName={name}
