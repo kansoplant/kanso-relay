@@ -167,11 +167,19 @@ export function parseAddAllowlist(body: unknown): {
 
 export function parseAllowlistQuery(
   query: Record<string, unknown>,
-): { senderAgentId?: string } {
-  rejectUnknownKeys(query, ['senderAgentId', 'limit', 'offset']);
-  return query.senderAgentId === undefined
-    ? {}
-    : { senderAgentId: assertUuid(query.senderAgentId, 'senderAgentId') };
+): { senderAgentId?: string; recipientAgentId?: string } {
+  rejectUnknownKeys(query, [
+    'senderAgentId', 'recipientAgentId', 'limit', 'offset',
+  ]);
+  return {
+    ...(query.senderAgentId === undefined ? {} : {
+      senderAgentId: assertUuid(query.senderAgentId, 'senderAgentId'),
+    }),
+    ...(query.recipientAgentId === undefined ? {} : {
+      recipientAgentId: assertUuid(
+        query.recipientAgentId, 'recipientAgentId'),
+    }),
+  };
 }
 
 const AUDIT_FILTER_LIMITS = {

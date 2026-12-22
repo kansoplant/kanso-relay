@@ -9,6 +9,32 @@ const bodyCls =
   'text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]';
 
 /**
+ * Duplicate-pair check notice for the add form: the verdict
+ * comes from an exact backend pair query, so while it is
+ * pending or failed the add stays disabled (never guess from
+ * the loaded page).
+ */
+export function PairCheckNotice({
+  status, onRetry,
+}: {
+  status: 'checking' | 'error';
+  onRetry: () => void;
+}) {
+  return (
+    <p role="status" className={bodyCls}>
+      {status === 'error'
+        ? 'Chưa kiểm tra được cặp agent này. '
+        : 'Đang kiểm tra cặp agent này…'}
+      {status === 'error' && (
+        <Button type="button" size="sm" variant="ghost" onClick={onRetry}>
+          Kiểm tra lại
+        </Button>
+      )}
+    </p>
+  );
+}
+
+/**
  * Allowlist entry list (S3a): each row is one directional
  * sender → recipient permission. A sender's last row is badged
  * because removing it widens access back to default-open.

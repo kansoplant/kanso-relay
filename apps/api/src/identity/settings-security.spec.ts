@@ -188,6 +188,77 @@ describe('allowlist default-open semantics', () => {
   });
 });
 
+describe('allowlist counts beyond the first page', () => {
+  it('senderCounts + pair filter stay exact past page size', async () => {
+    const { service, agents, owner, sender, recipient, other } =
+      setup();
+    const filler = agents.seedAgent(ORG, 'muse-filler');
+    const fresh = agents.seedAgent(ORG, 'muse-fresh');
+    // 55 filler rows push the target sender's rows past the
+    // default 50-row page; the fresh sender has no rows at all.
+    for (let i = 0; i < 55; i += 1) {
+      const bulk = agents.seedAgent(ORG, `muse-bulk-${i}`);
+      await service.addAllowlist(owner, {
+        senderAgentId: filler.id, recipientAgentId: bulk.id,
+      });
+    }
+    await service.addAllowlist(owner, {
+      senderAgentId: sender.id, recipientAgentId: recipient.id,
+    });
+    await service.addAllowlist(owner, {
+      senderAgentId: sender.id, recipientAgentId: other.id,
+    });
+
+    const page1 = await service.listAllowlist(owner, { limit: 50 });
+    expect(page1.total).toBe(57);
+    expect(page1.data).toHaveLength(50);
+    expect(page1.data.some((r) => r.senderAgentId === sender.id))
+      .toBe(false);
+    // Exact counts independent of the loaded page; the fresh
+    // sender is absent, which means exactly zero (default-open),
+    // never "unknown".
+    expect(page1.senderCounts).toContainEqual({
+      senderAgentId: filler.id, senderEntryCount: 55,
+    });
+    expect(page1.senderCounts).toContainEqual({
+      senderAgentId: sender.id, senderEntryCount: 2,
+    });
+    expect(page1.senderCounts.some(
+      (c) => c.senderAgentId === fresh.id)).toBe(false);
+
+    const page2 = await service.listAllowlist(
+      owner, { limit: 50, offset: 50 });
+    expect(page2.data).toHaveLength(7);
+    const targetRows = page2.data.filter(
+      (r) => r.senderAgentId === sender.id);
+    expect(targetRows).toHaveLength(2);
+    expect(targetRows.every(
+      (r) => r.senderEntryCount === 2 && !r.isLastForSender))
+      .toBe(true);
+    // Stable pagination: pages tile the list, no repeats/gaps.
+    const ids = [...page1.data, ...page2.data].map((r) => r.id);
+    expect(new Set(ids).size).toBe(57);
+
+    // Exact duplicate-pair check finds the pair beyond page 1
+    // and proves a missing pair absent.
+    const pair = await service.listAllowlist(owner, {
+      senderAgentId: sender.id, recipientAgentId: recipient.id,
+      limit: 1,
+    });
+    expect(pair.total).toBe(1);
+    expect(pair.data[0].recipientAgentId).toBe(recipient.id);
+    expect((await service.listAllowlist(owner, {
+      senderAgentId: sender.id, recipientAgentId: fresh.id,
+    })).total).toBe(0);
+    expect((await service.listAllowlist(owner, {
+      senderAgentId: fresh.id, recipientAgentId: recipient.id,
+    })).total).toBe(0);
+    await expectError(service.listAllowlist(owner, {
+      recipientAgentId: 'nope',
+    }), 422);
+  });
+});
+
 describe('role matrix per endpoint', () => {
   it('admin: no allowlist view/edit, audit read ok, security denied', async () => {
     const { service, owner, admin, sender, recipient } = setup();

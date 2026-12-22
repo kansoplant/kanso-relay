@@ -35,6 +35,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   fallback status; Participant/Monitor get nothing. Legacy
   `kr_` admin path and `kv_` behaviour are untouched; no
   migration.
+- Allowlist list responses carry `senderCounts`, an exact
+  per-sender aggregate for the whole tenant independent of
+  pagination/filter, and accept a `recipientAgentId` filter
+  so sender+recipient is an exact duplicate-pair check. The
+  Settings UI derives first-entry warnings and duplicate
+  detection from those instead of the loaded page (a sender
+  beyond page 1 was previously miscounted, a duplicate pair
+  beyond page 1 missed, and the first-entry confirm skipped
+  when other senders filled page 1). PostgreSQL computes the
+  counts with one grouped query for the page instead of one
+  count query per row.
 
 ### Added (Settings M9 S2 — Agent và mã, Owner-only)
 

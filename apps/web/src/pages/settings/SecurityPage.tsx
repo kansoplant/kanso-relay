@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PageError, PageLoading } from '@/components/page-state';
 import { Button } from '@/components/ui/button';
@@ -8,7 +8,7 @@ import { useApiOptional } from '@/lib/auth';
 import {
   createIdentityApi, type IdentityApi, type SettingsAllowlistEntry,
 } from '@/lib/identity-api';
-import { AllowlistEntries } from './AllowlistEntries';
+import { AllowlistEntries, PairCheckNotice } from './AllowlistEntries';
 import { SecurityStatusCards } from './SecurityStatusCards';
 import { StepUpDialog } from './StepUpDialog';
 import { useSecurity } from './use-security';
@@ -48,25 +48,33 @@ function SecurityPageInner({ api }: { api: IdentityApi }) {
   const [removeTarget, setRemoveTarget] =
     useState<SettingsAllowlistEntry | null>(null);
   const hasData = state.status !== null;
-  const senderCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const entry of state.entries) {
-      map.set(entry.senderAgentId, entry.senderEntryCount);
-    }
-    return map;
-  }, [state.entries]);
-  const allLoaded = state.entries.length >= state.total;
+  // Exact counts come from the backend aggregate, not the
+  // loaded page: absent = zero rows (default-open), even when
+  // other senders fill every loaded page.
   const senderCount = senderId
-    ? senderCounts.get(senderId) ?? (allLoaded ? 0 : null)
+    ? state.senderCounts.find((c) => c.senderAgentId === senderId)
+      ?.senderEntryCount ?? 0
     : null;
   const sender = state.agents.find((a) => a.id === senderId);
   const recipient = state.agents.find((a) => a.id === recipientId);
-  const existingPairs = new Set(state.entries.map(
-    (e) => `${e.senderAgentId}:${e.recipientAgentId}`));
-  const duplicate = Boolean(senderId && recipientId &&
-    existingPairs.has(`${senderId}:${recipientId}`));
+  const pairKey = senderId && recipientId
+    ? `${senderId}:${recipientId}` : null;
+  const { checkPair } = state;
+  useEffect(() => {
+    if (pairKey && senderId !== recipientId) {
+      void checkPair(senderId, recipientId);
+    }
+    // Re-check when the list changes (add/remove) too.
+  }, [checkPair, pairKey, recipientId, senderId, state.total]);
+  const pair = state.pairCheck?.key === pairKey
+    ? state.pairCheck : null;
+  const duplicate = pair?.status === 'duplicate' ||
+    state.entries.some((e) =>
+      e.senderAgentId === senderId &&
+      e.recipientAgentId === recipientId);
   const canAdd = Boolean(senderId && recipientId &&
-    senderId !== recipientId && !duplicate && !state.busy);
+    senderId !== recipientId && !duplicate && !state.busy &&
+    pair?.status === 'clear');
 
   const submitAdd = async () => {
     if (await state.add(senderId, recipientId)) {
@@ -181,6 +189,12 @@ function SecurityPageInner({ api }: { api: IdentityApi }) {
                 <p role="alert" className={bodyCls}>
                   Cặp agent này đã có trong danh sách cho phép.
                 </p>
+              )}
+              {pairKey && !duplicate && pair?.status !== 'clear' && (
+                <PairCheckNotice
+                  status={pair?.status === 'error' ? 'error' : 'checking'}
+                  onRetry={() => void checkPair(senderId, recipientId)}
+                />
               )}
               <div>
                 <Button type="submit" disabled={!canAdd}>

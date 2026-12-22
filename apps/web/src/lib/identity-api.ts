@@ -43,8 +43,9 @@ import {
 } from './settings-security-api';
 export type { SettingsAgent, SettingsAgentToken, SettingsIssuedToken } from './settings-agents-api';
 export type {
-  SettingsAllowlistEntry, SettingsAuditEntry, SettingsAuditFilters,
-  SystemSecurityStatus,
+  SettingsAllowlistEntry, SettingsAllowlistPage,
+  SettingsAllowlistSenderCount, SettingsAuditEntry,
+  SettingsAuditFilters, SystemSecurityStatus,
 } from './settings-security-api';
 export type { HumanGrant, MemberCapabilities, ThreadOption, ThreadViewer } from './member-admin-api';
 

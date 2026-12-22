@@ -65,11 +65,14 @@ export class SettingsSecurityService {
   ) {
     const actor = this.actor(
       principal, ['owner'], settingsAllowlistForbidden);
-    const { senderAgentId } = parseAllowlistQuery(query);
+    const filter = parseAllowlistQuery(query);
     const page = normalizePagination(query);
-    const { rows, total } = await this.store.listAllowlist(
-      actor, senderAgentId, page);
-    return paginate(rows.map(toSettingsAllowlistDto), total, page);
+    const { rows, total, senderCounts } =
+      await this.store.listAllowlist(actor, filter, page);
+    return {
+      ...paginate(rows.map(toSettingsAllowlistDto), total, page),
+      senderCounts,
+    };
   }
 
   async addAllowlist(principal: HumanPrincipal, body: unknown) {

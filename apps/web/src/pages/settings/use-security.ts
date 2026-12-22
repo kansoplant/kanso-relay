@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   IdentityApi, SettingsAgent, SettingsAllowlistEntry,
-  SystemSecurityStatus,
+  SettingsAllowlistSenderCount, SystemSecurityStatus,
 } from '@/lib/identity-api';
 import { identityErrorMessage } from '@/lib/member-admin-api';
 import { useStepUpCoordinator } from './use-step-up-coordinator';
 
 const PAGE_SIZE = 50;
+
+/** Exact duplicate-pair verdict for one sender → recipient. */
+export interface AllowlistPairCheck {
+  key: string;
+  status: 'checking' | 'duplicate' | 'clear' | 'error';
+}
 
 /**
  * State + actions for Settings > Bảo mật hệ thống (S3a/S3b,
@@ -18,6 +24,15 @@ const PAGE_SIZE = 50;
 export function useSecurity(api: IdentityApi) {
   const [entries, setEntries] = useState<SettingsAllowlistEntry[]>([]);
   const [total, setTotal] = useState(0);
+  // Exact per-sender counts from the backend aggregate — never
+  // derived from the loaded page, so a sender whose rows sit
+  // beyond the page still counts correctly and a sender absent
+  // here truly has zero rows (default-open).
+  const [senderCounts, setSenderCounts] =
+    useState<SettingsAllowlistSenderCount[]>([]);
+  const [pairCheck, setPairCheck] =
+    useState<AllowlistPairCheck | null>(null);
+  const pairSeqRef = useRef(0);
   const [agents, setAgents] = useState<SettingsAgent[]>([]);
   const [status, setStatus] = useState<SystemSecurityStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,6 +63,7 @@ export function useSecurity(api: IdentityApi) {
       offsetRef.current = allowlist.data.length;
       setEntries(allowlist.data);
       setTotal(allowlist.total);
+      setSenderCounts(allowlist.senderCounts ?? []);
       setAgents(agentPage.data);
       setStatus(security);
     } catch (err) {
@@ -69,12 +85,40 @@ export function useSecurity(api: IdentityApi) {
       offsetRef.current += page.data.length;
       setEntries((prev) => [...prev, ...page.data]);
       setTotal(page.total);
+      if (page.senderCounts) setSenderCounts(page.senderCounts);
     } catch (err) {
       setError(identityErrorMessage(err));
     } finally {
       setBusy(false);
     }
   }, [api, busy, runWithStepUp]);
+
+  /**
+   * Exact duplicate check for one pair via the sender+recipient
+   * filter — the pair may sit beyond every loaded page, so the
+   * loaded rows alone can never prove it absent. A sequence
+   * guard drops verdicts for a selection already changed.
+   */
+  const checkPair = useCallback(async (
+    senderAgentId: string, recipientAgentId: string,
+  ) => {
+    if (!api.listSettingsAllowlist) return;
+    const key = `${senderAgentId}:${recipientAgentId}`;
+    const seq = ++pairSeqRef.current;
+    setPairCheck({ key, status: 'checking' });
+    try {
+      const page = await runWithStepUp(() => api.listSettingsAllowlist!({
+        senderAgentId, recipientAgentId, limit: 1, offset: 0,
+      }));
+      if (pairSeqRef.current !== seq) return;
+      setPairCheck({
+        key, status: page.total > 0 ? 'duplicate' : 'clear',
+      });
+    } catch {
+      if (pairSeqRef.current !== seq) return;
+      setPairCheck({ key, status: 'error' });
+    }
+  }, [api, runWithStepUp]);
 
   const add = useCallback(async (
     senderAgentId: string, recipientAgentId: string,
@@ -127,7 +171,8 @@ export function useSecurity(api: IdentityApi) {
   }, [api, busy, load, runWithStepUp]);
 
   return {
-    entries, total, agents, status, loading, error, notice, busy,
+    entries, total, senderCounts, pairCheck, checkPair,
+    agents, status, loading, error, notice, busy,
     load, loadMore, add, remove, stepUp,
   };
 }

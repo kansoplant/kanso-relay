@@ -98,6 +98,16 @@ describe('settings security integration', () => {
       cookie: ownerCookie,
     });
     expect(list.body.total).toBe(1);
+    expect(list.body.senderCounts).toEqual([{
+      senderAgentId: senderId, senderEntryCount: 1,
+    }]);
+    const pair = await req(
+      'GET',
+      `${base}/allowlist?senderAgentId=${senderId}` +
+        `&recipientAgentId=${recipientId}&limit=1`,
+      { cookie: ownerCookie });
+    expect(pair.status).toBe(200);
+    expect(pair.body.total).toBe(1);
 
     const audit = await req(
       'GET', `${base}/audit-logs?action=allowlist.add`,

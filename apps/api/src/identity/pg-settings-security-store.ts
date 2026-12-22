@@ -27,7 +27,8 @@ import {
 } from './settings-agents-store';
 import {
   settingsAllowlistForbidden, settingsAuditForbidden,
-  type SettingsActor, type SettingsAllowlistRow,
+  type SettingsActor, type SettingsAllowlistFilter,
+  type SettingsAllowlistRow, type SettingsAllowlistSenderCount,
   type SettingsAuditFilters, type SettingsAuditRow,
   type SettingsPage, type SettingsSecurityStore,
 } from './settings-security-store';
@@ -88,18 +89,40 @@ export class PgSettingsSecurityStore implements SettingsSecurityStore {
     });
   }
 
-  private async toRow(
-    manager: EntityManager, entry: AllowlistEntry,
-    handles: Map<string, string>,
-  ): Promise<SettingsAllowlistRow> {
+  /**
+   * Exact per-sender counts for the whole tenant in ONE grouped
+   * query — the page rows and the `senderCounts` aggregate both
+   * read from it, so listing never issues a count query per row.
+   */
+  private async senderCounts(
+    manager: EntityManager, tenantId: string,
+  ): Promise<SettingsAllowlistSenderCount[]> {
+    const rows = await manager.query(
+      `SELECT sender_agent_id AS "senderAgentId",
+              COUNT(*)::int AS "senderEntryCount"
+         FROM allowlist_entries
+        WHERE tenant_id = $1
+        GROUP BY sender_agent_id
+        ORDER BY sender_agent_id`,
+      [tenantId],
+    ) as SettingsAllowlistSenderCount[];
+    return rows.map((row) => ({
+      senderAgentId: row.senderAgentId,
+      senderEntryCount: Number(row.senderEntryCount),
+    }));
+  }
+
+  private toRow(
+    entry: AllowlistEntry, handles: Map<string, string>,
+    senderEntryCount: number,
+  ): SettingsAllowlistRow {
     return {
       id: entry.id, tenantId: entry.tenantId,
       senderAgentId: entry.senderAgentId,
       senderHandle: handles.get(entry.senderAgentId) ?? '',
       recipientAgentId: entry.recipientAgentId,
       recipientHandle: handles.get(entry.recipientAgentId) ?? '',
-      senderEntryCount: await this.senderCount(
-        manager, entry.tenantId, entry.senderAgentId),
+      senderEntryCount,
       createdAt: entry.createdAt,
     };
   }
@@ -118,7 +141,7 @@ export class PgSettingsSecurityStore implements SettingsSecurityStore {
   }
 
   async listAllowlist(
-    actor: SettingsActor, senderAgentId: string | undefined,
+    actor: SettingsActor, filter: SettingsAllowlistFilter,
     page: SettingsPage,
   ) {
     return this.dataSource.transaction(async (manager) => {
@@ -128,7 +151,10 @@ export class PgSettingsSecurityStore implements SettingsSecurityStore {
         .getRepository(AllowlistEntry).findAndCount({
           where: {
             tenantId: actor.organizationId,
-            ...(senderAgentId ? { senderAgentId } : {}),
+            ...(filter.senderAgentId
+              ? { senderAgentId: filter.senderAgentId } : {}),
+            ...(filter.recipientAgentId
+              ? { recipientAgentId: filter.recipientAgentId } : {}),
           },
           order: { createdAt: 'ASC', id: 'ASC' },
           take: page.limit, skip: page.offset,
@@ -136,11 +162,13 @@ export class PgSettingsSecurityStore implements SettingsSecurityStore {
       const handles = await this.handles(
         manager, actor.organizationId,
         entries.flatMap((e) => [e.senderAgentId, e.recipientAgentId]));
-      const rows: SettingsAllowlistRow[] = [];
-      for (const entry of entries) {
-        rows.push(await this.toRow(manager, entry, handles));
-      }
-      return { rows, total };
+      const senderCounts = await this.senderCounts(
+        manager, actor.organizationId);
+      const countBySender = new Map(senderCounts.map(
+        (c) => [c.senderAgentId, c.senderEntryCount]));
+      const rows = entries.map((entry) => this.toRow(
+        entry, handles, countBySender.get(entry.senderAgentId) ?? 0));
+      return { rows, total, senderCounts };
     });
   }
 
@@ -195,9 +223,10 @@ export class PgSettingsSecurityStore implements SettingsSecurityStore {
           id, tenantId: actor.organizationId,
           senderAgentId, recipientAgentId,
         });
-        return this.toRow(manager, saved, new Map([
+        return this.toRow(saved, new Map([
           [sender.id, sender.handle], [recipient.id, recipient.handle],
-        ]));
+        ]), await this.senderCount(
+          manager, actor.organizationId, senderAgentId));
       });
     } catch (err) {
       if (isUniqueViolation(err)) {

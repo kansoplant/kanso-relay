@@ -20,6 +20,23 @@ export interface SettingsAllowlistEntry {
   createdAt: string;
 }
 
+/** Exact per-sender row count across the whole tenant. */
+export interface SettingsAllowlistSenderCount {
+  senderAgentId: string;
+  senderEntryCount: number;
+}
+
+/**
+ * One allowlist page plus `senderCounts`: exact counts for
+ * every sender in the tenant, independent of the loaded page —
+ * a sender absent from `senderCounts` has zero rows
+ * (default-open), even when the page is full of other senders.
+ */
+export interface SettingsAllowlistPage
+  extends SettingsPage<SettingsAllowlistEntry> {
+  senderCounts: SettingsAllowlistSenderCount[];
+}
+
 export interface SettingsAuditEntry {
   id: string;
   createdAt: string;
@@ -59,8 +76,9 @@ export interface SystemSecurityStatus {
 
 export interface SettingsSecurityApi {
   listSettingsAllowlist(page?: {
-    senderAgentId?: string; limit?: number; offset?: number;
-  }): Promise<SettingsPage<SettingsAllowlistEntry>>;
+    senderAgentId?: string; recipientAgentId?: string;
+    limit?: number; offset?: number;
+  }): Promise<SettingsAllowlistPage>;
   addSettingsAllowlist(body: {
     senderAgentId: string; recipientAgentId: string;
   }): Promise<SettingsAllowlistEntry>;
@@ -86,6 +104,9 @@ export function createSettingsSecurityApi(
       const params = new URLSearchParams();
       if (page?.senderAgentId) {
         params.set('senderAgentId', page.senderAgentId);
+      }
+      if (page?.recipientAgentId) {
+        params.set('recipientAgentId', page.recipientAgentId);
       }
       params.set('limit', String(page?.limit ?? 50));
       params.set('offset', String(page?.offset ?? 0));

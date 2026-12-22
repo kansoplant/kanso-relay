@@ -40,6 +40,18 @@ export interface SettingsAllowlistRow {
   createdAt: Date;
 }
 
+/** Exact per-sender row count across the whole tenant. */
+export interface SettingsAllowlistSenderCount {
+  senderAgentId: string;
+  senderEntryCount: number;
+}
+
+/** Exact-match allowlist filters; both together check one pair. */
+export interface SettingsAllowlistFilter {
+  senderAgentId?: string;
+  recipientAgentId?: string;
+}
+
 export interface SettingsAuditRow {
   id: string;
   tenantId: string;
@@ -68,10 +80,21 @@ export interface SettingsSecurityStore {
     actor: SettingsActor, roles: readonly OrganizationRole[],
     forbidden: () => InviteError,
   ): Promise<void>;
+  /**
+   * One stable page (createdAt + id) plus `senderCounts`: the
+   * exact count for every sender in the tenant, independent of
+   * the page and of the filter — a sender absent from
+   * `senderCounts` has zero rows (default-open), never "unknown
+   * because its rows are on another page". Filtering by both
+   * sender and recipient is the exact duplicate-pair check.
+   */
   listAllowlist(
-    actor: SettingsActor, senderAgentId: string | undefined,
+    actor: SettingsActor, filter: SettingsAllowlistFilter,
     page: SettingsPage,
-  ): Promise<{ rows: SettingsAllowlistRow[]; total: number }>;
+  ): Promise<{
+    rows: SettingsAllowlistRow[]; total: number;
+    senderCounts: SettingsAllowlistSenderCount[];
+  }>;
   /**
    * Duplicate pair is a 409; sender/recipient outside the tenant
    * is a 404 (existence in another tenant is never disclosed).

@@ -1009,12 +1009,21 @@ thêm dòng đầu tiên đóng danh sách thành chỉ những recipient đư�
 liệt kê; xoá dòng cuối **mở rộng** lại thành nhắn được mọi agent,
 không thu hẹp.
 
-- `GET /identity/settings/allowlist?senderAgentId=&limit=&offset=`
-  (Owner) → trang `{data: [{id, senderAgentId, senderHandle,
-  recipientAgentId, recipientHandle, senderEntryCount,
-  isLastForSender, createdAt}], total, limit, offset}`.
-  `senderEntryCount` là tổng số dòng của sender đó;
-  `isLastForSender` báo dòng cuối (xoá sẽ mở rộng).
+- `GET /identity/settings/allowlist?senderAgentId=&
+  recipientAgentId=&limit=&offset=` (Owner) → trang
+  `{data: [{id, senderAgentId, senderHandle, recipientAgentId,
+  recipientHandle, senderEntryCount, isLastForSender,
+  createdAt}], total, limit, offset, senderCounts:
+  [{senderAgentId, senderEntryCount}]}`. Phân trang ổn định
+  `createdAt + id`. `senderEntryCount` là tổng số dòng của
+  sender đó; `isLastForSender` báo dòng cuối (xoá sẽ mở rộng).
+  `senderCounts` là aggregate chính xác của **mọi** sender
+  trong tenant, không phụ thuộc trang đang tải hay bộ lọc —
+  sender không có trong `senderCounts` nghĩa là đúng 0 dòng
+  (mặc định mở), kể cả khi trang đầu đầy dòng của sender khác.
+  Lọc cả `senderAgentId` + `recipientAgentId` là kiểm tra cặp
+  trùng chính xác (`total` 1/0) cho cặp nằm ngoài trang đã tải;
+  UI không được suy count/trùng/dòng-đầu từ trang đã tải.
 - `POST /identity/settings/allowlist {senderAgentId,
   recipientAgentId}` (Owner) → `201` dòng allowlist. Body strict
   (trường lạ là `422`), tự allowlist chính mình `422`, cặp trùng

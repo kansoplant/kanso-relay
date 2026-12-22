@@ -18,7 +18,8 @@ import { settingsAudit } from './settings-agents-store';
 import type { SettingsAuditWriter } from './memory-settings-agents-store';
 import {
   settingsAllowlistForbidden, settingsAuditForbidden,
-  type SettingsActor, type SettingsAllowlistRow,
+  type SettingsActor, type SettingsAllowlistFilter,
+  type SettingsAllowlistRow, type SettingsAllowlistSenderCount,
   type SettingsAuditFilters, type SettingsAuditRow,
   type SettingsPage, type SettingsSecurityStore,
 } from './settings-security-store';
@@ -135,20 +136,36 @@ implements SettingsSecurityStore {
   }
 
   listAllowlist(
-    actor: SettingsActor, senderAgentId: string | undefined,
+    actor: SettingsActor, filter: SettingsAllowlistFilter,
     page: SettingsPage,
   ) {
     return this.run(async () => {
       await this.requireRole(actor, ['owner'], settingsAllowlistForbidden);
-      const rows = [...this.entries.values()]
-        .filter((e) => e.tenantId === actor.organizationId &&
-          (senderAgentId === undefined ||
-            e.senderAgentId === senderAgentId))
+      const tenantRows = [...this.entries.values()]
+        .filter((e) => e.tenantId === actor.organizationId);
+      const counts = new Map<string, number>();
+      for (const entry of tenantRows) {
+        counts.set(entry.senderAgentId,
+          (counts.get(entry.senderAgentId) ?? 0) + 1);
+      }
+      const senderCounts: SettingsAllowlistSenderCount[] =
+        [...counts.entries()]
+          .map(([senderAgentId, senderEntryCount]) =>
+            ({ senderAgentId, senderEntryCount }))
+          .sort((a, b) =>
+            a.senderAgentId.localeCompare(b.senderAgentId));
+      const rows = tenantRows
+        .filter((e) =>
+          (filter.senderAgentId === undefined ||
+            e.senderAgentId === filter.senderAgentId) &&
+          (filter.recipientAgentId === undefined ||
+            e.recipientAgentId === filter.recipientAgentId))
         .sort((a, b) => a.seq - b.seq);
       return {
         rows: rows.slice(page.offset, page.offset + page.limit)
           .map((e) => this.toRow(e)),
         total: rows.length,
+        senderCounts,
       };
     });
   }

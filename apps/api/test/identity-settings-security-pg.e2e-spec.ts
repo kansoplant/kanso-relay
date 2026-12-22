@@ -174,4 +174,77 @@ describe('settings security (postgres)', () => {
       Array<{ targetId: string }>).map((r) => r.targetId);
     expect(againIds).toEqual(seen);
   });
+
+  it('senderCounts + pair filter exact beyond first page', async () => {
+    // Seed 54 filler rows so the target sender's 2 rows sit
+    // beyond a 50-row page; counts must stay exact and the
+    // pair filter must still find the duplicate pair. Direct
+    // SQL seeding only — behaviour under test is the read API.
+    const [{ tenant_id: tenantId }] = await ctx.ds.query(
+      'SELECT tenant_id FROM agents WHERE id = $1', [senderId]);
+    const seedAgent = async (handle: string): Promise<string> => {
+      const [row] = await ctx.ds.query(
+        `INSERT INTO agents (handle, display_name, tenant_id)
+         VALUES ($1, $1, $2) RETURNING id`, [handle, tenantId]);
+      return row.id as string;
+    };
+    const fillerId = await seedAgent('muse-pg-filler');
+    const targetId = await seedAgent('muse-pg-target');
+    const bulk = await ctx.ds.query(
+      `INSERT INTO agents (handle, display_name, tenant_id)
+       SELECT 'muse-pg-bulk-' || g, 'Bulk', $1
+         FROM generate_series(1, 54) g RETURNING id`, [tenantId]);
+    const bulkIds = bulk.map((r: { id: string }) => r.id);
+    try {
+      await ctx.ds.query(
+        `INSERT INTO allowlist_entries
+           (tenant_id, sender_agent_id, recipient_agent_id, created_at)
+         SELECT $1, $2, rid,
+                '2026-12-22T00:00:00Z'::timestamptz +
+                  ord * interval '1 second'
+           FROM unnest($3::uuid[]) WITH ORDINALITY AS t(rid, ord)`,
+        [tenantId, fillerId, bulkIds]);
+      await ctx.ds.query(
+        `INSERT INTO allowlist_entries
+           (tenant_id, sender_agent_id, recipient_agent_id, created_at)
+         VALUES ($1, $2, $3, '2026-12-22T00:02:00Z'),
+                ($1, $2, $4, '2026-12-22T00:02:01Z')`,
+        [tenantId, targetId, recipientId, bulkIds[0]]);
+
+      const page1 = await ctx.req(
+        'GET', `${base}/allowlist?limit=50`,
+        { cookie: ctx.ownerCookie });
+      expect(page1.status).toBe(200);
+      expect(page1.body.total).toBe(56);
+      expect(page1.body.data).toHaveLength(50);
+      expect(page1.body.senderCounts).toContainEqual({
+        senderAgentId: fillerId, senderEntryCount: 54,
+      });
+      expect(page1.body.senderCounts).toContainEqual({
+        senderAgentId: targetId, senderEntryCount: 2,
+      });
+
+      const pair = await ctx.req(
+        'GET',
+        `${base}/allowlist?senderAgentId=${targetId}` +
+          `&recipientAgentId=${recipientId}&limit=1`,
+        { cookie: ctx.ownerCookie });
+      expect(pair.body.total).toBe(1);
+
+      const page2 = await ctx.req(
+        'GET', `${base}/allowlist?limit=50&offset=50`,
+        { cookie: ctx.ownerCookie });
+      const targetRows = (page2.body.data as unknown as
+        Array<Record<string, unknown>>)
+        .filter((r) => r.senderAgentId === targetId);
+      expect(targetRows).toHaveLength(2);
+      expect(targetRows.every(
+        (r) => r.senderEntryCount === 2 && r.isLastForSender === false))
+        .toBe(true);
+    } finally {
+      await ctx.ds.query(
+        `DELETE FROM agents WHERE handle LIKE 'muse-pg-bulk-%'
+            OR id IN ($1, $2)`, [fillerId, targetId]);
+    }
+  });
 });
