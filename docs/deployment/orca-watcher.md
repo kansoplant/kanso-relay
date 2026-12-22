@@ -321,6 +321,35 @@ outside Pool leases.
 
 ## Update and rollback
 
+### Restart recovery diagnostics (ADR-0027)
+
+Watcher readiness proves only the controller/heartbeat path. Verify actual
+agent bootstrap, explicit resume and Relay wake before reporting processing
+restored. Failure events now include an allowlisted `code` and, when present,
+`action`/`pending`; raw provider/error bodies are never logged.
+
+| Code / situation | Expected behavior |
+| --- | --- |
+| Missing old OS PID on startup | Identity observation returns no identity without stderr escaping; stale PID cleanup and first-start recovery continue. |
+| `reconcile_required` | Wait for the orphan session's recorded lease expiry plus 30 seconds. |
+| `orphan_lease_live` / `orphan_lease_conflict` | Pool still reports a lease; do not acquire another or alter its owner. Reconcile only this adapter's recorded profile. |
+| `orphan_lease_unknown` / Pool observation error | Keep the saved mapping and retry observation. Expiry on disk is insufficient. |
+| `orphan_terminal_live` | Watcher lost its in-memory lease token while the Coordinator survived. Preserve the terminal; supported Pool/operator reconciliation is required. No automatic adoption or duplicate launch. |
+| `coordinator_session_missing` | An active Coordinator exists without saved lease/terminal evidence. Explicit reconciliation is required. |
+| Dead active Coordinator with verified checkpoint | Fence the recorded handle, confirm its absence at least twice over 330 seconds, then bootstrap one replacement and require its resume receipt before work delivery. |
+| `checkpoint_stale` / missing/changed identity or checkpoint | Stop at evidence verification. Never refresh a timestamp or synthesize a retirement/resume receipt to unblock it. |
+| `launch_reconcile_required` | A launch is concurrent or has uncertain effects. Preserve `.local/orca-coordinator/launch.lock` and `launch-uncertain.json` when present; inspect exact terminal/Pool/request effects before any operator repair. |
+| `session_state_invalid` | Preserve the original corrupt session file. It is not a fresh install. |
+| `pool_release_unconfirmed` | Keep the dead terminal's session mapping until release or expiry plus Pool settlement can be confirmed. |
+
+Graceful watcher shutdown retains nonsecret session mapping for the next
+startup. `launch-attempt.json` records the acquire request ID and confirmed
+lease/profile/terminal stages for exact-effect reconciliation; it contains no
+lease token. Neither this table nor the code authorizes deleting state/locks,
+reading another agent's Relay data, changing Pool eligibility, or enabling
+fallback/auto-launch. Existing busy/held mail, quota/auth, registration grace,
+backoff and rotation-budget behavior remains covered by the watcher tests.
+
 To update, stop the approved supervisor, update the repository, re-run the
 installer with `-Force`, run `Diagnose`, then restart supervision under the
 same approval. Do not overwrite machine-specific token references without

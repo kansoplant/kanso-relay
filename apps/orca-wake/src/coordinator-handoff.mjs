@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import { createCoordinatorRestart } from './coordinator-restart.mjs';
+import { createLaunchAdmission } from './launch-admission.mjs';
 import { atomicJson, checkpointMaxAge, coordinationError, gitIdentity, pathsFor, readCoordinator, readJson, validateCheckpoint, withCoordinatorLock } from './coordinator-store.mjs';
 
 const DEAD_PREDECESSOR_GRACE_MS = 330_000;
@@ -63,10 +65,11 @@ export function createCoordinatorHandoff({ workspace, recipient, inbox, launcher
       });
     } catch (e) { return { ok: false, code: e.code ?? 'predecessor_liveness_unknown' }; }
   }
-  async function prepare({ previousHandle = null, owned = false, reason = 'initial_launch' } = {}) {
+  async function prepare({ previousHandle = null, owned = false, reason = 'initial_launch', expectedEpoch = null } = {}) {
     try {
       return await withCoordinatorLock(paths, () => {
         let state = readCoordinator(paths, recipient);
+        if (expectedEpoch && state?.epoch !== expectedEpoch) throw coordinationError('handoff_epoch_mismatch');
         if (state?.recoveryRequired) throw coordinationError('coordinator_recovery_required');
         if (state && state.phase !== 'active') {
           // A process restart must reconcile a bound pending generation; it must
@@ -239,6 +242,8 @@ export function createCoordinatorHandoff({ workspace, recipient, inbox, launcher
       });
     } catch (e) { return { ok: false, code: e.code ?? 'handoff_reconcile_required' }; }
   }
-  return { prepare, ensure, retireSafe, activeGeneration, deliveryGate, recoverBootstrap,
+  const recoverSession = createCoordinatorRestart({ paths, recipient, launcher, identity, now, prepare, recoverBootstrap });
+  const admission = createLaunchAdmission({ paths, recipient, now });
+  return { prepare, ensure, retireSafe, activeGeneration, deliveryGate, recoverBootstrap, recoverSession, ...admission,
     isActive: handle => Boolean(activeGeneration(handle)), bind };
 }

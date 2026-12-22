@@ -8,7 +8,8 @@ import { createRestartLedger, evaluateWatcherLiveness } from './watcher-lifecycl
 import { createTerminalReadiness } from './terminal-readiness.mjs';
 import { createDeliveryHealthGuard } from './delivery-health-guard.mjs';
 
-const RECONCILE_GRACE_MS = 30_000;
+import { reconcileSession } from './session-recovery.mjs';
+import { createLeaseRenewal } from './session-renewal.mjs';
 
 export function createSessionSupervisor({
   inbox,
@@ -69,6 +70,13 @@ export function createSessionSupervisor({
   let active = null; // { leaseId, leaseToken, profile, handle, renewAfterSeconds }
   let renewTimer = null;
   let inFlight = null;
+  let operation = Promise.resolve();
+  let closing = false;
+  function exclusive(fn) {
+    const next = operation.then(fn, fn);
+    operation = next.catch(() => {});
+    return next;
+  }
   let backoffUntil = 0;
   let backoffStep = 0;
   let lastWakeText = null;
@@ -129,7 +137,7 @@ export function createSessionSupervisor({
   }
 
   function scheduleRenew() {
-    if (!active) return;
+    if (!active || closing) return;
     if (renewTimer) timers.clearTimeout(renewTimer);
     const delayMs = Math.max(1_000, (active.renewAfterSeconds ?? 60) * 1000);
     renewTimer = timers.setTimeout(() => {
@@ -222,76 +230,14 @@ export function createSessionSupervisor({
     }
   }
 
-  async function renewOnce() {
-    if (!active) return { ok: false, code: 'no_active_lease' };
-    const inspected = await inspectPoolProfile();
-    const unusable = inspected === 'quota_exhausted' || inspected === 'auth_required' ? inspected : null;
-    if (unusable) {
-      await handleProfileUnusable(unusable);
-      return { ok: false, code: unusable };
-    }
-    let result;
-    try {
-      result = await pool.renew({
-        leaseId: active.leaseId,
-        leaseToken: active.leaseToken,
-        ttlSeconds,
-      });
-    } catch (error) {
-      const code = error?.code ?? 'pool_renew_failed';
-      if (code === 'quota_exhausted' || code === 'auth_required') {
-        await handleProfileUnusable(code);
-        return { ok: false, code };
-      }
-      diagnostic('pool_renew_failed', { poolCode: code, profile: active.profile });
-      // Retry sooner than the normal renew cadence; the lease TTL is
-      // the hard bound and Pool remains the source of truth.
-      active.renewAfterSeconds = Math.min(active.renewAfterSeconds ?? 60, 15);
-      scheduleRenew();
-      return { ok: false, code };
-    }
-    if (result.renewAfterSeconds) {
-      active.renewAfterSeconds = result.renewAfterSeconds;
-    }
-    const record = sessionState.getSession();
-    if (record && result.expiresAt) {
-      const expiresAt = Date.parse(result.expiresAt);
-      if (Number.isFinite(expiresAt)) {
-        sessionState.setSession({ ...record, expiresAt });
-      }
-    }
-    // Exit detection after a successful renew: if our terminal is
-    // gone, release the lease so the profile returns to the pool and
-    // the next pending entry can launch fresh. Never close/kill
-    // anything ourselves.
-    if (await terminalExited(active.handle)) {
-      if (handoff) {
-        const result = pendingDelivery && !pendingDelivery.mailSent
-          ? await handoff.recoverBootstrap(active.handle)
-          : await handoff.prepare({ previousHandle: active.handle, owned: true, reason: 'terminal_exited' });
-        if (!result.ok) { scheduleRenew(); return result; }
-      }
-      pendingDelivery = null;
-      const lease = active;
-      active = null;
-      stopRenew();
-      sessionState.clearSession();
-      try {
-        await pool.release({
-          leaseId: lease.leaseId,
-          leaseToken: lease.leaseToken,
-          outcome: 'completed',
-        });
-      } catch {
-        diagnostic('pool_release_failed', { profile: lease.profile });
-      }
-      diagnostic('terminal_exited_lease_released', { profile: lease.profile });
-      return { ok: false, code: 'terminal_exited' };
-    }
-    if (handoff) await handoff.retireSafe();
-    scheduleRenew();
-    return { ok: true };
-  }
+  const renewLease = createLeaseRenewal({
+    getActive: () => active,
+    clearActive: () => { pendingDelivery = null; active = null; stopRenew(); sessionState.clearSession(); },
+    hasBootstrapPending: () => pendingDelivery && !pendingDelivery.mailSent,
+    sessionState, pool, ttlSeconds, terminalExited, handoff, inspectPoolProfile,
+    handleProfileUnusable, scheduleRenew, diagnostic, now,
+  });
+  function renewOnce() { return exclusive(renewLease); }
 
   function notePoolFailure(code) {
     const delay = Math.min(backoffMaxMs, backoffBaseMs * 2 ** backoffStep);
@@ -492,26 +438,29 @@ export function createSessionSupervisor({
     return launchAndWake(text, meta);
   }
 
+  let launchLockHeld = false;
   async function launchAndWake(text, meta = {}) {
-    // Restart reconcile: a persisted session without an in-memory
-    // lease token means a previous process may still own a terminal /
-    // lease. Never acquire a duplicate; wait for the orphan lease to
-    // expire (TTL + grace) or for manual reconcile.
+    if (!handoff?.withLaunch || launchLockHeld) return launchAndWakeInner(text, meta);
+    return handoff.withLaunch(async () => {
+      launchLockHeld = true;
+      try { return await launchAndWakeInner(text, meta); }
+      finally { launchLockHeld = false; }
+    });
+  }
+  async function launchAndWakeInner(text, meta = {}) {
+    if (sessionState.requiresReconciliation?.()) return { ok: false, code: 'session_state_invalid', action: 'operator_reconciliation' };
     const record = sessionState.getSession();
-    if (record && !active) {
-      const expired =
-        record.expiresAt != null &&
-        now() > record.expiresAt + RECONCILE_GRACE_MS;
-      if (!expired) {
-        diagnostic('reconcile_required', { profile: record.profile });
-        return { ok: false, code: 'reconcile_required' };
+    if (!active) {
+      const recovery = await reconcileSession({ record, handoff, pool, now });
+      if (!recovery.ok) {
+        diagnostic(recovery.code, { profile: record?.profile ?? null,
+          action: recovery.action ?? 'wait_reconciliation' });
+        return recovery;
       }
-      if (handoff && record.terminalRef) {
-        const recovery = await handoff.recoverBootstrap(record.terminalRef);
-        if (!recovery.ok) return recovery;
+      if (record) {
+        sessionState.clearSession();
+        diagnostic('orphan_session_expired_cleared', { profile: record.profile });
       }
-      sessionState.clearSession();
-      diagnostic('orphan_session_expired_cleared', { profile: record.profile });
     }
 
     if (handoff) {
@@ -531,24 +480,30 @@ export function createSessionSupervisor({
       return { ok: false, code: 'pool_backoff' };
     }
 
-    let lease;
+    let lease, acquireAttempted = false, attempt = { requestId: uuid() };
     try {
       const health = await pool.health();
       if (!health.ok) throw Object.assign(new Error('pool unhealthy'), { code: 'pool_unhealthy' });
+      handoff?.recordLaunchAttempt?.({ ...attempt, stage: 'acquiring' });
+      acquireAttempted = true;
       lease = await pool.acquire({
         consumerId,
-        requestId: uuid(),
+        requestId: attempt.requestId,
         purpose: 'relay-wake',
         excludeProfiles: [...excludedProfiles],
         ttlSeconds,
       });
     } catch (error) {
       const code = error?.code ?? 'pool_acquire_failed';
+      if (acquireAttempted && !['no_eligible_profile', 'pool_auth_failed'].includes(code)) handoff?.markLaunchUncertain?.();
+      else if (acquireAttempted) handoff?.recordLaunchAttempt?.({ ...attempt, stage: 'rejected' });
       notePoolFailure(code);
       return { ok: false, code };
     }
     backoffStep = 0;
     backoffUntil = 0;
+    attempt = { ...attempt, leaseId: lease.leaseId, profile: lease.profile };
+    handoff?.recordLaunchAttempt?.({ ...attempt, stage: 'acquired' });
     sessionState.recordRotation(now());
 
     let handle;
@@ -557,8 +512,11 @@ export function createSessionSupervisor({
         launcherProfile: lease.launcherProfile,
         title: 'KANSO Relay agent',
       }));
+      attempt = { ...attempt, handle };
+      handoff?.recordLaunchAttempt?.({ ...attempt, stage: 'created' });
       if (handoff) await handoff.bind(handle);
     } catch (error) {
+      handoff?.markLaunchUncertain?.();
       await failLeaseQuietly(lease, 'terminal_launch_failed');
       diagnostic('terminal_launch_failed', {
         profile: lease.profile,
@@ -586,10 +544,12 @@ export function createSessionSupervisor({
         leaseToken: lease.leaseToken,
         terminalRef: handle,
       });
+      handoff?.recordLaunchAttempt?.({ ...attempt, stage: 'activated' });
     } catch (error) {
       const code = error?.code ?? 'pool_activate_failed';
+      handoff?.markLaunchUncertain?.();
       await failLeaseQuietly(lease, 'terminal_launch_failed');
-      sessionState.clearSession();
+      if (!handoff) sessionState.clearSession();
       diagnostic('pool_activate_failed', { profile: lease.profile, poolCode: code });
       return { ok: false, code: 'terminal_launch_failed' };
     }
@@ -728,13 +688,14 @@ export function createSessionSupervisor({
      * can never open two terminals or acquire two leases.
      */
     ensureWakeTarget({ text, entryId = null, messageId = null, recipientHandle: entryRecipient = null } = {}) {
+      if (closing) return Promise.resolve({ ok: false, code: 'supervisor_stopping' });
       if (inFlight) return inFlight;
-      inFlight = ensureWakeTargetInner({
+      inFlight = exclusive(() => ensureWakeTargetInner({
         text,
         entryId,
         messageId,
         recipientHandle: entryRecipient,
-      }).finally(() => {
+      })).finally(() => {
         inFlight = null;
       });
       return inFlight;
@@ -766,18 +727,20 @@ export function createSessionSupervisor({
 
     /** Graceful shutdown: release the active lease, stop renewing. */
     async shutdown() {
+      closing = true;
       stopRenew();
+      await operation;
       pendingDelivery = null;
       if (!active) return { released: false };
       const lease = active;
       active = null;
-      sessionState.clearSession();
       try {
         await pool.release({
           leaseId: lease.leaseId,
           leaseToken: lease.leaseToken,
           outcome: 'adapter_shutdown',
         });
+        // Preserve the exact terminal/lease mapping for restart reconciliation.
         return { released: true };
       } catch {
         diagnostic('pool_release_failed', { profile: lease.profile });

@@ -407,9 +407,10 @@ export function createTerminalLauncher({
       for (const terminal of terminals) {
         const handle =
           terminal?.handle ?? terminal?.address ?? terminal?.terminalHandle ?? terminal?.id;
-        if (typeof handle === 'string' && HANDLE_PATTERN.test(handle)) {
-          rows.push({ handle, status: terminalStatusOf(terminal) });
+        if (typeof handle !== 'string' || !HANDLE_PATTERN.test(handle)) {
+          throw new LaunchError('invalid_terminal_list', 'Orca terminal row has no valid handle');
         }
+        rows.push({ handle, status: terminalStatusOf(terminal) });
       }
       return rows;
     },
@@ -421,7 +422,6 @@ export function createTerminalLauncher({
       if (result.code !== 0) return false;
       return !(await this.listHandles()).includes(handle);
     },
-
     /** List terminal handles currently in the exact worktree. */
     async listHandles() {
       return (await this.listTerminals()).map((row) => row.handle);
