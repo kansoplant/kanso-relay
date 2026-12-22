@@ -239,8 +239,12 @@ describe('keyboard + slide-over accessibility', () => {
   });
 
   it('slide-over opens as dialog, Escape closes and returns focus', async () => {
-    window.history.replaceState(null, '', '/monitor/t1');
+    stubViewport(true);
+    window.history.replaceState(null, '', '/monitor');
     renderWorkspace(fakeApi(routing()));
+    const items = (await screen.findAllByRole('list'))[0]
+      .querySelectorAll('button');
+    fireEvent.click(items[0]);
     expect(await screen.findByText('Nội dung t1')).toBeInTheDocument();
     const opener = screen.getByRole('button',
       { name: 'Conversation information' });
@@ -254,7 +258,7 @@ describe('keyboard + slide-over accessibility', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() =>
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(document.activeElement).toBe(opener);
+    await waitFor(() => expect(document.activeElement).toBe(opener));
   });
 });
 

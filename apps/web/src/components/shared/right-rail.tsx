@@ -80,8 +80,38 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
  * opener on close. Context change (mode/thread/identity) closes
  * it so no stale rail content survives a permission change.
  */
+/** True below xl, where the rail is a modal slide-over. */
+function railIsModal() {
+  return typeof window.matchMedia !== 'function'
+    || window.matchMedia('(max-width: 1279px)').matches;
+}
+
+/**
+ * Make everything outside the slide-over inert (pointer, keyboard
+ * and assistive tech) while it is modal; returns the restore fn.
+ * Ancestor siblings are inerted level by level so a nested dialog
+ * rendered inside the rail stays interactive.
+ */
+function inertBackground(container: HTMLElement) {
+  const restore: Array<() => void> = [];
+  let node: HTMLElement | null = container;
+  while (node && node !== document.body) {
+    const parent: HTMLElement | null = node.parentElement;
+    if (!parent) break;
+    for (const sibling of Array.from(parent.children)) {
+      if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+      if (sibling.hasAttribute('inert')) continue;
+      sibling.setAttribute('inert', '');
+      restore.push(() => sibling.removeAttribute('inert'));
+    }
+    node = parent;
+  }
+  return () => restore.forEach((fn) => fn());
+}
+
 export function useRailSlideover(resetDeps: unknown[]) {
   const [railOpen, setRailOpen] = useState(false);
+  const [modal, setModal] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -91,16 +121,34 @@ export function useRailSlideover(resetDeps: unknown[]) {
   };
   const closeRail = () => {
     setRailOpen(false);
-    returnFocusRef.current?.focus?.();
+    // The opener sits in the inert background while modal, so it
+    // can only take focus after the effect cleanup removes inert.
+    const opener = returnFocusRef.current;
+    setTimeout(() => opener?.focus?.(), 0);
   };
   useEffect(() => { setRailOpen(false); }, resetDeps);
   useEffect(() => {
-    if (!railOpen) return;
+    if (!railOpen) { setModal(false); return; }
     closeRef.current?.focus();
     // Modal only below xl (slide-over); at xl the rail is a static
-    // column, so focus must not be trapped there.
-    const isModal = () => typeof window.matchMedia !== 'function'
-      || window.matchMedia('(max-width: 1279px)').matches;
+    // column, so focus must not be trapped and the background must
+    // not be inert there. Track breakpoint crossings while open.
+    const isModal = railIsModal;
+    setModal(isModal());
+    let restoreInert: (() => void) | null = null;
+    const syncInert = () => {
+      setModal(isModal());
+      if (isModal() && !restoreInert && containerRef.current) {
+        restoreInert = inertBackground(containerRef.current);
+      } else if (!isModal() && restoreInert) {
+        restoreInert();
+        restoreInert = null;
+      }
+    };
+    syncInert();
+    const mql = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 1279px)') : null;
+    mql?.addEventListener?.('change', syncInert);
     const focusables = () => Array.from(
       containerRef.current?.querySelectorAll<HTMLElement>(
         'button:not([disabled]), a[href], input:not([disabled]), '
@@ -108,7 +156,22 @@ export function useRailSlideover(resetDeps: unknown[]) {
         + '[tabindex]:not([tabindex="-1"])') ?? [])
       .filter((el) => !el.closest('[hidden]'));
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') { closeRail(); return; }
+      if (event.key === 'Escape') {
+        // Nested layer first: a dialog/menu open inside the rail
+        // (e.g. the attachment viewer from the File tab) owns this
+        // Escape and closes only itself; IME composition likewise.
+        // The rail's document listener runs before the viewer's
+        // window listener, so presence — not defaultPrevented —
+        // is the reliable signal here.
+        if (event.defaultPrevented || event.isComposing
+          || event.keyCode === 229) return;
+        const nested = Array.from(document.querySelectorAll(
+          '[role="dialog"][aria-modal="true"], [role="menu"]'))
+          .some((el) => el !== containerRef.current);
+        if (nested) return;
+        closeRail();
+        return;
+      }
       if (event.key !== 'Tab' || !isModal()) return;
       const items = focusables();
       if (items.length === 0) { event.preventDefault(); return; }
@@ -137,9 +200,11 @@ export function useRailSlideover(resetDeps: unknown[]) {
     return () => {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('focusin', onFocusIn);
+      mql?.removeEventListener?.('change', syncInert);
+      restoreInert?.();
     };
   }, [railOpen]);
-  return { railOpen, openRail, closeRail, closeRef, containerRef };
+  return { railOpen, modal, openRail, closeRail, closeRef, containerRef };
 }
 
 export function RailSlideover({ rail, tab, onTabChange, children }: {
@@ -148,11 +213,11 @@ export function RailSlideover({ rail, tab, onTabChange, children }: {
   onTabChange: (t: RailTab) => void;
   children: ReactNode;
 }) {
-  const { railOpen, closeRail, closeRef, containerRef } = rail;
+  const { railOpen, modal, closeRail, closeRef, containerRef } = rail;
   return (
-    <div ref={containerRef} role={railOpen ? 'dialog' : undefined}
-      aria-modal={railOpen || undefined}
-      aria-label={railOpen ? 'Thông tin hội thoại' : undefined}
+    <div ref={containerRef} role={modal ? 'dialog' : undefined}
+      aria-modal={modal || undefined}
+      aria-label={modal ? 'Thông tin hội thoại' : undefined}
       className={railOpen
         ? 'fixed inset-y-0 right-0 z-40 flex min-h-0 shadow-[var(--shadow-lg)] xl:static xl:h-full xl:shadow-none'
         : 'hidden min-h-0 xl:flex xl:h-full'}>

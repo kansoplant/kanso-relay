@@ -1,8 +1,9 @@
 /**
  * PR #74 rework regressions (simulated data): R1 File rail has no
  * inline preview/fetch until click, R2 slide-over traps Tab focus,
- * R3 kv_ bell lives in the mobile header with unread in its name
- * and is not a bottom-nav tab.
+ * inerts the background and yields Escape to a nested dialog,
+ * R3 kv_ bell lives in the header (mobile + desktop) with unread
+ * in its name and is not a sidebar/bottom-nav menu item.
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -35,7 +36,7 @@ describe('R1 File rail row', () => {
   });
 });
 
-function SlideoverHarness() {
+function SlideoverHarness({ nested = false }: { nested?: boolean }) {
   const rail = useRailSlideover([]);
   return (
     <div>
@@ -43,6 +44,11 @@ function SlideoverHarness() {
       <button type="button">Ngoài dialog</button>
       <RailSlideover rail={rail} tab="info" onTabChange={() => undefined}>
         <button type="button">Trong dialog</button>
+        {nested && (
+          <div role="dialog" aria-modal="true" aria-label="Xem file">
+            <button type="button">Đóng xem file</button>
+          </div>
+        )}
       </RailSlideover>
     </div>
   );
@@ -68,10 +74,34 @@ describe('R2 slide-over focus trap', () => {
     screen.getByRole('button', { name: 'Ngoài dialog' }).focus();
     expect(dialog.contains(document.activeElement)).toBe(true);
   });
+
+  it('background is inert while modal and restored on close', async () => {
+    render(<SlideoverHarness />);
+    const outside = screen.getByRole('button', { name: 'Ngoài dialog' });
+    fireEvent.click(screen.getByRole('button', { name: 'Mở cột phải' }));
+    await screen.findByRole('dialog', { name: 'Thông tin hội thoại' });
+    expect(outside.hasAttribute('inert')).toBe(true);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(outside.hasAttribute('inert')).toBe(false));
+  });
+
+  it('Escape closes only the nested dialog layer, not the rail', async () => {
+    const { rerender } = render(<SlideoverHarness nested />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mở cột phải' }));
+    await screen.findByRole('dialog', { name: 'Thông tin hội thoại' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    // Rail survives: the nested viewer owns this Escape.
+    expect(screen.getByRole('dialog',
+      { name: 'Thông tin hội thoại' })).toBeInTheDocument();
+    rerender(<SlideoverHarness />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog',
+      { name: 'Thông tin hội thoại' })).not.toBeInTheDocument());
+  });
 });
 
 describe('R3 kv_ bell', () => {
-  it('mobile header bell carries unread; no bottom-nav bell tab', async () => {
+  it('header bell (mobile + desktop) carries unread; no sidebar/bottom-nav bell', async () => {
     sessionStorage.setItem(VIEWER_TOKEN_STORAGE_KEY, 'kv_test');
     installFetchMock((url) => url.endsWith('/me')
       ? { status: 200, body: {
@@ -92,9 +122,12 @@ describe('R3 kv_ bell', () => {
       </AuthProvider>);
     const bells = await screen.findAllByRole('button',
       { name: 'Notifications, 2 thông báo chưa đọc' });
-    // Header bell (mobile) + sidebar bell (desktop), neither is in
-    // the mobile bottom nav.
-    expect(bells.length).toBe(2);
+    // One header bell serves mobile and desktop; it is neither a
+    // desktop sidebar item nor a mobile bottom-nav tab.
+    expect(bells.length).toBe(1);
+    expect(bells[0].closest('header')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Notifications' }))
+      .not.toBeInTheDocument();
     const bottomNav = screen.getByRole('navigation', { name: 'Chính' });
     expect(bottomNav.querySelectorAll('button').length).toBe(4);
     expect(Array.from(bottomNav.querySelectorAll('button'))
