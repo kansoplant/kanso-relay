@@ -97,7 +97,18 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
             onKeyDown={(event) => {
               onKeyDown?.(event);
               if (event.defaultPrevented || event.key !== 'Escape') return;
-              if (composingRef.current || event.nativeEvent.isComposing) return;
+              if (
+                composingRef.current ||
+                event.nativeEvent.isComposing ||
+                event.nativeEvent.keyCode === 229
+              ) {
+                // Mid-composition Escape is the IME's (cancel composition):
+                // do not clear, and do not let it bubble to a parent dialog
+                // that would close on the same keypress. No preventDefault:
+                // the IME still needs the key.
+                event.stopPropagation();
+                return;
+              }
               if (value.length === 0 || disabled || readOnly) return;
               event.preventDefault();
               event.stopPropagation();

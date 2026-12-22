@@ -83,6 +83,34 @@ describe('SearchInput', () => {
     expect(screen.getByText('Đã đóng')).toBeInTheDocument();
   });
 
+  it('inside AccessibleDialog, Escape mid-IME-composition neither clears nor closes', () => {
+    function SearchDialogHarness() {
+      const [open, setOpen] = useState(true);
+      const [value, setValue] = useState('relay');
+      if (!open) return <p>Đã đóng</p>;
+      return (
+        <AccessibleDialog open title="Tìm kiếm" onClose={() => setOpen(false)}>
+          <SearchInput label="Tìm trong hộp thoại" value={value} onValueChange={setValue} />
+        </AccessibleDialog>
+      );
+    }
+    render(<SearchDialogHarness />);
+    const input = screen.getByLabelText('Tìm trong hộp thoại');
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input).toHaveValue('relay');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.compositionEnd(input);
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    expect(input).toHaveValue('relay');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input).toHaveValue('');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('Enter is not intercepted (native form submit stays with the screen)', () => {
     const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault());
     render(
