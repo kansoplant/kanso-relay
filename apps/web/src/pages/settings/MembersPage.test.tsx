@@ -129,4 +129,20 @@ describe('MembersPage (Settings > Members)', () => {
     expect(await screen.findByText('Không tải được thành viên')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
+  it('search filters members and invites by name/email', async () => {
+    render(<MembersPage api={fakeApi()} />);
+    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    const search = screen.getByLabelText('Tìm thành viên hoặc lời mời');
+    fireEvent.change(search, { target: { value: 'two@example' } });
+    expect(screen.queryByText('Owner One')).not.toBeInTheDocument();
+    expect(screen.getByText('Participant Two')).toBeInTheDocument();
+    expect(screen.queryByText('pending@example.com')).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: 'pending@' } });
+    expect(screen.getByText('pending@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('Participant Two')).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: 'zzz-no-match' } });
+    expect(screen.getByText('Không tìm thấy thành viên nào khớp'))
+      .toBeInTheDocument();
+    await waitFor(() => expect(search).toHaveValue('zzz-no-match'));
+  });
 });
