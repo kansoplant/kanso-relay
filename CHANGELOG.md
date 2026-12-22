@@ -6,6 +6,16 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+- Fix deferred watcher delivery losing its Pool profile after a transient second inspection: each attempt now uses one authoritative health snapshot and keeps lease renewal/ownership until the send result is definitive. The live-bootstrap timeout/resume path also reuses its completed handoff receipt instead of repeating health/handoff checks. Transient Pool inspection failures remain pending and recover on a later tick; accepted sends remain deduplicated across Coordinator generation changes. No live watcher, deployment or automation change.
+
+- Preserve Orca Coordinator sessions during long work or external waits: pending/delivery age raises attention and reminders only, never fencing, lease release or replacement. Keep explicit quota/blocked/exit and generation checks. Add guarded `relay-agent.mjs --check` for proactive, allowlisted metadata-only inbox checks between bounded waits; update Coordinator guidance and ADR-0026. No live watcher or automation changes. Pending, held and direct delivery share the same health/generation guard so blocked actions and Pool authentication failures enter guarded handoff instead of waiting indefinitely.
+
+- Recover a fenced Coordinator takeover when Orca confirms the exact predecessor terminal absent across a 330-second grace period. The predecessor checkpoint must match its terminal and clean main/HEAD and be no older than 30 minutes; replacement bootstrap and explicit resume still precede Relay delivery. Unknown liveness, reappearance, malformed evidence and stale checkpoints fail closed. No live watcher or automation changes.
+
+- Fix PR #58 existing-target and held-delivery generation gates, add verified bounded bootstrap recovery, and install the complete Coordinator helper/config/rule set for other repositories. Document token registration, checkpoints, migration and recovery; repair documentation dash encoding. No live watcher or automation changes.
+
+- Add checkpoint-bound Orca Coordinator takeover: explicit epoch/terminal receipts, serialized inbound mailbox fencing, quiescent retirement and verified idle cleanup. Update templates and ADR-0025; no live watcher/automation change. — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
+
 ### Added (shared form primitives, pre-Settings PR A)
 
 - Shared UI primitives on KANSO Soft Neutral tokens, no screen
@@ -23,16 +33,6 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   clearing its query) handles Escape first and the dialog closes on
   the next, unhandled Escape. No backend/API/permission
   change; kv_ and cookie paths unchanged.
-
-- Fix deferred watcher delivery losing its Pool profile after a transient second inspection: each attempt now uses one authoritative health snapshot and keeps lease renewal/ownership until the send result is definitive. The live-bootstrap timeout/resume path also reuses its completed handoff receipt instead of repeating health/handoff checks. Transient Pool inspection failures remain pending and recover on a later tick; accepted sends remain deduplicated across Coordinator generation changes. No live watcher, deployment or automation change.
-
-- Preserve Orca Coordinator sessions during long work or external waits: pending/delivery age raises attention and reminders only, never fencing, lease release or replacement. Keep explicit quota/blocked/exit and generation checks. Add guarded `relay-agent.mjs --check` for proactive, allowlisted metadata-only inbox checks between bounded waits; update Coordinator guidance and ADR-0026. No live watcher or automation changes. Pending, held and direct delivery share the same health/generation guard so blocked actions and Pool authentication failures enter guarded handoff instead of waiting indefinitely.
-
-- Recover a fenced Coordinator takeover when Orca confirms the exact predecessor terminal absent across a 330-second grace period. The predecessor checkpoint must match its terminal and clean main/HEAD and be no older than 30 minutes; replacement bootstrap and explicit resume still precede Relay delivery. Unknown liveness, reappearance, malformed evidence and stale checkpoints fail closed. No live watcher or automation changes.
-
-- Fix PR #58 existing-target and held-delivery generation gates, add verified bounded bootstrap recovery, and install the complete Coordinator helper/config/rule set for other repositories. Document token registration, checkpoints, migration and recovery; repair documentation dash encoding. No live watcher or automation changes.
-
-- Add checkpoint-bound Orca Coordinator takeover: explicit epoch/terminal receipts, serialized inbound mailbox fencing, quiescent retirement and verified idle cleanup. Update templates and ADR-0025; no live watcher/automation change. — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
 ### Fixed (deploy CLI migration timestamp parsing)
 
