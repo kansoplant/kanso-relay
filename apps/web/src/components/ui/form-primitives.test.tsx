@@ -38,6 +38,45 @@ describe('Select (native)', () => {
     expect(onChange.mock.calls[0][0].target.value).toBe('all');
   });
 
+  it('uncontrolled placeholder (no defaultValue) starts empty, not on the first option', () => {
+    render(
+      <form>
+        <Select aria-label="Vai trò mặc định" required placeholder="Chọn vai trò">
+          <option value="owner">Owner</option>
+          <option value="member">Member</option>
+        </Select>
+        <button type="reset">Đặt lại</button>
+      </form>,
+    );
+    const select = screen.getByLabelText('Vai trò mặc định');
+    expect(select).toHaveValue('');
+    expect(screen.getByRole('option', { name: 'Owner' })).not.toBe(
+      (select as HTMLSelectElement).selectedOptions[0],
+    );
+    fireEvent.change(select, { target: { value: 'owner' } });
+    expect(select).toHaveValue('owner');
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt lại' }));
+    expect(select).toHaveValue('');
+  });
+
+  it('explicit value/defaultValue still win over the placeholder default', () => {
+    const { unmount } = render(
+      <Select aria-label="Vai trò chọn sẵn" placeholder="Chọn vai trò" defaultValue="member">
+        <option value="owner">Owner</option>
+        <option value="member">Member</option>
+      </Select>,
+    );
+    expect(screen.getByLabelText('Vai trò chọn sẵn')).toHaveValue('member');
+    unmount();
+    render(
+      <Select aria-label="Vai trò chọn sẵn" placeholder="Chọn vai trò" value="owner" onChange={() => {}}>
+        <option value="owner">Owner</option>
+        <option value="member">Member</option>
+      </Select>,
+    );
+    expect(screen.getByLabelText('Vai trò chọn sẵn')).toHaveValue('owner');
+  });
+
   it('loading disables the control and marks aria-busy', () => {
     render(
       <Select aria-label="Đang tải" loading defaultValue="a">

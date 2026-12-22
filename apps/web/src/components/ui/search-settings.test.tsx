@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { SearchInput } from './search-input';
 import { SettingsNav } from './settings-nav';
+import { AccessibleDialog } from '../AccessibleDialog';
 
 function SearchHarness(props: { disabled?: boolean; hideLabel?: boolean }) {
   const [value, setValue] = useState('relay');
@@ -59,6 +60,27 @@ describe('SearchInput', () => {
     );
     fireEvent.keyDown(screen.getByLabelText('Tìm hội thoại'), { key: 'Escape' });
     expect(onParentKeyDown).not.toHaveBeenCalled();
+  });
+
+  it('inside AccessibleDialog, first Escape clears the query, second closes', () => {
+    function SearchDialogHarness() {
+      const [open, setOpen] = useState(true);
+      const [value, setValue] = useState('relay');
+      if (!open) return <p>Đã đóng</p>;
+      return (
+        <AccessibleDialog open title="Tìm kiếm" onClose={() => setOpen(false)}>
+          <SearchInput label="Tìm trong hộp thoại" value={value} onValueChange={setValue} />
+        </AccessibleDialog>
+      );
+    }
+    render(<SearchDialogHarness />);
+    const input = screen.getByLabelText('Tìm trong hộp thoại');
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input).toHaveValue('');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByText('Đã đóng')).toBeInTheDocument();
   });
 
   it('Enter is not intercepted (native form submit stays with the screen)', () => {

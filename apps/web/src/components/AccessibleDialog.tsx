@@ -47,6 +47,9 @@ export function AccessibleDialog({
     first?.focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
+      // A control inside already handled this key (e.g. SearchInput
+      // clearing its query on Escape): the dialog must not also act.
+      if (event.defaultPrevented) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         onCloseRef.current();
@@ -69,9 +72,14 @@ export function AccessibleDialog({
         firstItem.focus();
       }
     };
-    document.addEventListener('keydown', onKeyDown, true);
+    // Bubble phase on purpose, not capture: controls inside the dialog
+    // get first claim on Escape (SearchInput clears its query and stops
+    // propagation; a nested menu closes itself) and the dialog closes
+    // only on an Escape that reaches the document unhandled. Capture
+    // here would pre-empt every inner handler.
+    document.addEventListener('keydown', onKeyDown);
     return () => {
-      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('keydown', onKeyDown);
       const opener = openerRef.current;
       if (opener instanceof HTMLElement && document.contains(opener)) opener.focus();
     };
