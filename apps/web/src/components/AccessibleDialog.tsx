@@ -55,11 +55,24 @@ export function AccessibleDialog({
       // legacy "IME processing" signal some browsers still send.
       if (event.key === 'Escape' && (event.isComposing || event.keyCode === 229)) return;
       if (event.key === 'Escape') {
+        // IME composition: Escape cancels the composition, not the dialog.
+        if (event.isComposing) return;
+        // A menu open inside the dialog is the topmost layer: its own
+        // Escape handler closes only the menu. This capture listener
+        // must not also close the dialog underneath it.
+        const target = event.target;
+        if (target instanceof Element && target.closest('[role="menu"]')) return;
         event.preventDefault();
         onCloseRef.current();
         return;
       }
       if (event.key !== 'Tab' || !panelRef.current) return;
+      // Same layering as Escape: a menu open inside the dialog owns Tab
+      // (it closes and moves focus within the dialog); the trap here
+      // must not pre-empt it — in particular its empty-items branch
+      // would preventDefault the key before the menu sees it.
+      const tabTarget = event.target;
+      if (tabTarget instanceof Element && tabTarget.closest('[role="menu"]')) return;
       const items = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE))
         .filter((el) => el.offsetParent !== null || el === document.activeElement);
       if (items.length === 0) {

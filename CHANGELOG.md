@@ -16,16 +16,6 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 - Add checkpoint-bound Orca Coordinator takeover: explicit epoch/terminal receipts, serialized inbound mailbox fencing, quiescent retirement and verified idle cleanup. Update templates and ADR-0025; no live watcher/automation change. — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
-### Changed (shared component migration, pre-Settings PR C)
-
-- Migrate all 16 raw `<select>` elements (settings grants/invite,
-  security tokens/monitor grants/audit/allowlist, Profile, Directory,
-  thread viewers) to the shared native `Select`, and the ThreadPicker
-  selected-thread chips to shared `RemovableChip`. Values, defaults,
-  required/disabled state, onChange(event) payloads, step-up/revoke
-  flows and the cookie vs kv_ boundary are unchanged; no new
-  requests, no backend/API/permission change.
-
 ### Added (shared form primitives, pre-Settings PR A)
 
 - Shared UI primitives on KANSO Soft Neutral tokens, no screen
@@ -87,6 +77,16 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   Cookie metadata search is explicitly deferred (rationale in
   `docs/m9/plan-m9-human-participation.md`); no UI wiring yet,
   `kv_` unchanged.
+
+### Changed (shared component migration, pre-Settings PR C)
+
+- Migrate all 16 raw `<select>` elements (settings grants/invite,
+  security tokens/monitor grants/audit/allowlist, Profile, Directory,
+  thread viewers) to the shared native `Select`, and the ThreadPicker
+  selected-thread chips to shared `RemovableChip`. Values, defaults,
+  required/disabled state, onChange(event) payloads, step-up/revoke
+  flows and the cookie vs kv_ boundary are unchanged; no new
+  requests, no backend/API/permission change.
 
 ### Changed (UI parity Phase 2 — shared conversation workspace)
 
