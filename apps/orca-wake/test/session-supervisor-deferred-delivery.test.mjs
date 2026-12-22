@@ -10,7 +10,7 @@ import { createSessionSupervisor } from '../src/session-supervisor.mjs';
 
 const TEXT = 'wake text with IDs only';
 
-function fixture({ refresh, deliveryGate = () => null } = {}) {
+function fixture({ refresh, deliveryGate = () => null, pendingDeliveryTimeoutMs = 900_000 } = {}) {
   let nowMs = 6_500_000;
   let status = 'blocked';
   let sends = 0;
@@ -87,6 +87,7 @@ function fixture({ refresh, deliveryGate = () => null } = {}) {
     },
     readinessTimeoutMs: 3_000,
     readinessPollMs: 1_000,
+    pendingDeliveryTimeoutMs,
     timers: { setTimeout: () => ({ unref() {} }), clearTimeout: () => {} },
   });
   return {
@@ -95,6 +96,9 @@ function fixture({ refresh, deliveryGate = () => null } = {}) {
     supervisor,
     ready: () => {
       status = 'ready';
+    },
+    advance: (ms) => {
+      nowMs += ms;
     },
     sends: () => sends,
     ensures: () => ensures,
@@ -158,6 +162,29 @@ test('transient deferred health failure keeps ownership and recovers next tick',
     text: TEXT, entryId: 'entry-1', recipientHandle: 'codex-coordinator-ks-relay',
   });
   assert.equal(recovered.ok, true, JSON.stringify(recovered));
+  assert.equal(f.sends(), 1);
+  assert.equal(f.pool.calls.filter((call) => call[0] === 'fail').length, 0);
+  assert.equal(f.supervisor.status().activeProfile, 'tk3');
+  assert.equal(f.supervisor.status().pendingDelivery, null);
+});
+
+test('live bootstrap resume reuses the deferred health snapshot after timeout', async () => {
+  const f = fixture({
+    pendingDeliveryTimeoutMs: 1,
+    refresh: (count) => {
+      if (count > 1) throw Object.assign(new Error('transient inspection failure'), { code: 'pool_unreachable' });
+      return { ok: true };
+    },
+  });
+  await launchPending(f);
+  f.advance(2);
+
+  const resumed = await f.supervisor.ensureWakeTarget({
+    text: TEXT, entryId: 'entry-1', recipientHandle: 'codex-coordinator-ks-relay',
+  });
+  assert.equal(resumed.ok, true, JSON.stringify(resumed));
+  assert.equal(f.pool.calls.filter((call) => call[0] === 'refresh').length, 1);
+  assert.equal(f.ensures(), 1);
   assert.equal(f.sends(), 1);
   assert.equal(f.pool.calls.filter((call) => call[0] === 'fail').length, 0);
   assert.equal(f.supervisor.status().activeProfile, 'tk3');

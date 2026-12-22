@@ -107,8 +107,9 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    without sending duplicate mail. A deferred ready attempt reuses that
    tick's single authoritative health snapshot and retains lease renewal
    until the send result is definitive; transient Pool inspection failure
-   remains pending for a later tick instead of dropping ownership. The fast
-   path is used only for an adapter-owned terminal that passes the health
+   remains pending for a later tick instead of dropping ownership. The
+   live-bootstrap resume path also reuses its completed handoff check. The
+   fast path is used only for an adapter-owned terminal that passes the health
    gate. A uniquely
    resolved unmanaged terminal is never woken, trusted, closed, or
    considered healthy: with auto-launch enabled it is bypassed for a

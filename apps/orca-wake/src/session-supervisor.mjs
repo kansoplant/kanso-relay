@@ -333,7 +333,7 @@ export function createSessionSupervisor({
   const guardDeliveryHealth = createDeliveryHealthGuard({ evaluate: evaluateTargetHealth, lease: () => active,
     knownTerminals, handoff, rotate: rotateUnhealthy, diagnostic, autoLaunchEnabled });
 
-  async function deliverToLaunched(lease, handle, text, meta = {}, { healthChecked = false } = {}) {
+  async function deliverToLaunched(lease, handle, text, meta = {}, { healthChecked = false, handoffEnsured = false } = {}) {
     const gate = healthChecked ? null : await evaluateTargetHealth({
       handle,
       profile: lease.profile,
@@ -353,7 +353,7 @@ export function createSessionSupervisor({
       await failLeaseQuietly(lease, 'terminal_launch_failed');
       return { ok: false, code: gate.code, action: gate.action };
     }
-    if (handoff) {
+    if (handoff && !handoffEnsured) {
       const receipt = await handoff.ensure({ handle });
       if (!receipt.ok) {
         adoptActiveLease(lease, handle);
@@ -419,7 +419,7 @@ export function createSessionSupervisor({
         // Still-live bootstrap may submit its original receipt after timeout.
         if (status === 'ready' || status === 'started') {
           const receipt = await handoff.ensure({ handle: pending.handle });
-          if (receipt.ok) return deliverToLaunched(active, pending.handle, text, meta);
+          if (receipt.ok) return deliverToLaunched(active, pending.handle, text, meta, { healthChecked: true, handoffEnsured: true });
         }
         return recovery;
       }
