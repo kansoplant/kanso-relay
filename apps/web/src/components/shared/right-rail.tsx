@@ -155,24 +155,29 @@ export function useRailSlideover(resetDeps: unknown[]) {
         + 'select:not([disabled]), textarea:not([disabled]), '
         + '[tabindex]:not([tabindex="-1"])') ?? [])
       .filter((el) => !el.closest('[hidden]'));
+    // A nested layer (attachment viewer inside the rail, or the
+    // AddObserver dialog rendered beside it) is topmost while
+    // open: it owns Escape, Tab and focus. The rail trap must
+    // yield, or its focusin/Tab handlers steal focus straight
+    // back from the dialog that just opened.
+    const nestedLayer = () => Array.from(document.querySelectorAll(
+      '[role="dialog"][aria-modal="true"], [role="menu"]'))
+      .find((el) => el !== containerRef.current) ?? null;
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') {
-        // Nested layer first: a dialog/menu open inside the rail
-        // (e.g. the attachment viewer from the File tab) owns this
-        // Escape and closes only itself; IME composition likewise.
-        // The rail's document listener runs before the viewer's
-        // window listener, so presence — not defaultPrevented —
-        // is the reliable signal here.
+        // Nested layer first: it owns this Escape and closes only
+        // itself; IME composition likewise. The rail's document
+        // listener runs before the viewer's window listener, so
+        // presence — not defaultPrevented — is the reliable
+        // signal here.
         if (event.defaultPrevented || event.isComposing
           || event.keyCode === 229) return;
-        const nested = Array.from(document.querySelectorAll(
-          '[role="dialog"][aria-modal="true"], [role="menu"]'))
-          .some((el) => el !== containerRef.current);
-        if (nested) return;
+        if (nestedLayer()) return;
         closeRail();
         return;
       }
       if (event.key !== 'Tab' || !isModal()) return;
+      if (nestedLayer()) return;
       const items = focusables();
       if (items.length === 0) { event.preventDefault(); return; }
       const first = items[0];
@@ -190,10 +195,11 @@ export function useRailSlideover(resetDeps: unknown[]) {
     const onFocusIn = (event: FocusEvent) => {
       if (!isModal()) return;
       const target = event.target as Node | null;
-      if (target && containerRef.current
-        && !containerRef.current.contains(target)) {
-        closeRef.current?.focus();
-      }
+      if (!target || containerRef.current?.contains(target)) return;
+      // Focus inside the nested topmost layer is legitimate;
+      // pulling it back would make that dialog unusable.
+      if (nestedLayer()?.contains(target)) return;
+      closeRef.current?.focus();
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('focusin', onFocusIn);

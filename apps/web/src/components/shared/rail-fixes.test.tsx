@@ -5,8 +5,10 @@
  * R3 kv_ bell lives in the header (mobile + desktop) with unread
  * in its name and is not a sidebar/bottom-nav menu item.
  */
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AccessibleDialog } from '../AccessibleDialog';
 import { RailFileRow } from './rail-file-row';
 import { RailSlideover, useRailSlideover } from './right-rail';
 import { AuthProvider, VIEWER_TOKEN_STORAGE_KEY } from '@/lib/auth';
@@ -97,6 +99,63 @@ describe('R2 slide-over focus trap', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog',
       { name: 'Thông tin hội thoại' })).not.toBeInTheDocument());
+  });
+});
+
+/**
+ * AddObserver shape: the dialog is a sibling of the rail (see
+ * ConversationWorkspace), opened from a button inside the modal
+ * slide-over. The rail trap must not steal its focus.
+ */
+function AddObserverHarness() {
+  const rail = useRailSlideover([]);
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button type="button" onClick={rail.openRail}>Mở cột phải</button>
+      <RailSlideover rail={rail} tab="info" onTabChange={() => undefined}>
+        <button type="button" onClick={() => setOpen(true)}>
+          Thêm người quan sát
+        </button>
+      </RailSlideover>
+      <AccessibleDialog open={open} title="Thêm người quan sát"
+        onClose={() => setOpen(false)}>
+        <input aria-label="Tìm thành viên" />
+        <button type="button">Cấp quyền xem</button>
+      </AccessibleDialog>
+    </div>
+  );
+}
+
+describe('R2 AddObserver dialog over modal rail', () => {
+  it('focus enters and stays in the dialog; Escape returns it', async () => {
+    render(<AddObserverHarness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mở cột phải' }));
+    const railDialog = await screen.findByRole('dialog',
+      { name: 'Thông tin hội thoại' });
+    const opener = screen.getByRole('button',
+      { name: 'Thêm người quan sát' });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole('dialog',
+      { name: 'Thêm người quan sát' });
+    // Initial focus lands in the dialog, not pulled back to rail.
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    const search = screen.getByLabelText('Tìm thành viên');
+    search.focus();
+    expect(document.activeElement).toBe(search);
+    // Tab from the last control wraps inside the dialog.
+    screen.getByRole('button', { name: 'Cấp quyền xem' }).focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(railDialog.contains(document.activeElement)).toBe(false);
+    // Escape closes only the dialog; rail stays, focus returns.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog',
+      { name: 'Thêm người quan sát' })).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog',
+      { name: 'Thông tin hội thoại' })).toBeInTheDocument();
+    expect(document.activeElement).toBe(opener);
   });
 });
 

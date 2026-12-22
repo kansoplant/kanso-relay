@@ -46,8 +46,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   time only, with no inline preview and no content fetch until a
   click opens the viewer; the mobile slide-over traps Tab focus
   while modal (below xl), pulls escaped focus back in, inerts the
-  background, and yields Escape to a nested dialog/menu (the
-  attachment viewer consumes its own Escape); the `kv_`
+  background, and yields Escape, Tab and focus to a nested
+  dialog/menu (the attachment viewer and the AddObserver dialog
+  opened from the rail keep their own focus and consume their
+  own Escape); the `kv_`
   notifications bell sits in the header on mobile and desktop
   with the unread count in its accessible name and is no longer
   a sidebar or bottom-nav menu item.
