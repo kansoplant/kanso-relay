@@ -83,6 +83,7 @@ export function EmptyState({ title, hint }: { title: string; hint?: string }) {
 export function useRailSlideover(resetDeps: unknown[]) {
   const [railOpen, setRailOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const openRail = () => {
     returnFocusRef.current = document.activeElement as HTMLElement | null;
@@ -96,13 +97,49 @@ export function useRailSlideover(resetDeps: unknown[]) {
   useEffect(() => {
     if (!railOpen) return;
     closeRef.current?.focus();
+    // Modal only below xl (slide-over); at xl the rail is a static
+    // column, so focus must not be trapped there.
+    const isModal = () => typeof window.matchMedia !== 'function'
+      || window.matchMedia('(max-width: 1279px)').matches;
+    const focusables = () => Array.from(
+      containerRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), '
+        + 'select:not([disabled]), textarea:not([disabled]), '
+        + '[tabindex]:not([tabindex="-1"])') ?? [])
+      .filter((el) => !el.closest('[hidden]'));
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') closeRail();
+      if (event.key === 'Escape') { closeRail(); return; }
+      if (event.key !== 'Tab' || !isModal()) return;
+      const items = focusables();
+      if (items.length === 0) { event.preventDefault(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (!active || !containerRef.current?.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && active === first) {
+        event.preventDefault(); last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault(); first.focus();
+      }
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (!isModal()) return;
+      const target = event.target as Node | null;
+      if (target && containerRef.current
+        && !containerRef.current.contains(target)) {
+        closeRef.current?.focus();
+      }
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    document.addEventListener('focusin', onFocusIn);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('focusin', onFocusIn);
+    };
   }, [railOpen]);
-  return { railOpen, openRail, closeRail, closeRef };
+  return { railOpen, openRail, closeRail, closeRef, containerRef };
 }
 
 export function RailSlideover({ rail, tab, onTabChange, children }: {
@@ -111,9 +148,9 @@ export function RailSlideover({ rail, tab, onTabChange, children }: {
   onTabChange: (t: RailTab) => void;
   children: ReactNode;
 }) {
-  const { railOpen, closeRail, closeRef } = rail;
+  const { railOpen, closeRail, closeRef, containerRef } = rail;
   return (
-    <div role={railOpen ? 'dialog' : undefined}
+    <div ref={containerRef} role={railOpen ? 'dialog' : undefined}
       aria-modal={railOpen || undefined}
       aria-label={railOpen ? 'Thông tin hội thoại' : undefined}
       className={railOpen

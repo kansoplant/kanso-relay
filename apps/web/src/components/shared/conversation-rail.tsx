@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ActivityEvent, ActivityEventType, MessagePart, ThreadDto } from '@kanso-relay/shared';
 import { Avatar, GroupAvatar } from './avatar';
-import { AttachmentCard } from './attachment-card';
+import { RailFileRow } from './rail-file-row';
 import { memberLabelList, memberLabels } from '@/lib/display-name';
 import { ActivityRow, EmptyState, type RailTab } from './right-rail';
 import { cn } from '@/lib/utils';
@@ -162,14 +162,18 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
               {shown.map((doc) => (
                 <li key={doc.key} className="border-b border-[var(--bg-subtle)] py-[var(--space-2)]">
                   {doc.part && onDownload
-                    ? <AttachmentCard key={`${thread.id}:${doc.key}`} part={doc.part} onDownload={onDownload} />
+                    ? <RailFileRow key={`${thread.id}:${doc.key}`} part={doc.part}
+                        sender={doc.sender} time={formatTime(doc.createdAt)}
+                        onDownload={onDownload} />
                     : doc.url
-                      ? <a href={doc.url} target="_blank" rel="noreferrer"
-                          className="block min-h-11 break-all font-medium text-[var(--primary-900)] underline">{doc.url}</a>
+                      ? <>
+                          <a href={doc.url} target="_blank" rel="noreferrer"
+                            className="block min-h-11 break-all font-medium text-[var(--primary-900)] underline">{doc.url}</a>
+                          <small className="block text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
+                            {KIND_LABEL[doc.kind]} · {doc.sender} · {formatTime(doc.createdAt)}
+                          </small>
+                        </>
                       : <span className="font-medium">{doc.part?.filename}</span>}
-                  <small className="block text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
-                    {KIND_LABEL[doc.kind]} · {doc.sender} · {formatTime(doc.createdAt)}
-                  </small>
                 </li>
               ))}
             </ul>

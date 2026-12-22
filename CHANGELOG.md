@@ -42,6 +42,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   (arrows/Home/End), slide-over dialog with Escape and focus
   return. No authorization change, no deploy, `kv_` not disabled,
   watcher not restarted; PWA remains a separate round.
+- PR #74 rework: File rail rows are icon + name + size + sender +
+  time only, with no inline preview and no content fetch until a
+  click opens the viewer; the mobile slide-over traps Tab focus
+  while modal (below xl) and pulls escaped focus back in; the
+  `kv_` notifications bell sits in the mobile header with the
+  unread count in its accessible name and is no longer a
+  bottom-nav tab.
 
 ### Added (Settings M9 S4 — Hồ sơ cá nhân + bảo mật tài khoản)
 

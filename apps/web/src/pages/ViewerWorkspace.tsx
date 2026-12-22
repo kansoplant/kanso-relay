@@ -99,13 +99,37 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
 
   return (
     <main aria-label="KANSO Relay conversations"
-      className="grid h-dvh grid-cols-1 grid-rows-[minmax(0,1fr)_auto] bg-[var(--bg-canvas)] text-[var(--text-primary)] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
+      className="grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] bg-[var(--bg-canvas)] text-[var(--text-primary)] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
+      <header className="flex items-center justify-between border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 md:hidden">
+        <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold tracking-widest text-[var(--text-muted)]">
+          KANSO RELAY
+        </span>
+        <button type="button" onClick={() => setRoute('notifications')}
+          aria-label={notificationUnread
+            ? `Notifications, ${notificationUnread} thông báo chưa đọc`
+            : 'Notifications'}
+          aria-current={route === 'notifications' ? 'page' : undefined}
+          className={cn('relative grid min-h-11 min-w-11 place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
+            route === 'notifications'
+              && 'bg-[var(--bg-selected)] text-[var(--primary-900)]')}>
+          <NavIcon route="notifications" />
+          {notificationUnread ? (
+            <span aria-hidden
+              className="absolute right-0 top-0 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold text-[var(--text-inverse)]">
+              {notificationUnread}
+            </span>
+          ) : null}
+        </button>
+      </header>
       <aside aria-label="Main navigation"
-        className="hidden flex-col items-center border-r border-[var(--border-default)] bg-[var(--bg-surface)] py-4 md:flex">
+        className="hidden flex-col items-center border-r border-[var(--border-default)] bg-[var(--bg-surface)] py-4 md:row-span-full md:flex">
         <div aria-hidden className="mb-6 grid size-10 place-items-center rounded-[var(--radius-lg)] bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]">K</div>
         <nav className="flex flex-col gap-1">
           {navItems.map((item) => (
-            <button key={item.route} type="button" aria-label={item.label}
+            <button key={item.route} type="button"
+              aria-label={item.route === 'notifications' && notificationUnread
+                ? `Notifications, ${notificationUnread} thông báo chưa đọc`
+                : item.label}
               aria-current={route === item.route ? 'page' : undefined}
               onClick={() => setRoute(item.route)}
               className={cn('flex min-h-14 w-[68px] flex-col items-center justify-center gap-1 rounded-[var(--radius-lg)] px-0 text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
@@ -173,7 +197,8 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
           selfRole="Viewer" onIdentityLost={onLogout} />
       )}
       <WorkspaceMobileNav route={route} unread={notificationUnread}
-        items={navItems} onRoute={setRoute} />
+        items={navItems.filter((item) => item.route !== 'notifications')}
+        onRoute={setRoute} />
     </main>
   );
 }
