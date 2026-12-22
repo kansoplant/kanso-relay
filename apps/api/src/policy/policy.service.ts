@@ -19,7 +19,7 @@
  */
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, Repository } from 'typeorm';
+import { QueryFailedError, Repository, type EntityManager } from 'typeorm';
 import { Agent, AgentStatus } from '../database/entities/agent.entity';
 import { AllowlistEntry } from '../database/entities/allowlist-entry.entity';
 import { AuditService } from '../audit/audit.service';
@@ -257,6 +257,33 @@ export class PolicyService {
       total,
       { limit, offset },
     );
+  }
+
+  /**
+   * Transaction-scoped writes for Settings S3a (identity module):
+   * the caller owns the transaction, the actor-membership lock
+   * and the audit-first row; allowlist writes stay with the
+   * table owner (ARCHITECTURE.md §4, no cross-module writes).
+   * `createdByAgentId` stays null — a human Owner is not an
+   * agent; the audit actor `human:<userId>` is the record.
+   */
+  async insertAllowlistTx(
+    manager: EntityManager,
+    input: {
+      id: string; tenantId: string;
+      senderAgentId: string; recipientAgentId: string;
+    },
+  ): Promise<AllowlistEntry> {
+    const entries = manager.getRepository(AllowlistEntry);
+    return entries.save(entries.create({
+      ...input, createdByAgentId: null,
+    }));
+  }
+
+  async deleteAllowlistTx(
+    manager: EntityManager, entry: AllowlistEntry,
+  ): Promise<void> {
+    await manager.getRepository(AllowlistEntry).remove(entry);
   }
 }
 

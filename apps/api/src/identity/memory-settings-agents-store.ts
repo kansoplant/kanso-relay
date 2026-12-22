@@ -72,6 +72,18 @@ export class MemorySettingsAgentsStore implements SettingsAgentsStore {
     return [...this.agents.values()].some((a) => a.handle === handle);
   }
 
+  /**
+   * Tenant-scoped agent lookup for the memory Settings S3 store,
+   * which shares this registry in memory mode (one agent table).
+   */
+  findAgentInTenant(
+    tenantId: string, agentId: string,
+  ): SettingsAgentRow | null {
+    const agent = this.agents.get(agentId);
+    return agent && agent.tenantId === tenantId
+      ? stripAgent(agent) : null;
+  }
+
   private run<T>(fn: () => Promise<T>): Promise<T> {
     const result = this.queue.then(async () => {
       const snapshot = {

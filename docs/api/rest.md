@@ -988,6 +988,59 @@ log/audit; danh sách chỉ prefix.
 - `POST /identity/settings/tokens/:tokenId/revoke {}` → token DTO;
   idempotent khi đã thu hồi (không ghi audit thừa).
 
+### 5.15 Settings allowlist, audit & system security (M9 Settings S3a/S3b, flag-gated)
+
+Cùng controller cookie-session `/identity/settings/*` như §5.14
+(HumanSessionGuard + CSRF + cổng đặc quyền, cookie + `Authorization`
+là `403 dual_credential_rejected`, Bearer-only là `401`), tenant lấy
+từ principal, chéo tenant là `404`, giới hạn chung 120 request/phút
+theo tenant+user (`429` + `Retry-After`). Ma trận vai: **allowlist
+và trạng thái bảo mật hệ thống là Owner-only** (Admin không xem/sửa
+allowlist, `403 settings_allowlist_forbidden` /
+`settings_security_forbidden`); **nhật ký kiểm toán Owner + Admin
+đọc được** (`403 settings_audit_forbidden` cho Participant/Monitor).
+Mutation allowlist ghi audit metadata-only trước trong cùng
+transaction (ES-16), actor `human:<userId>`, metadata
+`via: "settings"`; đường `kr_` `/admin/*` (§5.10/§5.11) giữ nguyên.
+
+Allowlist có hướng theo từng sender, ngữ nghĩa **mặc định mở**
+(ADR-0009): sender chưa có dòng nào nhắn được mọi agent active;
+thêm dòng đầu tiên đóng danh sách thành chỉ những recipient được
+liệt kê; xoá dòng cuối **mở rộng** lại thành nhắn được mọi agent,
+không thu hẹp.
+
+- `GET /identity/settings/allowlist?senderAgentId=&limit=&offset=`
+  (Owner) → trang `{data: [{id, senderAgentId, senderHandle,
+  recipientAgentId, recipientHandle, senderEntryCount,
+  isLastForSender, createdAt}], total, limit, offset}`.
+  `senderEntryCount` là tổng số dòng của sender đó;
+  `isLastForSender` báo dòng cuối (xoá sẽ mở rộng).
+- `POST /identity/settings/allowlist {senderAgentId,
+  recipientAgentId}` (Owner) → `201` dòng allowlist. Body strict
+  (trường lạ là `422`), tự allowlist chính mình `422`, cặp trùng
+  `409`, agent ngoài tenant `404`.
+- `DELETE /identity/settings/allowlist/:senderId/:recipientId`
+  (Owner) → `200 {removed, senderEntryCount}`; idempotent khi cặp
+  không tồn tại (`removed: false`, không ghi audit thừa).
+  `senderEntryCount: 0` nghĩa là sender đã về mặc định mở.
+- `GET /identity/settings/audit-logs?actor=&action=&targetType=
+  &targetId=&from=&to=&limit=&offset=` (Owner/Admin) → trang
+  `{data: [{id, createdAt, actor, action, targetType, targetId}],
+  total, limit, offset}`, mới nhất trước, tie-breaker ổn định
+  `createdAt + id`. Chỉ lọc exact-match theo actor/action/target/
+  thời gian; không keyword, không display identity, không cột
+  outcome, không metadata/nội dung trong v1 (tham số lạ là `422`).
+- `GET /identity/settings/system-security` (Owner) → chỉ đọc:
+  `{sessionPolicy: {rememberDeviceDays: 30, totpRequiredRoles:
+  ["owner", "admin"], stepUpFreshMinutes: 5}, viewerFallback:
+  {enabled, state: "enabled"|"disabled"|"temporarily-reenabled",
+  reenableUntil, readOnly: true}}`. `viewerFallback` suy ra từ env
+  `VIEWER_FALLBACK_ENABLED`/`VIEWER_FALLBACK_REENABLE_UNTIL` đúng
+  luật máy chủ đang enforce (timestamp quá 24 giờ/sai/hết hạn là
+  fail-closed `disabled`). Không có endpoint đổi trạng thái `kv_`
+  trong vòng này và không có đồng hồ khôi phục bền — đổi trạng thái
+  đi theo runbook + duyệt deploy/restart riêng.
+
 ## 6. Retention (job nội bộ + trigger thủ công cho admin)
 
 Job chạy mỗi ngày (M2):
