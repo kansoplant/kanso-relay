@@ -6,6 +6,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+- Fix PR #67 retirement settlement starvation: once a terminal is confirmed dead and retirement is ready, retry release/authoritative expiry confirmation without renewing or extending the old lease, including after later unknown terminal observations. Keep renewal during retirement grace. Add a persistent-release-failure regression proving TTL settlement, Pool verification and replacement bootstrap/resume progression; no live deploy/restart or state repair.
+
 - Fix Windows watcher first-start failure when stale-PID observation leaked PowerShell child stderr into the Stop runner. Add distinct orphan-session restart recovery for active versus bootstrapping Coordinators, retaining Pool settlement, checkpoint-bound retirement and explicit resume gates. Serialize renewal/delivery, inspect exit despite renew failures, preserve shutdown/corrupt-session evidence, prevent concurrent or uncertain launches from creating another account, and log bounded recovery reasons. Add restart/crash regression coverage and ADR-0027; no live deployment, state repair or automation-setting changes.
 
 - Fix deferred watcher delivery losing its Pool profile after a transient second inspection: each attempt now uses one authoritative health snapshot and keeps lease renewal/ownership until the send result is definitive. The live-bootstrap timeout/resume path also reuses its completed handoff receipt instead of repeating health/handoff checks. Transient Pool inspection failures remain pending and recover on a later tick; accepted sends remain deduplicated across Coordinator generation changes. No live watcher, deployment or automation change.

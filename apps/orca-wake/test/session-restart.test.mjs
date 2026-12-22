@@ -20,6 +20,7 @@ function fixture(t) {
   let target = null, observedHead = head, identityError = null, profileHook = async () => {};
   let acquireHook = async () => {}, status = 'ready';
   let launchError = false, activateError = false, acquireError = false;
+  let trackExpiry = false, serverExpiry = 0;
   const sent = [], calls = [], logs = [];
   const now = () => clock;
   const identity = () => { if (identityError) throw Object.assign(Error(), { code: identityError });
@@ -39,13 +40,16 @@ function fixture(t) {
     acquire: async () => { acquires++; calls.push('acquire'); await acquireHook();
       if (acquireError) throw Object.assign(Error(), { code: typeof acquireError === 'string' ? acquireError : 'pool_unreachable' });
       profile = { status: 'in_use', leaseId: 'lease-' + acquires, leasePhase: 'active' };
+      serverExpiry = clock + 120000;
       return { leaseId: profile.leaseId, profile: 'tk3', launcherProfile: 3,
         leaseToken: 'simulated-in-memory', expiresAt: new Date(clock + 120000).toISOString(), renewAfterSeconds: 60 }; },
     activate: async () => { calls.push('activate'); if (activateError) throw Error('uncertain activation'); return {}; },
     refresh: async () => ({}),
     profile: async () => { calls.push('profile'); await profileHook();
+      if (trackExpiry && clock > serverExpiry) profile = { status: 'available' };
       if (poolError) throw Object.assign(Error(), { code: poolError }); return profile; },
     renew: async () => { calls.push('renew'); if (renewError) throw Object.assign(Error(), { code: renewError });
+      serverExpiry = clock + 120000;
       return { expiresAt: new Date(clock + 120000).toISOString() }; },
     release: async () => { calls.push('release'); if (releaseError) throw Object.assign(Error(), { code: 'pool_conflict' });
       profile = { status: 'available' }; return {}; },
@@ -86,6 +90,7 @@ function fixture(t) {
     setStatus: v => { status = v; },
     setLaunchError: v => { launchError = v; }, setActivateError: v => { activateError = v; },
     setAcquireError: v => { acquireError = v; },
+    trackExpiry: () => { trackExpiry = true; },
   };
 }
 
@@ -205,6 +210,46 @@ test('failed release preserves session and blocks replacement until Pool confirm
   assert.equal(f.counts().acquires, 1);
   f.setReleaseError(false);
   assert.equal((await f.supervisor.renewOnce()).code, 'terminal_exited');
+});
+
+test('persistent release failure stops renewal after retirement and replacement resumes after confirmed expiry', async t => {
+  const f = fixture(t); await f.activate(); f.trackExpiry(); f.setHandles([]);
+  const renewCount = () => f.calls.filter(call => call === 'renew').length;
+  // Renew while the 330-second retirement grace is still pending.
+  for (let step = 0; step <= 5; step++) {
+    if (step) f.advance(60000);
+    assert.equal((await f.supervisor.renewOnce()).code, 'predecessor_absence_grace');
+    assert.equal(renewCount(), step + 1);
+  }
+  f.advance(30000); f.setReleaseError(true);
+  const expiry = readJson(f.sessionPath).session.expiresAt, renews = renewCount();
+  assert.equal((await f.supervisor.renewOnce()).code, 'pool_release_unconfirmed');
+  assert.equal(f.state().retirementReady, true);
+  assert.equal(renewCount(), renews, 'retired dead lease must not be renewed before release');
+  assert.equal(readJson(f.sessionPath).session.expiresAt, expiry);
+  assert.equal(f.counts().launches, 1);
+
+  f.setListError(true); // Later unknown liveness cannot revive a retired lease.
+  f.advance(expiry + 30000 - f.now());
+  assert.equal((await f.supervisor.renewOnce()).code, 'pool_release_unconfirmed');
+  assert.equal(readJson(f.sessionPath).session.expiresAt, expiry);
+  f.advance(1); f.setPoolError('pool_unreachable');
+  assert.equal((await f.supervisor.renewOnce()).code, 'pool_release_unconfirmed');
+  assert.equal(f.counts().launches, 1, 'elapsed TTL cannot substitute for Pool evidence');
+  f.setPoolError(null);
+  assert.equal((await f.supervisor.renewOnce()).code, 'terminal_exited');
+  assert.equal(renewCount(), renews);
+  assert.equal(f.calls.filter(call => call === 'release').length, 4);
+  assert.equal(readJson(f.sessionPath).session, null);
+
+  // release still fails; fake Pool settles itself by its actual last TTL.
+  f.setListError(false);
+  assert.equal((await f.wake()).code, 'handoff_pending');
+  assert.deepEqual(f.counts(), { acquires: 2, launches: 2 });
+  const workBeforeResume = f.sent.filter(s => s.text === text).length;
+  await f.resume(); assert.equal((await f.wake()).ok, true);
+  assert.equal(f.sent.filter(s => s.text === text).length, workBeforeResume + 1);
+  assert.equal(f.sent.at(-1).handle, 'term-2');
 });
 
 test('shutdown retains nonsecret ownership evidence even when release fails', async t => {

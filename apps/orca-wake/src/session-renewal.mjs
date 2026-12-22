@@ -3,6 +3,7 @@ import { confirmExpiredSession } from './session-recovery.mjs';
 export function createLeaseRenewal({ getActive, clearActive, sessionState, pool, ttlSeconds,
   terminalExited, handoff, hasBootstrapPending, inspectPoolProfile, handleProfileUnusable,
   scheduleRenew, diagnostic, now }) {
+  let settlingLease = null;
   async function settleExit(lease) {
     try {
       await pool.release({ leaseId: lease.leaseId, leaseToken: lease.leaseToken, outcome: 'completed' });
@@ -16,6 +17,7 @@ export function createLeaseRenewal({ getActive, clearActive, sessionState, pool,
         return { ok: false, code: 'pool_release_unconfirmed' };
       }
     }
+    settlingLease = null;
     clearActive();
     diagnostic('terminal_exited_lease_released', { profile: lease.profile });
     return { ok: false, code: 'terminal_exited' };
@@ -24,6 +26,10 @@ export function createLeaseRenewal({ getActive, clearActive, sessionState, pool,
   return async function renewLease() {
     const lease = getActive();
     if (!lease) return { ok: false, code: 'no_active_lease' };
+    // Retirement is irreversible for this exact lease. Later unknown terminal
+    // observations must not revive its renewal while release is being retried.
+    if (settlingLease === lease) return settleExit(lease);
+    settlingLease = null;
     // Exit detection must run even when Pool renew is unavailable/conflicts.
     // During retirement grace keep renewing the exact old lease if possible.
     const exited = await terminalExited(lease.handle);
@@ -40,6 +46,10 @@ export function createLeaseRenewal({ getActive, clearActive, sessionState, pool,
           : await handoff.prepare({ previousHandle: lease.handle, owned: true, reason: 'terminal_exited' });
       }
     }
+    if (exited && exitGate.ok) {
+      settlingLease = lease;
+      return settleExit(lease);
+    }
     let result;
     try {
       result = await pool.renew({ leaseId: lease.leaseId, leaseToken: lease.leaseToken, ttlSeconds });
@@ -50,7 +60,6 @@ export function createLeaseRenewal({ getActive, clearActive, sessionState, pool,
         return { ok: false, code };
       }
       diagnostic('pool_renew_failed', { poolCode: code, profile: lease.profile });
-      if (exited && exitGate.ok) return settleExit(lease);
       lease.renewAfterSeconds = Math.min(lease.renewAfterSeconds ?? 60, 15);
       scheduleRenew();
       return exited ? exitGate : { ok: false, code };
@@ -61,7 +70,6 @@ export function createLeaseRenewal({ getActive, clearActive, sessionState, pool,
       const expiresAt = Date.parse(result.expiresAt);
       if (Number.isFinite(expiresAt)) sessionState.setSession({ ...record, expiresAt });
     }
-    if (exited && exitGate.ok) return settleExit(lease);
     if (handoff) await handoff.retireSafe();
     scheduleRenew();
     return exited ? exitGate : { ok: true };

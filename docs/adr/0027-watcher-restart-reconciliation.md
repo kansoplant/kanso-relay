@@ -37,7 +37,10 @@ Serialize renew and delivery within one supervisor. Observe terminal exit
 independently of whether renew succeeds; while retirement is pending continue
 attempting renewal of the same lease. Retain session evidence until release is
 confirmed, or expiry plus a fresh Pool observation proves settlement for the
-dead terminal. Shutdown retains nonsecret lease/terminal evidence on both
+dead terminal. Once terminal exit and retirement readiness are confirmed, that
+exact lease enters settlement only: retry release/expiry observation without
+renewing it or advancing its expiry, even if later liveness is unknown.
+Shutdown retains nonsecret lease/terminal evidence on both
 successful and failed release. Persisted session corruption remains blocked
 across restarts rather than being mistaken for a fresh install.
 
