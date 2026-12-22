@@ -104,8 +104,12 @@ Modules: `src/relay-probe.mjs` (WP-A), `src/orca-inbox.mjs` (WP-B),
    A held
    orchestration receipt (`recipient_delivery_held`) is not delivery:
    no wake cooldown is recorded and later ticks re-check readiness
-   without sending duplicate mail. The fast path is used only for an
-   adapter-owned terminal that passes the health gate. A uniquely
+   without sending duplicate mail. A deferred ready attempt reuses that
+   tick's single authoritative health snapshot and retains lease renewal
+   until the send result is definitive; transient Pool inspection failure
+   remains pending for a later tick instead of dropping ownership. The fast
+   path is used only for an adapter-owned terminal that passes the health
+   gate. A uniquely
    resolved unmanaged terminal is never woken, trusted, closed, or
    considered healthy: with auto-launch enabled it is bypassed for a
    checkpoint-bound takeover requiring explicit quiescence before a newly leased, adapter-owned launch; with auto-launch disabled it

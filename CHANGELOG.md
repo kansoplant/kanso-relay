@@ -6,6 +6,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+- Fix deferred watcher delivery losing its Pool profile after a transient second inspection: each attempt now uses one authoritative health snapshot and keeps lease renewal/ownership until the send result is definitive. Transient Pool inspection failures remain pending and recover on a later tick; accepted sends remain deduplicated across Coordinator generation changes. No live watcher, deployment or automation change.
+
 - Preserve Orca Coordinator sessions during long work or external waits: pending/delivery age raises attention and reminders only, never fencing, lease release or replacement. Keep explicit quota/blocked/exit and generation checks. Add guarded `relay-agent.mjs --check` for proactive, allowlisted metadata-only inbox checks between bounded waits; update Coordinator guidance and ADR-0026. No live watcher or automation changes. Pending, held and direct delivery share the same health/generation guard so blocked actions and Pool authentication failures enter guarded handoff instead of waiting indefinitely.
 
 - Recover a fenced Coordinator takeover when Orca confirms the exact predecessor terminal absent across a 330-second grace period. The predecessor checkpoint must match its terminal and clean main/HEAD and be no older than 30 minutes; replacement bootstrap and explicit resume still precede Relay delivery. Unknown liveness, reappearance, malformed evidence and stale checkpoints fail closed. No live watcher or automation changes.

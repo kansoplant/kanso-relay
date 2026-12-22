@@ -333,28 +333,23 @@ export function createSessionSupervisor({
   const guardDeliveryHealth = createDeliveryHealthGuard({ evaluate: evaluateTargetHealth, lease: () => active,
     knownTerminals, handoff, rotate: rotateUnhealthy, diagnostic, autoLaunchEnabled });
 
-  // Send the wake to a newly launched, ready terminal and classify
-  // the outcome. Held mail stays pending under the live lease.
-  async function deliverToLaunched(lease, handle, text, meta = {}) {
-    const gate = await evaluateTargetHealth({
+  async function deliverToLaunched(lease, handle, text, meta = {}, { healthChecked = false } = {}) {
+    const gate = healthChecked ? null : await evaluateTargetHealth({
       handle,
       profile: lease.profile,
       adapterManaged: true,
       leaseId: lease.leaseId,
       deliveryKey: meta.entryId ?? meta.messageId ?? null,
     });
-    if (!gate.healthy) {
+    if (gate && !gate.healthy) {
       diagnostic(gate.code, { profile: lease.profile, action: gate.action });
       if (gate.action === 'rotate') {
         await failLeaseQuietly(lease, gate.code);
         sessionState.clearSession();
         return launchAndWake(text, meta);
       }
-      // The gate failed before delivery. Preserve the terminal and
-      // relinquish this lease so no unverified target absorbs a wake,
-      // but retain its non-secret session record through its bounded
-      // expiry/grace. A later tick must reconcile rather than launch a
-      // second terminal beside this unverified one.
+      // Preserve the unverified terminal/session so later ticks reconcile
+      // instead of launching a second terminal beside it.
       await failLeaseQuietly(lease, 'terminal_launch_failed');
       return { ok: false, code: gate.code, action: gate.action };
     }
@@ -379,6 +374,8 @@ export function createSessionSupervisor({
     }
     if (wake?.ok !== true) {
       await failLeaseQuietly(lease, 'terminal_launch_failed');
+      if (active?.leaseId === lease.leaseId) { active = null; stopRenew(); }
+      pendingDelivery = null;
       sessionState.clearSession();
       diagnostic('wake_delivery_failed', {
         profile: lease.profile,
@@ -387,7 +384,12 @@ export function createSessionSupervisor({
       return { ok: false, code: 'terminal_launch_failed' };
     }
     const changed = handoff?.deliveryGate(handle, epoch);
-    if (changed) return changed;
+    if (changed) {
+      markSeen(handle);
+      adoptActiveLease(lease, handle);
+      pendingDelivery = { handle, profile: lease.profile, mailSent: true, since: now(), epoch };
+      return changed;
+    }
     markSeen(handle);
     adoptActiveLease(lease, handle);
     pendingDelivery = null;
@@ -465,12 +467,8 @@ export function createSessionSupervisor({
     }
     if (status === 'ready' || status === 'started') {
       const lease = active;
-      // Lease already adopted; deliverToLaunched re-adopts on success
-      // or re-pends on held. Detach first so a definitive send
-      // failure fails the lease exactly once.
-      active = null;
-      stopRenew();
-      return deliverToLaunched(lease, pending.handle, text, meta);
+      // Keep the one checked snapshot and ownership until send is definitive.
+      return deliverToLaunched(lease, pending.handle, text, meta, { healthChecked: true });
     }
     diagnostic('terminal_not_ready', { profile: pending.profile });
     return { ok: false, code: 'terminal_not_ready', pending: true, handle: pending.handle };
