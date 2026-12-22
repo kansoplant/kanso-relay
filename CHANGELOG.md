@@ -60,6 +60,34 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   are a coding/acceptance basis. No secrets or real data; tokens and
   shared components in `docs/design/` remain the standard.
 
+### Added (shared components PR B — DropdownMenu + Table helpers)
+
+- `DropdownMenu` on Radix (`@radix-ui/react-dropdown-menu`, the only new
+  dependency approved for the pre-Settings shared-components slice):
+  token-styled trigger/content/item/checkbox/radio/label/separator/
+  submenu, destructive variant kept in its own separated group, and an
+  IME guard so Enter/Escape during composition neither activate an item
+  nor close the menu. Tab/Shift+Tab close the menu and move focus to the
+  neighbouring focusable element after/before the trigger (WAI-APG menu
+  pattern; Radix alone traps Tab), staying inside a modal dialog when
+  the menu was opened there. Tab exit skips invalid candidates
+  (negative `tabindex`, `display:none` ancestors, disabled-fieldset and
+  `inert` controls) and falls back safely (recomputed neighbour, then
+  trigger, then the modal dialog) if the chosen target becomes invalid
+  or cannot be focused as the menu closes. Stacking: `--z-popover` now sits above
+  `--z-modal` (below `--z-toast`), so a menu opened inside a dialog is
+  not covered by the dialog backdrop.
+- Table helpers on the existing primitives: caption/footer, right/center
+  alignment, empty and loading rows (single `role="status"` announcement),
+  sortable header (`aria-sort` on the `<th>`, `type="button"` control),
+  select-all header checkbox with indeterminate state, per-row select
+  cell, and opt-in mobile cards (`table-cards.tsx`) that a screen renders
+  explicitly — tables are never auto-converted.
+- `AccessibleDialog` Escape layering: with a menu open inside the dialog,
+  the first Escape closes only the menu; Escape during IME composition
+  no longer closes the dialog. No screen, backend, API or permission
+  changes; nothing is wired into a live screen yet.
+
 ### Added (UI parity Phase 1 — human Activity endpoint)
 
 - `GET /human/:mode/:threadId/activity` behind `HumanSessionGuard`:
