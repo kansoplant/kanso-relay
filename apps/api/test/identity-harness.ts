@@ -148,6 +148,8 @@ export async function createMockOAuth(): Promise<{
 export async function createIdentityHarness(options: {
   mailEnabled?: boolean;
   mailSender?: MailSender;
+  /** Capture metadata-only audit rows (S4 profile tests). */
+  audit?: { record(input: Record<string, unknown>): Promise<unknown> };
 } = {}): Promise<IdentityHarness> {
   const inviteStore = new MemoryInviteStore();
   const mockOAuth = await createMockOAuth();
@@ -181,6 +183,7 @@ export async function createIdentityHarness(options: {
         clock,
         inviteStore,
         mailSender: options.mailSender,
+        audit: options.audit,
         mockOAuth: {
           providerId: 'mockgoogle',
           authorizationUrl: `${mockBase}/authorize`,

@@ -6,6 +6,32 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Settings M9 S4 — Hồ sơ cá nhân + bảo mật tài khoản)
+
+- Personal profile in the common frame (from the avatar, every
+  human role, own account only): editable display name, read-only
+  email/role, device sessions with per-device revoke, password
+  change, TOTP disable/device change and backup-code regeneration
+  shown exactly once. Personal preferences stay hidden — no
+  cookie-session backend exists yet, so no dead controls.
+- New cookie-session backend `/identity/settings/profile/*`
+  (HumanSessionGuard/CSRF, dual credential 403, strict bodies with
+  no client-chosen userId/tenant/role, membership re-read, fresh
+  5-minute step-up for TOTP-verified accounts of every role,
+  current-password check for credential accounts, passwordless
+  Google-only support, shared 120/minute tenant+user budget plus
+  10/minute sensitive-action budget with 429 + Retry-After,
+  metadata-only audit without secrets). Password change always
+  revokes other sessions; TOTP disable revokes other sessions and
+  clears step-up proofs, landing Owner/Admin in re-enrollment.
+  Library account routes (`change-password`, `update-user`,
+  `two-factor/disable`, `two-factor/generate-backup-codes`) stay
+  off the route allowlist (exact 404) — Relay wrappers call the
+  library server API so policy cannot be bypassed; threat model
+  and the `kv_` shutdown acceptance checklist are in
+  `docs/m9/settings-s4-profile-security.md`. `kv_` is not disabled
+  and nothing is deployed in this slice; no migration.
+
 ### Added (Settings M9 S3a/S3b — Bảo mật hệ thống + Nhật ký kiểm toán)
 
 - Settings > Bảo mật hệ thống (Owner-only): directional

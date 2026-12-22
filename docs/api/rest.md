@@ -1041,6 +1041,50 @@ không thu hẹp.
   trong vòng này và không có đồng hồ khôi phục bền — đổi trạng thái
   đi theo runbook + duyệt deploy/restart riêng.
 
+### 5.16 Settings profile & account security (M9 Settings S4, flag-gated)
+
+Cùng controller cookie-session `/identity/settings/*` như §5.14/§5.15
+(HumanSessionGuard + CSRF, cookie + `Authorization` là `403
+dual_credential_rejected`, Bearer-only là `401`), nhưng **mọi vai
+người thật** chỉ quản lý tài khoản của chính mình: danh tính lấy từ
+principal, body strict (trường lạ kể cả `userId`/`email`/`role` là
+`422`), giới hạn chung 120 request/phút tenant+user cộng ngân sách
+riêng 10/phút/người cho thao tác nhạy cảm (`429` + `Retry-After`).
+Thao tác nhạy cảm cần step-up proof tươi 5 phút khi TOTP đã verified
+(mọi vai) và mật khẩu hiện tại với tài khoản có mật khẩu; tài khoản
+Google-only dùng session + proof. Route thư viện tương ứng
+(`/api/auth/change-password`, `/update-user`,
+`/two-factor/disable`, `/two-factor/generate-backup-codes`) **không**
+nằm trong allowlist (404) — wrapper Relay gọi server API thư viện để
+step-up/rate-limit/audit/thu hồi phiên không bị bypass (threat model:
+`docs/m9/settings-s4-profile-security.md`). Audit metadata-only
+(`identity.profile_update|password_change|totp_disable|
+backup_codes_regenerate`), không mật khẩu/mã/secret.
+
+- `GET /identity/settings/profile` → `{userId, displayName, email,
+  emailVerified, role, organizationId, hasPassword, providers,
+  totpVerified, totpRequired}`; email/vai trò chỉ đọc.
+- `PATCH /identity/settings/profile {displayName}` → profile đã cập
+  nhật (trim, tối đa 80 ký tự, chặn ký tự điều khiển).
+- `POST /identity/settings/profile/change-password {currentPassword,
+  newPassword}` → `200 {changed: true}` + `Set-Cookie` xoay phiên;
+  luôn thu hồi mọi phiên khác và xóa step-up proof. Sai mật khẩu hiện
+  tại `422` kèm `details.field: "currentPassword"`; tài khoản không
+  mật khẩu `409 profile_no_password`; client không chọn
+  `revokeOtherSessions` (gửi là `422`).
+- `POST /identity/settings/profile/totp/disable {password?}` →
+  `200 {totpVerified: false, totpRequired}`; thu hồi phiên khác,
+  xóa proof; Owner/Admin rơi vào enroll-only tới khi thiết lập lại
+  (TOTP vẫn bắt buộc). Chưa bật TOTP `409 profile_totp_not_enabled`;
+  thiếu mật khẩu với tài khoản credential `422
+  profile_password_required`.
+- `POST /identity/settings/profile/totp/backup-codes {password?}` →
+  `200 {backupCodes}` hiện đúng một lần, mã cũ vô hiệu ngay; audit
+  chỉ ghi số lượng mã.
+- Thiết bị/phiên giữ nguyên §5.13 (`/identity/sessions*`); tùy chọn
+  cá nhân chưa có backend cookie-session nên không có endpoint/UI
+  trong slice này.
+
 ## 6. Retention (job nội bộ + trigger thủ công cho admin)
 
 Job chạy mỗi ngày (M2):

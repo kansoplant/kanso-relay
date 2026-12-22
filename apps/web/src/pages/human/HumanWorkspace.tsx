@@ -24,7 +24,7 @@ import { publicIdentityApi, ROLE_LABELS } from '@/lib/identity-api';
 import type { Route } from '@/lib/routes';
 import { SettingsFrame } from '../settings/SettingsFrame';
 import { canEnterSettings } from '../settings/settings-navigation';
-import { ProfileSecurity } from './ProfileSecurity';
+import { HumanProfilePage } from './HumanProfilePage';
 import {
   useWorkspaceNavigation, type HumanRoute,
 } from './use-workspace-navigation';
@@ -148,28 +148,7 @@ export function HumanWorkspace() {
               onBackToMenu={navigation.backToSettingsMenu}
             />
           ) : route === 'profile' ? (
-            <div className="h-full overflow-y-auto">
-              <section className="mx-auto max-w-xl p-[var(--space-6)]">
-                <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-6)]">
-                  <Avatar name={name} size="lg" />
-                  <h1 className="mt-[var(--space-4)] text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold">
-                    {name}
-                  </h1>
-                  <p className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">
-                    {routing.email}
-                    {routing.role ? ` · ${ROLE_LABELS[routing.role]}` : ''}
-                  </p>
-                  <ProfileSecurity />
-                  <button
-                    type="button"
-                    onClick={() => void signOut()}
-                    className="mt-[var(--space-4)] min-h-11 rounded-[var(--radius-md)] px-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-                  >
-                    Log out
-                  </button>
-                </div>
-              </section>
-            </div>
+            <HumanProfilePage api={identityApi} />
           ) : (
             <ConversationWorkspace adapter={adapter} mode={mode}
               identityKey={`human-cookie:${routing.userId}:${routing.organizationId ?? ''}:${routing.role ?? ''}`}
