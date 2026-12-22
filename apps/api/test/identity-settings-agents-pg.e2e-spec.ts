@@ -141,4 +141,40 @@ describe('settings agents (postgres)', () => {
         AND metadata->>'via' = 'settings'`);
     expect(revokeAudits).toHaveLength(1);
   });
+
+  it('admin token rotate is 403; no token/audit/mutation, revoke ok', async () => {
+    const [agent] = await ctx.ds.query(
+      'SELECT tenant_id FROM agents WHERE id = $1', [agentId]);
+    const [adminToken] = await ctx.ds.query(
+      `INSERT INTO agent_tokens
+         (tenant_id, agent_id, token_hash, token_prefix, scope)
+       VALUES ($1, $2, repeat('b', 64), 'kr_adminseed', 'admin')
+       RETURNING id`, [agent.tenant_id, agentId]);
+    const countTokens = async () => (await ctx.ds.query(
+      'SELECT id FROM agent_tokens WHERE agent_id = $1', [agentId])).length;
+    const before = await countTokens();
+    const res = await ctx.req(
+      'POST', `${base}/tokens/${adminToken.id}/rotate`,
+      { cookie: ctx.ownerCookie, body: {} });
+    expect(res.status).toBe(403);
+    expect(ctx.code(res)).toBe('settings_admin_token_rotate_forbidden');
+    expect(res.body.token).toBeUndefined();
+    expect(await countTokens()).toBe(before);
+    const [row] = await ctx.ds.query(
+      `SELECT revoked_at, rotated_at FROM agent_tokens WHERE id = $1`,
+      [adminToken.id]);
+    expect(row.revoked_at).toBeNull();
+    expect(row.rotated_at).toBeNull();
+    const rotateAudits = await ctx.ds.query(
+      `SELECT id FROM audit_logs WHERE action = 'token.rotate'
+        AND metadata->>'via' = 'settings'`);
+    expect(rotateAudits).toHaveLength(1); // only the messaging rotate
+    const revoked = await ctx.req(
+      'POST', `${base}/tokens/${adminToken.id}/revoke`,
+      { cookie: ctx.ownerCookie, body: {} });
+    expect(revoked.status).toBe(200);
+    expect(revoked.body).toMatchObject({
+      scope: 'admin', status: 'revoked',
+    });
+  });
 });

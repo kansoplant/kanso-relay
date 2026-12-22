@@ -23,7 +23,8 @@ import {
 } from '../database/entities/agent-token.entity';
 import { OrganizationMember } from '../database/entities/organization-member.entity';
 import {
-  settingsAgentsForbidden, settingsAudit,
+  settingsAdminTokenRotateForbidden, settingsAgentsForbidden,
+  settingsAudit,
   type SettingsAgentActor, type SettingsAgentRow,
   type SettingsAgentStatus, type SettingsAgentsStore,
   type SettingsAuditInput, type SettingsPage, type SettingsTokenRow,
@@ -219,6 +220,11 @@ export class PgSettingsAgentsStore implements SettingsAgentsStore {
         lock: { mode: 'pessimistic_write' },
       });
       if (!old) return null;
+      // Settings must not issue admin scope, including via rotate:
+      // reject before audit/mutation (legacy /admin path rotates).
+      if (old.scope === TokenScope.Admin) {
+        throw settingsAdminTokenRotateForbidden();
+      }
       if (old.revokedAt !== null) {
         throw new DuplicateError('Token already revoked', { tokenId });
       }
@@ -229,12 +235,12 @@ export class PgSettingsAgentsStore implements SettingsAgentsStore {
       await this.auditTx(manager, settingsAudit(
         actor, 'token.rotate', 'token', id, {
           rotatedId: old.id, agentId: old.agentId,
-          agentHandle: agent?.handle ?? null, scope: old.scope,
+          agentHandle: agent?.handle ?? null, scope: TokenScope.Messaging,
         }));
       const created = await this.tokens.insertTokenTx(manager, {
         id, tenantId: old.tenantId, agentId: old.agentId,
         tokenHash: input.tokenHash, tokenPrefix: input.tokenPrefix,
-        scope: old.scope, expiresAt: old.expiresAt,
+        scope: TokenScope.Messaging, expiresAt: old.expiresAt,
       });
       await this.tokens.markTokenRotatedTx(manager, old.id, new Date());
       return { created: toTokenRow(created), rotatedId: old.id };

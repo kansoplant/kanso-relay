@@ -69,8 +69,14 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   concurrent rotate single-winner, idempotent revoke/suspend,
   plaintext once after commit (never logged/audited), and a
   120/minute tenant+user rate limit (429 + Retry-After, no
-  mutation while limited). Legacy `kr_` admin path and `kv_`
-  are untouched; no migration.
+  mutation while limited). Rotating an existing admin-scope
+  token in Settings is rejected 403
+  `settings_admin_token_rotate_forbidden` with no token,
+  mutation or audit row (the replacement would be a newly
+  issued admin token); the UI offers no rotate for admin
+  tokens and points to the legacy admin path, while revoke
+  in Settings stays allowed. Legacy `kr_` admin path and
+  `kv_` are untouched; no migration.
 
 ### Added (Settings M9 S1 — frame + Members)
 

@@ -10,7 +10,8 @@ import { randomUUID } from 'node:crypto';
 import { DuplicateError } from '../common/errors';
 import type { IdentityStoreService } from './identity-store.service';
 import {
-  settingsAgentsForbidden, settingsAudit,
+  settingsAdminTokenRotateForbidden, settingsAgentsForbidden,
+  settingsAudit,
   type SettingsAgentActor, type SettingsAgentRow,
   type SettingsAgentStatus, type SettingsAgentsStore,
   type SettingsAuditInput, type SettingsPage, type SettingsTokenRow,
@@ -242,6 +243,11 @@ export class MemorySettingsAgentsStore implements SettingsAgentsStore {
       await this.requireOwner(actor);
       const old = this.tokens.get(tokenId);
       if (!old || old.tenantId !== actor.organizationId) return null;
+      // Settings must not issue admin scope, including via rotate:
+      // reject before audit/mutation (legacy /admin path rotates).
+      if (old.scope === 'admin') {
+        throw settingsAdminTokenRotateForbidden();
+      }
       if (old.revokedAt !== null) {
         throw new DuplicateError('Token already revoked', { tokenId });
       }
@@ -250,12 +256,12 @@ export class MemorySettingsAgentsStore implements SettingsAgentsStore {
       await this.audit(settingsAudit(
         actor, 'token.rotate', 'token', id, {
           rotatedId: old.id, agentId: old.agentId,
-          agentHandle: agent?.handle ?? null, scope: old.scope,
+          agentHandle: agent?.handle ?? null, scope: 'messaging',
         }));
       const now = new Date();
       const row: TokenRecord = {
         id, tenantId: old.tenantId, agentId: old.agentId,
-        tokenPrefix: input.tokenPrefix, scope: old.scope,
+        tokenPrefix: input.tokenPrefix, scope: 'messaging',
         revokedAt: null, rotatedAt: null, expiresAt: old.expiresAt,
         lastUsedAt: null, createdAt: now,
         seq: ++this.seq, tokenHash: input.tokenHash,

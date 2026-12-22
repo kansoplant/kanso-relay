@@ -160,6 +160,42 @@ describe('AgentsPage', () => {
       .toHaveBeenCalledWith('token-1'));
   });
 
+  it('admin token: no rotate offered, legacy note, revoke remains', async () => {
+    const adminToken: SettingsAgentToken = {
+      ...TOKEN, id: 'token-admin', tokenPrefix: 'kr_adm1',
+      scope: 'admin',
+    };
+    const api = fakeApi({
+      listSettingsAgentTokens: vi.fn(async () => ({
+        data: [TOKEN, adminToken], total: 2, limit: 50, offset: 0,
+      })),
+    });
+    render(<AgentsPage api={api} />);
+    await screen.findByText('Peter');
+    fireEvent.click(screen.getByRole('button', {
+      name: 'Chi tiết agent muse-peter',
+    }));
+    expect(await screen.findByText('kr_adm1…')).toBeInTheDocument();
+    expect(screen.getByText('admin')).toBeInTheDocument();
+    expect(screen.getByText(/không xoay được trong Cài đặt/))
+      .toBeInTheDocument();
+    expect(screen.getByText(/đường quản trị cũ \(\/admin\)/))
+      .toBeInTheDocument();
+    // Rotate is not offered for the admin token at all, while the
+    // messaging token keeps its rotate action.
+    expect(screen.queryByRole('button', { name: 'Xoay mã kr_adm1' }))
+      .not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Xoay mã kr_ab12' }))
+      .toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', {
+      name: 'Thu hồi mã kr_adm1',
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Thu hồi mã' }));
+    await waitFor(() => expect(api.revokeSettingsAgentToken)
+      .toHaveBeenCalledWith('token-admin'));
+    expect(api.rotateSettingsAgentToken).not.toHaveBeenCalled();
+  });
+
   it('empty and error states with retry', async () => {
     const empty = fakeApi({
       listSettingsAgents: vi.fn(async () => ({

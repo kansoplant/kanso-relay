@@ -125,14 +125,46 @@ describe('Settings agents happy path + audit', () => {
       service.rotateToken(owner, rotated.tokenId, {}), 409);
   });
 
-  it('rotate preserves scope/expiry; expired + lastUsedAt surface', async () => {
+  it('admin rotate is rejected, no mutation/audit; revoke still works', async () => {
     const { service, store, owner } = setup();
     const agent = store.seedAgent(ORG, 'muse-legacy');
     const legacy = store.seedToken(agent, {
       scope: 'admin', lastUsedAt: new Date('2026-12-20T00:00:00Z'),
     });
+    const auditsBefore = store.auditLog().length;
+    await expectError(
+      service.rotateToken(owner, legacy.id, {}),
+      403, 'settings_admin_token_rotate_forbidden');
+    // Nothing created, old token untouched, no audit row.
+    const list = await service.listTokens(owner, agent.id, {});
+    expect(list.data).toHaveLength(1);
+    expect(list.data[0]).toMatchObject({
+      id: legacy.id, scope: 'admin', status: 'active',
+      revokedAt: null, rotatedAt: null,
+      lastUsedAt: '2026-12-20T00:00:00.000Z',
+    });
+    expect(store.auditLog()).toHaveLength(auditsBefore);
+    // Revoking an admin token in Settings stays allowed.
+    const revoked = await service.revokeToken(owner, legacy.id, {});
+    expect(revoked).toMatchObject({ scope: 'admin', status: 'revoked' });
+    // Even revoked, admin rotate reports the stable Settings denial.
+    await expectError(
+      service.rotateToken(owner, legacy.id, {}),
+      403, 'settings_admin_token_rotate_forbidden');
+    expect(store.auditLog().filter((a) => a.action === 'token.rotate'))
+      .toHaveLength(0);
+  });
+
+  it('messaging rotate preserves expiry; expired + lastUsedAt surface', async () => {
+    const { service, store, owner } = setup();
+    const agent = store.seedAgent(ORG, 'muse-legacy');
+    const expiresAt = new Date(Date.now() + 86_400_000);
+    const legacy = store.seedToken(agent, {
+      expiresAt, lastUsedAt: new Date('2026-12-20T00:00:00Z'),
+    });
     const rotated = await service.rotateToken(owner, legacy.id, {});
-    expect(rotated.scope).toBe('admin');
+    expect(rotated.scope).toBe('messaging');
+    expect(rotated.expiresAt).toBe(expiresAt.toISOString());
     const stale = store.seedToken(agent, {
       expiresAt: new Date(Date.now() - 1000),
     });
@@ -197,6 +229,10 @@ describe('Settings agents negative matrix', () => {
       service.revokeToken(owner, foreignToken.id, {}),
     ];
     for (const call of calls) await expectError(call, 404);
+    // Cross-tenant admin token: 404, never the admin-rotate denial.
+    const foreignAdmin = store.seedToken(foreign, { scope: 'admin' });
+    await expectError(
+      service.rotateToken(owner, foreignAdmin.id, {}), 404);
     expect((await service.listAgents(owner, {})).data).toHaveLength(0);
   });
 
