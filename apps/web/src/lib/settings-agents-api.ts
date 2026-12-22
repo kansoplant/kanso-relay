@@ -72,6 +72,36 @@ export interface SettingsAgentsApi {
   ): Promise<SettingsAgentToken>;
 }
 
+/**
+ * Every agent, page by page: pickers must offer agent 101+
+ * too, so a single first page is never enough. Fails loudly
+ * on an empty page before `total` instead of silently
+ * truncating the options.
+ */
+export async function loadAllSettingsAgents(
+  list: SettingsAgentsApi['listSettingsAgents'],
+): Promise<SettingsAgent[]> {
+  const agents: SettingsAgent[] = [];
+  const seen = new Set<string>();
+  let total = Number.POSITIVE_INFINITY;
+  let offset = 0;
+  while (offset < total) {
+    const page = await list({ limit: 100, offset });
+    total = page.total;
+    offset += page.data.length;
+    if (page.data.length === 0 && offset < total) {
+      throw new Error('Danh sách agent tải chưa đủ.');
+    }
+    for (const agent of page.data) {
+      if (!seen.has(agent.id)) {
+        seen.add(agent.id);
+        agents.push(agent);
+      }
+    }
+  }
+  return agents;
+}
+
 const enc = encodeURIComponent;
 const BASE = '/identity/settings';
 

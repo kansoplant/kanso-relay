@@ -42,6 +42,7 @@ import {
   createSettingsSecurityApi, type SettingsSecurityApi,
 } from './settings-security-api';
 export type { SettingsAgent, SettingsAgentToken, SettingsIssuedToken } from './settings-agents-api';
+export { loadAllSettingsAgents } from './settings-agents-api';
 export type {
   SettingsAllowlistEntry, SettingsAllowlistPage,
   SettingsAllowlistSenderCount, SettingsAuditEntry,

@@ -3,6 +3,7 @@ import type {
   IdentityApi, SettingsAgent, SettingsAllowlistEntry,
   SettingsAllowlistSenderCount, SystemSecurityStatus,
 } from '@/lib/identity-api';
+import { loadAllSettingsAgents } from '@/lib/identity-api';
 import { identityErrorMessage } from '@/lib/member-admin-api';
 import { useStepUpCoordinator } from './use-step-up-coordinator';
 
@@ -54,17 +55,17 @@ export function useSecurity(api: IdentityApi) {
     setLoading(true);
     setError(null);
     try {
-      const [allowlist, agentPage, security] = await runWithStepUp(() =>
+      const [allowlist, allAgents, security] = await runWithStepUp(() =>
         Promise.all([
           api.listSettingsAllowlist!({ limit: PAGE_SIZE, offset: 0 }),
-          api.listSettingsAgents!({ limit: 100, offset: 0 }),
+          loadAllSettingsAgents(api.listSettingsAgents!),
           api.getSystemSecurity!(),
         ]));
       offsetRef.current = allowlist.data.length;
       setEntries(allowlist.data);
       setTotal(allowlist.total);
       setSenderCounts(allowlist.senderCounts ?? []);
-      setAgents(agentPage.data);
+      setAgents(allAgents);
       setStatus(security);
     } catch (err) {
       setError(identityErrorMessage(err));

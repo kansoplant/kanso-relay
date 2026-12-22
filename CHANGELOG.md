@@ -46,6 +46,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   when other senders filled page 1). PostgreSQL computes the
   counts with one grouped query for the page instead of one
   count query per row.
+- The allowlist add form loads every agent page, so agents
+  beyond the first 100 remain selectable as sender/recipient
+  instead of being silently truncated.
 
 ### Added (Settings M9 S2 — Agent và mã, Owner-only)
 

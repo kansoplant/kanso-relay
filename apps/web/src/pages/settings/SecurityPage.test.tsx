@@ -147,6 +147,34 @@ describe('SecurityPage', () => {
       }));
   });
 
+  it('offers agent 101 by loading every agent page', async () => {
+    const many: SettingsAgent[] = Array.from(
+      { length: 101 }, (_, i) => ({
+        id: `agent-${i + 1}`, handle: `muse-agent-${i + 1}`,
+        displayName: null, status: 'active' as const,
+        createdAt: '2026-12-01T00:00:00Z',
+        updatedAt: '2026-12-01T00:00:00Z',
+      }));
+    const listSettingsAgents = vi.fn(
+      async (page?: { limit?: number; offset?: number }) => ({
+        data: many.slice(
+          page?.offset ?? 0,
+          (page?.offset ?? 0) + (page?.limit ?? 50)),
+        total: many.length, limit: page?.limit ?? 50,
+        offset: page?.offset ?? 0,
+      }));
+    render(<SecurityPage api={fakeApi({ listSettingsAgents })} />);
+    expect(await screen.findAllByRole('option', {
+      name: 'muse-agent-101',
+    })).toHaveLength(2);
+    expect(listSettingsAgents).toHaveBeenCalledWith({
+      limit: 100, offset: 0,
+    });
+    expect(listSettingsAgents).toHaveBeenCalledWith({
+      limit: 100, offset: 100,
+    });
+  });
+
   it('error state offers retry', async () => {
     const api = fakeApi({
       listSettingsAllowlist: vi.fn(async () => {
