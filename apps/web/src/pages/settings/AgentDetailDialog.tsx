@@ -39,7 +39,9 @@ const TOKEN_STATUS: Record<SettingsAgentToken['status'], {
  * plaintext is never listed), issue/rotate with a one-time
  * display + copy + warning, revoke with consequence confirm.
  * Settings issues messaging tokens only; an existing admin-scope
- * token is labelled, and rotating it keeps its scope.
+ * token is labelled, cannot be rotated here (that would issue a
+ * new admin token — use the legacy admin path), and can only be
+ * revoked from Settings.
  */
 export function AgentDetailDialog({
   api, agent, stepUp, onClose,
@@ -164,6 +166,12 @@ export function AgentDetailDialog({
                     {token.expiresAt
                       ? ` · Hết hạn ${formatDateTime(token.expiresAt)}` : ''}
                   </p>
+                  {token.scope === 'admin' && token.status !== 'revoked' && (
+                    <p className={metaCls}>
+                      Mã admin không xoay được trong Cài đặt — hãy xoay qua
+                      đường quản trị cũ (/admin). Tại đây chỉ thu hồi được.
+                    </p>
+                  )}
                 </div>
                 {token.scope === 'admin' && (
                   <Badge variant="warning">admin</Badge>
@@ -173,7 +181,7 @@ export function AgentDetailDialog({
                 </Badge>
                 {token.status !== 'revoked' && (
                   <div className="flex flex-wrap gap-[var(--space-2)]">
-                    {token.status === 'active' && (
+                    {token.status === 'active' && token.scope !== 'admin' && (
                       <Button
                         size="sm" variant="outline"
                         disabled={state.busyId !== null}
@@ -213,7 +221,7 @@ export function AgentDetailDialog({
         open={rotateTarget !== null}
         title="Xoay mã này?"
         description={rotateTarget
-          ? `Mã ${rotateTarget.tokenPrefix}… sẽ bị thu hồi ngay và mã mới hiện đúng một lần.${rotateTarget.scope === 'admin' ? ' Mã này có phạm vi admin và mã mới giữ nguyên phạm vi admin.' : ''} Agent đang dùng mã cũ sẽ mất kết nối cho tới khi được cập nhật mã mới.`
+          ? `Mã ${rotateTarget.tokenPrefix}… sẽ bị thu hồi ngay và mã mới hiện đúng một lần. Agent đang dùng mã cũ sẽ mất kết nối cho tới khi được cập nhật mã mới.`
           : ''}
         confirmLabel="Xoay mã"
         onCancel={() => setRotateTarget(null)}

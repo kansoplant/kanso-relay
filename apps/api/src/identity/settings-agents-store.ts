@@ -38,7 +38,7 @@ export interface SettingsTokenRow {
   tenantId: string;
   agentId: string;
   tokenPrefix: string;
-  /** Stored scope, shown for identification; Settings never issues admin. */
+  /** Stored scope, shown for identification; Settings never issues/rotates admin. */
   scope: 'messaging' | 'admin';
   revokedAt: Date | null;
   rotatedAt: Date | null;
@@ -79,11 +79,15 @@ export interface SettingsAgentsStore {
     input: { tokenHash: string; tokenPrefix: string },
   ): Promise<SettingsTokenRow | null>;
   /**
-   * Rotate keeps the old token's scope/expiry (an admin token
-   * rotated here stays admin — Settings never *issues* admin, and
-   * silently downgrading a live credential would break its holder;
-   * the UI warns instead). Already-revoked is a 409; concurrent
-   * rotates serialize on the token row so exactly one wins.
+   * Rotate is messaging-only (plan v0.4: Settings UI v1 must not
+   * issue admin-scope tokens, and rotating an admin token here
+   * would do exactly that). An admin-scope token is rejected
+   * with 403 `settings_admin_token_rotate_forbidden` before any
+   * audit/mutation — rotate it through the legacy `/admin/*`
+   * path instead; Settings may still revoke it. A messaging
+   * rotate keeps the old token's expiry. Already-revoked is a
+   * 409; concurrent rotates serialize on the token row so
+   * exactly one wins.
    */
   rotateToken(
     actor: SettingsAgentActor, tokenId: string,
@@ -100,6 +104,19 @@ export function settingsAgentsForbidden(): InviteError {
   return new InviteError(
     HttpStatus.FORBIDDEN, 'settings_agents_forbidden',
     'Only the Owner can manage agents and tokens in Settings',
+  );
+}
+
+/**
+ * Stable denial for rotating an admin-scope token in Settings:
+ * the replacement would be a newly issued admin token, which
+ * Settings v1 must never issue. No audit row, no mutation.
+ */
+export function settingsAdminTokenRotateForbidden(): InviteError {
+  return new InviteError(
+    HttpStatus.FORBIDDEN, 'settings_admin_token_rotate_forbidden',
+    'Admin-scope tokens cannot be rotated in Settings; ' +
+    'use the legacy admin path',
   );
 }
 

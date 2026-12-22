@@ -983,10 +983,16 @@ log/audit; danh sách chỉ prefix.
 - `POST /identity/settings/tokens/:tokenId/rotate {}` → `200` như issue
   kèm `rotatedTokenId`; mã cũ bị thu hồi trong cùng transaction, hai
   request xoay đồng thời chỉ một thắng (thua là `409`), xoay mã đã thu hồi
-  là `409`. Xoay giữ nguyên scope/hạn của mã cũ (mã admin cũ xoay tại đây
-  vẫn admin — Settings không *cấp* admin, UI cảnh báo rõ).
+  là `409`. Xoay giữ nguyên hạn của mã cũ và chỉ áp dụng cho mã
+  `messaging`: xoay mã scope `admin` tại đây bị từ chối `403` với
+  `error.details.identityCode: "settings_admin_token_rotate_forbidden"`
+  (không tạo mã mới, không mutation, không audit) vì mã thay thế sẽ là
+  một mã admin mới được cấp qua Settings — điều v1 không cho phép. Mã
+  admin xoay qua đường quản trị cũ `/admin/tokens/:tokenId/rotate`; UI
+  Settings không hiện nút xoay cho mã admin và ghi rõ điều này.
 - `POST /identity/settings/tokens/:tokenId/revoke {}` → token DTO;
-  idempotent khi đã thu hồi (không ghi audit thừa).
+  idempotent khi đã thu hồi (không ghi audit thừa). Thu hồi mã scope
+  `admin` trong Settings vẫn được phép.
 
 ## 6. Retention (job nội bộ + trigger thủ công cho admin)
 

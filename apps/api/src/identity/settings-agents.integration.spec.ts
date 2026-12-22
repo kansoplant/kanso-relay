@@ -179,6 +179,36 @@ describe('settings agents integration', () => {
     expect(res.body.error?.details?.field).toBe('scope');
   });
 
+  it('admin token rotate is 403 stable code, nothing issued/audited', async () => {
+    const legacyAgent = h.settingsAgentsStore.seedAgent(
+      DEFAULT_ORGANIZATION_ID, 'muse-legacy-admin');
+    const legacy = h.settingsAgentsStore.seedToken(
+      legacyAgent, { scope: 'admin' });
+    const auditsBefore = h.settingsAgentsStore.auditLog().length;
+    const res = await req('POST', `${base}/tokens/${legacy.id}/rotate`, {
+      cookie: ownerCookie, body: {},
+    });
+    expect(res.status).toBe(403);
+    expect(code(res)).toBe('settings_admin_token_rotate_forbidden');
+    expect(res.body.token).toBeUndefined();
+    const list = await req(
+      'GET', `${base}/agents/${legacyAgent.id}/tokens`,
+      { cookie: ownerCookie });
+    expect(list.body.data).toHaveLength(1);
+    expect((list.body.data as unknown[])[0]).toMatchObject({
+      id: legacy.id, scope: 'admin', status: 'active',
+    });
+    expect(h.settingsAgentsStore.auditLog()).toHaveLength(auditsBefore);
+    // Revoke of the admin token in Settings stays allowed.
+    const revoked = await req('POST', `${base}/tokens/${legacy.id}/revoke`, {
+      cookie: ownerCookie, body: {},
+    });
+    expect(revoked.status).toBe(200);
+    expect(revoked.body).toMatchObject({
+      scope: 'admin', status: 'revoked',
+    });
+  });
+
   it('cross-tenant agent/token are 404, foreign list is separate', async () => {
     const created = await req('POST', `${base}/agents`, {
       cookie: foreignCookie, body: { handle: 'muse-foreign' },
