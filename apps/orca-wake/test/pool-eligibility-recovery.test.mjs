@@ -11,6 +11,7 @@ for (const failure of ['quota_exhausted', 'auth_required', 'launch_health']) {
     let session = null;
     let launches = 0;
     let failRenew = false;
+    let terminalLive = true;
     let rejectLaunchHealth = failure === 'launch_health';
     const rotations = [];
     const calls = [];
@@ -39,9 +40,9 @@ for (const failure of ['quota_exhausted', 'auth_required', 'launch_health']) {
         sendWake: async ({ handle }) => { sent.push(handle); return { ok: true }; },
       },
       launcher: {
-        launch: async () => ({ handle: `term-${++launches}` }),
+        launch: async () => { terminalLive = true; return { handle: `term-${++launches}` }; },
         terminalStatus: async () => 'ready',
-        listHandles: async () => [],
+        listHandles: async () => terminalLive ? [`term-${launches}`] : [],
       },
       pool: {
         health: async () => { calls.push('health'); return { ok: true }; },
@@ -58,7 +59,10 @@ for (const failure of ['quota_exhausted', 'auth_required', 'launch_health']) {
         refresh: async () => {},
         profile: async () => ({ status: rejectLaunchHealth ? 'quota_exhausted' : 'available' }),
         renew: async () => {
-          if (failRenew) throw Object.assign(new Error('Simulated failure'), { code: failure });
+          if (failRenew) {
+            terminalLive = false; // Quota/auth failure precedes the observed exit.
+            throw Object.assign(new Error('Simulated failure'), { code: failure });
+          }
           return { renewAfterSeconds: 60 };
         },
         fail: async (args) => { failed.push(args); rejectLaunchHealth = false; },

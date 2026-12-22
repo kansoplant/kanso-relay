@@ -64,18 +64,16 @@ export function createSessionState({ statePath, now = () => Date.now() } = {}) {
       parsed = undefined;
     }
     if (!isPlainObject(parsed) || parsed.version !== STATE_VERSION) {
-      try {
-        renameSync(statePath, `${statePath}.corrupt-${now()}`);
-      } catch {
-        // Start fresh in memory; next persist overwrites atomically.
-      }
-      return { session: null, rotations: [], restarts: [] };
+      // Preserve evidence across restarts. Corruption is not a first install.
+      return { session: null, rotations: [], restarts: [], reconciliationRequired: true };
     }
     // Copy only known non-secret fields, whatever else the file holds.
     return {
       session: cleanSession(parsed.session),
       rotations: cleanRotations(parsed.rotations),
       restarts: cleanRotations(parsed.restarts),
+      reconciliationRequired: parsed.reconciliationRequired === true ||
+        (parsed.session != null && cleanSession(parsed.session) === null),
     };
   }
 
@@ -84,7 +82,8 @@ export function createSessionState({ statePath, now = () => Date.now() } = {}) {
     mkdirSync(dirname(statePath), { recursive: true });
     const tmpPath = `${statePath}.tmp-${process.pid}-${tmpCounter++}`;
     const payload = JSON.stringify(
-      { version: STATE_VERSION, session: state.session, rotations: state.rotations, restarts: state.restarts ?? [] },
+      { version: STATE_VERSION, session: state.session, rotations: state.rotations, restarts: state.restarts ?? [],
+        ...(state.reconciliationRequired ? { reconciliationRequired: true } : {}) },
       null,
       2,
     );
@@ -93,6 +92,7 @@ export function createSessionState({ statePath, now = () => Date.now() } = {}) {
   }
 
   return {
+    requiresReconciliation() { return state.reconciliationRequired === true; },
     getSession() {
       return state.session ? { ...state.session } : null;
     },

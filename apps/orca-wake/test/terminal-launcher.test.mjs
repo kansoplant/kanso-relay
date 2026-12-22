@@ -112,16 +112,14 @@ test('validateLauncherBin rejects shell text', () => {
   }
 });
 
-test('listHandles parses terminal list and drops invalid handles', async () => {
+test('listHandles parses supported handle fields in the exact-workspace list', async () => {
   const { calls, execImpl } = fakeExec(async () => ({
     code: 0,
     stdout: JSON.stringify({
       result: {
         terminals: [
           { handle: 'term-1' },
-          { handle: 'bad handle!' },
           { id: 'term-2' },
-          {},
         ],
       },
     }),
@@ -149,6 +147,15 @@ test('listHandles rejects incomplete terminal observations', async () => {
     }));
     const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
     await assert.rejects(launcher.listHandles(), { code: 'incomplete_terminal_list' });
+  }
+});
+
+test('malformed terminal rows cannot be filtered into false absence evidence', async () => {
+  for (const row of [{}, { handle: 'bad handle!' }, null]) {
+    const { execImpl } = fakeExec(async () => ({ code: 0,
+      stdout: JSON.stringify({ result: { terminals: [{ handle: 'term-1' }, row] } }), stderr: '' }));
+    const launcher = createTerminalLauncher({ workspacePath: WORKSPACE, execImpl });
+    await assert.rejects(launcher.listHandles(), { code: 'invalid_terminal_list' });
   }
 });
 

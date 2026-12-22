@@ -15,7 +15,7 @@ export function observeProcessIdentity(pid) {
       const started = execFileSync(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-Command', script],
-        { encoding: 'utf8', windowsHide: true },
+        { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] },
       ).trim();
       return started ? `${pid}:win-ticks:${started}` : null;
     }
@@ -29,7 +29,7 @@ export function observeProcessIdentity(pid) {
     const started = execFileSync(
       'ps',
       ['-o', 'lstart=', '-p', String(pid)],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
     ).trim();
     return started ? `${pid}:ps-start:${started}` : null;
   } catch {

@@ -432,7 +432,7 @@ test('F: concurrent ticks share one attempt, one lease, one terminal', async () 
   assert.equal(launcher.calls.length, 1);
 });
 
-test('G: quota_exhausted reports to Pool and replaces only after terminal exit', async () => {
+test('G: confirmed exit skips a failing quota renew and next wake obtains a replacement', async () => {
   const pool = fakePool({
     renew: async () => {
       throw Object.assign(new Error('quota'), { code: 'quota_exhausted' });
@@ -442,14 +442,14 @@ test('G: quota_exhausted reports to Pool and replaces only after terminal exit',
   const launcher = fakeLauncher({ listHandles: async () => [] });
   const { supervisor } = makeSupervisor({ pool, launcher });
   await supervisor.ensureWakeTarget({ text: TEXT });
-  await supervisor.renewOnce();
+  assert.equal((await supervisor.renewOnce()).code, 'terminal_exited');
+  await supervisor.ensureWakeTarget({ text: TEXT });
   const acquires = pool.calls.filter((c) => c[0] === 'acquire');
   assert.equal(acquires.length, 2);
   assert.deepEqual(acquires[1][1].excludeProfiles, []);
-  assert.ok(pool.calls.some((c) => c[0] === 'fail' && c[1].failureCode === 'quota_exhausted'));
+  assert.ok(pool.calls.some((c) => c[0] === 'release'));
   assert.equal(supervisor.status().activeProfile, 'tk4');
 });
-
 test('G: no replacement while old terminal still alive', async () => {
   const pool = fakePool({
     renew: async () => {

@@ -8,6 +8,7 @@
 
 import { buildWakeText } from './orca-inbox.mjs';
 import { evaluateFallback } from './fallback.mjs';
+import { wakeDiagnostic } from './wake-diagnostics.mjs';
 
 /**
  * @param {object} deps
@@ -71,12 +72,12 @@ export async function runTick({
         : await inbox.wakeOnce({ text: buildWakeText(entry) });
       if (wake?.ok !== true) {
         unavailable = true;
-        log({ event: 'wake-unavailable', ...meta });
+        log({ event: 'wake-unavailable', ...meta, ...wakeDiagnostic(wake) });
         continue;
       }
-    } catch {
+    } catch (error) {
       unavailable = true;
-      log({ event: 'wake-unavailable', ...meta });
+      log({ event: 'wake-unavailable', ...meta, ...wakeDiagnostic(error) });
       continue;
     }
     registry.recordWake(key);
