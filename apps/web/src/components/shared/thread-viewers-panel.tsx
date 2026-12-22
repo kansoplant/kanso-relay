@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Select } from '@/components/ui/select';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Avatar } from '@/components/shared/avatar';
 import { Badge } from '@/components/ui/badge';
@@ -223,13 +224,12 @@ export function AddObserverDialog({
         </label>
         <label className="flex flex-col gap-[var(--space-1)] font-medium text-[var(--text-primary)]">
           Hạn quyền xem
-          <select value={expiryDays} onChange={(e) => setExpiryDays(e.target.value)}
-            aria-label="Hạn quyền xem"
-            className="min-h-[var(--touch-target-min)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] text-[var(--text-primary)]">
+          <Select value={expiryDays} onChange={(e) => setExpiryDays(e.target.value)}
+            aria-label="Hạn quyền xem">
             <option value="30">30 ngày</option>
             <option value="90">90 ngày</option>
             <option value="365">1 năm</option>
-          </select>
+          </Select>
         </label>
         {error && <p role="alert" className="text-[var(--status-error)]">{error}</p>}
         <div className="flex flex-wrap justify-end gap-[var(--space-2)]">

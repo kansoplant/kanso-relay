@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Select } from '@/components/ui/select';
 import type { AgentDto, ThreadDto } from '@kanso-relay/shared';
 import { Button } from '@/components/ui/button';
 import { OneTimeTokenBanner } from '@/components/OneTimeTokenBanner';
@@ -72,17 +73,17 @@ export function MonitorGrantsPage({ client }: MonitorGrantsPageProps) {
       {oneTime && <OneTimeTokenBanner token={oneTime.token} tokenPrefix={oneTime.tokenPrefix} scope="viewer" onDismiss={() => setOneTime(null)} />}
       <div className="grid gap-[var(--space-3)] md:grid-cols-2">
         <label className={labelCls}>Danh tính xem
-          <select aria-label="Danh tính xem" className={inputCls} value={agentId}
+          <Select className="mt-[var(--space-1)]" aria-label="Danh tính xem" value={agentId}
             onChange={(e) => { setAgentId(e.target.value); void run(() => loadTokens(e.target.value)); }}>
             {agents.map((a) => <option key={a.id} value={a.id}>{a.displayName} ({a.handle})</option>)}
-          </select>
+          </Select>
         </label>
         <label className={labelCls}>Token xem
-          <select aria-label="Token xem" className={inputCls} value={tokenId}
+          <Select className="mt-[var(--space-1)]" aria-label="Token xem" value={tokenId}
             onChange={(e) => { setTokenId(e.target.value); void run(() => loadGrants(e.target.value)); }}>
             <option value="">Chưa có token đang hoạt động</option>
             {tokens.map((t) => <option key={t.id} value={t.id}>{t.tokenPrefix} · {active(t) ? 'đang hoạt động' : 'đã thu hồi/hết hạn'}</option>)}
-          </select>
+          </Select>
         </label>
       </div>
       <div className="flex flex-wrap gap-[var(--space-2)]">
@@ -96,9 +97,9 @@ export function MonitorGrantsPage({ client }: MonitorGrantsPageProps) {
       </div>
       <div className="grid gap-[var(--space-3)] md:grid-cols-2">
         <label className={labelCls}>Hội thoại
-          <select aria-label="Hội thoại" className={inputCls} value={threadId} onChange={(e) => setThreadId(e.target.value)}>
+          <Select className="mt-[var(--space-1)]" aria-label="Hội thoại" value={threadId} onChange={(e) => setThreadId(e.target.value)}>
             {threads.map((t) => <option key={t.id} value={t.id}>{label(t)}</option>)}
-          </select>
+          </Select>
         </label>
         <label className={labelCls}>Hết hạn (tuỳ chọn)
           <input aria-label="Hết hạn" type="datetime-local" className={inputCls} value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Select } from '@/components/ui/select';
 import type {
   AgentDto,
   AgentTokenDto,
@@ -175,9 +176,8 @@ export function TokensPage({ client }: TokensPageProps) {
         </div>
         <label className="flex flex-col gap-1 text-sm font-medium text-neutral-700">
           Agent
-          <select
+          <Select
             aria-label="Agent"
-            className="rounded-md border border-neutral-300 bg-white px-2 py-2 text-sm"
             value={selectedAgentId}
             onChange={(event) => {
               setOneTime(null);
@@ -190,7 +190,7 @@ export function TokensPage({ client }: TokensPageProps) {
                 {agent.status !== 'active' ? ` (${agent.status})` : ''}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
 
@@ -219,15 +219,14 @@ export function TokensPage({ client }: TokensPageProps) {
       >
         <label className="flex flex-col gap-1 text-sm font-medium text-neutral-700">
           Scope
-          <select
+          <Select
             aria-label="Token scope"
-            className="rounded-md border border-neutral-300 bg-white px-2 py-2 text-sm"
             value={scope}
             onChange={(event) => setScope(event.target.value as TokenScope)}
           >
             <option value="messaging">messaging</option>
             <option value="admin">admin</option>
-          </select>
+          </Select>
         </label>
         <label className="flex flex-col gap-1 text-sm font-medium text-neutral-700">
           Expires at (optional)

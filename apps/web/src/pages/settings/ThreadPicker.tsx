@@ -1,6 +1,7 @@
 import { Avatar, GroupAvatar } from '@/components/shared/avatar';
 import { FilterTabs } from '@/components/shared/conversation';
 import { Button } from '@/components/ui/button';
+import { RemovableChip } from '@/components/ui/chip';
 import { Checkbox, Input } from '@/components/ui/input';
 import type { IdentityApi, ThreadOption } from '@/lib/identity-api';
 import { useThreadPicker, type PickerKind } from './use-thread-picker';
@@ -63,13 +64,10 @@ export function ThreadPicker({
         <ul aria-label="Hội thoại đã chọn" className="flex flex-wrap gap-[var(--space-1)]">
           {[...selected.values()].map((thread) => (
             <li key={thread.id}>
-              <button type="button"
-                aria-label={`Bỏ chọn ${thread.title}`}
-                onClick={() => toggle(thread, false)}
-                className="flex min-h-11 items-center gap-[var(--space-1)] rounded-full bg-[var(--bg-selected)] px-[var(--space-3)] text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--primary-900)]">
-                <span className="max-w-40 truncate">{thread.title}</span>
-                <span aria-hidden>×</span>
-              </button>
+              <RemovableChip removeLabel={`Bỏ chọn ${thread.title}`}
+                onRemove={() => toggle(thread, false)} className="max-w-48">
+                {thread.title}
+              </RemovableChip>
             </li>
           ))}
         </ul>
