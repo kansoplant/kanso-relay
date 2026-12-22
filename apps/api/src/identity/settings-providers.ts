@@ -24,6 +24,9 @@ import { SettingsAgentsService } from './settings-agents.service';
 import type { SettingsAgentsStore } from './settings-agents-store';
 import { SettingsSecurityService } from './settings-security.service';
 import type { SettingsSecurityStore } from './settings-security-store';
+import { IDENTITY_PROVIDER, type IdentityProvider } from './identity-provider';
+import type { IdentityAuditPort } from './identity.service';
+import { SettingsProfileService } from './settings-profile.service';
 
 export const SETTINGS_AGENTS_STORE = 'SETTINGS_AGENTS_STORE';
 export const SETTINGS_SECURITY_STORE = 'SETTINGS_SECURITY_STORE';
@@ -32,6 +35,8 @@ export interface SettingsProvidersOptions {
   usePostgres: boolean;
   clock: IdentityClock;
   limiter: InviteRateLimiter;
+  /** S4 profile audit port; undefined = AuditService in PG mode. */
+  audit?: IdentityAuditPort | null;
   /** Test seams: pre-seeded memory stores. */
   settingsAgentsStore?: SettingsAgentsStore;
   settingsSecurityStore?: SettingsSecurityStore;
@@ -117,6 +122,29 @@ export function settingsProviders(
       useFactory: (store: SettingsSecurityStore) =>
         new SettingsSecurityService(store, clock, limiter),
       inject: [SETTINGS_SECURITY_STORE],
+    },
+    {
+      // S4 personal profile: provider account mutations + Relay
+      // step-up store + metadata-only audit, shared Settings
+      // rate limiter (plus its own sensitive-action budget).
+      provide: SettingsProfileService,
+      useFactory: (
+        provider: IdentityProvider,
+        identityStore: IdentityStoreService,
+        audit: AuditService | null,
+      ) => new SettingsProfileService(
+        provider,
+        identityStore,
+        options.audit !== undefined
+          ? options.audit
+          : usePostgres ? audit : null,
+        clock,
+        limiter,
+      ),
+      inject: [
+        IDENTITY_PROVIDER, IdentityStoreService,
+        { token: AuditService, optional: true },
+      ],
     },
   ];
 }

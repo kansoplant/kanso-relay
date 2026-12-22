@@ -59,6 +59,30 @@ export interface IdentityUserSummary {
   providers: string[];
 }
 
+/** Own-account security state for the profile surface (S4). */
+export interface ProfileSecurityState {
+  /** A credential account with a password hash exists. */
+  hasPassword: boolean;
+  emailVerified: boolean;
+  totpVerified: boolean;
+  /** Linked login methods, e.g. ['credential', 'google']. */
+  providers: string[];
+}
+
+/**
+ * Result of a library account mutation called server-side (S4).
+ * `code` is the library error code (never a secret); `setCookies`
+ * carries session rotation verbatim. Plaintext backup codes are
+ * present only on regeneration success and are shown once.
+ */
+export interface AccountMutationResult {
+  ok: boolean;
+  status: number;
+  code: string | null;
+  setCookies: string[];
+  backupCodes?: string[];
+}
+
 export interface CreateInvitedUserInput {
   email: string;
   displayName: string;
@@ -125,6 +149,37 @@ export interface IdentityProvider {
     email: string,
     password: string,
   ): Promise<{ setCookies: string[] } | null>;
+  /**
+   * Settings S4 own-account mutations. These call the library's
+   * server API with the caller's session headers; the matching
+   * library HTTP routes (/change-password, /two-factor/disable,
+   * /two-factor/generate-backup-codes, /update-user) stay OFF the
+   * route allowlist so Relay policy (step-up, rate limit, audit,
+   * session revocation) cannot be bypassed. The session in
+   * `headers` is the only identity — no userId parameter exists,
+   * so cross-user mutation is structurally impossible here.
+   */
+  getProfileSecurityState(
+    userId: string,
+  ): Promise<ProfileSecurityState | null>;
+  updateDisplayName(
+    headers: Record<string, string | string[] | undefined>,
+    displayName: string,
+  ): Promise<AccountMutationResult>;
+  /** Always revokes other sessions; current session rotates. */
+  changePassword(
+    headers: Record<string, string | string[] | undefined>,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<AccountMutationResult>;
+  disableTotp(
+    headers: Record<string, string | string[] | undefined>,
+    password?: string,
+  ): Promise<AccountMutationResult>;
+  regenerateBackupCodes(
+    headers: Record<string, string | string[] | undefined>,
+    password?: string,
+  ): Promise<AccountMutationResult>;
 }
 
 /** Provider used when IDENTITY_ENABLED is off: everything inert. */
@@ -163,7 +218,22 @@ export class DisabledIdentityProvider implements IdentityProvider {
     throw new Error('identity is disabled');
   }
   async rollbackCreatedUser(): Promise<void> {}
-  async signInWithPassword(): Promise<null> {
+  async signInWithPassword(): Promise<{ setCookies: string[] } | null> {
     return null;
+  }
+  async getProfileSecurityState(): Promise<ProfileSecurityState | null> {
+    return null;
+  }
+  async updateDisplayName(): Promise<AccountMutationResult> {
+    return { ok: false, status: 404, code: 'identity_disabled', setCookies: [] };
+  }
+  async changePassword(): Promise<AccountMutationResult> {
+    return { ok: false, status: 404, code: 'identity_disabled', setCookies: [] };
+  }
+  async disableTotp(): Promise<AccountMutationResult> {
+    return { ok: false, status: 404, code: 'identity_disabled', setCookies: [] };
+  }
+  async regenerateBackupCodes(): Promise<AccountMutationResult> {
+    return { ok: false, status: 404, code: 'identity_disabled', setCookies: [] };
   }
 }

@@ -245,3 +245,29 @@ export async function revokeOtherSessions(
   for (const other of others) await internal.deleteSession(other.token);
   return others.length;
 }
+
+/**
+ * S4: does a credential account with a password hash exist?
+ * Presence only — the hash itself never leaves this boundary.
+ */
+export async function pgHasPassword(
+  pool: Pool, userId: string,
+): Promise<boolean> {
+  const rows = await asPool(pool).query(
+    `SELECT 1 AS ok FROM "account"
+      WHERE "userId" = $1 AND "providerId" = 'credential'
+        AND "password" IS NOT NULL LIMIT 1`,
+    [userId],
+  );
+  return rows.rows.length > 0;
+}
+
+export function memoryHasPassword(
+  tables: MemoryTables, userId: string,
+): boolean {
+  return (tables.account ?? []).some(
+    (a) => String(a.userId) === userId &&
+      String(a.providerId) === 'credential' &&
+      typeof a.password === 'string' && a.password.length > 0,
+  );
+}
