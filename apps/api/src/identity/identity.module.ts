@@ -77,6 +77,8 @@ import { SettingsAgentsController } from './settings-agents.controller';
 import { SettingsAgentsService } from './settings-agents.service';
 import type { SettingsAgentsStore } from './settings-agents-store';
 import { SettingsSecurityController } from './settings-security.controller';
+import { SettingsProfileController } from './settings-profile.controller';
+import { SettingsProfileService } from './settings-profile.service';
 import { SettingsSecurityService } from './settings-security.service';
 import type { SettingsSecurityStore } from './settings-security-store';
 import {
@@ -151,8 +153,9 @@ export class IdentityModule implements NestModule {
     // assigned by the MailOutboxService factory below. Requests
     // only arrive after module init, so the ref is always set;
     // if it somehow is not, fail closed instead of dropping mail.
-    // One 120/min tenant+user budget across every Settings admin
-    // endpoint (S2 agents/tokens + S3 allowlist/audit/security).
+    // One 120/min tenant+user budget across every Settings
+    // endpoint (S2 agents/tokens + S3 allowlist/audit/security
+    // + S4 personal profile).
     const settingsLimiter = new InviteRateLimiter(clock);
     const outboxRef: { current: MailOutboxService | null } = {
       current: null,
@@ -214,6 +217,7 @@ export class IdentityModule implements NestModule {
             IdentityController, IdentityAuthController, SignInController, InviteController,
             MembersController, InviteAcceptController, MemberAdminController,
             SettingsAgentsController, SettingsSecurityController,
+            SettingsProfileController,
           ]
         : [],
       providers: [
@@ -345,6 +349,7 @@ export class IdentityModule implements NestModule {
         },
         ...settingsProviders({
           usePostgres, clock, limiter: settingsLimiter,
+          audit: options.audit,
           settingsAgentsStore: options.settingsAgentsStore,
           settingsSecurityStore: options.settingsSecurityStore,
         }),
@@ -357,6 +362,7 @@ export class IdentityModule implements NestModule {
         InviteAcceptService, MailOutboxService, MemberAdminService,
         MEMBER_ADMIN_STORE, SETTINGS_AGENTS_STORE, SettingsAgentsService,
         SETTINGS_SECURITY_STORE, SettingsSecurityService,
+        SettingsProfileService,
         HumanSessionGuard,
       ],
     };

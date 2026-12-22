@@ -41,6 +41,9 @@ import { createSettingsAgentsApi, type SettingsAgentsApi } from './settings-agen
 import {
   createSettingsSecurityApi, type SettingsSecurityApi,
 } from './settings-security-api';
+import {
+  createSettingsProfileApi, type SettingsProfileApi,
+} from './settings-profile-api';
 export type { SettingsAgent, SettingsAgentToken, SettingsIssuedToken } from './settings-agents-api';
 export { loadAllSettingsAgents } from './settings-agents-api';
 export type {
@@ -48,6 +51,7 @@ export type {
   SettingsAllowlistSenderCount, SettingsAuditEntry,
   SettingsAuditFilters, SystemSecurityStatus,
 } from './settings-security-api';
+export type { SettingsProfile } from './settings-profile-api';
 export type { HumanGrant, MemberCapabilities, ThreadOption, ThreadViewer } from './member-admin-api';
 
 export type MemberRole = 'owner' | 'admin' | 'participant' | 'monitor';
@@ -113,7 +117,8 @@ export interface AcceptInviteResult {
 }
 
 export interface IdentityApi extends Partial<MemberAdminApi>,
-  Partial<SettingsAgentsApi>, Partial<SettingsSecurityApi> {
+  Partial<SettingsAgentsApi>, Partial<SettingsSecurityApi>,
+  Partial<SettingsProfileApi> {
   listMembers(): Promise<MembersResult>;
   listInvites(): Promise<Invite[]>;
   createInvite(body: { email: string; role: InviteRole; threadIds?: string[]; grantExpiresAt?: string }): Promise<Invite>;
@@ -147,6 +152,7 @@ export function createIdentityApi(source: RelayApiClient): IdentityApi {
     ...createMemberAdminApi(client),
     ...createSettingsAgentsApi(client),
     ...createSettingsSecurityApi(client),
+    ...createSettingsProfileApi(client),
     async listMembers() {
       const payload: unknown = await client.request('/identity/members', { credentials: 'include' });
       const body = rec(payload);

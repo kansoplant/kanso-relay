@@ -14,13 +14,16 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Pool } from 'pg';
 import type { IdentityConfig } from './identity-config';
 import type {
-  CreateInvitedUserInput, DeviceSession, IdentityProvider,
-  IdentitySession, IdentityUserSummary, TotpVerifyResult,
+  CreateInvitedUserInput, DeviceSession,
+  IdentityProvider, IdentitySession, IdentityUserSummary,
+  ProfileSecurityState, TotpVerifyResult,
 } from './identity-provider';
+import { BetterAuthAccount } from './better-auth-account';
 import {
-  memoryDeleteUser, memoryFindUserByEmail, memoryListUsersByIds,
-  listDeviceSessions, pgCreateInvitedUserTx, pgFindUserByEmail,
-  pgListUsersByIds, revokeDeviceSession, revokeOtherSessions,
+  memoryDeleteUser, memoryFindUserByEmail, memoryHasPassword,
+  memoryListUsersByIds, listDeviceSessions, pgCreateInvitedUserTx,
+  pgFindUserByEmail, pgHasPassword, pgListUsersByIds,
+  revokeDeviceSession, revokeOtherSessions,
   type MemoryTables, type QueryHandle,
 } from './better-auth-users';
 import {
@@ -228,34 +231,7 @@ export class BetterAuthAdapter implements IdentityProvider {
     code: string,
     method: 'totp' | 'backup-code',
   ): Promise<TotpVerifyResult> {
-    await this.readyPromise;
-    const api = this.auth.api as unknown as Record<
-      string,
-      (input: unknown) => Promise<Response>
-    >;
-    const fn = method === 'totp' ? api.verifyTOTP : api.verifyBackupCode;
-    let response: Response;
-    try {
-      response = await fn({
-        body: { code },
-        headers: this.fromNodeHeaders(headers),
-        asResponse: true,
-      });
-    } catch {
-      return { ok: false, status: 401, setCookies: [], session: null };
-    }
-    const setCookies = response.headers.getSetCookie?.() ?? [];
-    if (!response.ok) {
-      return { ok: false, status: response.status, setCookies, session: null };
-    }
-    // Verify rotates the session; proof must bind to the new id.
-    let session: IdentitySession | null = null;
-    if (setCookies.length > 0) {
-      const cookie = setCookies.map((c) => c.split(';')[0]).join('; ');
-      session = await this.getSession({ ...headers, cookie });
-    }
-    session ??= await this.getSession(headers);
-    return { ok: true, status: response.status, setCookies, session };
+    return (await this.account()).verifyTotp(headers, code, method);
   }
 
   async listDeviceSessions(userId: string, currentSessionId: string): Promise<DeviceSession[]> {
@@ -347,21 +323,50 @@ export class BetterAuthAdapter implements IdentityProvider {
     email: string,
     password: string,
   ): Promise<{ setCookies: string[] } | null> {
+    return (await this.account()).signInWithPassword(email, password);
+  }
+
+  async getProfileSecurityState(
+    userId: string,
+  ): Promise<ProfileSecurityState | null> {
     await this.readyPromise;
-    const api = this.auth.api as unknown as Record<
-      string,
-      (input: unknown) => Promise<Response>
-    >;
-    try {
-      const response = await api.signInEmail({
-        body: { email: normalizeEmail(email), password },
-        asResponse: true,
-      });
-      if (!response.ok) return null;
-      return { setCookies: response.headers.getSetCookie?.() ?? [] };
-    } catch {
-      return null;
-    }
+    const [summary] = await this.listUsersByIds([userId]);
+    if (!summary) return null;
+    const hasPassword = this.pool
+      ? await pgHasPassword(this.pool, userId)
+      : memoryHasPassword(this.memoryTables as MemoryTables, userId);
+    return {
+      hasPassword,
+      emailVerified: summary.emailVerified,
+      totpVerified: summary.totpVerified,
+      providers: summary.providers,
+    };
+  }
+
+  async updateDisplayName(headers: Headers, displayName: string) {
+    return (await this.account()).updateDisplayName(headers, displayName);
+  }
+  async changePassword(
+    headers: Headers, currentPassword: string, newPassword: string,
+  ) {
+    return (await this.account()).changePassword(
+      headers, currentPassword, newPassword);
+  }
+  async disableTotp(headers: Headers, password?: string) {
+    return (await this.account()).disableTotp(headers, password);
+  }
+  async regenerateBackupCodes(headers: Headers, password?: string) {
+    return (await this.account()).regenerateBackupCodes(headers, password);
+  }
+
+  private async account(): Promise<BetterAuthAccount> {
+    await this.readyPromise;
+    return new BetterAuthAccount({
+      api: this.auth.api as unknown as Record<
+        string, (input: unknown) => Promise<Response>>,
+      fromNodeHeaders: this.fromNodeHeaders,
+      getSession: (headers) => this.getSession(headers),
+    });
   }
 
   private mapSession(

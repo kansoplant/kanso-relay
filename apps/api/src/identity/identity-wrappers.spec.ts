@@ -142,6 +142,9 @@ describe('route allowlist', () => {
       '/api/auth/admin/list-users',
       '/api/auth/organization/list',
       '/api/auth/two-factor/disable',
+      '/api/auth/two-factor/generate-backup-codes',
+      '/api/auth/two-factor/view-backup-codes',
+      '/api/auth/set-password',
       '/api/auth/ok',
     ]) {
       expect(isAllowlistedAuthRoute('POST', path, false)).toBe(false);

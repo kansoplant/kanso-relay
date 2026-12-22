@@ -10,6 +10,14 @@
  * (spec §8). Session list/revoke for devices is served by Relay
  * (/identity/sessions, token-redacted); the library revoke routes
  * stay allowlisted for the sign-out-everywhere flows.
+ *
+ * Settings S4 account actions (change-password, update-user,
+ * two-factor/disable, two-factor/generate-backup-codes) are
+ * deliberately NOT allowlisted: they run server-side through
+ * Relay wrappers (/identity/settings/profile/*) so step-up, rate
+ * limit, audit and session revocation cannot be bypassed by
+ * calling the library route directly. Each such route stays an
+ * exact 404 here.
  */
 
 export interface AllowlistedRoute {
