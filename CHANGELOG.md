@@ -6,6 +6,54 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (Visual remediation Monitor/Messenger V1–V4)
+
+- Owner-approved Monitor/Messenger desktop + mobile visual
+  (2026-12-22) implemented per plan v0.2 / V0 contracts in
+  `docs/visual/monitor-messenger-v0-contracts.md`; Messenger,
+  Monitor and mobile slide-over screens marked `approved`.
+  Canonical URLs `/messenger[/<threadId>]` and
+  `/monitor[/<threadId>]` (not `/messages`, a Relay API prefix)
+  restore mode + thread on reload/deep-link/Back-Forward for the
+  human cookie, `kv_` viewer and admin entry paths; unknown or
+  unauthorised threads replace to the mode root without leaking
+  metadata, and permission/identity change clears content, state
+  and the thread in the URL.
+- Capability-gated navigation with no empty/dead tabs: cookie
+  mobile bottom nav shows only usable Messenger/Monitor (no
+  Dashboard/Danh bạ until a real capability exists, bell/gear in
+  the header only with capability); `kv_` keeps its real
+  notifications/unread and metadata search, loses the dead
+  Settings tab, and never borrows cookie/admin authority or
+  observer management. Monitor stays read-only; human Messenger
+  stays honestly empty/read-only until membership + send exist
+  (no fake composer or send success). Metadata search is labelled
+  as metadata-only, never full-text.
+- No fabricated fields: presence/seen and last-message preview
+  stay hidden, thread time is the authorised `updatedAt` labelled
+  as updated, unread badges only where a real source exists
+  (`kv_`), and list counts are server totals. Right rail is
+  Thông tin / File / Hoạt động on desktop and the mobile
+  slide-over; File is labelled with its loaded scope (at most the
+  50 loaded messages), and Activity labels are transport-only
+  Vietnamese (ACK = transport confirmation, never read/work/
+  completion). Responsive in every slice (mobile list-first, no
+  auto-open; desktop auto-open replaces the URL), keyboard tabs
+  (arrows/Home/End), slide-over dialog with Escape and focus
+  return. No authorization change, no deploy, `kv_` not disabled,
+  watcher not restarted; PWA remains a separate round.
+- PR #74 rework: File rail rows are icon + name + size + sender +
+  time only, with no inline preview and no content fetch until a
+  click opens the viewer; the mobile slide-over traps Tab focus
+  while modal (below xl), pulls escaped focus back in, inerts the
+  background, and yields Escape, Tab and focus to a nested
+  dialog/menu (the attachment viewer and the AddObserver dialog
+  opened from the rail keep their own focus and consume their
+  own Escape); the `kv_`
+  notifications bell sits in the header on mobile and desktop
+  with the unread count in its accessible name and is no longer
+  a sidebar or bottom-nav menu item.
+
 ### Added (Settings M9 S4 — Hồ sơ cá nhân + bảo mật tài khoản)
 
 - Personal profile in the common frame (from the avatar, every

@@ -1,0 +1,273 @@
+/**
+ * Visual remediation V4 QA (simulated data): canonical
+ * Messenger/Monitor URLs, deep-link/Back-Forward, unauthorised
+ * thread safe-state, capability-gated mobile nav, keyboard tabs,
+ * slide-over Escape/focus, transport-only Activity labels.
+ */
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ThreadDto } from '@kanso-relay/shared';
+import { HumanAuthProvider } from '@/lib/human-auth';
+import type {
+  HumanRoutingCapabilityDto, IdentityCapabilitiesDto,
+} from '@/lib/human-session-api';
+import { HumanSessionApi } from '@/lib/human-session-api';
+import { ApiError } from '@/lib/api';
+import { ACTIVITY_LABEL } from '@/components/shared/conversation-rail';
+import { HumanWorkspace } from './HumanWorkspace';
+
+vi.mock('@/lib/identity-api', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/lib/identity-api')>();
+  return {
+    ...original,
+    publicIdentityApi: () => ({
+      listMembers: vi.fn(async () => ({
+        members: [], currentRole: 'owner', organizationName: 'KANSO',
+      })),
+      listInvites: vi.fn(async () => []),
+      listThreadViewers: vi.fn(async () => ({
+        viewers: [], canManageViewers: false,
+      })),
+    }),
+  };
+});
+
+const CAPS: IdentityCapabilitiesDto = {
+  identityEnabled: true, mailEnabled: true,
+  googleAvailable: true, viewerFallbackEnabled: true,
+};
+
+function routing(
+  overrides: Partial<HumanRoutingCapabilityDto> = {},
+): HumanRoutingCapabilityDto {
+  return {
+    userId: 'u1', email: 'owner@example.test', displayName: 'Owner',
+    organizationId: 'org-1', role: 'owner', gate: 'ok',
+    landing: 'monitor', canMessages: true, canMonitor: true,
+    monitorScope: 'agent-agent-default', ...overrides,
+  };
+}
+
+const member = (agentId: string, name: string) => ({
+  id: `m-${agentId}`, threadId: 't1', agentId,
+  agentHandle: name.toLowerCase(), agentDisplayName: name,
+  joinedAt: '2026-12-20T00:00:00Z',
+});
+const thread = (id: string, name: string): ThreadDto => ({
+  id, kind: 'dm', createdByAgentId: 'a1',
+  members: [member('a1', 'Hanah'), member('a2', name)],
+  createdAt: '2026-12-20T00:00:00Z', updatedAt: '2026-12-21T02:00:00Z',
+});
+const threads = [thread('t1', 'Peter'), thread('t2', 'Ethan')];
+
+function fakeApi(
+  route: HumanRoutingCapabilityDto,
+  overrides: Record<string, unknown> = {},
+) {
+  return Object.assign(new HumanSessionApi(), {
+    capabilities: vi.fn(async () => CAPS),
+    routing: vi.fn(async () => route),
+    signOut: vi.fn(async () => undefined),
+    listHumanThreads: vi.fn(async () => ({
+      data: threads, total: threads.length, limit: 50, offset: 0,
+    })),
+    getHumanConversation: vi.fn(async (_mode: string, id: string) => ({
+      thread: threads.find((t) => t.id === id) ?? threads[0],
+      mode: 'monitor',
+      messages: {
+        data: [{
+          id: `msg-${id}`, threadId: id, senderAgentId: 'a2',
+          senderHandle: 'peter', status: 'acked', contentSizeBytes: 5,
+          contentFormat: 'canonical_v1', contentSchemaVersion: 1,
+          correlationId: null, replyToMessageId: null,
+          createdAt: '2026-12-21T01:00:00Z', ackedAt: null,
+          expiresAt: '2026-12-28T00:00:00Z',
+          parts: [{ type: 'text', text: `Nội dung ${id}` }],
+        }],
+        total: 1, limit: 50, offset: 0,
+      },
+    })),
+    listHumanActivity: vi.fn(async () => ({
+      data: [], total: 0, limit: 50, offset: 0,
+    })),
+    ...overrides,
+  }) as HumanSessionApi;
+}
+
+function stubViewport(mobile: boolean) {
+  window.matchMedia = vi.fn((query: string) => ({
+    matches: query.includes('max-width') ? mobile : !mobile,
+    media: query, onchange: null,
+    addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    addListener: vi.fn(), removeListener: vi.fn(),
+    dispatchEvent: vi.fn(() => false),
+  })) as unknown as typeof window.matchMedia;
+}
+
+function renderWorkspace(api: HumanSessionApi) {
+  return render(
+    <HumanAuthProvider api={api}><HumanWorkspace /></HumanAuthProvider>);
+}
+
+beforeEach(() => stubViewport(false));
+afterEach(() => window.history.replaceState(null, '', '/'));
+
+describe('canonical Monitor/Messenger URLs', () => {
+  it('deep-link /monitor/t2 opens that thread and keeps the URL', async () => {
+    window.history.replaceState(null, '', '/monitor/t2');
+    renderWorkspace(fakeApi(routing()));
+    expect(await screen.findByText('Nội dung t2')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/monitor/t2');
+    expect(screen.getByRole('heading', { name: 'Monitor' }))
+      .toBeInTheDocument();
+  });
+
+  it('selecting a thread pushes URL; Back/Forward restore threads', async () => {
+    window.history.replaceState(null, '', '/monitor');
+    renderWorkspace(fakeApi(routing()));
+    // Desktop auto-opens first thread via replace (canonical).
+    expect(await screen.findByText('Nội dung t1')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/monitor/t1'));
+    const items = screen.getAllByRole('list')[0]
+      .querySelectorAll('button');
+    fireEvent.click(items[1]);
+    expect(await screen.findByText('Nội dung t2')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/monitor/t2');
+
+    await act(async () => { window.history.back(); });
+    expect(await screen.findByText('Nội dung t1')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/monitor/t1');
+    await act(async () => { window.history.forward(); });
+    expect(await screen.findByText('Nội dung t2')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/monitor/t2');
+  });
+
+  it('unauthorised thread: safe state, URL replaced, no content', async () => {
+    window.history.replaceState(null, '', '/monitor/secret-thread');
+    const api = fakeApi(routing(), {
+      getHumanConversation: vi.fn(async () => {
+        throw new ApiError('NOT_FOUND', 404, 'not found');
+      }),
+    });
+    renderWorkspace(api);
+    expect(await screen.findByText(/không còn khả dụng/))
+      .toBeInTheDocument();
+    await waitFor(() =>
+      expect(window.location.pathname).toBe('/monitor'));
+    expect(screen.queryByText(/Nội dung/)).not.toBeInTheDocument();
+    expect(screen.queryByText('secret-thread')).not.toBeInTheDocument();
+  });
+
+  it('mode without capability redirects to landing root', async () => {
+    window.history.replaceState(null, '', '/monitor/t1');
+    renderWorkspace(fakeApi(routing({
+      role: 'participant', landing: 'messages',
+      canMonitor: false, monitorScope: 'none',
+    })));
+    expect(await screen.findByRole('heading', { name: 'Messenger' },
+      { timeout: 5000 })).toBeInTheDocument();
+    // Desktop auto-opens the first Messenger thread (replace);
+    // the forbidden Monitor thread never appears in the URL.
+    expect(window.location.pathname).toMatch(/^\/messenger(\/t1)?$/);
+  });
+
+  it('root canonicalises to landing; /messages API prefix is not a screen', async () => {
+    window.history.replaceState(null, '', '/');
+    renderWorkspace(fakeApi(routing()));
+    expect(await screen.findByRole('heading', { name: 'Monitor' },
+      { timeout: 5000 })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(window.location.pathname).toMatch(/^\/monitor(\/t1)?$/));
+  });
+});
+
+describe('mobile capability nav + list-first', () => {
+  it('no auto-open, only usable bottom tabs, no empty Dashboard/Danh bạ', async () => {
+    stubViewport(true);
+    window.history.replaceState(null, '', '/monitor');
+    renderWorkspace(fakeApi(routing({
+      role: 'participant', landing: 'messages',
+      canMonitor: true, monitorScope: 'granted',
+    })));
+    expect(await screen.findByRole('heading', { name: 'Monitor' }))
+      .toBeInTheDocument();
+    // List-first: no thread auto-opened on mobile.
+    expect(screen.queryByText(/Nội dung/)).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe('/monitor');
+    for (const name of ['Dashboard', 'Danh bạ', 'Directory', 'Cài đặt']) {
+      expect(screen.queryByRole('button', { name }))
+        .not.toBeInTheDocument();
+    }
+    expect(screen.getAllByRole('button', { name: 'Messenger' }).length)
+      .toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Monitor' }).length)
+      .toBeGreaterThan(0);
+    // Opening a thread from the list pushes its canonical URL.
+    const items = screen.getAllByRole('list')[0]
+      .querySelectorAll('button');
+    fireEvent.click(items[0]);
+    expect(await screen.findByText('Nội dung t1')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/monitor/t1');
+  });
+});
+
+describe('keyboard + slide-over accessibility', () => {
+  it('arrow keys move FilterTabs and right-rail tabs', async () => {
+    window.history.replaceState(null, '', '/monitor/t1');
+    renderWorkspace(fakeApi(routing()));
+    expect(await screen.findByText('Nội dung t1')).toBeInTheDocument();
+    const all = screen.getByRole('tab', { name: 'Tất cả' });
+    all.focus();
+    fireEvent.keyDown(all, { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'Trực tiếp' }))
+      .toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement)
+      .toBe(screen.getByRole('tab', { name: 'Trực tiếp' }));
+
+    const info = screen.getByRole('tab', { name: 'Thông tin' });
+    info.focus();
+    fireEvent.keyDown(info, { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: 'File' }))
+      .toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText(/File trong tối đa 50 tin đã tải/))
+      .toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'File' }),
+      { key: 'End' });
+    expect(screen.getByRole('tab', { name: 'Hoạt động' }))
+      .toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('slide-over opens as dialog, Escape closes and returns focus', async () => {
+    stubViewport(true);
+    window.history.replaceState(null, '', '/monitor');
+    renderWorkspace(fakeApi(routing()));
+    const items = (await screen.findAllByRole('list'))[0]
+      .querySelectorAll('button');
+    fireEvent.click(items[0]);
+    expect(await screen.findByText('Nội dung t1')).toBeInTheDocument();
+    const opener = screen.getByRole('button',
+      { name: 'Conversation information' });
+    opener.focus();
+    fireEvent.click(opener);
+    const dialog = await screen.findByRole('dialog',
+      { name: 'Thông tin hội thoại' });
+    expect(dialog).toBeInTheDocument();
+    expect(document.activeElement)
+      .toBe(screen.getByRole('button', { name: 'Đóng' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+});
+
+describe('Activity labels are transport-only', () => {
+  it('no read/work/completion semantics in any label', () => {
+    const labels = Object.values(ACTIVITY_LABEL).join(' | ');
+    expect(labels).not.toMatch(
+      /nhận việc|đang xử lý|hoàn thành|đã đọc|đã xem|checkpoint/i);
+    expect(ACTIVITY_LABEL['message.acked'])
+      .toBe('Đã xác nhận truyền tin (ACK)');
+  });
+});

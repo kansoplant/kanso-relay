@@ -69,7 +69,14 @@ export function AttachmentViewerModal(props: AttachmentViewerModalProps) {
   const [tab, setTab] = useState<'preview' | 'source'>('preview');
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') props.onClose(); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      // Topmost layer: consume Escape so an underlying slide-over
+      // or dialog does not also close.
+      event.preventDefault();
+      event.stopPropagation();
+      props.onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });

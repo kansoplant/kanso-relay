@@ -31,14 +31,14 @@ describe('AppShell', () => {
     );
 
     expect(await screen.findByText('page content')).toBeInTheDocument();
-    for (const label of ['Messages', 'Monitor', 'Directory', 'Notifications', 'Settings', 'Profile']) {
+    for (const label of ['Messenger', 'Monitor', 'Directory', 'Notifications', 'Settings', 'Profile']) {
       // Desktop sidebar + mobile bottom nav both expose all six menus.
       expect(screen.getAllByRole('button', { name: label })).toHaveLength(2);
     }
-    expect(screen.getAllByRole('button', { name: 'Messages' })[0]).toHaveAttribute('aria-current', 'page');
+    expect(screen.getAllByRole('button', { name: 'Messenger' })[0]).toHaveAttribute('aria-current', 'page');
     // Line icons size from the defined --icon-md token (an undefined
     // token rendered them at zero height in final M8.5 browser QC).
-    const icon = screen.getAllByRole('button', { name: 'Messages' })[0].querySelector('svg');
+    const icon = screen.getAllByRole('button', { name: 'Messenger' })[0].querySelector('svg');
     expect(icon?.getAttribute('class')).toContain('size-[var(--icon-md)]');
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Directory' })[0]);

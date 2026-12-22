@@ -1,19 +1,24 @@
 import { cn } from '@/lib/utils';
 import { NavIcon } from '@/components/shared/nav-icons';
-import { NAV_ITEMS, type Route } from '@/lib/routes';
+import { NAV_ITEMS, type NavItem, type Route } from '@/lib/routes';
 
 
 /** Mobile bottom navigation with unread badge. */
-export function WorkspaceMobileNav({ route, unread, onRoute }: {
+export function WorkspaceMobileNav({ route, unread, onRoute, items = NAV_ITEMS }: {
   route: Route;
   unread: number;
   onRoute: (route: Route) => void;
+  /** Capability-gated destinations; no empty/dead tabs. */
+  items?: NavItem[];
 }) {
   return (
     <nav aria-label="Chính"
       className="flex border-t border-[var(--border-default)] bg-[var(--bg-surface)] md:hidden">
-      {NAV_ITEMS.map((item) => (
-        <button key={item.route} type="button" aria-label={item.label}
+      {items.map((item) => (
+        <button key={item.route} type="button"
+          aria-label={item.route === 'notifications' && unread
+            ? `Notifications, ${unread} thông báo chưa đọc`
+            : item.label}
           aria-current={route === item.route ? 'page' : undefined}
           onClick={() => onRoute(item.route)}
           className={cn(
@@ -23,7 +28,7 @@ export function WorkspaceMobileNav({ route, unread, onRoute }: {
           <span className="relative">
             <NavIcon route={item.route} />
             {item.route === 'notifications' && unread ? (
-              <span aria-label={`${unread} thông báo chưa đọc`}
+              <span aria-hidden
                 className="absolute -right-2 -top-2 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold text-[var(--text-inverse)]">
                 {unread}
               </span>

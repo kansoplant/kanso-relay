@@ -209,18 +209,18 @@ describe('HumanWorkspace landing', () => {
       { kind: undefined, limit: 50, offset: 0 });
   });
 
-  it('participant lands on Messages with honest read-only empty state', async () => {
+  it('participant lands on Messenger with honest read-only empty state', async () => {
     const api = fakeApi({
       routing: vi.fn(async () => routing({
         role: 'participant', canMonitor: false, monitorScope: 'none',
       })),
     });
     wrap(api, <HumanWorkspace />);
-    expect(await screen.findByRole('heading', { name: 'Messages' }))
+    expect(await screen.findByRole('heading', { name: 'Messenger' }))
       .toBeInTheDocument();
     expect(await screen.findByText(/Chưa có hội thoại nào bạn tham gia/))
       .toBeInTheDocument();
-    expect(screen.getByText(/Gửi tin trong Messages thuộc lát cắt/))
+    expect(screen.getByText(/Gửi tin trong Messenger thuộc lát cắt/))
       .toBeInTheDocument();
   });
 });

@@ -1,9 +1,7 @@
 /**
- * Conversation screen (M8.5 slice 2): list + timeline + right rail.
- * Messages = human participates; Monitor = read-only observation.
- * Metadata only in this admin-backed view — no message content.
- * List state is preserved across mode switches by App keeping both
- * instances mounted; loads never clear existing rows (no flash to 0).
+ * Admin conversation screen: list + timeline + right rail,
+ * metadata only (no message content). App keeps both modes
+ * mounted; loads never clear existing rows.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { describeApiError, type RelayApiClient } from '@/lib/api';
@@ -11,10 +9,13 @@ import { useApiOptional } from '@/lib/auth';
 import { Pagination, PAGE_SIZE } from '@/components/Pagination';
 import {
   ConversationListItem, ConversationRailContent, EmptyState, FilterTabs,
-  MessageBubble, RightRail, type RailTab,
+  MessageBubble, type RailTab,
 } from '@/components/shared';
 import type { MessageDto, ThreadDto, ThreadKind } from '@kanso-relay/shared';
 import { useThreadActivity } from '@/lib/use-thread-activity';
+import {
+  RailSlideover, useRailSlideover,
+} from '@/components/shared/right-rail';
 
 export type ConversationMode = 'messages' | 'monitor';
 type KindFilter = 'all' | ThreadKind;
@@ -36,9 +37,13 @@ export interface MessagesPageProps {
   currentHandle?: string;
   /** Search/navigation request: open this thread (nonce re-triggers). */
   openThreadRequest?: { threadId: string; nonce: number } | null;
+  /** Canonical URL selection (/messenger/<id>); undefined = local. */
+  selectedThreadId?: string | null;
+  onSelectThread?: (
+    threadId: string | null, options: { replace?: boolean }) => void;
 }
 
-export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandle, openThreadRequest }: MessagesPageProps) {
+export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandle, openThreadRequest, selectedThreadId, onSelectThread }: MessagesPageProps) {
   const sessionApi = useApiOptional();
   const api = injectedApi ?? sessionApi;
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
@@ -47,9 +52,16 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
   const [threadsOffset, setThreadsOffset] = useState(0);
   const [threadsState, setThreadsState] = useState<'loading' | 'error' | 'ok'>('loading');
   const [threadsError, setThreadsError] = useState('');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  // Thread opened directly from search: may sit beyond any list page,
-  // so it is fetched by id instead of paging the list to find it.
+  const [selectedId, setSelectedIdState] = useState<string | null>(null);
+  const setSelectedId = useCallback((id: string | null) => {
+    setSelectedIdState(id);
+    onSelectThread?.(id, {});
+  }, [onSelectThread]);
+  // Deep-link/Back-Forward: URL selection wins when controlled.
+  useEffect(() => {
+    if (selectedThreadId !== undefined) setSelectedIdState(selectedThreadId);
+  }, [selectedThreadId]);
+  // Search/deep-link thread may sit beyond any list page: fetch by id.
   const [openedThread, setOpenedThread] = useState<ThreadDto | null>(null);
   const selected = threads.find((t) => t.id === selectedId)
     ?? (openedThread?.id === selectedId ? openedThread : null);
@@ -57,7 +69,8 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
   const [messagesState, setMessagesState] = useState<'loading' | 'error' | 'ok'>('loading');
   const [messagesError, setMessagesError] = useState('');
   const [railTab, setRailTab] = useState<RailTab>('info');
-  const [railOpen, setRailOpen] = useState(false);
+  const rail = useRailSlideover([mode, selectedId]);
+  const { openRail } = rail;
   const threadSeq = useRef(0);
   const messageSeq = useRef(0);
   const timelineRef = useRef<HTMLDivElement>(null);
@@ -76,8 +89,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
       setThreadsTotal(page.total);
       setThreadsOffset(page.offset);
       setThreadsState('ok');
-      setSelectedId((prev) =>
-        prev && page.data.some((t) => t.id === prev) ? prev : prev);
+      // Selection (incl. deep-link) is kept across list reloads.
     } catch (err) {
       if (seq !== threadSeq.current) return;
       setThreadsError(describeApiError(err));
@@ -111,8 +123,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
     handledRequest.current = openThreadRequest.nonce;
     const { threadId } = openThreadRequest;
     setKindFilter('all');
-    // Direct open by id: search hits must open however deep in the
-    // paginated list they sit — no paging scan, no page cap.
+    // Direct open by id: no paging scan, no page cap.
     let live = true;
     api.getAdminThread(threadId)
       .then((thread) => { if (live) { setOpenedThread(thread); setSelectedId(thread.id); } })
@@ -125,12 +136,28 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
     setMessages([]);
     if (mode !== 'monitor' && selectedId) void loadMessages(selectedId);
   }, [loadMessages, selectedId, mode]);
+  // Deep-link beyond loaded page: fetch by id; failure clears
+  // selection + URL instead of leaking metadata.
+  useEffect(() => {
+    if (!api || mode === 'monitor' || !selectedId) return;
+    if (threads.some((t) => t.id === selectedId)
+      || openedThread?.id === selectedId) return;
+    let live = true;
+    api.getAdminThread(selectedId)
+      .then((thread) => { if (live) setOpenedThread(thread); })
+      .catch(() => {
+        if (!live) return;
+        setSelectedIdState(null);
+        onSelectThread?.(null, { replace: true });
+        setThreadsError('Hội thoại này không còn khả dụng với quyền hiện tại.');
+        setThreadsState('error');
+      });
+    return () => { live = false; };
+  }, [api, mode, selectedId, threads, openedThread, onSelectThread]);
   const { activity, activityState, activityError } = useThreadActivity(api, selectedId, mode !== 'monitor' && railTab === 'activity');
   if (!api) return <p className="p-6">Sign in to view messages.</p>;
   if (mode === 'monitor') {
-    // Admin metadata authority is not Monitor content authority. Monitor
-    // requires a viewer identity plus an active per-thread grant, so an
-    // admin session must not list threads here via the admin endpoint.
+    // Admin metadata != Monitor content authority (needs grant).
     return (
       <section aria-label="Monitor" className="grid h-full min-h-0 place-items-center p-6">
         <EmptyState title="Monitor cần quyền xem theo hội thoại"
@@ -139,7 +166,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
     );
   }
 
-  const title = 'Messages';
+  const title = 'Messenger';
   const directLabel = 'Cá nhân';
   const sideFor = (m: MessageDto): 'left' | 'right' | 'group' =>
     selected?.kind === 'group'
@@ -190,10 +217,10 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
               <div className="min-w-0 flex-1">
                 <h2 className="truncate font-semibold">{threadTitle(selected)}</h2>
                 <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
-                  Messages · Metadata only — message content is not shown in the dashboard.
+                  Messenger · Metadata only — message content is not shown in the dashboard.
                 </p>
               </div>
-              <button type="button" className="min-h-11 xl:hidden" onClick={() => setRailOpen(true)}>Thông tin</button>
+              <button type="button" className="min-h-11 xl:hidden" onClick={openRail}>Thông tin</button>
             </header>
             <div ref={timelineRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
               {messagesState === 'loading' && messages.length === 0 && <p>Loading messages…</p>}
@@ -207,22 +234,16 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
             </div>
           </>
         ) : (
-          <EmptyState title="Chọn một hội thoại" hint="Timeline ở cột giữa; thông tin, tài liệu và hoạt động ở cột phải." />
+          <EmptyState title="Chọn một hội thoại" hint="Timeline ở cột giữa; thông tin, file và hoạt động ở cột phải." />
         )}
       </div>
 
-      <div className={railOpen
-        ? 'fixed inset-y-0 right-0 z-40 flex min-h-0 shadow-[var(--shadow-lg)] xl:static xl:h-full xl:shadow-none'
-        : 'hidden min-h-0 xl:flex xl:h-full'}>
-        <RightRail tab={railTab} onTabChange={setRailTab}>
-          {railOpen && (
-            <button type="button" className="mb-2 min-h-11 xl:hidden" onClick={() => setRailOpen(false)}>Đóng</button>
-          )}
+      <RailSlideover rail={rail} tab={railTab}
+        onTabChange={setRailTab}>
           <ConversationRailContent tab={railTab} thread={selected}
             permission="Xem metadata — không xem nội dung" documents={null}
             activity={activity} activityState={activityState} activityError={activityError} />
-        </RightRail>
-      </div>
+      </RailSlideover>
     </section>
   );
 }

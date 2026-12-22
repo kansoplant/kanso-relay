@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthProvider, useApi, useAuth } from '@/lib/auth';
-import type { Route } from '@/lib/routes';
+import {
+  NAV_ITEMS, parseRoutePath, routePath, type Route,
+} from '@/lib/routes';
 import { AppShell } from '@/components/layout/AppShell';
 import { LoginForm } from '@/components/LoginForm';
 import { MessagesPage } from '@/pages/MessagesPage';
@@ -42,7 +44,49 @@ function Dashboard({ capabilities }: { capabilities: import('@/lib/human-session
   const api = useApi();
   // UI parity: the kv_ workspace gets no identity client at all;
   // observer management is cookie Owner UI only (human workspace).
-  const [route, setRoute] = useState<Route>('messages');
+  // Canonical URLs (V0): /messenger[/<id>], /monitor[/<id>],
+  // /directory, /notifications, /settings, /profile. Reload,
+  // deep-link and Back/Forward restore route + thread.
+  const allowedRoutes = NAV_ITEMS.map((item) => item.route);
+  const initial = parseRoutePath(window.location.pathname, allowedRoutes);
+  const [route, setRouteState] = useState<Route>(initial?.route ?? 'messages');
+  const [threadId, setThreadId] = useState<string | null>(
+    initial?.threadId ?? null);
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  const navigate = useCallback((next: Route,
+    nextThreadId: string | null = null, replace = false) => {
+    const path = routePath(next, nextThreadId);
+    if (window.location.pathname !== path) {
+      if (replace) window.history.replaceState(null, '', path);
+      else window.history.pushState(null, '', path);
+    }
+    setRouteState(next);
+    setThreadId(nextThreadId);
+  }, []);
+  const setRoute = useCallback((next: Route) => {
+    navigate(next, next === routeRef.current ? threadId : null);
+  }, [navigate, threadId]);
+  // URL ownership: the admin/agent dashboard syncs here; a kv_
+  // viewer session's ViewerWorkspace owns the URL instead (its
+  // landing is Monitor), so never canonicalise on its behalf.
+  const ownsUrl = isAuthenticated && me?.scope !== 'viewer';
+  useEffect(() => {
+    if (!ownsUrl) return;
+    const sync = () => {
+      const parsed = parseRoutePath(
+        window.location.pathname, allowedRoutes);
+      if (!parsed) {
+        navigate('messages', null, true);
+        return;
+      }
+      setRouteState(parsed.route);
+      setThreadId(parsed.threadId);
+    };
+    sync();
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, [ownsUrl]);
   const [notificationUnread, setNotificationUnread] = useState(0);
   const [threadRequest, setThreadRequest] = useState<{ threadId: string; nonce: number } | null>(null);
   useEffect(() => { if (isAuthenticated && me?.scope !== 'viewer') listNotifications(api, 'unread', 1).then((p) => setNotificationUnread(p.unreadCount)).catch(() => undefined); }, [api, isAuthenticated, me?.scope, route]);
@@ -70,18 +114,27 @@ function Dashboard({ capabilities }: { capabilities: import('@/lib/human-session
   return (
     <AppShell route={route} onNavigate={setRoute} notificationUnread={notificationUnread}>
       <div className={route === 'messages' ? 'h-full' : 'hidden'}>
-        <MessagesPage mode="messages" currentHandle={me?.handle} openThreadRequest={threadRequest} />
+        <MessagesPage mode="messages" currentHandle={me?.handle}
+          openThreadRequest={threadRequest}
+          selectedThreadId={route === 'messages' ? threadId : null}
+          onSelectThread={(id, opts) => {
+            if (routeRef.current === 'messages') {
+              navigate('messages', id, opts.replace);
+            }
+          }} />
       </div>
       <div className={route === 'monitor' ? 'h-full' : 'hidden'}>
         <MessagesPage mode="monitor" currentHandle={me?.handle} />
       </div>
       {route === 'directory' && (
-        <DirectoryPage onOpenThread={(threadId, mode) => {
-          if (mode === 'messages') setThreadRequest({ threadId, nonce: Date.now() });
-          setRoute(mode);
+        <DirectoryPage onOpenThread={(openId, mode) => {
+          if (mode === 'messages') {
+            setThreadRequest({ threadId: openId, nonce: Date.now() });
+          }
+          navigate(mode, openId);
         }} />
       )}
-      {route === 'notifications' && <NotificationsPage onUnreadChange={setNotificationUnread} onOpen={(n) => setRoute(n.category === 'monitor' ? 'monitor' : 'messages')} />}
+      {route === 'notifications' && <NotificationsPage onUnreadChange={setNotificationUnread} onOpen={(n) => navigate(n.category === 'monitor' ? 'monitor' : 'messages', n.threadId ?? null)} />}
       {route === 'settings' && (
         <div className="h-full overflow-y-auto p-4 sm:p-6"><SecurityPage /></div>
       )}

@@ -1,0 +1,66 @@
+import { useState } from 'react';
+import { formatBytes } from '@/lib/format';
+import {
+  attachmentTypeLabel, previewKind, type AttachmentPart,
+} from '@/lib/attachment-preview';
+import { useAttachmentPreview } from '@/lib/use-attachment-preview';
+import {
+  AttachmentFileIcon, AttachmentViewerModal,
+} from './attachment-viewer-modal';
+
+/**
+ * File-rail row (V0 contract): type icon + name + size + sender +
+ * time only — never an inline preview, and no content fetch until
+ * the row is clicked and the shared viewer modal opens.
+ */
+export function RailFileRow({ part, sender, time, onDownload }: {
+  part: AttachmentPart;
+  sender: string;
+  time: string;
+  onDownload: (assetId: string) => Promise<Blob>;
+}) {
+  const kind = previewKind(part);
+  const preview = useAttachmentPreview(
+    part, kind, onDownload, { lazyInline: false });
+  const [open, setOpen] = useState(false);
+  const [imgError, setImgError] = useState(false);
+  const meta = `${attachmentTypeLabel(part)} · ${formatBytes(part.sizeBytes)}`;
+  const openViewer = () => {
+    setOpen(true);
+    if (kind === 'video' || kind === 'audio' || kind === 'pdf') {
+      void preview.loadViewer();
+    } else if (kind !== 'download') {
+      void preview.load();
+    }
+  };
+  return (
+    <>
+      <button type="button" onClick={openViewer}
+        aria-label={`Mở ${part.filename}`}
+        className="flex min-h-11 w-full min-w-0 items-center gap-[var(--space-3)] rounded-[var(--radius-md)] text-left focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-[var(--radius-md)] bg-[var(--action-secondary)] text-[var(--primary-900)]">
+          <AttachmentFileIcon image={kind === 'image' || part.type === 'image'} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <strong title={part.filename}
+            className="block truncate text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]">
+            {part.filename}
+          </strong>
+          <small className="block text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
+            {meta} · {sender} · {time}
+          </small>
+        </span>
+      </button>
+      {open ? (
+        <AttachmentViewerModal
+          part={part} kind={kind} meta={meta} text={preview.text}
+          imageUrl={preview.imageUrl} imgError={imgError}
+          onImgError={() => setImgError(true)}
+          viewerUrl={preview.viewerUrl} viewerState={preview.viewerState}
+          previewError={preview.state === 'error'}
+          onDownload={() => void preview.download()}
+          onClose={() => setOpen(false)} />
+      ) : null}
+    </>
+  );
+}

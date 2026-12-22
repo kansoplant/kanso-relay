@@ -15,17 +15,18 @@ import { memberLabelList, senderLabel } from '@/lib/display-name';
 import {
   Avatar, ConversationListItem, ConversationRailContent,
   documentsFromMessages, EmptyState, FilterTabs, MessageBubble,
-  RightRail,
 } from './index';
 import { AttachmentCard } from './attachment-card';
 import { ConversationHeader, PeopleButton } from './conversation-header';
+import { RailSlideover, useRailSlideover } from './right-rail';
 import { AddObserverDialog, ThreadViewersPanel } from './thread-viewers-panel';
 import {
   useConversationWorkspace, type OpenThreadRequest,
+  type SelectThreadOptions,
 } from './use-conversation-workspace';
 import { useListScroll } from './use-list-scroll';
 
-export type { OpenThreadRequest };
+export type { OpenThreadRequest, SelectThreadOptions };
 
 export function ConversationWorkspace(props: {
   adapter: ConversationDataAdapter;
@@ -38,11 +39,18 @@ export function ConversationWorkspace(props: {
   selfName: string;
   selfRole: string;
   onIdentityLost?: () => void;
+  /** Canonical URL selection (/messenger/<id>, /monitor/<id>). */
+  selectedThreadId?: string | null;
+  onSelectThread?: (
+    threadId: string | null, options: SelectThreadOptions) => void;
+  onThreadUnavailable?: (threadId: string) => void;
 }) {
   const { mode } = props;
   const ws = useConversationWorkspace(props);
   const { state, capabilities } = ws;
-  const [railOpen, setRailOpen] = useState(false);
+  const rail = useRailSlideover(
+    [mode, state.selected, props.identityKey]);
+  const { railOpen, openRail } = rail;
   const [addObserverOpen, setAddObserverOpen] = useState(false);
   const timelineRef = useRef<HTMLDivElement>(null);
   const { listRef, onScroll } = useListScroll(
@@ -64,6 +72,9 @@ export function ConversationWorkspace(props: {
     if (el) el.scrollTop = el.scrollHeight;
   }, [active, state.selected, mode]);
 
+  useEffect(() => { setAddObserverOpen(false); },
+    [mode, state.selected, props.identityKey]);
+
   return (
     <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
       <section aria-label={`${mode} conversations`}
@@ -72,11 +83,12 @@ export function ConversationWorkspace(props: {
           <div>
             <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] tracking-widest text-[var(--text-muted)]">KANSO RELAY</p>
             <h1 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold">
-              {mode === 'messages' ? 'Messages' : 'Monitor'}
+              {mode === 'messages' ? 'Messenger' : 'Monitor'}
             </h1>
           </div>
-          <span className="rounded-full bg-[var(--bg-subtle)] px-2 py-1">
-            {state.threads.length}
+          <span aria-label={`${state.total} hội thoại`}
+            className="rounded-full bg-[var(--bg-subtle)] px-2 py-1">
+            {state.total}
           </span>
         </header>
         <FilterTabs label="Conversation type" value={state.kind}
@@ -98,7 +110,7 @@ export function ConversationWorkspace(props: {
                 ? 'Chưa có hội thoại nào bạn tham gia.'
                 : 'Chưa có hội thoại nào được chia sẻ để giám sát.'}
               hint={mode === 'messages'
-                ? 'Gửi tin trong Messages thuộc lát cắt tiếp theo; hiện tại bạn chỉ xem được hội thoại mình là thành viên.'
+                ? 'Gửi tin trong Messenger thuộc lát cắt tiếp theo; hiện tại bạn chỉ xem được hội thoại mình là thành viên.'
                 : 'Quyền Monitor do Owner cấp theo từng hội thoại.'} />
           )}
           {state.threads.map((item) => {
@@ -112,12 +124,11 @@ export function ConversationWorkspace(props: {
                 group={item.kind === 'group'} members={names}
                 memberCount={item.members.length}
                 time={new Date(item.updatedAt).toLocaleString()}
+                timeLabel={`Cập nhật ${new Date(item.updatedAt).toLocaleString()}`}
                 unread={capabilities?.unread
                   ? (props.unreadByThread?.[item.id] ?? 0) : 0}
                 selected={state.selected === item.id}
-                onSelect={() => ws.patch(mode, {
-                  selected: item.id, pinned: null,
-                })} />
+                onSelect={() => ws.select(item.id)} />
             );
           })}
         </div>
@@ -129,9 +140,9 @@ export function ConversationWorkspace(props: {
           <>
             <ConversationHeader
               title={memberLabelList(members).join(', ') || 'Hội thoại'}
-              subtitle={`${mode === 'monitor' ? 'Monitor · Chỉ xem' : 'Messages · Chỉ xem'} · ${members.length} thành viên`}
-              onBack={() => ws.patch(mode, { selected: null, pinned: null })}
-              railOpen={railOpen} onOpenRail={() => setRailOpen(true)}
+              subtitle={`${mode === 'monitor' ? 'Monitor · Chỉ xem' : 'Messenger · Chỉ xem'} · ${members.length} thành viên`}
+              onBack={() => ws.select(null)}
+              railOpen={railOpen} onOpenRail={openRail}
               actions={canObserve && ws.viewersState.canManageViewers
                 ? <PeopleButton label="Thêm người quan sát"
                     onClick={() => setAddObserverOpen(true)} />
@@ -172,23 +183,17 @@ export function ConversationWorkspace(props: {
             <footer className="border-t border-[var(--border-default)] bg-[var(--bg-surface)] p-3 text-center text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
               {mode === 'monitor'
                 ? 'Monitor chỉ xem — không gửi tin từ đây.'
-                : 'Messages hiện chỉ xem; gửi tin thuộc lát cắt tiếp theo.'}
+                : 'Messenger hiện chỉ xem; gửi tin thuộc lát cắt tiếp theo.'}
             </footer>
           </>
         ) : (
           <EmptyState title="Chọn một hội thoại"
-            hint="Timeline ở cột giữa; thông tin, tài liệu và hoạt động ở cột phải." />
+            hint="Timeline ở cột giữa; thông tin, file và hoạt động ở cột phải." />
         )}
       </section>
 
-      <div className={railOpen
-        ? 'fixed inset-y-0 right-0 z-40 flex min-h-0 shadow-[var(--shadow-lg)] xl:static xl:h-full xl:shadow-none'
-        : 'hidden min-h-0 xl:flex xl:h-full'}>
-        <RightRail tab={ws.railTab} onTabChange={ws.setRailTab}>
-          {railOpen && (
-            <button type="button" className="mb-2 min-h-11 xl:hidden"
-              onClick={() => setRailOpen(false)}>Đóng</button>
-          )}
+      <RailSlideover rail={rail} tab={ws.railTab}
+        onTabChange={ws.setRailTab}>
           <ConversationRailContent tab={ws.railTab}
             thread={active?.thread ?? thread ?? null}
             permission={mode === 'monitor'
@@ -215,8 +220,7 @@ export function ConversationWorkspace(props: {
               <small className="text-[var(--text-muted)]">{props.selfRole}</small>
             </span>
           </div>
-        </RightRail>
-      </div>
+      </RailSlideover>
 
       {canObserve && props.observerManager && state.selected && (
         <AddObserverDialog api={props.observerManager.identityApi}

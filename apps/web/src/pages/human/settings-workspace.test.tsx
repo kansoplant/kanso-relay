@@ -124,9 +124,9 @@ describe('Settings S1 workspace navigation', () => {
       }))}>
         <HumanWorkspace />
       </HumanAuthProvider>);
-    expect(await screen.findByRole('heading', { name: 'Messages' }))
+    expect(await screen.findByRole('heading', { name: 'Messenger' }))
       .toBeInTheDocument();
-    expect(window.location.pathname).toBe('/');
+    expect(window.location.pathname).toBe('/messenger');
     expect(screen.queryByRole('button', { name: 'Cài đặt' }))
       .not.toBeInTheDocument();
     expect(screen.queryByText('Owner One')).not.toBeInTheDocument();
@@ -137,16 +137,16 @@ describe('Settings S1 workspace navigation', () => {
       <HumanAuthProvider api={fakeApi(routing())}>
         <HumanWorkspace />
       </HumanAuthProvider>);
-    expect(await screen.findByRole('heading', { name: 'Messages' }))
+    expect(await screen.findByRole('heading', { name: 'Messenger' }))
       .toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Cài đặt' })[0]);
     expect(await screen.findByText('Owner One')).toBeInTheDocument();
     expect(window.location.pathname).toBe('/settings/members');
 
     await act(async () => { window.history.back(); });
-    expect(await screen.findByRole('heading', { name: 'Messages' }))
+    expect(await screen.findByRole('heading', { name: 'Messenger' }))
       .toBeInTheDocument();
-    expect(window.location.pathname).toBe('/');
+    expect(window.location.pathname).toBe('/messenger');
 
     await act(async () => { window.history.forward(); });
     expect(await screen.findByText('Owner One')).toBeInTheDocument();
@@ -158,7 +158,7 @@ describe('Settings S1 workspace navigation', () => {
       <HumanAuthProvider api={fakeApi(routing())}>
         <HumanWorkspace />
       </HumanAuthProvider>);
-    expect(await screen.findByRole('heading', { name: 'Messages' }))
+    expect(await screen.findByRole('heading', { name: 'Messenger' }))
       .toBeInTheDocument();
     for (const name of ['Dashboard', 'Directory', 'Danh bạ', 'Thông báo']) {
       expect(screen.queryByRole('button', { name }))
@@ -172,7 +172,7 @@ describe('Settings S1 workspace navigation', () => {
       <HumanAuthProvider api={fakeApi(routing())}>
         <HumanWorkspace />
       </HumanAuthProvider>);
-    expect(await screen.findByRole('heading', { name: 'Messages' }))
+    expect(await screen.findByRole('heading', { name: 'Messenger' }))
       .toBeInTheDocument();
     const gears = screen.getAllByRole('button', { name: 'Cài đặt' });
     fireEvent.click(gears[gears.length - 1]);

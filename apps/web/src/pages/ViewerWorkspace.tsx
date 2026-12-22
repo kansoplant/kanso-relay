@@ -5,7 +5,7 @@
  * with observerManagement:false — no identity cookie is ever
  * injected here, even if the browser also holds a human session.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ViewerMode } from '@kanso-relay/shared';
 import { useApi } from '@/lib/auth';
 import { listNotifications } from '@/lib/viewer-api';
@@ -13,10 +13,11 @@ import { viewerTokenAdapter } from '@/lib/conversation-adapter';
 import { NotificationsPage } from './NotificationsPage';
 import { ProfilePage } from './ProfilePage';
 import { SearchPanel } from '@/components/shared/search-panel';
-import { EmptyState } from '@/components/shared';
 import { NavIcon } from '@/components/shared/nav-icons';
 import { personLabel } from '@/lib/display-name';
-import { NAV_ITEMS, type Route } from '@/lib/routes';
+import {
+  NAV_ITEMS, parseRoutePath, routePath, type Route,
+} from '@/lib/routes';
 import { cn } from '@/lib/utils';
 import { WorkspaceMobileNav } from '@/components/shared/workspace-nav';
 import {
@@ -29,7 +30,48 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
 }) {
   const api = useApi();
   const adapter = useMemo(() => viewerTokenAdapter(api), [api]);
-  const [route, setRoute] = useState<Route>('monitor');
+  // Capability-gated destinations: kv_ keeps Messenger/Monitor,
+  // metadata-search Directory, Notifications and Profile. Settings
+  // is not a kv_ capability, so it never renders as a dead tab;
+  // kv_ never borrows cookie/admin authority (V0 contract).
+  const navItems = NAV_ITEMS.filter((item) => item.route !== 'settings');
+  const allowedRoutes = navItems.map((item) => item.route);
+  const initial = parseRoutePath(window.location.pathname, allowedRoutes);
+  const [route, setRouteState] = useState<Route>(initial?.route ?? 'monitor');
+  const [threadId, setThreadId] = useState<string | null>(
+    initial?.threadId ?? null);
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  const navigate = useCallback((next: Route,
+    nextThreadId: string | null = null, replace = false) => {
+    const path = routePath(next, nextThreadId);
+    if (window.location.pathname !== path) {
+      if (replace) window.history.replaceState(null, '', path);
+      else window.history.pushState(null, '', path);
+    }
+    setRouteState(next);
+    setThreadId(nextThreadId);
+  }, []);
+  const setRoute = useCallback((next: Route) => {
+    navigate(next, next === routeRef.current ? threadId : null);
+  }, [navigate, threadId]);
+  // Canonicalise root/unknown/forbidden paths and follow
+  // Back/Forward (deep-link + reload restore mode/thread).
+  useEffect(() => {
+    const sync = () => {
+      const parsed = parseRoutePath(
+        window.location.pathname, allowedRoutes);
+      if (!parsed) {
+        navigate('monitor', null, true);
+        return;
+      }
+      setRouteState(parsed.route);
+      setThreadId(parsed.threadId);
+    };
+    sync();
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
   const mode: ViewerMode = route === 'monitor' ? 'monitor' : 'messages';
   const [notificationUnread, setNotificationUnread] = useState(0);
   const [unreadByThread, setUnreadByThread] =
@@ -50,34 +92,52 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
     }).catch(() => undefined);
   }, [api, route]);
 
-  const openThread = (threadId: string, target: ViewerMode) => {
-    setOpenRequest({ mode: target, threadId, nonce: Date.now() });
-    setRoute(target);
+  const openThread = (openId: string, target: ViewerMode) => {
+    setOpenRequest({ mode: target, threadId: openId, nonce: Date.now() });
+    navigate(target, openId);
   };
 
   return (
     <main aria-label="KANSO Relay conversations"
-      className="grid h-dvh grid-cols-1 grid-rows-[minmax(0,1fr)_auto] bg-[var(--bg-canvas)] text-[var(--text-primary)] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)]">
+      className="grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] bg-[var(--bg-canvas)] text-[var(--text-primary)] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)]">
+      {/* Notifications bell lives in the header on every
+          breakpoint (approved visual), never as a sidebar or
+          bottom-nav menu item. */}
+      <header className="flex items-center justify-between border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 md:col-start-2">
+        <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold tracking-widest text-[var(--text-muted)]">
+          KANSO RELAY
+        </span>
+        <button type="button" onClick={() => setRoute('notifications')}
+          aria-label={notificationUnread
+            ? `Notifications, ${notificationUnread} thông báo chưa đọc`
+            : 'Notifications'}
+          aria-current={route === 'notifications' ? 'page' : undefined}
+          className={cn('relative grid min-h-11 min-w-11 place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
+            route === 'notifications'
+              && 'bg-[var(--bg-selected)] text-[var(--primary-900)]')}>
+          <NavIcon route="notifications" />
+          {notificationUnread ? (
+            <span aria-hidden
+              className="absolute right-0 top-0 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold text-[var(--text-inverse)]">
+              {notificationUnread}
+            </span>
+          ) : null}
+        </button>
+      </header>
       <aside aria-label="Main navigation"
-        className="hidden flex-col items-center border-r border-[var(--border-default)] bg-[var(--bg-surface)] py-4 md:flex">
+        className="hidden flex-col items-center border-r border-[var(--border-default)] bg-[var(--bg-surface)] py-4 md:row-span-full md:flex">
         <div aria-hidden className="mb-6 grid size-10 place-items-center rounded-[var(--radius-lg)] bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]">K</div>
         <nav className="flex flex-col gap-1">
-          {NAV_ITEMS.map((item) => (
-            <button key={item.route} type="button" aria-label={item.label}
+          {navItems.filter((item) => item.route !== 'notifications')
+            .map((item) => (
+            <button key={item.route} type="button"
+              aria-label={item.label}
               aria-current={route === item.route ? 'page' : undefined}
               onClick={() => setRoute(item.route)}
               className={cn('flex min-h-14 w-[68px] flex-col items-center justify-center gap-1 rounded-[var(--radius-lg)] px-0 text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
                 route === item.route
                   && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]')}>
-              <span className="relative">
-                <NavIcon route={item.route} />
-                {item.route === 'notifications' && notificationUnread ? (
-                  <span aria-label={`${notificationUnread} thông báo chưa đọc`}
-                    className="absolute -right-2 -top-2 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold text-[var(--text-inverse)]">
-                    {notificationUnread}
-                  </span>
-                ) : null}
-              </span>
+              <NavIcon route={item.route} />
               <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]">
                 {item.label}
               </span>
@@ -115,13 +175,15 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
               </p>
               <SearchPanel onOpenThread={openThread} />
             </div>
-          ) : (
-            <EmptyState title="Viewer không có Cài đặt"
-              hint="Quyền xem Monitor do Owner cấp và quản lý ở phía quản trị; viewer chỉ xem các hội thoại được cấp quyền." />
-          )}
+          ) : null}
         </section>
       ) : (
         <ConversationWorkspace adapter={adapter} mode={mode}
+          selectedThreadId={threadId}
+          onSelectThread={(id, opts) => navigate(mode, id, opts.replace)}
+          onThreadUnavailable={(id) => {
+            if (threadId === id) navigate(mode, null, true);
+          }}
           identityKey={`viewer-token:${agentId}`}
           observerManager={null} openRequest={openRequest}
           unreadByThread={unreadByThread} ownAgentId={agentId}
@@ -129,6 +191,7 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
           selfRole="Viewer" onIdentityLost={onLogout} />
       )}
       <WorkspaceMobileNav route={route} unread={notificationUnread}
+        items={navItems.filter((item) => item.route !== 'notifications')}
         onRoute={setRoute} />
     </main>
   );

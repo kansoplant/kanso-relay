@@ -23,6 +23,7 @@ export function useAttachmentPreview(
   part: AttachmentPart,
   kind: PreviewKind,
   onDownload: (id: string) => Promise<Blob>,
+  options: { lazyInline?: boolean } = {},
 ) {
   const previewable = kind === 'markdown' || kind === 'text' || kind === 'image';
   const [state, setState] = useState<AttachmentLoadState>('idle');
@@ -79,7 +80,9 @@ export function useAttachmentPreview(
 
   // Lazy: fetch only when the card scrolls into view (images/text).
   useEffect(() => {
-    if (!previewable) return;
+    // File rail rows pass lazyInline:false — no fetch/preview until
+    // the viewer modal is opened by an explicit click.
+    if (!previewable || options.lazyInline === false) return;
     const el = rootRef.current;
     if (!el || typeof IntersectionObserver === 'undefined') { void load(); return; }
     const observer = new IntersectionObserver((entries) => {
@@ -90,7 +93,7 @@ export function useAttachmentPreview(
     }, { rootMargin: '200px' });
     observer.observe(el);
     return () => observer.disconnect();
-  }, [load, previewable]);
+  }, [load, previewable, options.lazyInline]);
 
   // On unmount (thread switch/logout/asset change): invalidate any
   // in-flight fetch so it cannot create a URL after cleanup ran, and
@@ -145,5 +148,5 @@ export function useAttachmentPreview(
     }
   }, [onDownload, part.assetId]);
 
-  return { state, text, imageUrl, viewerUrl, viewerState, loadViewer, rootRef, download };
+  return { state, text, imageUrl, viewerUrl, viewerState, load, loadViewer, rootRef, download };
 }
