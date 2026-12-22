@@ -16,6 +16,31 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 - Add checkpoint-bound Orca Coordinator takeover: explicit epoch/terminal receipts, serialized inbound mailbox fencing, quiescent retirement and verified idle cleanup. Update templates and ADR-0025; no live watcher/automation change. — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Fixed (deploy CLI migration timestamp parsing)
+
+- `normalizeMigrationTimestamp` now takes only the final 14 digits of a
+  migration class name, so slice numbers directly before the timestamp
+  (`IdentityM9Slice120261218180000`) no longer fake pending migrations
+  and block trial deploys at the migration gate.
+
+### Fixed (email sign-in two-factor challenge)
+
+- Email+password sign-in with TOTP already enabled no longer hangs:
+  the library's `twoFactorRedirect` challenge now renders the code
+  form (TOTP or backup code), verified via
+  `POST /identity/sign-in/verify-code`, which also records the Relay
+  step-up proof so the code is entered once, matching Google.
+
+### Added (docs/visual canonical design source)
+
+- `docs/visual/` is the canonical source for UI design/wireframes
+  (Owner decision 2026-12-21): one folder per screen under
+  `screens/` holding screenshots, the untouched design-tool export
+  (e.g. Google Stitch html/css) and a decision note distinguishing
+  `reference` / `approved` / `superseded`; only `approved` screens
+  are a coding/acceptance basis. No secrets or real data; tokens and
+  shared components in `docs/design/` remain the standard.
+
 ### Added (shared components PR B — DropdownMenu + Table helpers)
 
 - `DropdownMenu` on Radix (`@radix-ui/react-dropdown-menu`, the only new
@@ -43,31 +68,6 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   the first Escape closes only the menu; Escape during IME composition
   no longer closes the dialog. No screen, backend, API or permission
   changes; nothing is wired into a live screen yet.
-
-### Fixed (deploy CLI migration timestamp parsing)
-
-- `normalizeMigrationTimestamp` now takes only the final 14 digits of a
-  migration class name, so slice numbers directly before the timestamp
-  (`IdentityM9Slice120261218180000`) no longer fake pending migrations
-  and block trial deploys at the migration gate.
-
-### Fixed (email sign-in two-factor challenge)
-
-- Email+password sign-in with TOTP already enabled no longer hangs:
-  the library's `twoFactorRedirect` challenge now renders the code
-  form (TOTP or backup code), verified via
-  `POST /identity/sign-in/verify-code`, which also records the Relay
-  step-up proof so the code is entered once, matching Google.
-
-### Added (docs/visual canonical design source)
-
-- `docs/visual/` is the canonical source for UI design/wireframes
-  (Owner decision 2026-12-21): one folder per screen under
-  `screens/` holding screenshots, the untouched design-tool export
-  (e.g. Google Stitch html/css) and a decision note distinguishing
-  `reference` / `approved` / `superseded`; only `approved` screens
-  are a coding/acceptance basis. No secrets or real data; tokens and
-  shared components in `docs/design/` remain the standard.
 
 ### Added (UI parity Phase 1 — human Activity endpoint)
 
