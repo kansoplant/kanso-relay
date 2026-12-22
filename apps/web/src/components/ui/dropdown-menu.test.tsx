@@ -286,6 +286,162 @@ describe('DropdownMenu (Radix)', () => {
     expect(screen.getByRole('button', { name: 'Đóng' })).toHaveFocus();
   });
 
+  it('Tab skips invalid candidates: tabindex=-1, display:none, disabled fieldset, inert', async () => {
+    render(
+      <div>
+        <Harness />
+        <button type="button" tabIndex={-1}>Tabindex âm</button>
+        <div style={{ display: 'none' }}>
+          <button type="button">Ẩn display</button>
+        </div>
+        <fieldset disabled>
+          <button type="button">Fieldset tắt</button>
+        </fieldset>
+        <div ref={(el) => el?.setAttribute('inert', '')}>
+          <button type="button">Inert</button>
+        </div>
+        <button type="button">Sau hợp lệ</button>
+      </div>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Hành động' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const first = await screen.findByRole('menuitem', { name: 'Chỉnh sửa' });
+    await waitFor(() => expect(first).toHaveFocus());
+    fireEvent.keyDown(first, { key: 'Tab' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Sau hợp lệ' })).toHaveFocus();
+  });
+
+  it('Shift+Tab skips invalid candidates before the trigger', async () => {
+    render(
+      <div>
+        <button type="button">Trước hợp lệ</button>
+        <div ref={(el) => el?.setAttribute('inert', '')}>
+          <button type="button">Inert</button>
+        </div>
+        <fieldset disabled>
+          <input aria-label="Fieldset tắt" />
+        </fieldset>
+        <div style={{ display: 'none' }}>
+          <button type="button">Ẩn display</button>
+        </div>
+        <button type="button" tabIndex={-1}>Tabindex âm</button>
+        <Harness />
+      </div>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Hành động' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const first = await screen.findByRole('menuitem', { name: 'Chỉnh sửa' });
+    await waitFor(() => expect(first).toHaveFocus());
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Trước hợp lệ' })).toHaveFocus();
+  });
+
+  it('Tab exit falls back to the trigger when the target is disabled as the menu closes', async () => {
+    const sauRef: { current: HTMLButtonElement | null } = { current: null };
+    render(
+      <div>
+        <DropdownMenu
+          onOpenChange={(open) => {
+            if (!open && sauRef.current) sauRef.current.disabled = true;
+          }}
+        >
+          <DropdownMenuTrigger asChild>
+            <button type="button">Hành động</button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Chỉnh sửa</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <button type="button">Sau</button>
+      </div>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Hành động' });
+    sauRef.current = screen.getByRole('button', { name: 'Sau' }) as HTMLButtonElement;
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const first = await screen.findByRole('menuitem', { name: 'Chỉnh sửa' });
+    await waitFor(() => expect(first).toHaveFocus());
+    fireEvent.keyDown(first, { key: 'Tab' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+  });
+
+  it('Tab exit falls back safely when focusing the target throws', async () => {
+    const sauRef: { current: HTMLButtonElement | null } = { current: null };
+    render(
+      <div>
+        <DropdownMenu
+          onOpenChange={(open) => {
+            if (!open) {
+              if (sauRef.current) {
+                sauRef.current.focus = () => {
+                  throw new Error('focus failed');
+                };
+              }
+            }
+          }}
+        >
+          <DropdownMenuTrigger asChild>
+            <button type="button">Hành động</button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Chỉnh sửa</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <button type="button">Sau</button>
+      </div>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Hành động' });
+    sauRef.current = screen.getByRole('button', { name: 'Sau' }) as HTMLButtonElement;
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const first = await screen.findByRole('menuitem', { name: 'Chỉnh sửa' });
+    await waitFor(() => expect(first).toHaveFocus());
+    fireEvent.keyDown(first, { key: 'Tab' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(trigger).toHaveFocus();
+  });
+
+  it('Tab exit inside a dialog falls back to the dialog when every control is disabled on close', async () => {
+    const refs: { close: HTMLButtonElement | null; trigger: HTMLButtonElement | null } = {
+      close: null,
+      trigger: null,
+    };
+    render(
+      <AccessibleDialog open title="Chi tiết agent" onClose={vi.fn()}>
+        <DropdownMenu
+          onOpenChange={(open) => {
+            if (!open) {
+              if (refs.close) refs.close.disabled = true;
+              if (refs.trigger) refs.trigger.disabled = true;
+            }
+          }}
+        >
+          <DropdownMenuTrigger asChild>
+            <button type="button">Hành động</button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Chỉnh sửa</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </AccessibleDialog>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Hành động' });
+    refs.trigger = trigger as HTMLButtonElement;
+    refs.close = screen.getByRole('button', { name: 'Đóng' }) as HTMLButtonElement;
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const first = await screen.findByRole('menuitem', { name: 'Chỉnh sửa' });
+    await waitFor(() => expect(first).toHaveFocus());
+    fireEvent.keyDown(first, { key: 'Tab' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(screen.getByRole('dialog')).toHaveFocus();
+  });
+
   it('stacking: popover layer sits above modal, below toast', async () => {
     const z = (name: string) =>
       Number(new RegExp(`--z-${name}:\\s*(\\d+)`).exec(tokensCss)?.[1]);

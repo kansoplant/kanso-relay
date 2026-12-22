@@ -1,96 +1,11 @@
 import * as React from 'react';
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
-
-/**
- * Tab-exit focus target for DropdownMenu.
- *
- * Radix Menu preventDefaults Tab (and modal mode traps focus), so a
- * keyboard user cannot Tab out of an open menu at all. The WAI-APG menu
- * button pattern says Tab closes the menu and focus moves to the next
- * focusable element after the trigger (Shift+Tab: the previous one).
- * This helper computes that element; dropdown-menu.tsx closes the menu
- * and focuses it instead of Radix's close-auto-focus back to the trigger.
- */
-
-const TABBABLE =
-  'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
-  'select:not([disabled]), textarea:not([disabled]), summary, ' +
-  'audio[controls], video[controls], [contenteditable]:not([contenteditable="false"]), ' +
-  '[tabindex]:not([tabindex="-1"])';
-
-function isTabbableCandidate(element: HTMLElement): boolean {
-  if (element.closest('[role="menu"], [hidden]')) return false;
-  if ((element as HTMLInputElement).disabled) return false;
-  // jsdom has no layout, so visibility is judged by computed style only,
-  // never by offsetParent/getClientRects. aria-hidden is deliberately
-  // not filtered: a modal menu aria-hides the rest of the page while it
-  // is open, and that lifts again as the menu closes.
-  const style = window.getComputedStyle(element);
-  return style.display !== 'none' && style.visibility !== 'hidden';
-}
-
-function tabOrder(elements: HTMLElement[]): HTMLElement[] {
-  const positive = elements
-    .filter((el) => el.tabIndex > 0)
-    .sort((a, b) => a.tabIndex - b.tabIndex);
-  const rest = elements.filter((el) => el.tabIndex <= 0);
-  return [...positive, ...rest];
-}
-
-/**
- * The element focus should land on when Tab (shiftKey=false) or
- * Shift+Tab closes the menu opened from `trigger`. Inside a modal
- * dialog the search stays within the dialog and wraps, matching the
- * dialog's own Tab trap; at the edge of the page the trigger itself is
- * returned (focus stays put rather than wrapping to the page start).
- */
-export function findTabExitTarget(
-  trigger: HTMLElement,
-  shiftKey: boolean,
-): HTMLElement {
-  const dialog = trigger.closest<HTMLElement>('[role="dialog"][aria-modal="true"]');
-  const scope: ParentNode = dialog ?? document;
-  const candidates = tabOrder(
-    Array.from(scope.querySelectorAll<HTMLElement>(TABBABLE)).filter(
-      isTabbableCandidate,
-    ),
-  );
-  if (candidates.length === 0) return trigger;
-
-  let index = candidates.indexOf(trigger);
-  if (index === -1) {
-    // Trigger is not itself tabbable (e.g. tabIndex={-1}): use its
-    // document position to find the neighbouring candidate.
-    index = candidates.findIndex(
-      (el) =>
-        trigger.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    if (shiftKey) return index > 0 ? candidates[index - 1] : (dialog ? candidates[candidates.length - 1] : trigger);
-    return index === -1 ? (dialog ? candidates[0] : trigger) : candidates[index];
-  }
-
-  const neighbour = shiftKey ? candidates[index - 1] : candidates[index + 1];
-  if (neighbour) return neighbour;
-  if (!dialog) return trigger;
-  return shiftKey ? candidates[candidates.length - 1] : candidates[0];
-}
-
-export function isTabExitKey(event: {
-  key: string;
-  altKey: boolean;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  nativeEvent: { isComposing: boolean };
-}): boolean {
-  return (
-    event.key === 'Tab' &&
-    !event.altKey &&
-    !event.ctrlKey &&
-    !event.metaKey &&
-    !event.nativeEvent.isComposing
-  );
-}
-
+import {
+  findTabExitTarget,
+  focusPendingTabExit,
+  isTabExitKey,
+  type PendingTabExit,
+} from './dropdown-menu-tab-exit-target';
 
 interface DropdownTabExit {
   registerTrigger: (element: HTMLElement | null) => void;
@@ -120,7 +35,7 @@ export function DropdownMenu({
 }: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Root>) {
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
   const triggerRef = React.useRef<HTMLElement | null>(null);
-  const pendingTargetRef = React.useRef<HTMLElement | null>(null);
+  const pendingTargetRef = React.useRef<PendingTabExit | null>(null);
 
   const setOpen = (next: boolean) => {
     if (open === undefined) setUncontrolledOpen(next);
@@ -135,20 +50,28 @@ export function DropdownMenu({
       if (!isTabExitKey(event)) return false;
       event.preventDefault();
       event.stopPropagation();
-      pendingTargetRef.current = triggerRef.current
-        ? findTabExitTarget(triggerRef.current, event.shiftKey)
+      const trigger = triggerRef.current;
+      pendingTargetRef.current = trigger
+        ? {
+            target: findTabExitTarget(trigger, event.shiftKey),
+            trigger,
+            shiftKey: event.shiftKey,
+            dialog: trigger.closest<HTMLElement>(
+              '[role="dialog"][aria-modal="true"]',
+            ),
+          }
         : null;
       setOpen(false);
       return true;
     },
     handleCloseAutoFocus: (event) => {
-      const target = pendingTargetRef.current;
+      const pending = pendingTargetRef.current;
       pendingTargetRef.current = null;
-      if (!target) return false;
+      if (!pending) return false;
       // Suppress Radix's focus return to the trigger; Tab exit has
-      // already chosen where focus goes.
+      // already chosen where focus goes (with safe fallbacks).
       event.preventDefault();
-      target.focus();
+      focusPendingTabExit(pending);
       return true;
     },
   };

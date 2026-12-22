@@ -26,7 +26,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   nor close the menu. Tab/Shift+Tab close the menu and move focus to the
   neighbouring focusable element after/before the trigger (WAI-APG menu
   pattern; Radix alone traps Tab), staying inside a modal dialog when
-  the menu was opened there. Stacking: `--z-popover` now sits above
+  the menu was opened there. Tab exit skips invalid candidates
+  (negative `tabindex`, `display:none` ancestors, disabled-fieldset and
+  `inert` controls) and falls back safely (recomputed neighbour, then
+  trigger, then the modal dialog) if the chosen target becomes invalid
+  or cannot be focused as the menu closes. Stacking: `--z-popover` now sits above
   `--z-modal` (below `--z-toast`), so a menu opened inside a dialog is
   not covered by the dialog backdrop.
 - Table helpers on the existing primitives: caption/footer, right/center
