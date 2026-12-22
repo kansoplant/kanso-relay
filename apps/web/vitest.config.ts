@@ -13,6 +13,9 @@ export default defineConfig({
     },
   },
   test: {
+    // Process CSS so tests can assert on the real token file via ?raw
+    // imports (e.g. dropdown stacking vs the modal layer).
+    css: true,
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],

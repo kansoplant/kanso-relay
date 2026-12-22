@@ -1,19 +1,28 @@
 import * as React from 'react';
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu';
 import { cn } from '@/lib/utils';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  useDropdownTabExitContext,
+} from './dropdown-menu-tab-exit';
 
 /**
  * DropdownMenu — the only new dependency approved for the pre-Settings
  * shared-components slice (Owner, 2026-12-21): Radix DropdownMenu.
  * Radix owns the menu semantics: trigger aria-haspopup/aria-expanded,
  * ArrowUp/ArrowDown/Home/End, typeahead, Escape returning focus to the
- * trigger, and outside-pointer dismissal. This file only styles those
+ * trigger, and outside-pointer dismissal. Two gaps are patched here:
+ * stacking (content uses --z-popover, which sits above --z-modal so a
+ * menu opened inside a dialog is not covered by the dialog backdrop)
+ * and Tab exit (Radix traps Tab; the Root/Trigger wrappers in
+ * dropdown-menu-tab-exit.tsx close the menu and move focus to the
+ * neighbouring focusable element, per the WAI-APG menu pattern).
+ * This file only styles those
  * primitives with KANSO Soft Neutral tokens; it holds no business logic.
  * Destructive actions stay in their own group after a separator and use
  * variant="destructive" — colour is paired with the item's text label.
  */
-const DropdownMenu = DropdownMenuPrimitive.Root;
-const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger;
 const DropdownMenuGroup = DropdownMenuPrimitive.Group;
 const DropdownMenuPortal = DropdownMenuPrimitive.Portal;
 const DropdownMenuSub = DropdownMenuPrimitive.Sub;
@@ -41,36 +50,47 @@ function guardImeKeys(event: React.KeyboardEvent) {
 const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(({ className, sideOffset = 4, onKeyDownCapture, ...props }, ref) => (
-  <DropdownMenuPrimitive.Portal>
-    <DropdownMenuPrimitive.Content
-      ref={ref}
-      sideOffset={sideOffset}
-      className={cn(contentClassName, className)}
-      onKeyDownCapture={(event) => {
-        guardImeKeys(event);
-        onKeyDownCapture?.(event);
-      }}
-      {...props}
-    />
-  </DropdownMenuPrimitive.Portal>
-));
+>(({ className, sideOffset = 4, onKeyDownCapture, onCloseAutoFocus, ...props }, ref) => {
+  const tabExit = useDropdownTabExitContext();
+  return (
+    <DropdownMenuPrimitive.Portal>
+      <DropdownMenuPrimitive.Content
+        ref={ref}
+        sideOffset={sideOffset}
+        className={cn(contentClassName, className)}
+        onKeyDownCapture={(event) => {
+          guardImeKeys(event);
+          onKeyDownCapture?.(event);
+          if (!event.defaultPrevented) tabExit?.handleTabKeyDown(event);
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!tabExit?.handleCloseAutoFocus(event)) onCloseAutoFocus?.(event);
+        }}
+        {...props}
+      />
+    </DropdownMenuPrimitive.Portal>
+  );
+});
 DropdownMenuContent.displayName = DropdownMenuPrimitive.Content.displayName;
 
 const DropdownMenuSubContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubContent>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>
->(({ className, onKeyDownCapture, ...props }, ref) => (
-  <DropdownMenuPrimitive.SubContent
-    ref={ref}
-    className={cn(contentClassName, className)}
-    onKeyDownCapture={(event) => {
-      guardImeKeys(event);
-      onKeyDownCapture?.(event);
-    }}
-    {...props}
-  />
-));
+>(({ className, onKeyDownCapture, ...props }, ref) => {
+  const tabExit = useDropdownTabExitContext();
+  return (
+    <DropdownMenuPrimitive.SubContent
+      ref={ref}
+      className={cn(contentClassName, className)}
+      onKeyDownCapture={(event) => {
+        guardImeKeys(event);
+        onKeyDownCapture?.(event);
+        if (!event.defaultPrevented) tabExit?.handleTabKeyDown(event);
+      }}
+      {...props}
+    />
+  );
+});
 DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayName;
 
 export interface DropdownMenuItemProps

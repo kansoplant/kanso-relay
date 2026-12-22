@@ -191,7 +191,7 @@
   --state-error-bg: var(--status-error-bg);
   --opacity-disabled: 0.5; --opacity-muted: 0.72;
   --z-sidebar: 30; --z-header: 20; --z-panel: 40;
-  --z-popover: 60; --z-modal: 80; --z-toast: 100;
+  --z-modal: 80; --z-popover: 90; --z-toast: 100; /* popover above modal: menus open inside dialogs */
 }
 
 @media (prefers-reduced-motion: reduce) {

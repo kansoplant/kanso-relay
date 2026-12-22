@@ -60,6 +60,12 @@ export function AccessibleDialog({
         return;
       }
       if (event.key !== 'Tab' || !panelRef.current) return;
+      // Same layering as Escape: a menu open inside the dialog owns Tab
+      // (it closes and moves focus within the dialog); the trap here
+      // must not pre-empt it — in particular its empty-items branch
+      // would preventDefault the key before the menu sees it.
+      const tabTarget = event.target;
+      if (tabTarget instanceof Element && tabTarget.closest('[role="menu"]')) return;
       const items = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE))
         .filter((el) => el.offsetParent !== null || el === document.activeElement);
       if (items.length === 0) {

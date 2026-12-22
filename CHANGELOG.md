@@ -13,7 +13,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   token-styled trigger/content/item/checkbox/radio/label/separator/
   submenu, destructive variant kept in its own separated group, and an
   IME guard so Enter/Escape during composition neither activate an item
-  nor close the menu.
+  nor close the menu. Tab/Shift+Tab close the menu and move focus to the
+  neighbouring focusable element after/before the trigger (WAI-APG menu
+  pattern; Radix alone traps Tab), staying inside a modal dialog when
+  the menu was opened there. Stacking: `--z-popover` now sits above
+  `--z-modal` (below `--z-toast`), so a menu opened inside a dialog is
+  not covered by the dialog backdrop.
 - Table helpers on the existing primitives: caption/footer, right/center
   alignment, empty and loading rows (single `role="status"` announcement),
   sortable header (`aria-sort` on the `<th>`, `type="button"` control),

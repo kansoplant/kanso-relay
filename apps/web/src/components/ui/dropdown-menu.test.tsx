@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AccessibleDialog } from '../AccessibleDialog';
+import tokensCss from '../../styles/tokens.css?raw';
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -225,5 +226,78 @@ describe('DropdownMenu (Radix)', () => {
     // Target is the document itself (no closest()) — must still close.
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it('Tab closes the menu and moves focus to the next focusable after the trigger', async () => {
+    const onSelect = vi.fn();
+    render(
+      <div>
+        <button type="button">Trước</button>
+        <Harness onSelect={onSelect} />
+        <button type="button">Sau</button>
+      </div>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Hành động' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const first = await screen.findByRole('menuitem', { name: 'Chỉnh sửa' });
+    await waitFor(() => expect(first).toHaveFocus());
+    fireEvent.keyDown(first, { key: 'Tab' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Sau' })).toHaveFocus();
+  });
+
+  it('Shift+Tab closes the menu and moves focus to the previous focusable', async () => {
+    render(
+      <div>
+        <button type="button">Trước</button>
+        <Harness />
+        <button type="button">Sau</button>
+      </div>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Hành động' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const first = await screen.findByRole('menuitem', { name: 'Chỉnh sửa' });
+    await waitFor(() => expect(first).toHaveFocus());
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Trước' })).toHaveFocus();
+  });
+
+  it('Tab inside a dialog stays in the dialog and wraps to its first control', async () => {
+    const onClose = vi.fn();
+    render(
+      <AccessibleDialog open title="Chi tiết agent" onClose={onClose}>
+        <Harness />
+      </AccessibleDialog>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Hành động' });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    const first = await screen.findByRole('menuitem', { name: 'Chỉnh sửa' });
+    await waitFor(() => expect(first).toHaveFocus());
+    // The trigger is the dialog's last tabbable control, so Tab wraps to
+    // the dialog's first control (the close button) instead of escaping.
+    fireEvent.keyDown(first, { key: 'Tab' });
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đóng' })).toHaveFocus();
+  });
+
+  it('stacking: popover layer sits above modal, below toast', async () => {
+    const z = (name: string) =>
+      Number(new RegExp(`--z-${name}:\\s*(\\d+)`).exec(tokensCss)?.[1]);
+    expect(z('popover')).toBeGreaterThan(z('modal'));
+    expect(z('popover')).toBeLessThan(z('toast'));
+    render(
+      <AccessibleDialog open title="Chi tiết agent" onClose={vi.fn()}>
+        <Harness />
+      </AccessibleDialog>,
+    );
+    openMenu();
+    const menu = await screen.findByRole('menu');
+    expect(menu.className).toContain('z-[var(--z-popover)]');
   });
 });
