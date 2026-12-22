@@ -25,9 +25,8 @@ export interface SettingsNavProps {
 
 /**
  * Presentational settings menu column only: no router, no hash, no
- * URL state. The Settings slice wires onSelect/activeId to its outer
- * navigation adapter (?view=settings&section=…); until then this is
- * exercised with simulated items in tests, not a live screen.
+ * URL state. SettingsFrame wires onSelect/activeId to the
+ * navigation adapter (canonical /settings/<menu> paths).
  */
 function SettingsNav({
   items,

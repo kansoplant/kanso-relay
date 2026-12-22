@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Avatar } from '@/components/shared/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { SearchInput } from '@/components/ui/search-input';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PageEmpty, PageError, PageLoading } from '@/components/page-state';
 import { useApiOptional } from '@/lib/auth';
@@ -17,7 +18,7 @@ import { useMembers } from './use-members';
 export interface MembersPageProps {
   /** Injected identity client for tests; defaults to the session client. */
   api?: IdentityApi;
-  /** Caller role when known upstream; otherwise read from the members API. */
+  /** Caller role when known upstream; else read from the members API. */
   currentRole?: MemberRole;
 }
 
@@ -33,9 +34,8 @@ function formatDate(iso: string | null | undefined): string {
 }
 
 /**
- * Settings > Members (M9 Slice 2, narrowed): read-only member list,
- * pending invites with resend/revoke, invite-by-email dialog.
- * Cards wrap on mobile — no table, no horizontal overflow.
+ * Settings > Members (M9 Slice 2): member list, pending invites
+ * with resend/revoke, invite dialog. Cards wrap on mobile.
  */
 export function MembersPage({ api: injected, currentRole: roleProp }: MembersPageProps) {
   const session = useApiOptional();
@@ -50,10 +50,11 @@ export function MembersPage({ api: injected, currentRole: roleProp }: MembersPag
 function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: MemberRole }) {
   const state = useMembers(api);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [invitePreset, setInvitePreset] = useState<
-    { email: string; role: Invite['role'] } | null>(null);
+  const [invitePreset, setInvitePreset] =
+    useState<{ email: string; role: Invite['role'] } | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<Invite | null>(null);
   const [detailMember, setDetailMember] = useState<Member | null>(null);
+  const [query, setQuery] = useState('');
   const currentRole = roleProp ?? state.currentRole;
   const canInviteAdmin = state.capabilities?.canInviteAdmin ?? currentRole === 'owner';
   const canManageGrants = state.capabilities?.canManageGrants ?? currentRole === 'owner';
@@ -61,6 +62,13 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
     ? state.members.find((m) => m.id === detailMember.id) ?? detailMember
     : null;
   const hasData = state.members.length > 0 || state.invites.length > 0;
+  const needle = query.trim().toLowerCase();
+  const hit = (text: string) => text.toLowerCase().includes(needle);
+  const members = needle
+    ? state.members.filter((m) => hit(m.name) || hit(m.email))
+    : state.members;
+  const invites = needle
+    ? state.invites.filter((i) => hit(i.email)) : state.invites;
 
   return (
     <section className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-[var(--space-5)]">
@@ -81,6 +89,12 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
           Mời thành viên
         </Button>
       </header>
+
+      {hasData && (
+        <SearchInput label="Tìm thành viên hoặc lời mời" hideLabel
+          placeholder="Tìm theo tên hoặc email"
+          value={query} onValueChange={setQuery} />
+      )}
 
       {state.notice && (
         <p role="status" className="rounded-[var(--radius-md)] bg-[var(--status-success-bg)] p-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--status-success)]">
@@ -103,11 +117,11 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
             <h3 className="mb-[var(--space-2)] text-[length:var(--text-subheadline)] leading-[var(--leading-subheadline)] font-semibold text-[var(--text-primary)]">
               Thành viên ({state.members.length})
             </h3>
-            {state.members.length === 0 ? (
-              <PageEmpty title="Chưa có thành viên nào" />
+            {members.length === 0 ? (
+              <PageEmpty title={needle ? 'Không tìm thấy thành viên nào khớp' : 'Chưa có thành viên nào'} />
             ) : (
               <ul className="flex flex-col gap-[var(--space-2)]">
-                {state.members.map((member) => (
+                {members.map((member) => (
                   <li key={member.id} className={cardCls}>
                     <Avatar name={member.name || member.email} size="md" />
                     <div className="min-w-0 flex-1 basis-40">
@@ -141,11 +155,11 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
             <h3 className="mb-[var(--space-2)] text-[length:var(--text-subheadline)] leading-[var(--leading-subheadline)] font-semibold text-[var(--text-primary)]">
               Lời mời đang chờ ({state.invites.length})
             </h3>
-            {state.invites.length === 0 ? (
-              <PageEmpty title="Không có lời mời nào đang chờ" />
+            {invites.length === 0 ? (
+              <PageEmpty title={needle ? 'Không tìm thấy lời mời nào khớp' : 'Không có lời mời nào đang chờ'} />
             ) : (
               <ul className="flex flex-col gap-[var(--space-2)]">
-                {state.invites.map((invite) => (
+                {invites.map((invite) => (
                   <li key={invite.id} className={cardCls}>
                     <Avatar name={invite.email} size="md" tone="neutral" />
                     <div className="min-w-0 flex-1 basis-40">

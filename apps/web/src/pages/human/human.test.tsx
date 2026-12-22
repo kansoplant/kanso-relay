@@ -203,7 +203,7 @@ describe('HumanWorkspace landing', () => {
       .toBeInTheDocument();
     expect(await screen.findByText(/Chưa có hội thoại nào được chia sẻ/))
       .toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Settings' }))
+    expect(screen.queryByRole('button', { name: 'Cài đặt' }))
       .not.toBeInTheDocument();
     expect(api.listHumanThreads).toHaveBeenCalledWith('monitor',
       { kind: undefined, limit: 50, offset: 0 });

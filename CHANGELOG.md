@@ -6,6 +6,25 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Settings M9 S1 — frame + Members)
+
+- Organisation Settings frame for the cookie-session workspace:
+  shared `SettingsNav` menu column on desktop, mobile menu-list
+  screen with a back button, header gear for Owner/Admin (bell
+  slot hidden until a notifications capability exists), desktop
+  sidebar Cài đặt, and only usable destinations in the mobile
+  bottom nav (Dashboard/Directory parity deferred, no dead
+  buttons). Navigation adapter owns canonical `/settings/<menu>`
+  paths with refresh/deep-link, Back/Forward (popstate) and
+  default/404/forbidden/canonical redirects; menus without
+  permission or without a landed slice are hidden entirely
+  (Thương hiệu stays capability-hidden), and Participant/Monitor
+  cannot enter organisation Settings. Existing Members screen
+  moves into the frame unchanged (same logic/API) plus a shared
+  `SearchInput` filter over members and pending invites. No
+  backend change; `kv_`/`kr_` paths untouched.
+
+
 - Fix PR #67 retirement settlement starvation: once a terminal is confirmed dead and retirement is ready, retry release/authoritative expiry confirmation without renewing or extending the old lease, including after later unknown terminal observations. Keep renewal during retirement grace. Add a persistent-release-failure regression proving TTL settlement, Pool verification and replacement bootstrap/resume progression; no live deploy/restart or state repair.
 
 - Fix Windows watcher first-start failure when stale-PID observation leaked PowerShell child stderr into the Stop runner. Add distinct orphan-session restart recovery for active versus bootstrapping Coordinators, retaining Pool settlement, checkpoint-bound retirement and explicit resume gates. Serialize renewal/delivery, inspect exit despite renew failures, preserve shutdown/corrupt-session evidence, prevent concurrent or uncertain launches from creating another account, and log bounded recovery reasons. Add restart/crash regression coverage and ADR-0027; no live deployment, state repair or automation-setting changes.
