@@ -16,6 +16,25 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 - Add checkpoint-bound Orca Coordinator takeover: explicit epoch/terminal receipts, serialized inbound mailbox fencing, quiescent retirement and verified idle cleanup. Update templates and ADR-0025; no live watcher/automation change. — v0.1.0-M5 (Milestone 5: Production Readiness, post-MVP)
 
+### Added (shared form primitives, pre-Settings PR A)
+
+- Shared UI primitives on KANSO Soft Neutral tokens, no screen
+  migration yet: native `Select` (placeholder/loading, native attrs
+  and payload unchanged), `Switch` (button role=switch), `Checkbox`
+  indeterminate (existing component reused, onChange(event) kept),
+  `ToggleChip`/`RemovableChip` (static labels stay `Badge`),
+  `Textarea` (count only with a real maxLength), `FormField`
+  render-prop with useId hint/error wiring, `SearchInput`
+  (clear/Escape, IME-safe), and presentational `SettingsNav`
+  (items/activeId/onSelect, no router/hash). An uncontrolled `Select`
+  with a placeholder starts on the placeholder (empty value), never
+  silently on the first option. `AccessibleDialog` now listens for
+  Escape in the bubble phase, so an inner control (e.g. `SearchInput`
+  clearing its query) handles Escape first and the dialog closes on
+  the next, unhandled Escape. Escape mid-IME-composition neither
+  clears the search nor closes the dialog. No backend/API/permission
+  change; kv_ and cookie paths unchanged.
+
 ### Fixed (deploy CLI migration timestamp parsing)
 
 - `normalizeMigrationTimestamp` now takes only the final 14 digits of a
