@@ -16,7 +16,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   `Textarea` (count only with a real maxLength), `FormField`
   render-prop with useId hint/error wiring, `SearchInput`
   (clear/Escape, IME-safe), and presentational `SettingsNav`
-  (items/activeId/onSelect, no router/hash). No backend/API/permission
+  (items/activeId/onSelect, no router/hash). An uncontrolled `Select`
+  with a placeholder starts on the placeholder (empty value), never
+  silently on the first option. `AccessibleDialog` now listens for
+  Escape in the bubble phase, so an inner control (e.g. `SearchInput`
+  clearing its query) handles Escape first and the dialog closes on
+  the next, unhandled Escape. No backend/API/permission
   change; kv_ and cookie paths unchanged.
 
 
