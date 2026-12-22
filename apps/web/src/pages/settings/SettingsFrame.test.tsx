@@ -18,6 +18,9 @@ function fakeApi(): IdentityApi {
       currentRole: 'owner' as const, organizationName: 'KANSO',
     })),
     listInvites: vi.fn(async () => []),
+    listSettingsAgents: vi.fn(async () => ({
+      data: [], total: 0, limit: 50, offset: 0,
+    })),
   } as unknown as IdentityApi;
 }
 
@@ -32,7 +35,9 @@ describe('SettingsFrame', () => {
       .toBeInTheDocument();
     const menu = screen.getByRole('button', { name: 'Thành viên' });
     expect(menu).toHaveAttribute('aria-current', 'page');
-    for (const label of ['Agent và mã', 'Thương hiệu',
+    expect(screen.getByRole('button', { name: 'Agent và mã' }))
+      .toBeInTheDocument();
+    for (const label of ['Thương hiệu',
       'Bảo mật hệ thống', 'Nhật ký kiểm toán']) {
       expect(screen.queryByRole('button', { name: label }))
         .not.toBeInTheDocument();
@@ -53,6 +58,25 @@ describe('SettingsFrame', () => {
     const buttons = screen.getAllByRole('button', { name: 'Thành viên' });
     fireEvent.click(buttons[buttons.length - 1]);
     expect(onSelect).toHaveBeenCalledWith('members');
+  });
+
+  it('admin never sees the agents menu; owner agents section renders', async () => {
+    const { unmount } = render(
+      <SettingsFrame role="admin" api={fakeApi()} section="members"
+        onSelectSection={vi.fn()} onBackToMenu={vi.fn()} />,
+    );
+    expect(screen.queryByRole('button', { name: 'Agent và mã' }))
+      .not.toBeInTheDocument();
+    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    unmount();
+    render(
+      <SettingsFrame role="owner" api={fakeApi()} section="agents"
+        onSelectSection={vi.fn()} onBackToMenu={vi.fn()} />,
+    );
+    expect(await screen.findByRole('heading', { name: 'Agent và mã' }))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Agent và mã' }))
+      .toHaveAttribute('aria-current', 'page');
   });
 
   it('content screen back button returns to the menu', async () => {

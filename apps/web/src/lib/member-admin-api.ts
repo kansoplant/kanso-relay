@@ -137,6 +137,8 @@ export function identityErrorMessage(err: unknown): string {
     case 'member_locked': return 'Thành viên đang bị khoá.';
     case 'invite_already_pending': return 'Đã có lời mời đang chờ cho email này.';
     case 'already_member': return 'Email này đã là thành viên.';
+    case 'settings_agents_forbidden': return 'Chỉ Owner mới quản lý được agent và mã.';
+    case 'rate_limited': return 'Thao tác quá nhanh, vui lòng chờ một phút rồi thử lại.';
     default:
       return err instanceof Error ? err.message : 'Đã xảy ra lỗi.';
   }

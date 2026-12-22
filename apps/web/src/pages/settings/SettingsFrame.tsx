@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import type { HumanRole } from '@kanso-relay/shared';
 import { SettingsNav } from '@/components/ui/settings-nav';
 import type { IdentityApi } from '@/lib/identity-api';
+import { AgentsPage } from './AgentsPage';
 import { MembersPage } from './MembersPage';
 import {
   visibleSettingsSections,
@@ -106,6 +107,9 @@ export function SettingsFrame({
             </button>
             {section === 'members' && (
               <MembersPage api={api} currentRole={role} />
+            )}
+            {section === 'agents' && role === 'owner' && (
+              <AgentsPage api={api} />
             )}
           </div>
         )}

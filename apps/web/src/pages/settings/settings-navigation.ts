@@ -36,7 +36,7 @@ export interface SettingsSectionDef {
 export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   { id: 'members', label: 'Thành viên', roles: ['owner', 'admin'], available: true },
   // S2: agent/token administration is Owner-only.
-  { id: 'agents', label: 'Agent và mã', roles: ['owner'], available: false },
+  { id: 'agents', label: 'Agent và mã', roles: ['owner'], available: true },
   // Brand round chốt its own matrix; fail closed to Owner until then.
   { id: 'brand', label: 'Thương hiệu', roles: ['owner'], available: false, capability: 'brand' },
   // S3a/S3b: allowlist + kv_ fallback status are Owner-only.

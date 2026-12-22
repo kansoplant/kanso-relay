@@ -944,6 +944,56 @@ cookie người (chuẩn: `docs/m9/slice4-activation-spec.md` mục 3.1):
   riêng). Migration `IdentityM9Slice4Mail20261220100000`
   (reversible; rollback xoá hàng reset chưa gửi).
 
+### 5.14 Settings agents & tokens — tài khoản thật (M9 Settings S2, flag-gated)
+
+Chỉ tồn tại khi `IDENTITY_ENABLED=true`. Controller cookie-session riêng
+`/identity/settings/*` (HumanSessionGuard + CSRF + cổng đặc quyền: TOTP đã
+xác minh + step-up proof tươi 5 phút), tách hẳn khỏi `/admin/*` dùng Bearer
+`kr_` — hai loại credential không dùng chung controller/guard, cookie +
+`Authorization` đi cùng lúc là `403 dual_credential_rejected`, Bearer-only
+là `401 human_session_required`. **Toàn bộ quản trị agent/token trong
+Settings là Owner-only**: Admin/Participant/Monitor gọi thẳng API đều
+`403` với `error.details.identityCode: "settings_agents_forbidden"` (kể cả
+suspend/reactivate). Tenant lấy từ principal phía máy chủ; chéo tenant là
+`404` như không tồn tại. Giới hạn 120 request/phút theo tenant+user, vượt
+là `429 rate_limited` kèm header `Retry-After` và không mutation nào chạy.
+Mọi mutation ghi audit metadata-only **trước** trong cùng transaction
+(ES-16; audit lỗi thì rollback), actor `human:<userId>`, metadata
+`via: "settings"`. Token plaintext chỉ trả đúng một lần sau commit, không
+log/audit; danh sách chỉ prefix.
+
+- `GET /identity/settings/agents?limit=&offset=` → trang
+  `{data: [{id, handle, displayName, status, createdAt, updatedAt}], total,
+  limit, offset}` (v1 không count mã/search).
+- `POST /identity/settings/agents {handle, displayName?}` → `201` agent.
+  Body strict: trường lạ (kể cả `tenantId`/`status`) là `422` kèm
+  `details.field`; handle trùng (duy nhất toàn cục) là `409`.
+- `GET /identity/settings/agents/:agentId` → agent hoặc `404`.
+- `POST /identity/settings/agents/:agentId/suspend|reactivate {}` → agent;
+  idempotent khi đã ở trạng thái đích (không ghi audit thừa). Suspend khóa
+  xác thực ngay ở yêu cầu kế tiếp.
+- `GET /identity/settings/agents/:agentId/tokens?limit=&offset=` → trang
+  `{data: [{id, agentId, tokenPrefix, scope, status:
+  active|revoked|expired, revokedAt, rotatedAt, expiresAt, lastUsedAt,
+  createdAt}], total, limit, offset}`; không hash/plaintext, không tên mã.
+- `POST /identity/settings/agents/:agentId/tokens {}` → `201 {token,
+  tokenId, agentId, tokenPrefix, scope: "messaging", expiresAt: null}`.
+  Client không chọn scope: gửi `scope` (kể cả `"admin"`) là `422`; Settings
+  không cấp token scope admin trong v1.
+- `POST /identity/settings/tokens/:tokenId/rotate {}` → `200` như issue
+  kèm `rotatedTokenId`; mã cũ bị thu hồi trong cùng transaction, hai
+  request xoay đồng thời chỉ một thắng (thua là `409`), xoay mã đã thu hồi
+  là `409`. Xoay giữ nguyên hạn của mã cũ và chỉ áp dụng cho mã
+  `messaging`: xoay mã scope `admin` tại đây bị từ chối `403` với
+  `error.details.identityCode: "settings_admin_token_rotate_forbidden"`
+  (không tạo mã mới, không mutation, không audit) vì mã thay thế sẽ là
+  một mã admin mới được cấp qua Settings — điều v1 không cho phép. Mã
+  admin xoay qua đường quản trị cũ `/admin/tokens/:tokenId/rotate`; UI
+  Settings không hiện nút xoay cho mã admin và ghi rõ điều này.
+- `POST /identity/settings/tokens/:tokenId/revoke {}` → token DTO;
+  idempotent khi đã thu hồi (không ghi audit thừa). Thu hồi mã scope
+  `admin` trong Settings vẫn được phép.
+
 ## 6. Retention (job nội bộ + trigger thủ công cho admin)
 
 Job chạy mỗi ngày (M2):
