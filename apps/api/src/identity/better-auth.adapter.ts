@@ -23,7 +23,9 @@ import {
   pgListUsersByIds, revokeDeviceSession, revokeOtherSessions,
   type MemoryTables, type QueryHandle,
 } from './better-auth-users';
-import { normalizeEmail } from './identity.types';
+import {
+  IDENTITY_SESSION_EXPIRES_IN_SECONDS, normalizeEmail,
+} from './identity.types';
 
 export interface MockOAuthProvider {
   providerId: string;
@@ -173,7 +175,7 @@ export class BetterAuthAdapter implements IdentityProvider {
         accountLinking: { enabled: true, trustedProviders, allowDifferentEmails: false },
       },
       session: {
-        expiresIn: 30 * 24 * 3600,
+        expiresIn: IDENTITY_SESSION_EXPIRES_IN_SECONDS,
         updateAge: 3600,
         freshAge: 300,
         cookieCache: { enabled: false },

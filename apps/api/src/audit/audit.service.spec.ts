@@ -129,7 +129,7 @@ describe('AuditService', () => {
       });
       expect(repo.findAndCount).toHaveBeenCalledWith(
         expect.objectContaining({
-          order: { createdAt: 'DESC' },
+          order: { createdAt: 'DESC', id: 'DESC' },
           take: 50,
           skip: 0,
         }),

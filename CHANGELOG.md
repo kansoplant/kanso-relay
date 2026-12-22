@@ -6,6 +6,50 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Settings M9 S3a/S3b — Bảo mật hệ thống + Nhật ký kiểm toán)
+
+- Settings > Bảo mật hệ thống (Owner-only): directional
+  allowlist with default-open semantics stated in the UI and
+  confirms (no rows = may message every active agent, first row
+  closes the list, removing the last row widens access again),
+  the chốt session policy only (remembered device ~30 days,
+  TOTP mandatory for Owner/Admin, 5-minute fresh step-up), and
+  the read-only `kv_` viewer-fallback status derived from
+  `VIEWER_FALLBACK_ENABLED`/`VIEWER_FALLBACK_REENABLE_UNTIL` —
+  no toggle and no recovery countdown in this slice; changes
+  stay on the runbook + separate deploy approval.
+- Settings > Nhật ký kiểm toán (Owner + Admin read): time,
+  actor, action and target only — no outcome column, no
+  metadata, no message content; exact-match actor/action/
+  target/time filters (no keyword/display identity in v1),
+  stable `createdAt + id` pagination, table on desktop and
+  stacked cards on mobile.
+- Backend `/identity/settings/allowlist|audit-logs|
+  system-security` on the S2 cookie-session controller pattern
+  (HumanSessionGuard/CSRF, dual credential 403, tenant from the
+  principal, cross-tenant 404, membership re-read in the
+  transaction, audit-first atomic allowlist mutations through
+  the table owner's transaction methods, one shared
+  120/minute tenant+user rate limit with 429 + Retry-After).
+  Admin cannot view or edit the allowlist and cannot see the
+  fallback status; Participant/Monitor get nothing. Legacy
+  `kr_` admin path and `kv_` behaviour are untouched; no
+  migration.
+- Allowlist list responses carry `senderCounts`, an exact
+  per-sender aggregate for the whole tenant independent of
+  pagination/filter, and accept a `recipientAgentId` filter
+  so sender+recipient is an exact duplicate-pair check. The
+  Settings UI derives first-entry warnings and duplicate
+  detection from those instead of the loaded page (a sender
+  beyond page 1 was previously miscounted, a duplicate pair
+  beyond page 1 missed, and the first-entry confirm skipped
+  when other senders filled page 1). PostgreSQL computes the
+  counts with one grouped query for the page instead of one
+  count query per row.
+- The allowlist add form loads every agent page, so agents
+  beyond the first 100 remain selectable as sender/recipient
+  instead of being silently truncated.
+
 ### Added (Settings M9 S2 — Agent và mã, Owner-only)
 
 - Settings > Agent và mã for the cookie-session workspace (menu

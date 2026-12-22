@@ -19,8 +19,10 @@ import {
 import { SinkMailAdapter } from '../src/identity/sink-mail.adapter';
 import {
   INVITE_STORE, MEMBER_ADMIN_STORE, SETTINGS_AGENTS_STORE,
+  SETTINGS_SECURITY_STORE,
 } from '../src/identity/identity.module';
 import type { MemorySettingsAgentsStore } from '../src/identity/memory-settings-agents-store';
+import type { MemorySettingsSecurityStore } from '../src/identity/memory-settings-security-store';
 import type { MemberAdminStore } from '../src/identity/member-admin-store';
 import type { InviteStore } from '../src/identity/invite-store';
 import { InviteService } from '../src/identity/invite.service';
@@ -53,6 +55,7 @@ export interface IdentityHarness {
   inviteStore: MemoryInviteStore;
   memberAdminStore: MemberAdminStore;
   settingsAgentsStore: MemorySettingsAgentsStore;
+  settingsSecurityStore: MemorySettingsSecurityStore;
   clock: ReturnType<typeof makeFakeClock>;
   setMockEmail(email: string): void;
   seedUser(input: {
@@ -227,6 +230,8 @@ export async function createIdentityHarness(options: {
     memberAdminStore: nest.get<MemberAdminStore>(MEMBER_ADMIN_STORE),
     settingsAgentsStore:
       nest.get<MemorySettingsAgentsStore>(SETTINGS_AGENTS_STORE),
+    settingsSecurityStore:
+      nest.get<MemorySettingsSecurityStore>(SETTINGS_SECURITY_STORE),
     clock,
     setMockEmail(email: string) {
       mockOAuth.setEmail(email);
