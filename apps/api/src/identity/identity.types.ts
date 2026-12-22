@@ -45,6 +45,11 @@ export const DEFAULT_ORGANIZATION_SLUG = 'kanso';
 
 /** Absolute session lifetime cap, enforced by Relay (spec §7). */
 export const ABSOLUTE_SESSION_CAP_MS = 30 * 24 * 3600 * 1000;
+/**
+ * Remembered-device session lifetime handed to Better Auth
+ * (chốt ~30 days); Settings S3a shows this exact source value.
+ */
+export const IDENTITY_SESSION_EXPIRES_IN_SECONDS = 30 * 24 * 3600;
 /** Step-up proof freshness for sensitive actions (spec §7). */
 export const STEP_UP_FRESH_MS = 5 * 60 * 1000;
 

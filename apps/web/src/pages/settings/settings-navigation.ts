@@ -40,9 +40,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
   // Brand round chốt its own matrix; fail closed to Owner until then.
   { id: 'brand', label: 'Thương hiệu', roles: ['owner'], available: false, capability: 'brand' },
   // S3a/S3b: allowlist + kv_ fallback status are Owner-only.
-  { id: 'security', label: 'Bảo mật hệ thống', roles: ['owner'], available: false },
+  { id: 'security', label: 'Bảo mật hệ thống', roles: ['owner'], available: true },
   // S3a: Admin may read the audit log.
-  { id: 'audit', label: 'Nhật ký kiểm toán', roles: ['owner', 'admin'], available: false },
+  { id: 'audit', label: 'Nhật ký kiểm toán', roles: ['owner', 'admin'], available: true },
 ];
 
 export const SETTINGS_BASE_PATH = '/settings';

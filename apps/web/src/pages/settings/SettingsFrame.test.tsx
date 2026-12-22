@@ -37,11 +37,12 @@ describe('SettingsFrame', () => {
     expect(menu).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('button', { name: 'Agent và mã' }))
       .toBeInTheDocument();
-    for (const label of ['Thương hiệu',
-      'Bảo mật hệ thống', 'Nhật ký kiểm toán']) {
-      expect(screen.queryByRole('button', { name: label }))
-        .not.toBeInTheDocument();
+    for (const label of ['Bảo mật hệ thống', 'Nhật ký kiểm toán']) {
+      expect(screen.getByRole('button', { name: label }))
+        .toBeInTheDocument();
     }
+    expect(screen.queryByRole('button', { name: 'Thương hiệu' }))
+      .not.toBeInTheDocument();
     expect(await screen.findByText('Owner One')).toBeInTheDocument();
     fireEvent.click(menu);
     expect(onSelect).toHaveBeenCalledWith('members');
@@ -67,6 +68,10 @@ describe('SettingsFrame', () => {
     );
     expect(screen.queryByRole('button', { name: 'Agent và mã' }))
       .not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Bảo mật hệ thống' }))
+      .not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nhật ký kiểm toán' }))
+      .toBeInTheDocument();
     expect(await screen.findByText('Owner One')).toBeInTheDocument();
     unmount();
     render(

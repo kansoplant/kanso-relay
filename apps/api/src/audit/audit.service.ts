@@ -167,7 +167,8 @@ export class AuditService {
 
     const [rows, total] = await this.auditLogs.findAndCount({
       where,
-      order: { createdAt: 'DESC' },
+      // Stable pagination: id breaks createdAt ties (plan S3a).
+      order: { createdAt: 'DESC', id: 'DESC' },
       take: limit,
       skip: offset,
     });

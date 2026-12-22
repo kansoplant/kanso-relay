@@ -9,11 +9,11 @@ import {
 } from './settings-navigation';
 
 describe('visibleSettingsSections', () => {
-  it('owner sees members + agents (S2); admin only members', () => {
+  it('owner sees members/agents/security/audit; admin members+audit', () => {
     expect(visibleSettingsSections('owner').map((s) => s.id))
-      .toEqual(['members', 'agents']);
+      .toEqual(['members', 'agents', 'security', 'audit']);
     expect(visibleSettingsSections('admin').map((s) => s.id))
-      .toEqual(['members']);
+      .toEqual(['members', 'audit']);
   });
 
   it('participant, monitor and no role see nothing', () => {
@@ -27,7 +27,8 @@ describe('visibleSettingsSections', () => {
 
   it('brand stays hidden while its slice is unbuilt, capability or not', () => {
     expect(visibleSettingsSections('owner', { brand: true })
-      .map((s) => s.id)).toEqual(['members', 'agents']);
+      .map((s) => s.id))
+      .toEqual(['members', 'agents', 'security', 'audit']);
   });
 });
 
@@ -74,12 +75,18 @@ describe('resolveSettingsPath', () => {
   });
 
   it('unbuilt sections are not-found, never a dead screen', () => {
-    for (const path of ['/settings/brand',
-      '/settings/security', '/settings/audit']) {
-      expect(resolveSettingsPath(path, 'owner')).toEqual({
-        kind: 'redirect', to: '/settings/members', reason: 'not-found',
-      });
-    }
+    expect(resolveSettingsPath('/settings/brand', 'owner')).toEqual({
+      kind: 'redirect', to: '/settings/members', reason: 'not-found',
+    });
+  });
+
+  it('security is owner-only, audit owner+admin (S3a/S3b)', () => {
+    expect(resolveSettingsPath('/settings/security', 'owner'))
+      .toEqual({ kind: 'section', section: 'security' });
+    expect(resolveSettingsPath('/settings/audit', 'owner'))
+      .toEqual({ kind: 'section', section: 'audit' });
+    expect(resolveSettingsPath('/settings/audit', 'admin'))
+      .toEqual({ kind: 'section', section: 'audit' });
   });
 
   it('admin hitting an owner-only section is forbidden', () => {

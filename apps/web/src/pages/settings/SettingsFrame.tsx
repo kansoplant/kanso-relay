@@ -12,6 +12,8 @@ import type { HumanRole } from '@kanso-relay/shared';
 import { SettingsNav } from '@/components/ui/settings-nav';
 import type { IdentityApi } from '@/lib/identity-api';
 import { AgentsPage } from './AgentsPage';
+import { AuditPage } from './AuditPage';
+import { SecurityPage } from './SecurityPage';
 import { MembersPage } from './MembersPage';
 import {
   visibleSettingsSections,
@@ -111,6 +113,13 @@ export function SettingsFrame({
             {section === 'agents' && role === 'owner' && (
               <AgentsPage api={api} />
             )}
+            {section === 'security' && role === 'owner' && (
+              <SecurityPage api={api} />
+            )}
+            {section === 'audit' &&
+              (role === 'owner' || role === 'admin') && (
+                <AuditPage api={api} />
+              )}
           </div>
         )}
       </div>
