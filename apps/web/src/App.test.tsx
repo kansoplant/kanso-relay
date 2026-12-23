@@ -55,7 +55,7 @@ describe('App', () => {
     });
     render(<App />);
 
-    expect((await screen.findAllByText('No threads yet.')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Chưa có hội thoại nào.')).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('button', { name: 'Messenger' })[0]).toHaveAttribute('aria-current', 'page');
   });
 
@@ -164,10 +164,10 @@ describe('App', () => {
     });
     render(<App />);
 
-    expect((await screen.findAllByText('No threads yet.')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Chưa có hội thoại nào.')).length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole('button', { name: 'Monitor' })[0]);
     fireEvent.click(screen.getAllByRole('button', { name: 'Messenger' })[0]);
-    expect(screen.getAllByText('No threads yet.').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Chưa có hội thoại nào.').length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole('button', { name: 'Directory' })[0]);
     expect(await screen.findByRole('heading', { name: 'Directory' })).toBeInTheDocument();
   });

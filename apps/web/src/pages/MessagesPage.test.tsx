@@ -99,7 +99,7 @@ describe('MessagesPage', () => {
     expect(screen.getByText(/acked · 128 B/)).toBeInTheDocument();
     // Metadata only: no message body anywhere on the page.
     expect(screen.queryByText(/Chào Peter/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Metadata only/)).toBeInTheDocument();
+    expect(screen.getByText(/Chỉ xem thông tin tổng quan/)).toBeInTheDocument();
   });
 
   it('filters threads by kind', async () => {
@@ -129,8 +129,8 @@ describe('MessagesPage', () => {
       ),
     });
     render(<MessagesPage api={api} />);
-    expect(screen.getByText('Loading threads…')).toBeInTheDocument();
-    expect(await screen.findByText('No threads yet.')).toBeInTheDocument();
+    expect(screen.getByText('Đang tải hội thoại…')).toBeInTheDocument();
+    expect(await screen.findByText('Chưa có hội thoại nào.')).toBeInTheDocument();
   });
 
   it('shows an error state when thread loading fails', async () => {

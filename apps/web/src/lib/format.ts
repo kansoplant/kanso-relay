@@ -54,3 +54,55 @@ export function formatBytes(bytes: number): string {
   }
   return `${value.toFixed(value >= 100 ? 0 : 1)} ${units[unit]}`;
 }
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const sameDay = (a: Date, b: Date) =>
+  a.getFullYear() === b.getFullYear()
+  && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+/** `HH:mm` local time, no seconds (thread list / bubbles). */
+export function formatClockTime(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso
+    : `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/**
+ * Short thread-list time from the authorised `updatedAt`:
+ * today `HH:mm`, yesterday `Hôm qua`, else `dd/MM` (same year)
+ * or `dd/MM/yyyy`. Never seconds, never "last message" wording.
+ */
+export function formatThreadTime(
+  iso: string, now: Date = new Date(),
+): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  if (sameDay(d, now)) return formatClockTime(iso);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(d, yesterday)) return 'Hôm qua';
+  const base = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}`;
+  return d.getFullYear() === now.getFullYear()
+    ? base : `${base}/${d.getFullYear()}`;
+}
+
+/** Full date-time without seconds, for accessible labels. */
+export function formatDateTimeShort(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`
+    + ` ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+/** Timeline day separator: `Hôm nay` / `Hôm qua` / `dd/MM/yyyy`. */
+export function formatDayLabel(
+  iso: string, now: Date = new Date(),
+): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  if (sameDay(d, now)) return 'Hôm nay';
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(d, yesterday)) return 'Hôm qua';
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+}

@@ -131,9 +131,9 @@ describe.each(['viewer-token', 'human-cookie'] as const)(
         .toContain('ml-auto');
       // Unread badge only where capability allows it.
       if (transport === 'viewer-token') {
-        expect(screen.getByLabelText('3 unread')).toBeInTheDocument();
+        expect(screen.getByLabelText('3 tin chưa đọc')).toBeInTheDocument();
       } else {
-        expect(screen.queryByLabelText('3 unread')).not.toBeInTheDocument();
+        expect(screen.queryByLabelText('3 tin chưa đọc')).not.toBeInTheDocument();
       }
       fireEvent.click(screen.getByRole('tab', { name: 'Nhóm' }));
       await waitFor(() => expect(adapter.listThreads)

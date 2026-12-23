@@ -101,3 +101,89 @@ hội thoại, thêm/gỡ thành viên, cấp/thu hồi token.
   liệu trial thật hai đường vào, desktop/mobile, Messenger/
   Monitor, 3 tab, rỗng/lỗi/mất quyền. Không deploy, không tắt
   `kv_`, không restart watcher trong vòng này.
+
+## 7. Mobile visual M1–M3 (2026-12-23, plan v0.2 + addendum M2)
+
+Owner duyệt scope M1–M3; mẫu `screens/messenger/mobile/export/`,
+`screens/monitor/mobile/export/`,
+`screens/mobile-chat-slideover/mobile/export/`. Không đổi
+authorization, không đổi URL contract, không bịa
+preview/presence/seen/unread, không composer giả, không sửa
+Settings/Profile trong vòng này.
+
+### Bottom nav — biến thể capability (chốt 2026-12-21)
+
+Đích chốt là Dashboard / Messenger / Monitor / Danh bạ (export cũ
+Dashboard/Messenger/Monitor/Agents/Setting là lệch mẫu, không theo).
+Chỉ mục có capability thật mới hiện; không tab trống/nút chết:
+
+| Entry | Bottom nav mobile | Header mobile |
+| --- | --- | --- |
+| Cookie Owner/Admin | Messenger và/hoặc Monitor theo routing server | Bánh răng Cài đặt, avatar Profile; không chuông (chưa có capability) |
+| Cookie Participant | Messenger (Monitor chỉ khi được cấp grant) | Avatar Profile; không bánh răng |
+| Cookie Monitor-only | Monitor | Avatar Profile |
+| Token `kv_` | Messenger, Monitor, Danh bạ (tìm metadata thật) | Chuông Notifications + badge chưa đọc thật, avatar Profile; không Settings |
+| Token admin `kr_` | Messenger (metadata), Monitor (màn giải thích cần grant), Danh bạ | Chuông + badge thật, bánh răng Cài đặt, avatar Profile |
+
+Dashboard chưa có capability thật ở mọi entry nên chưa hiện.
+Hình thức theo export: icon + nhãn, pill chọn rõ, vùng chạm
+≥44px, `safe-area-inset-bottom`; nav nằm trong luồng layout (không
+fixed đè nội dung) nên không che hàng cuối. Màn thread mobile là
+toàn màn theo `khung-chat`: ẩn header thương hiệu + bottom nav,
+quay lại danh sách thì hiện lại. Một URL một nội dung: entry/
+capability quyết định landing, trạng thái tải hiện rõ, không
+nhấp nháy sang màn khác; khác biệt entry ghi ở bảng trên, không
+sửa authorization để che.
+
+### Search + tab lọc — phạm vi đã tải
+
+Ô "Tìm hội thoại, agent..." lọc metadata thật của danh sách đã
+tải (tên/thành viên, không dấu), nhãn giao diện ghi rõ "Tìm theo
+tên/thành viên trong danh sách đã tải — không tìm nội dung tin
+nhắn". Không phải tìm toàn văn, không hứa tìm toàn bộ server.
+Tab lọc theo kind thật từ API (Monitor: Tất cả/Trực tiếp/Nhóm;
+Messenger: Tất cả/Cá nhân/Nhóm), dạng segmented, `aria-selected`,
+phím mũi tên/Home/End; không hiện số đếm trên tab. Số hội thoại ở
+header là tổng thật từ API theo filter. Trạng thái search giữ khi
+mở thread rồi quay lại trong cùng mode/phiên; đổi mode, entry,
+identity hoặc mất quyền thì xoá. Kính lúp tìm trong thread không
+hiện vì chưa có capability tìm toàn văn. Hàng hội thoại: avatar
+chồng, loại + số thành viên thật, thời gian `updatedAt` rút gọn
+(HH:mm / Hôm qua / ngày, nhãn "Cập nhật …", không giây); preview/
+presence/seen ẩn, unread chỉ `kv_`.
+
+### Slide-over M2 — máy trạng thái
+
+Panel trượt từ phải (`translateX`) + backdrop fade, thời lượng
+`--motion-normal` (220ms), easing `--ease-emphasized` (panel) /
+`--ease-standard` (backdrop); bề rộng
+`min(--right-rail-width, 92vw)` không tràn ngang 360/390/430px.
+Header Quay lại + "Chi tiết hội thoại", tab segmented Thông tin /
+File / Hoạt động đúng thứ tự. Máy trạng thái: đóng → đang vào →
+mở → đang ra → đóng; `transitionend` chốt pha, timer dự phòng
+chốt khi transition thiếu/bị tắt nên không kẹt nửa vời. Mở lại
+giữa lúc đang ra thì huỷ pha ra và trượt vào lại; đóng liên tục/
+Escape giữa chừng là no-op xác định; đổi breakpoint qua xl giữa
+chừng huỷ animation vào cột tĩnh desktop (giữ tab/nội dung, gỡ
+inert), quay xuống dưới xl áp lại modal inert. `prefers-reduced-
+motion` tắt animation nhưng giữ nguyên focus/inert/Escape.
+Đóng thường: chạy hiệu ứng ra xong mới gỡ inert rồi trả focus về
+nút mở; trong lúc đang ra panel không nhận tương tác pointer mới.
+Focus trap Tab/Shift+Tab, nền inert, Escape chỉ đóng lớp trên
+cùng (viewer file, Thêm người quan sát) như PR #74.
+
+Ngoại lệ bảo mật: mất grant, 401/403/404, đăng xuất, đổi
+identity/org/mode/thread → đóng ngay không animation, xoá nội
+dung/URL/preview/download đang chờ, huỷ timer/animation/inflight,
+không trả focus về nút mở cũ, gỡ inert/listener khi unmount.
+
+### Thread mobile M3
+
+Header: quay lại danh sách, avatar (chồng nếu nhóm), tiêu đề
+không cắt cụt (tối đa 2 dòng), dòng phụ gọn số thành viên, nút ⓘ
+mở slide-over. Bong bóng rộng hợp lý trên mobile, tên người gửi +
+giờ trong bong bóng, phân cách ngày (Hôm nay/Hôm qua/ngày).
+"Chỉ xem" hiện một lần ở footer; Messenger rỗng thật, không
+composer. Trạng thái rỗng/lỗi tiếng Việt cho người dùng cuối,
+không thuật ngữ nội bộ. Padding đáy + safe-area để bottom nav/
+footer không che nội dung.

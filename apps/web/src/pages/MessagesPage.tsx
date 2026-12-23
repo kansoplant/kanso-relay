@@ -16,16 +16,16 @@ import { useThreadActivity } from '@/lib/use-thread-activity';
 import {
   RailSlideover, useRailSlideover,
 } from '@/components/shared/right-rail';
+import { ConversationHeader } from '@/components/shared/conversation-header';
+import {
+  formatClockTime, formatDateTimeShort, formatThreadTime,
+} from '@/lib/format';
 
 export type ConversationMode = 'messages' | 'monitor';
 type KindFilter = 'all' | ThreadKind;
 
 function formatBytes(n: number): string {
   return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KiB`;
-}
-function formatTime(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 }
 function threadTitle(thread: ThreadDto): string {
   return thread.members.map((m) => m.agentHandle).join(', ');
@@ -183,22 +183,25 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
           </div>
           <span aria-label={`${threadsTotal} hội thoại`} className="rounded-full bg-[var(--bg-subtle)] px-2 py-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)]">{threadsTotal}</span>
         </header>
-        <FilterTabs label={`Lọc ${title}`} value={kindFilter}
-          tabs={[{ value: 'all', label: 'Tất cả' }, { value: 'dm', label: directLabel }, { value: 'group', label: 'Nhóm' }]}
-          onChange={(v) => { setKindFilter(v); setThreadsOffset(0); }} />
+        <div className="px-4 pb-3">
+          <FilterTabs label={`Lọc ${title}`} value={kindFilter}
+            tabs={[{ value: 'all', label: 'Tất cả' }, { value: 'dm', label: directLabel }, { value: 'group', label: 'Nhóm' }]}
+            onChange={(v) => { setKindFilter(v); setThreadsOffset(0); }} />
+        </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {threadsState === 'loading' && threads.length === 0 && <p className="p-4">Loading threads…</p>}
+          {threadsState === 'loading' && threads.length === 0 && <p role="status" className="p-4">Đang tải hội thoại…</p>}
           {threadsState === 'error' && (
             <p role="alert" className="p-4 text-[var(--status-error)]">Could not load threads — {threadsError}</p>
           )}
           {threadsState === 'ok' && threads.length === 0 && (
-            <EmptyState title="No threads yet." hint="Hội thoại sẽ hiện ở đây khi có dữ liệu." />
+            <EmptyState title="Chưa có hội thoại nào." hint="Hội thoại sẽ hiện ở đây khi có dữ liệu." />
           )}
           {threads.map((thread) => (
             <ConversationListItem key={thread.id}
               title={threadTitle(thread)}
               preview={`${thread.kind === 'group' ? 'Nhóm' : directLabel} · ${thread.members.length} thành viên`}
-              time={formatTime(thread.updatedAt)}
+              time={formatThreadTime(thread.updatedAt)}
+              timeLabel={`Cập nhật ${formatDateTimeShort(thread.updatedAt)}`}
               group={thread.kind === 'group'}
               members={thread.members.map((m) => m.agentHandle)}
               memberCount={thread.members.length}
@@ -212,29 +215,25 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
       <div className={`min-h-0 flex-col bg-[var(--bg-canvas)] ${selected ? 'flex' : 'hidden lg:flex'}`}>
         {selected ? (
           <>
-            <header className="flex items-center gap-3 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
-              <button type="button" className="min-h-11 lg:hidden" onClick={() => setSelectedId(null)}>‹</button>
-              <div className="min-w-0 flex-1">
-                <h2 className="truncate font-semibold">{threadTitle(selected)}</h2>
-                <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
-                  Messenger · Metadata only — message content is not shown in the dashboard.
-                </p>
-              </div>
-              <button type="button" className="min-h-11 xl:hidden" onClick={openRail}>Thông tin</button>
-            </header>
+            <ConversationHeader title={threadTitle(selected)}
+              subtitle={`${selected.members.length} thành viên · Chỉ xem thông tin tổng quan`}
+              members={selected.members.map((m) => m.agentHandle)}
+              group={selected.kind === 'group'}
+              onBack={() => setSelectedId(null)}
+              railOpen={rail.railOpen} onOpenRail={openRail} />
             <div ref={timelineRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
               {messagesState === 'loading' && messages.length === 0 && <p>Loading messages…</p>}
               {messagesState === 'error' && <p role="alert" className="text-[var(--status-error)]">Could not load messages — {messagesError}</p>}
               {messagesState === 'ok' && messages.length === 0 && <EmptyState title="No messages in this thread." />}
               {messages.filter((m) => m.threadId === selected.id).map((m) => (
-                <MessageBubble key={m.id} sender={m.senderHandle} time={formatTime(m.createdAt)} side={sideFor(m)}>
+                <MessageBubble key={m.id} sender={m.senderHandle} time={formatClockTime(m.createdAt)} side={sideFor(m)}>
                   {m.status} · {formatBytes(m.contentSizeBytes)}
                 </MessageBubble>
               ))}
             </div>
           </>
         ) : (
-          <EmptyState title="Chọn một hội thoại" hint="Timeline ở cột giữa; thông tin, file và hoạt động ở cột phải." />
+          <EmptyState title="Chọn một hội thoại" hint="Chọn một hội thoại trong danh sách để xem." />
         )}
       </div>
 

@@ -6,12 +6,51 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
-### Fixed
+### Changed (Mobile visual M1–M3 — bottom nav, search, slide-over, thread)
 
-- Trial nginx and the Vite dev proxy now match `/me` exactly
-  (`location = /me`, `'^/me$'`) instead of by prefix, so the SPA
-  route `/messenger[/<threadId>]` is no longer proxied to the API
-  on reload/deep-link.
+- Owner-approved mobile visual fix (plan v0.2 + M2 addendum,
+  base `89fb6c6`): bottom nav follows the 2026-12-21 chốt
+  (Dashboard/Messenger/Monitor/Danh bạ) as a capability variant —
+  only usable destinations render per entry (cookie:
+  Messenger/Monitor by routing, gear + avatar in the header, no
+  bell without a capability; `kv_`: Messenger/Monitor/Danh bạ
+  with the real notifications bell + unread badge in the header,
+  no Settings; `kr_`: Messenger/Monitor/Danh bạ with bell, gear
+  and avatar in the header). Export form (icon + label, selected
+  pill, ≥44px targets, safe-area inset), in layout flow so it
+  never covers the last row; the mobile thread view is
+  full-screen like the khung-chat export.
+- Conversation list: metadata search over the loaded list only
+  ("Tìm hội thoại, agent...", member-name matching, scope
+  labelled in the UI — never full-text), segmented kind filter
+  tabs (Monitor Tất cả/Trực tiếp/Nhóm, Messenger Tất cả/Cá
+  nhân/Nhóm) with roving keyboard selection and no invented
+  counts, stacked group avatars, real kind/member-count line and
+  short `updatedAt` times (HH:mm / Hôm qua / date, no seconds).
+  Search state survives opening a thread and returning, and
+  clears on mode/entry/identity/access-loss change. No fake
+  preview, presence, seen or cookie unread.
+- Right-rail slide-over now animates in and out (transform +
+  backdrop fade, 220ms tokens, reduced-motion respected) with a
+  Quay lại + "Chi tiết hội thoại" header and segmented Thông
+  tin/File/Hoạt động tabs. The open/close state machine covers
+  reopen-during-exit, repeated close, Escape mid-animation,
+  xl breakpoint crossings in both directions (tab/content
+  preserved) and missing transitions, keeping the PR #74 focus
+  trap, inert background, nested-dialog Escape and focus return.
+  Security exception: grant loss, 401/403/404, logout or
+  identity/org/mode/thread change closes immediately without
+  animation, clears content/URL/preview/download state, cancels
+  timers/inflight work, never restores focus to a stale opener,
+  and cleans inert/listeners on unmount.
+- Mobile thread: back button, stacked/single avatar, wrapping
+  title, compact member subtitle and ⓘ detail button; bubbles
+  carry sender + time inside, day separators, read-only note
+  once in the footer, plain-Vietnamese empty states, safe-area
+  padding. Settings/Profile fixes, composer, Dashboard/Danh bạ
+  backend, full-text search and presence/unread backend stay out
+  of scope; no merge/deploy, `kv_` not disabled, watcher not
+  restarted.
 
 ### Changed (Visual remediation Monitor/Messenger V1–V4)
 

@@ -19,6 +19,8 @@ import type { ViewerMode } from '@kanso-relay/shared';
 import { Avatar } from '@/components/shared';
 import { ConversationWorkspace } from '@/components/shared/conversation-workspace';
 import { NavIcon } from '@/components/shared/nav-icons';
+import { WorkspaceMobileNav } from '@/components/shared/workspace-nav';
+import { NAV_ITEMS } from '@/lib/routes';
 import { useHumanAuth } from '@/lib/human-auth';
 import {
   humanCookieAdapter, ownerObserverManager,
@@ -68,9 +70,17 @@ export function HumanWorkspace() {
       ? [{ route: 'settings' as const, label: 'Cài đặt' }] : []),
     { route: 'profile', label: 'Profile' },
   ];
-  const bottomNav = sidebarNav.filter(
-    (item) => item.route === 'messages' || item.route === 'monitor');
+  // Capability variant (chốt 2026-12-21): Dashboard/Danh bạ have
+  // no cookie capability yet, so only usable modes render in the
+  // bottom nav; gear/avatar live in the mobile header.
+  const bottomNav = NAV_ITEMS.filter((item) =>
+    (item.route === 'messages' && routing.canMessages)
+    || (item.route === 'monitor' && routing.canMonitor));
   const name = routing.displayName ?? routing.email;
+  // Thread view on mobile is full-screen (khung-chat export):
+  // brand header + bottom nav return on the list screen.
+  const inThread = (route === 'messages' || route === 'monitor')
+    && !!navigation.threadId;
   const navButtonCls = (active: boolean) =>
     `grid min-h-11 min-w-11 place-items-center rounded-[var(--radius-md)] px-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] ${active ? 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'}`;
 
@@ -108,7 +118,7 @@ export function HumanWorkspace() {
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex min-h-14 items-center gap-[var(--space-2)] border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-4)] md:hidden">
+        <header className={`${inThread ? 'hidden' : 'flex'} min-h-14 items-center gap-[var(--space-2)] border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-4)] pt-[env(safe-area-inset-top)] md:hidden`}>
           <div aria-hidden className="grid size-9 place-items-center rounded-[var(--radius-lg)] bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]">K</div>
           <span className="min-w-0 flex-1 truncate font-semibold">KANSO Relay</span>
           {showNotifications && (
@@ -164,25 +174,10 @@ export function HumanWorkspace() {
               onIdentityLost={() => void refresh()} />
           )}
         </main>
-        {bottomNav.length > 0 && (
-          <nav
-            aria-label="Chính"
-            className="flex border-t border-[var(--border-default)] bg-[var(--bg-surface)] md:hidden"
-          >
-            {bottomNav.map((item) => (
-              <button
-                key={item.route}
-                type="button"
-                aria-label={item.label}
-                aria-current={route === item.route ? 'page' : undefined}
-                onClick={() => navigate(item.route)}
-                className={`flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-0.5 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] ${route === item.route ? 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]' : 'text-[var(--text-secondary)]'}`}
-              >
-                <NavIcon route={item.route as Route} />
-                {item.label}
-              </button>
-            ))}
-          </nav>
+        {!inThread && (
+        <WorkspaceMobileNav route={route as Route} unread={0}
+          items={bottomNav}
+          onRoute={(next) => navigate(next as HumanRoute)} />
         )}
       </div>
     </div>

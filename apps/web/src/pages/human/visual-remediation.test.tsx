@@ -247,14 +247,14 @@ describe('keyboard + slide-over accessibility', () => {
     fireEvent.click(items[0]);
     expect(await screen.findByText('Nội dung t1')).toBeInTheDocument();
     const opener = screen.getByRole('button',
-      { name: 'Conversation information' });
+      { name: 'Chi tiết hội thoại' });
     opener.focus();
     fireEvent.click(opener);
     const dialog = await screen.findByRole('dialog',
-      { name: 'Thông tin hội thoại' });
+      { name: 'Chi tiết hội thoại' });
     expect(dialog).toBeInTheDocument();
     expect(document.activeElement)
-      .toBe(screen.getByRole('button', { name: 'Đóng' }));
+      .toBe(screen.getByRole('button', { name: 'Đóng chi tiết hội thoại' }));
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() =>
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

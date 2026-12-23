@@ -1,0 +1,113 @@
+/**
+ * Conversation list pane (M1): mode header with the server-total
+ * count, metadata search over the loaded list with its scope
+ * labelled, segmented kind filter, and conversation rows. No
+ * preview/presence/seen; unread only from a real source (kv_).
+ */
+import type { RefObject, UIEvent } from 'react';
+import type { ThreadDto, ViewerMode } from '@kanso-relay/shared';
+import type { ThreadKindFilter } from '@/lib/conversation-adapter';
+import { memberLabelList } from '@/lib/display-name';
+import { formatDateTimeShort, formatThreadTime } from '@/lib/format';
+import { SearchInput } from '@/components/ui/search-input';
+import {
+  ConversationListItem, EmptyState, FilterTabs,
+} from './index';
+
+export function ConversationListPane(props: {
+  mode: ViewerMode; directLabel: string;
+  threads: ThreadDto[]; threadCount: number; total: number;
+  kind: ThreadKindFilter; onKind: (kind: ThreadKindFilter) => void;
+  query: string; onQuery: (query: string) => void;
+  loading: boolean; error: string | null; loaded: boolean;
+  selected: string | null; onSelect: (id: string) => void;
+  canUnread: boolean; unreadByThread?: Record<string, number>;
+  listRef: RefObject<HTMLDivElement>;
+  onScroll: (e: UIEvent<HTMLDivElement>) => void;
+}) {
+  const {
+    mode, directLabel, threads: visibleThreads, threadCount, total,
+    kind, onKind, query, onQuery: setQuery, loading, error, loaded,
+    selected, onSelect, canUnread, unreadByThread, listRef, onScroll,
+  } = props;
+  return (
+<section aria-label={`${mode} conversations`}
+  className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-surface)] ${selected ? 'hidden lg:flex' : 'flex'}`}>
+  <header className="px-4 pb-3 pt-5">
+    <div className="flex items-center justify-between gap-2">
+      <div>
+        <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] tracking-widest text-[var(--text-muted)]">KANSO RELAY</p>
+        <h1 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold">
+          {mode === 'messages' ? 'Messenger' : 'Monitor'}
+        </h1>
+      </div>
+      <span className="shrink-0 rounded-full bg-[var(--bg-subtle)] px-2 py-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
+        {total} hội thoại
+      </span>
+    </div>
+    <div className="mt-3">
+      <SearchInput hideLabel
+        label="Tìm hội thoại theo tên hoặc thành viên"
+        placeholder="Tìm hội thoại, agent..."
+        value={query} onValueChange={setQuery} />
+      <p className="mt-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
+        Tìm theo tên/thành viên trong danh sách đã tải — không tìm nội dung tin nhắn.
+      </p>
+    </div>
+  </header>
+  <div className="px-4 pb-3">
+    <FilterTabs label="Lọc loại hội thoại" value={kind}
+      tabs={[
+        { value: 'all', label: 'Tất cả' },
+        { value: 'dm', label: directLabel },
+        { value: 'group', label: 'Nhóm' },
+      ]}
+      onChange={onKind} />
+  </div>
+  <div ref={listRef} data-list-scroll onScroll={onScroll}
+    className="min-h-0 flex-1 overflow-y-auto pb-2" role="list">
+    {loading && !loaded
+      && <p role="status" className="p-4">Đang tải hội thoại…</p>}
+    {error
+      && <p role="alert" className="p-4 text-[var(--status-error)]">{error}</p>}
+    {loaded && threadCount === 0 && (
+      <EmptyState
+        title={mode === 'messages'
+          ? 'Chưa có hội thoại nào bạn tham gia.'
+          : 'Chưa có hội thoại nào được chia sẻ để giám sát.'}
+        hint={mode === 'messages'
+          ? 'Khi bạn được thêm vào một hội thoại, hội thoại sẽ hiện ở đây.'
+          : 'Khi Owner chia sẻ một hội thoại để bạn giám sát, hội thoại sẽ hiện ở đây.'} />
+    )}
+    {loaded && threadCount > 0
+      && visibleThreads.length === 0 && (
+      <div className="grid place-items-center gap-2 p-8 text-center">
+        <EmptyState title="Không tìm thấy hội thoại phù hợp."
+          hint="Tìm theo tên/thành viên trong danh sách đã tải." />
+        <button type="button" onClick={() => setQuery('')}
+          className="min-h-11 rounded-[var(--radius-md)] px-3 font-semibold text-[var(--primary-900)] hover:bg-[var(--bg-hover)]">
+          Hiện tất cả hội thoại
+        </button>
+      </div>
+    )}
+    {visibleThreads.map((item) => {
+      const names = memberLabelList(item.members);
+      return (
+        <ConversationListItem key={item.id}
+          title={names.join(', ')
+            || (item.kind === 'dm' ? 'Hội thoại trực tiếp' : 'Hội thoại nhóm')}
+          preview={item.kind === 'dm'
+            ? directLabel : `Nhóm · ${item.members.length} thành viên`}
+          group={item.kind === 'group'} members={names}
+          memberCount={item.members.length}
+          time={formatThreadTime(item.updatedAt)}
+          timeLabel={`Cập nhật ${formatDateTimeShort(item.updatedAt)}`}
+          unread={canUnread ? (unreadByThread?.[item.id] ?? 0) : 0}
+          selected={selected === item.id}
+          onSelect={() => onSelect(item.id)} />
+      );
+    })}
+  </div>
+</section>
+  );
+}

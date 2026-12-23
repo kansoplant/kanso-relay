@@ -61,16 +61,16 @@ describe('R2 slide-over focus trap', () => {
     render(<SlideoverHarness />);
     fireEvent.click(screen.getByRole('button', { name: 'Mở cột phải' }));
     const dialog = await screen.findByRole('dialog',
-      { name: 'Thông tin hội thoại' });
-    const close = screen.getByRole('button', { name: 'Đóng' });
+      { name: 'Chi tiết hội thoại' });
+    const close = screen.getByRole('button', { name: 'Đóng chi tiết hội thoại' });
     expect(document.activeElement).toBe(close);
     const inside = screen.getByRole('button', { name: 'Trong dialog' });
     inside.focus();
     fireEvent.keyDown(document, { key: 'Tab' });
     expect(dialog.contains(document.activeElement)).toBe(true);
     expect(document.activeElement).not.toBe(inside);
-    const firstTab = screen.getByRole('tab', { name: 'Thông tin' });
-    firstTab.focus();
+    // Header close button is the first focusable in the panel.
+    close.focus();
     fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(inside);
     screen.getByRole('button', { name: 'Ngoài dialog' }).focus();
@@ -81,7 +81,7 @@ describe('R2 slide-over focus trap', () => {
     render(<SlideoverHarness />);
     const outside = screen.getByRole('button', { name: 'Ngoài dialog' });
     fireEvent.click(screen.getByRole('button', { name: 'Mở cột phải' }));
-    await screen.findByRole('dialog', { name: 'Thông tin hội thoại' });
+    await screen.findByRole('dialog', { name: 'Chi tiết hội thoại' });
     expect(outside.hasAttribute('inert')).toBe(true);
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(outside.hasAttribute('inert')).toBe(false));
@@ -90,15 +90,15 @@ describe('R2 slide-over focus trap', () => {
   it('Escape closes only the nested dialog layer, not the rail', async () => {
     const { rerender } = render(<SlideoverHarness nested />);
     fireEvent.click(screen.getByRole('button', { name: 'Mở cột phải' }));
-    await screen.findByRole('dialog', { name: 'Thông tin hội thoại' });
+    await screen.findByRole('dialog', { name: 'Chi tiết hội thoại' });
     fireEvent.keyDown(document, { key: 'Escape' });
     // Rail survives: the nested viewer owns this Escape.
     expect(screen.getByRole('dialog',
-      { name: 'Thông tin hội thoại' })).toBeInTheDocument();
+      { name: 'Chi tiết hội thoại' })).toBeInTheDocument();
     rerender(<SlideoverHarness />);
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog',
-      { name: 'Thông tin hội thoại' })).not.toBeInTheDocument());
+      { name: 'Chi tiết hội thoại' })).not.toBeInTheDocument());
   });
 });
 
@@ -132,7 +132,7 @@ describe('R2 AddObserver dialog over modal rail', () => {
     render(<AddObserverHarness />);
     fireEvent.click(screen.getByRole('button', { name: 'Mở cột phải' }));
     const railDialog = await screen.findByRole('dialog',
-      { name: 'Thông tin hội thoại' });
+      { name: 'Chi tiết hội thoại' });
     const opener = screen.getByRole('button',
       { name: 'Thêm người quan sát' });
     opener.focus();
@@ -154,7 +154,7 @@ describe('R2 AddObserver dialog over modal rail', () => {
     await waitFor(() => expect(screen.queryByRole('dialog',
       { name: 'Thêm người quan sát' })).not.toBeInTheDocument());
     expect(screen.getByRole('dialog',
-      { name: 'Thông tin hội thoại' })).toBeInTheDocument();
+      { name: 'Chi tiết hội thoại' })).toBeInTheDocument();
     expect(document.activeElement).toBe(opener);
   });
 });
@@ -188,7 +188,7 @@ describe('R3 kv_ bell', () => {
     expect(screen.queryByRole('button', { name: 'Notifications' }))
       .not.toBeInTheDocument();
     const bottomNav = screen.getByRole('navigation', { name: 'Chính' });
-    expect(bottomNav.querySelectorAll('button').length).toBe(4);
+    expect(bottomNav.querySelectorAll('button').length).toBe(3);
     expect(Array.from(bottomNav.querySelectorAll('button'))
       .some((b) => b.getAttribute('aria-label')?.startsWith('Notifications')))
       .toBe(false);
