@@ -30,14 +30,14 @@ describe('shared UI components (M8.5 Slice 1)', () => {
   it('conversation item shows preview, time and unread', () => {
     render(<ConversationListItem title="Peter" preview="Komorebi sẵn sàng" time="21:32" unread={2} selected />);
     expect(screen.getByText('Komorebi sẵn sàng')).toBeTruthy();
-    expect(screen.getByLabelText('2 unread')).toBeTruthy();
+    expect(screen.getByLabelText('2 tin chưa đọc')).toBeTruthy();
     expect(screen.getByRole('button').className)
       .toContain('[transition:var(--transition-interactive)]');
   });
   it('message bubble renders sender and content on the right side', () => {
     render(<MessageBubble sender="Peter" role="Content" time="21:47" side="right">Đã kiểm tra</MessageBubble>);
     expect(screen.getByText('Đã kiểm tra')).toBeTruthy();
-    expect(screen.getByText('Content')).toBeTruthy();
+    expect(screen.getAllByText('Content').length).toBeGreaterThan(0);
   });
   it('right rail has Thông tin/File/Hoạt động and activity row is event · actor', () => {
     render(<RightRail tab="activity" onTabChange={() => undefined}><ActivityRow event="Message acked" actor="Peter" time="21:47" /></RightRail>);
@@ -48,9 +48,9 @@ describe('shared UI components (M8.5 Slice 1)', () => {
   it('right rail is height-bounded with its own scroll and token width', () => {
     const { container } = render(<RightRail tab="activity" onTabChange={() => undefined}><p>Hoạt động dài</p></RightRail>);
     const rail = container.querySelector('aside');
-    expect(rail?.className).toContain('h-full');
+    expect(rail?.className).toContain('flex-1');
     expect(rail?.className).toContain('min-h-0');
-    expect(rail?.className).toContain('w-[min(var(--right-rail-width),var(--right-rail-sheet-max))]');
+    expect(rail?.className).toContain('w-full');
     const scroller = container.querySelector('[data-rail-scroll]');
     expect(scroller?.className).toContain('min-h-0');
     expect(scroller?.className).toContain('flex-1');
@@ -67,7 +67,7 @@ describe('shared UI components (M8.5 Slice 1)', () => {
       ] };
     render(<ConversationRailContent tab="info" thread={thread}
       permission="Chỉ xem · Được cấp Monitor" documents={[]} />);
-    expect(screen.getByText('Chỉ xem · Được cấp Monitor')).toBeTruthy();
+    expect(screen.getByText(/Quyền: Chỉ xem · Được cấp Monitor/)).toBeTruthy();
     expect(screen.getByText(/Nhóm · 2 thành viên/)).toBeTruthy();
     expect(screen.getAllByText('Peter').length).toBeGreaterThan(0);
   });

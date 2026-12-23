@@ -220,7 +220,7 @@ describe('HumanWorkspace landing', () => {
       .toBeInTheDocument();
     expect(await screen.findByText(/Chưa có hội thoại nào bạn tham gia/))
       .toBeInTheDocument();
-    expect(screen.getByText(/Gửi tin trong Messenger thuộc lát cắt/))
+    expect(screen.getByText(/Khi bạn được thêm vào một hội thoại/))
       .toBeInTheDocument();
   });
 });

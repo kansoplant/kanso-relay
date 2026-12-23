@@ -2,11 +2,17 @@ import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Avatar, GroupAvatar } from './avatar';
 
+/**
+ * Segmented filter tabs (export form): the tabs sit on their own
+ * subtle-background track (radius 8, padding 4, border), the
+ * selected segment is white with shadow-sm, label 12/16. Roving
+ * tabindex + arrow/Home/End; touch target ≥44px below md and
+ * on coarse pointers at any width (R5), export height otherwise.
+ */
 export function FilterTabs<T extends string>({ tabs, value, onChange, label }: {
   tabs: readonly { value: T; label: string }[]; value: T; onChange: (v: T) => void; label: string;
 }) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  // Roving tabindex + arrow/Home/End keys (WAI-ARIA tabs pattern).
   const onKeyDown = (event: KeyboardEvent, index: number) => {
     const last = tabs.length - 1;
     const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
@@ -19,22 +25,32 @@ export function FilterTabs<T extends string>({ tabs, value, onChange, label }: {
     refs.current[next]?.focus();
   };
   return (
-    <div role="tablist" aria-label={label} className="flex gap-4 border-b border-[var(--border-default)] px-4">
+    <div role="tablist" aria-label={label}
+      className="flex gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-subtle)] p-1">
       {tabs.map((t, index) => (
-        <button key={t.value} role="tab" aria-selected={value === t.value}
-          tabIndex={value === t.value ? 0 : -1}
-          ref={(el) => { refs.current[index] = el; }}
-          onKeyDown={(event) => onKeyDown(event, index)}
-          onClick={() => onChange(t.value)}
-          className={cn('min-h-11 border-b-2 border-transparent text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)] [transition:var(--transition-interactive)]',
-            value === t.value && 'border-[var(--action-primary)] font-semibold text-[var(--primary-900)]')}>
-          {t.label}
-        </button>
+          <button key={t.value} role="tab" aria-selected={value === t.value}
+            tabIndex={value === t.value ? 0 : -1}
+            ref={(el) => { refs.current[index] = el; }}
+            onKeyDown={(event) => onKeyDown(event, index)}
+            onClick={() => onChange(t.value)}
+            className={cn('coarse-touch-target min-h-11 min-w-0 flex-1 truncate rounded-[var(--radius-xs)] px-2 py-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:text-[var(--text-primary)] md:min-h-0',
+              value === t.value
+                && 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]')}>
+            {t.label}
+          </button>
       ))}
     </div>
   );
 }
 
+/**
+ * Conversation row (mobile export): stacked group avatar or single
+ * avatar, title, kind + real member count line, short updated
+ * time. No last-message preview, presence or seen state — those
+ * have no authorised source and stay hidden (V0 contract §3).
+ * Unread badge renders only when the caller passes a real count
+ * (kv_ notifications); cookie entries pass 0.
+ */
 export function ConversationListItem({ title, preview, time, timeLabel, unread, selected, group, members, memberCount, onSelect }: {
   title: string; preview?: string; time?: string;
   /** Accessible name for the time (e.g. thread updated-at source). */
@@ -47,40 +63,69 @@ export function ConversationListItem({ title, preview, time, timeLabel, unread, 
 }) {
   return (
     <button onClick={onSelect} aria-current={selected || undefined}
-      className={cn('flex w-full items-center gap-3 border-b border-[var(--bg-subtle)] px-4 py-3 text-left [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
-        selected && 'bg-[var(--bg-selected)]')}>
-      {group ? <GroupAvatar members={members ?? [title]} memberCount={memberCount ?? members?.length ?? 0} /> : <Avatar name={title} />}
+      className={cn('flex w-full items-start gap-3 border-b border-[var(--border-default)] px-4 py-3 text-left [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
+        selected && 'bg-[var(--bg-selected)] hover:bg-[var(--bg-selected)]')}>
+      <span className="mt-0.5 shrink-0">{group || (members && members.length > 1) ? <GroupAvatar members={members ?? [title]} memberCount={memberCount ?? members?.length ?? 0} hideCount={!group} stacked={2} /> : <Avatar name={title} />}</span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
-          <strong className="truncate text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]">{title}</strong>
-          {time ? <time aria-label={timeLabel} className="shrink-0 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] text-[var(--text-muted)]">{time}</time> : null}
+          <strong className="min-w-0 truncate text-[length:var(--text-subheadline)] leading-[var(--leading-subheadline)] font-semibold text-[var(--text-primary)]">{title}</strong>
+          {time ? <time aria-label={timeLabel} className="shrink-0 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-secondary)]">{time}</time> : null}
         </span>
-        {preview ? <span className="mt-0.5 block truncate text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">{preview}</span> : null}
+        {preview ? <span className="mt-0.5 block truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">{preview}</span> : null}
       </span>
-      {unread ? <span aria-label={`${unread} unread`} className="grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold text-[var(--text-inverse)]">{unread}</span> : null}
+      {unread ? <span aria-label={`${unread} tin chưa đọc`} className="mt-0.5 grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-[var(--action-primary)] px-1.5 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-inverse)]">{unread}</span> : null}
     </button>
   );
 }
 
 export type BubbleSide = 'left' | 'right' | 'group';
-/** Messages: human right. Monitor direct: fixed left/right. Monitor group: all left. */
-export function MessageBubble({ sender, role, time, side, children }: {
-  sender: string; role?: string; time?: string; side: BubbleSide; children: ReactNode;
+/**
+ * Message bubble. Desktop export: avatar 32 on both sides, name +
+ * role above the bubble, time/status below it outside, max 78%
+ * (group 82%), padding 16x12, radius 18 with a 6px tail, body
+ * 15/21, no shadow. Mobile khung-chat keeps name + time inside
+ * the bubble and no avatar on the viewer's own side.
+ * `showSender=false` hides the name on the viewer's own messages
+ * only — never a fake seen state.
+ */
+export function MessageBubble({ sender, role, time, side, showSender = true, children }: {
+  sender: string; role?: string; time?: string; side: BubbleSide;
+  showSender?: boolean; children: ReactNode;
 }) {
   const right = side === 'right';
+  const nameRow = showSender ? (
+    <span className={cn('flex items-center gap-2 px-1', right && 'flex-row-reverse')}>
+      <strong className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-primary)]">{sender}</strong>
+      {role ? <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">{role}</span> : null}
+    </span>
+  ) : null;
   return (
-    <article className={cn('flex max-w-[72%] gap-2', right ? 'ml-auto flex-row-reverse' : 'mr-auto')}>
-      <Avatar name={sender} size="sm" />
-      <div className="min-w-0">
-        <header className={cn('mb-1 flex items-baseline gap-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]', right && 'flex-row-reverse')}>
-          <strong className="text-[var(--text-primary)]">{sender}</strong>
-          {role ? <span className="text-[var(--text-secondary)]">{role}</span> : null}
-          {time ? <time className={right ? 'text-[var(--message-outgoing-meta)]' : 'text-[var(--text-muted)]'}>{time}</time> : null}
-        </header>
-        <div className={cn('rounded-[var(--radius-bubble)] px-3 py-2 text-[length:var(--text-subheadline)] leading-[var(--leading-subheadline)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]',
-          right ? 'rounded-tr-md bg-[var(--message-outgoing)]' : 'rounded-tl-md bg-[var(--message-incoming)]')}>
-          {children}
+    <article className={cn('flex items-end gap-2', side === 'group' ? 'max-w-[88%] md:max-w-[82%]' : 'max-w-[88%] md:max-w-[78%]', right ? 'ml-auto flex-row-reverse' : 'mr-auto')}>
+      <Avatar name={sender} size="sm" className={cn('shrink-0', right && 'hidden md:inline-grid')} />
+      <div className={cn('flex min-w-0 flex-col gap-1', right && 'items-end')}>
+        <span className="hidden md:block">{nameRow}</span>
+        <div className={cn('min-w-0 rounded-[var(--radius-bubble)] px-3 py-2 text-[length:var(--text-body-md)] leading-[var(--leading-body-md)] text-[var(--text-primary)] md:px-4 md:py-3 [&_code]:rounded-[var(--radius-xs)] [&_code]:border [&_code]:border-[var(--border-default)] [&_code]:bg-[var(--bg-surface)] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[length:var(--text-mono-sm)] [&_code]:leading-[var(--leading-mono-sm)]',
+          right ? 'rounded-br-md bg-[var(--message-outgoing)] md:rounded-br-[var(--radius-xs)]' : 'rounded-bl-md bg-[var(--message-incoming)] md:rounded-bl-[var(--radius-xs)]')}>
+          {showSender && (
+            <header className="mb-0.5 flex flex-wrap items-baseline gap-x-2 md:hidden">
+              <strong className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--primary-900)]">{sender}</strong>
+              {role ? <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] text-[var(--text-secondary)]">{role}</span> : null}
+            </header>
+          )}
+          <div className="min-w-0 [overflow-wrap:anywhere]">{children}</div>
+          {time ? (
+            <time className={cn('mt-1 block text-right text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] md:hidden',
+              right ? 'text-[var(--message-outgoing-meta)]' : 'text-[var(--text-muted)]')}>
+              {time}
+            </time>
+          ) : null}
         </div>
+        {time ? (
+          <time className={cn('hidden px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums md:block',
+            right ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]')}>
+            {time}
+          </time>
+        ) : null}
       </div>
     </article>
   );

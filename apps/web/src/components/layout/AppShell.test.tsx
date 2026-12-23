@@ -31,10 +31,19 @@ describe('AppShell', () => {
     );
 
     expect(await screen.findByText('page content')).toBeInTheDocument();
-    for (const label of ['Messenger', 'Monitor', 'Directory', 'Notifications', 'Settings', 'Profile']) {
-      // Desktop sidebar + mobile bottom nav both expose all six menus.
+    // Desktop sidebar keeps all six; mobile bottom nav is the
+    // capability variant (Messenger/Monitor/Danh bạ) with bell,
+    // settings gear and profile in the mobile header (M1).
+    for (const label of ['Messenger', 'Monitor', 'Notifications', 'Profile']) {
       expect(screen.getAllByRole('button', { name: label })).toHaveLength(2);
     }
+    expect(screen.getAllByRole('button', { name: 'Directory' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Danh bạ' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Settings' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Cài đặt' })).toHaveLength(1);
+    const bottomNav = screen.getAllByRole('navigation', { name: 'Chính' })
+      .find((nav) => nav.querySelectorAll('button').length === 3);
+    expect(bottomNav).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Messenger' })[0]).toHaveAttribute('aria-current', 'page');
     // Line icons size from the defined --icon-md token (an undefined
     // token rendered them at zero height in final M8.5 browser QC).
@@ -43,8 +52,8 @@ describe('AppShell', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Directory' })[0]);
     expect(onNavigate).toHaveBeenCalledWith('directory');
-    // Mobile Settings (second instance) must be reachable, not desktop-only.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Settings' })[1]);
+    // Mobile settings gear must be reachable, not desktop-only.
+    fireEvent.click(screen.getByRole('button', { name: 'Cài đặt' }));
     expect(onNavigate).toHaveBeenCalledWith('settings');
   });
 
@@ -57,7 +66,7 @@ describe('AppShell', () => {
       </AuthProvider>,
     );
 
-    expect(await screen.findByText('Hanah — Chief Agent')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Hồ sơ cá nhân \(Hanah — Chief Agent\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
     expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
   });

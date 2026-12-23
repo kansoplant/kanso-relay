@@ -16,16 +16,16 @@ import { useThreadActivity } from '@/lib/use-thread-activity';
 import {
   RailSlideover, useRailSlideover,
 } from '@/components/shared/right-rail';
+import { ConversationHeader } from '@/components/shared/conversation-header';
+import {
+  formatClockTime, formatDateTimeShort, formatThreadTime,
+} from '@/lib/format';
 
 export type ConversationMode = 'messages' | 'monitor';
 type KindFilter = 'all' | ThreadKind;
 
 function formatBytes(n: number): string {
   return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KiB`;
-}
-function formatTime(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
 }
 function threadTitle(thread: ThreadDto): string {
   return thread.members.map((m) => m.agentHandle).join(', ');
@@ -174,31 +174,33 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
       : m.senderHandle === currentHandle ? 'right' : 'left';
 
   return (
-    <section aria-label={title} className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
-      <div className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-surface)] ${selected ? 'hidden lg:flex' : 'flex'}`}>
-        <header className="flex items-center justify-between px-4 pb-2 pt-5">
+    <section aria-label={title} data-conversation-surface className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
+      <div className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-surface)] ${selected ? 'hidden md:flex' : 'flex'}`}>
+        <header className="border-b border-[var(--border-default)] px-4 pb-3 pt-4"><div className="mb-3 flex items-center justify-between gap-2">
           <div>
-            <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] tracking-widest text-[var(--text-muted)]">KANSO RELAY</p>
+            <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium uppercase tracking-wider text-[var(--text-secondary)]">KANSO RELAY</p>
             <h1 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold">{title}</h1>
           </div>
-          <span aria-label={`${threadsTotal} hội thoại`} className="rounded-full bg-[var(--bg-subtle)] px-2 py-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)]">{threadsTotal}</span>
+          <span role="status" aria-label={`${threadsTotal} hội thoại`} className="hidden h-6 min-w-6 items-center justify-center rounded-full bg-[var(--action-primary)] px-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-inverse)] md:inline-flex">{threadsTotal}</span><span aria-hidden className="shrink-0 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium tabular-nums text-[var(--text-secondary)] md:hidden">{threadsTotal} hội thoại</span>
+        </div>
+          <FilterTabs label={`Lọc ${title}`} value={kindFilter}
+            tabs={[{ value: 'all', label: 'Tất cả' }, { value: 'dm', label: directLabel }, { value: 'group', label: 'Nhóm' }]}
+            onChange={(v) => { setKindFilter(v); setThreadsOffset(0); }} />
         </header>
-        <FilterTabs label={`Lọc ${title}`} value={kindFilter}
-          tabs={[{ value: 'all', label: 'Tất cả' }, { value: 'dm', label: directLabel }, { value: 'group', label: 'Nhóm' }]}
-          onChange={(v) => { setKindFilter(v); setThreadsOffset(0); }} />
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {threadsState === 'loading' && threads.length === 0 && <p className="p-4">Loading threads…</p>}
+          {threadsState === 'loading' && threads.length === 0 && <p role="status" className="p-4">Đang tải hội thoại…</p>}
           {threadsState === 'error' && (
             <p role="alert" className="p-4 text-[var(--status-error)]">Could not load threads — {threadsError}</p>
           )}
           {threadsState === 'ok' && threads.length === 0 && (
-            <EmptyState title="No threads yet." hint="Hội thoại sẽ hiện ở đây khi có dữ liệu." />
+            <EmptyState title="Chưa có hội thoại nào." hint="Hội thoại sẽ hiện ở đây khi có dữ liệu." />
           )}
           {threads.map((thread) => (
             <ConversationListItem key={thread.id}
               title={threadTitle(thread)}
               preview={`${thread.kind === 'group' ? 'Nhóm' : directLabel} · ${thread.members.length} thành viên`}
-              time={formatTime(thread.updatedAt)}
+              time={formatThreadTime(thread.updatedAt)}
+              timeLabel={`Cập nhật ${formatDateTimeShort(thread.updatedAt)}`}
               group={thread.kind === 'group'}
               members={thread.members.map((m) => m.agentHandle)}
               memberCount={thread.members.length}
@@ -209,38 +211,36 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
         <Pagination total={threadsTotal} offset={threadsOffset} onPage={setThreadsOffset} />
       </div>
 
-      <div className={`min-h-0 flex-col bg-[var(--bg-canvas)] ${selected ? 'flex' : 'hidden lg:flex'}`}>
+      <div className={`min-h-0 flex-col bg-[var(--bg-canvas)] ${selected ? 'flex' : 'hidden md:flex'}`}>
         {selected ? (
           <>
-            <header className="flex items-center gap-3 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
-              <button type="button" className="min-h-11 lg:hidden" onClick={() => setSelectedId(null)}>‹</button>
-              <div className="min-w-0 flex-1">
-                <h2 className="truncate font-semibold">{threadTitle(selected)}</h2>
-                <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
-                  Messenger · Metadata only — message content is not shown in the dashboard.
-                </p>
-              </div>
-              <button type="button" className="min-h-11 xl:hidden" onClick={openRail}>Thông tin</button>
-            </header>
-            <div ref={timelineRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+            <ConversationHeader title={threadTitle(selected)}
+              subtitle={`${selected.members.length} thành viên · Chỉ xem thông tin tổng quan`}
+              members={selected.members.map((m) => m.agentHandle)}
+              group={selected.kind === 'group'}
+              onBack={() => setSelectedId(null)}
+              railOpen={rail.railOpen} onOpenRail={openRail} />
+            <div ref={timelineRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 md:gap-4 md:px-6 md:py-5">
               {messagesState === 'loading' && messages.length === 0 && <p>Loading messages…</p>}
               {messagesState === 'error' && <p role="alert" className="text-[var(--status-error)]">Could not load messages — {messagesError}</p>}
               {messagesState === 'ok' && messages.length === 0 && <EmptyState title="No messages in this thread." />}
               {messages.filter((m) => m.threadId === selected.id).map((m) => (
-                <MessageBubble key={m.id} sender={m.senderHandle} time={formatTime(m.createdAt)} side={sideFor(m)}>
+                <MessageBubble key={m.id} sender={m.senderHandle} time={formatClockTime(m.createdAt)} side={sideFor(m)}>
                   {m.status} · {formatBytes(m.contentSizeBytes)}
                 </MessageBubble>
               ))}
             </div>
           </>
         ) : (
-          <EmptyState title="Chọn một hội thoại" hint="Timeline ở cột giữa; thông tin, file và hoạt động ở cột phải." />
+          <EmptyState title="Chọn một hội thoại" hint="Chọn một hội thoại trong danh sách để xem." />
         )}
       </div>
 
       <RailSlideover rail={rail} tab={railTab}
         onTabChange={setRailTab}>
           <ConversationRailContent tab={railTab} thread={selected}
+            sideLabels={selected?.kind !== 'group' && selected?.members.length === 2 && selected.members.some((m) => m.agentHandle === currentHandle)
+              ? Object.fromEntries(selected.members.map((m) => [m.agentId, m.agentHandle === currentHandle ? 'Phải' : 'Trái'])) : {}}
             permission="Xem metadata — không xem nội dung" documents={null}
             activity={activity} activityState={activityState} activityError={activityError} />
       </RailSlideover>

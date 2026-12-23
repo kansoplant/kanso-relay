@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import type { ActivityEvent, ActivityEventType, MessagePart, ThreadDto } from '@kanso-relay/shared';
-import { Avatar, GroupAvatar } from './avatar';
 import { RailFileRow } from './rail-file-row';
-import { memberLabelList, memberLabels } from '@/lib/display-name';
+import { RailInfo } from './rail-info';
 import { ActivityRow, EmptyState, type RailTab } from './right-rail';
 import { cn } from '@/lib/utils';
 
@@ -96,7 +95,7 @@ export const ACTIVITY_LABEL: Record<ActivityEventType, string> = {
   'token.revoked': 'Token đã bị thu hồi',
 };
 
-export function ConversationRailContent({ tab, thread, permission, documents, onDownload, activity, activityState = 'ok', activityError }: {
+export function ConversationRailContent({ tab, thread, permission, documents, onDownload, activity, activityState = 'ok', activityError, sideLabels }: {
   tab: RailTab;
   thread: ThreadDto | null;
   /** e.g. 'Tham gia' | 'Chỉ xem · Được cấp Monitor' | 'Metadata only' */
@@ -108,6 +107,8 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
   activity?: ActivityEvent[] | null;
   activityState?: 'loading' | 'error' | 'ok';
   activityError?: string;
+  /** Trái/Phải per agentId from the timeline rule (R4). */
+  sideLabels?: Record<string, 'Trái' | 'Phải'>;
 }) {
   const [filter, setFilter] = useState<DocFilter>('all');
   if (!thread) return <EmptyState title="Chưa chọn hội thoại" />;
@@ -125,7 +126,11 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
         hint="Chỉ hiện sự kiện Relay thật; không suy diễn từ tin nhắn." />;
     }
     return (
-      <div aria-label="Hoạt động hội thoại">
+      <div aria-label="Hoạt động hội thoại" className="px-3 py-3">
+        <div className="mb-2 flex items-center justify-between px-2">
+          <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium uppercase tracking-wider text-[var(--text-secondary)]">Sự kiện Relay</span>
+          <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] tabular-nums text-[var(--text-muted)]">{activity.length} sự kiện</span>
+        </div>
         {activity.map((e) => (
           <ActivityRow key={`${e.eventType}:${e.objectId ?? ''}:${e.actorId}:${e.occurredAt}`}
             event={ACTIVITY_LABEL[e.eventType]} actor={e.actorName} time={formatTime(e.occurredAt)} />
@@ -141,15 +146,19 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
     }
     const shown = documents.filter((d) => filter === 'all' || d.kind === filter);
     return (
-      <div className="flex flex-col gap-[var(--space-3)]">
-        <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
+      <div className="flex flex-col gap-[var(--space-3)] p-4">
+        <div className="flex items-center justify-between">
+          <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium uppercase tracking-wider text-[var(--text-secondary)]">Tệp đã trao đổi</span>
+          <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] tabular-nums text-[var(--text-muted)]">{documents.length} tệp</span>
+        </div>
+        <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] text-[var(--text-muted)]">
           File trong tối đa 50 tin đã tải gần nhất
         </p>
         <div role="group" aria-label="Lọc file" className="flex flex-wrap gap-[var(--space-1)]">
           {FILTERS.map((f) => (
             <button key={f.value} type="button" aria-pressed={filter === f.value}
               onClick={() => setFilter(f.value)}
-              className={cn('min-h-11 rounded-full px-[var(--space-3)] text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]',
+              className={cn('coarse-touch-target min-h-11 rounded-[var(--radius-sm)] px-[var(--space-3)] text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:min-h-8',
                 filter === f.value && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]')}>
               {f.label}
             </button>
@@ -158,9 +167,9 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
         {shown.length === 0
           ? <EmptyState title="Chưa có file" hint="File, hình, video và liên kết trong tối đa 50 tin đã tải sẽ hiện ở đây." />
           : (
-            <ul className="flex flex-col">
+            <ul className="flex flex-col gap-[var(--space-3)]">
               {shown.map((doc) => (
-                <li key={doc.key} className="border-b border-[var(--bg-subtle)] py-[var(--space-2)]">
+                <li key={doc.key} className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-3 hover:bg-[var(--bg-hover)]">
                   {doc.part && onDownload
                     ? <RailFileRow key={`${thread.id}:${doc.key}`} part={doc.part}
                         sender={doc.sender} time={formatTime(doc.createdAt)}
@@ -182,39 +191,5 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
     );
   }
 
-  const names = memberLabelList(thread.members);
-  const labels = memberLabels(thread.members);
-  return (
-    <div className="flex flex-col gap-[var(--space-4)]">
-      <div className="flex items-center gap-[var(--space-3)]">
-        {thread.kind === 'group'
-          ? <GroupAvatar members={names} memberCount={names.length} />
-          : <Avatar name={names[0] ?? 'Conversation'} />}
-        <span className="min-w-0">
-          <strong className="block truncate">{names.join(', ') || 'Conversation'}</strong>
-          <small className="text-[var(--text-muted)]">
-            {thread.kind === 'group' ? 'Nhóm' : 'Cá nhân'} · {names.length} thành viên
-          </small>
-        </span>
-      </div>
-      <dl className="flex flex-col gap-[var(--space-2)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)]">
-        <div><dt className="text-[var(--text-muted)]">Quyền của bạn</dt><dd className="font-medium">{permission}</dd></div>
-        <div><dt className="text-[var(--text-muted)]">Tạo lúc</dt><dd>{formatTime(thread.createdAt)}</dd></div>
-        <div><dt className="text-[var(--text-muted)]">Cập nhật</dt><dd>{formatTime(thread.updatedAt)}</dd></div>
-      </dl>
-      <ul aria-label="Thành viên" className="flex flex-col gap-[var(--space-3)]">
-        {thread.members.map((member) => (
-          <li key={member.id} className="flex items-center gap-[var(--space-3)]">
-            <Avatar name={labels.get(member.agentId) ?? member.agentHandle} size="sm" />
-            <span className="min-w-0">
-              <strong className="block truncate">{labels.get(member.agentId) ?? member.agentHandle}</strong>
-              <small className="text-[var(--text-muted)]">
-                {member.agentDisplayName ? `@${member.agentHandle} · ` : ''}Agent · tham gia {formatTime(member.joinedAt)}
-              </small>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  return <RailInfo thread={thread} permission={permission} formatTime={formatTime} sideLabels={sideLabels} />;
 }

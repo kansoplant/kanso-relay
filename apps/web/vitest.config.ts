@@ -18,6 +18,10 @@ export default defineConfig({
     css: true,
     environment: 'jsdom',
     globals: true,
+    // asyncUtilTimeout is 5s (src/test/setup.ts) for slow CI
+    // runners; the default 5s test timeout would kill a test
+    // while its findBy/waitFor is still legitimately waiting.
+    testTimeout: 15000,
     setupFiles: ['./src/test/setup.ts'],
   },
 });

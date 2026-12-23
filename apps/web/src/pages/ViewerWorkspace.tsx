@@ -14,12 +14,13 @@ import { NotificationsPage } from './NotificationsPage';
 import { ProfilePage } from './ProfilePage';
 import { SearchPanel } from '@/components/shared/search-panel';
 import { NavIcon } from '@/components/shared/nav-icons';
+import { Avatar } from '@/components/shared/avatar';
 import { personLabel } from '@/lib/display-name';
 import {
   NAV_ITEMS, parseRoutePath, routePath, type Route,
 } from '@/lib/routes';
 import { cn } from '@/lib/utils';
-import { WorkspaceMobileNav } from '@/components/shared/workspace-nav';
+import { DesktopSidebar, WorkspaceMobileNav } from '@/components/shared/workspace-nav';
 import {
   ConversationWorkspace, type OpenThreadRequest,
 } from '@/components/shared/conversation-workspace';
@@ -78,6 +79,7 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
     useState<Record<string, number>>({});
   const [openRequest, setOpenRequest] = useState<OpenThreadRequest | null>(null);
   const conversationRoute = route === 'messages' || route === 'monitor';
+  const inThread = conversationRoute && !!threadId;
 
   useEffect(() => {
     listNotifications(api, 'unread', 200).then((p) => {
@@ -99,11 +101,11 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
 
   return (
     <main aria-label="KANSO Relay conversations"
-      className="grid h-dvh grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] bg-[var(--bg-canvas)] text-[var(--text-primary)] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)]">
+      className={`grid h-dvh grid-cols-1 bg-[var(--bg-canvas)] text-[var(--text-primary)] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] ${inThread ? 'grid-rows-[minmax(0,1fr)]' : 'grid-rows-[auto_minmax(0,1fr)_auto]'}`}>
       {/* Notifications bell lives in the header on every
           breakpoint (approved visual), never as a sidebar or
           bottom-nav menu item. */}
-      <header className="flex items-center justify-between border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 md:col-start-2">
+      <header className={`${inThread ? 'hidden md:flex' : 'flex'} items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] md:col-start-2`}>
         <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold tracking-widest text-[var(--text-muted)]">
           KANSO RELAY
         </span>
@@ -123,33 +125,21 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
             </span>
           ) : null}
         </button>
-      </header>
-      <aside aria-label="Main navigation"
-        className="hidden flex-col items-center border-r border-[var(--border-default)] bg-[var(--bg-surface)] py-4 md:row-span-full md:flex">
-        <div aria-hidden className="mb-6 grid size-10 place-items-center rounded-[var(--radius-lg)] bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]">K</div>
-        <nav className="flex flex-col gap-1">
-          {navItems.filter((item) => item.route !== 'notifications')
-            .map((item) => (
-            <button key={item.route} type="button"
-              aria-label={item.label}
-              aria-current={route === item.route ? 'page' : undefined}
-              onClick={() => setRoute(item.route)}
-              className={cn('flex min-h-14 w-[68px] flex-col items-center justify-center gap-1 rounded-[var(--radius-lg)] px-0 text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
-                route === item.route
-                  && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]')}>
-              <NavIcon route={item.route} />
-              <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]">
-                {item.label}
-              </span>
-            </button>
-          ))}
-        </nav>
-        <button type="button" onClick={onLogout} aria-label="Sign out"
-          className="mt-auto min-h-11 rounded-[var(--radius-md)] px-2 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">
-          Sign out
+        <button type="button" onClick={() => setRoute('profile')}
+          aria-label="Profile"
+          aria-current={route === 'profile' ? 'page' : undefined}
+          className={cn('grid min-h-11 min-w-11 place-items-center rounded-full hover:bg-[var(--bg-hover)] md:hidden',
+            route === 'profile' && 'bg-[var(--bg-selected)]')}>
+          <Avatar name={personLabel({ handle, displayName })} size="sm" />
         </button>
-      </aside>
-
+      </header>
+      <DesktopSidebar route={route} onRoute={setRoute}
+        className="md:row-span-full"
+        items={navItems.filter((item) => item.route !== 'notifications' && item.route !== 'profile')
+          .map((item) => ({ route: item.route, label: item.label }))}
+        profileName={personLabel({ handle, displayName })}
+        onProfile={() => setRoute('profile')}
+        onLogout={onLogout} logoutLabel="Sign out" />
       {!conversationRoute ? (
         <section className="min-h-0 overflow-y-auto p-6">
           {route !== 'notifications' && (
@@ -190,9 +180,15 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
           selfName={personLabel({ handle, displayName })}
           selfRole="Viewer" onIdentityLost={onLogout} />
       )}
+      {/* Capability variant: Messenger/Monitor/Danh bạ only;
+          bell + profile live in the header, no Settings tab. */}
+      {!inThread && (
       <WorkspaceMobileNav route={route} unread={notificationUnread}
-        items={navItems.filter((item) => item.route !== 'notifications')}
+        items={navItems.filter((item) =>
+          item.route === 'messages' || item.route === 'monitor'
+          || item.route === 'directory')}
         onRoute={setRoute} />
+      )}
     </main>
   );
 }

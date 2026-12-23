@@ -6,12 +6,115 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
-### Fixed
+### Fixed (PR #76 Codex review R3-R6)
 
-- Trial nginx and the Vite dev proxy now match `/me` exactly
-  (`location = /me`, `'^/me$'`) instead of by prefix, so the SPA
-  route `/messenger[/<threadId>]` is no longer proxied to the API
-  on reload/deep-link.
+- R3: desktop export tokens (type scale, columns)
+  are scoped to `[data-conversation-surface]` at md+ instead of
+  `:root`, so Settings/Profile/other pages and the mobile
+  variants keep the previous global tokens (Settings heading
+  back to 20/25); the desktop count pill and Monitor "Chỉ xem"
+  badge no longer render on mobile.
+- R4: rail Trái/Phải labels come from the shared timeline
+  alignment rule (`conversation-side`: Messenger own agent
+  right, Monitor thread creator left; group/unknown anchor
+  shows no label), never from member index.
+- R5: coarse-pointer devices keep ≥44px targets at any width
+  (filter tabs, details/add-observer buttons, search, File
+  filters, rail tabs, sidebar logout) via
+  `.coarse-touch-target` under `@media (pointer: coarse)`.
+- R6 font (Owner chốt 2026-12-23): Inter for the whole app,
+  one family everywhere, self-hosted locally via
+  `@fontsource-variable/inter` (bundled woff2 subsets incl.
+  vietnamese, no Google Fonts/runtime CDN); `--font-sans` and
+  `--font-mono` share the Inter stack and the previous scoped
+  Inter/JetBrains Mono stack is removed.
+- R3-R5 follow-up: global Avatar md/lg and GroupAvatar stack
+  restored (40px/3) with the export 36px/2-stack scoped to the
+  conversation surface; search 40px height scoped to the
+  conversation list; timeline invents no side without an
+  anchor; coarse min-width also `!important`. Rendered
+  Chromium screenshots (simulated data) at 1440/900-coarse/390
+  verify tab/search 44px coarse, avatar 36 in-surface vs 40
+  outside, Settings heading 20/25 outside.
+
+### Changed (Desktop visual D1-D4, same PR as mobile M1-M3)
+
+- Desktop Monitor/Messenger now follow the desktop export code
+  (addendum desktop + D-A/D-B): global self-hosted Inter
+  (above) and
+  export type scale in tokens, columns sidebar 76 + list
+  300 (md) / 340 (xl) + timeline + right rail 320 (xl), sidebar
+  form (sidebar background, 68x56 radius-16 items, brand 40,
+  avatar + "Hồ sơ" identity block) shared by all three shells.
+- List header with primary count badge, search h40 radius 8 on
+  subtle background under the column header (loaded-scope
+  contract unchanged), filter tabs on their own segmented
+  subtle track (selected white + shadow-sm, 12px label), rows
+  px16 py12 items-start with stacked avatars and member badge;
+  thread header h64 with stacked avatar, "Chỉ xem" badge on
+  Monitor and 40x40 radius-8 icon buttons only with capability.
+- Timeline px24 py20 gap16, day pill, bubbles max 78%/82%
+  padding 16x12 radius 18 tail 6, name/role above and time below
+  outside the bubble, avatar 32 on both sides (mobile keeps
+  name/time inside), Monitor footer lock + read-only line at
+  px20 py12; no fake audit/composer/search controls.
+- Right rail desktop tabs are a 64px underline bar with icons
+  (segmented kept in the slide-over below xl); Info is split
+  into centred identity, permission pill, THÀNH VIÊN (n) with
+  Trái/Phải on direct pairs and label-value detail rows; File
+  cards and Activity rows follow export density. Missing-source
+  fields (presence, preview, cookie unread, grant number/expiry,
+  audit state) stay hidden.
+- Fixes from Codex review of the mobile round: slide-over focus
+  return no longer races a 0ms timer against the inert cleanup
+  (CI focus timeout), and the metadata search query can no
+  longer resurrect after a mode/identity round-trip.
+
+### Changed (Mobile visual M1–M3 — bottom nav, search, slide-over, thread)
+
+- Owner-approved mobile visual fix (plan v0.2 + M2 addendum,
+  base `89fb6c6`): bottom nav follows the 2026-12-21 chốt
+  (Dashboard/Messenger/Monitor/Danh bạ) as a capability variant —
+  only usable destinations render per entry (cookie:
+  Messenger/Monitor by routing, gear + avatar in the header, no
+  bell without a capability; `kv_`: Messenger/Monitor/Danh bạ
+  with the real notifications bell + unread badge in the header,
+  no Settings; `kr_`: Messenger/Monitor/Danh bạ with bell, gear
+  and avatar in the header). Export form (icon + label, selected
+  pill, ≥44px targets, safe-area inset), in layout flow so it
+  never covers the last row; the mobile thread view is
+  full-screen like the khung-chat export.
+- Conversation list: metadata search over the loaded list only
+  ("Tìm hội thoại, agent...", member-name matching, scope
+  labelled in the UI — never full-text), segmented kind filter
+  tabs (Monitor Tất cả/Trực tiếp/Nhóm, Messenger Tất cả/Cá
+  nhân/Nhóm) with roving keyboard selection and no invented
+  counts, stacked group avatars, real kind/member-count line and
+  short `updatedAt` times (HH:mm / Hôm qua / date, no seconds).
+  Search state survives opening a thread and returning, and
+  clears on mode/entry/identity/access-loss change. No fake
+  preview, presence, seen or cookie unread.
+- Right-rail slide-over now animates in and out (transform +
+  backdrop fade, 220ms tokens, reduced-motion respected) with a
+  Quay lại + "Chi tiết hội thoại" header and segmented Thông
+  tin/File/Hoạt động tabs. The open/close state machine covers
+  reopen-during-exit, repeated close, Escape mid-animation,
+  xl breakpoint crossings in both directions (tab/content
+  preserved) and missing transitions, keeping the PR #74 focus
+  trap, inert background, nested-dialog Escape and focus return.
+  Security exception: grant loss, 401/403/404, logout or
+  identity/org/mode/thread change closes immediately without
+  animation, clears content/URL/preview/download state, cancels
+  timers/inflight work, never restores focus to a stale opener,
+  and cleans inert/listeners on unmount.
+- Mobile thread: back button, stacked/single avatar, wrapping
+  title, compact member subtitle and ⓘ detail button; bubbles
+  carry sender + time inside, day separators, read-only note
+  once in the footer, plain-Vietnamese empty states, safe-area
+  padding. Settings/Profile fixes, composer, Dashboard/Danh bạ
+  backend, full-text search and presence/unread backend stay out
+  of scope; no merge/deploy, `kv_` not disabled, watcher not
+  restarted.
 
 ### Changed (Visual remediation Monitor/Messenger V1–V4)
 

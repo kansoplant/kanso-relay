@@ -112,7 +112,7 @@ function Dashboard({ capabilities }: { capabilities: import('@/lib/human-session
   }
 
   return (
-    <AppShell route={route} onNavigate={setRoute} notificationUnread={notificationUnread}>
+    <AppShell route={route} onNavigate={setRoute} notificationUnread={notificationUnread} hideMobileChrome={route === 'messages' && !!threadId}>
       <div className={route === 'messages' ? 'h-full' : 'hidden'}>
         <MessagesPage mode="messages" currentHandle={me?.handle}
           openThreadRequest={threadRequest}

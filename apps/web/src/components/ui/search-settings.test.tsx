@@ -23,6 +23,13 @@ describe('SearchInput', () => {
     render(<SearchHarness />);
     const input = screen.getByLabelText('Tìm hội thoại');
     expect(input).toHaveAttribute('type', 'search');
+    // R3: shared default is the global input form; chat export
+    // styling must not leak into Settings consumers.
+    expect(input.className).toContain('min-h-[var(--touch-target-min)]');
+    expect(input.className).toContain('bg-[var(--bg-surface)]');
+    expect(input.className).toContain('rounded-[var(--radius-md)]');
+    expect(input.className).not.toContain('bg-[var(--bg-subtle)]');
+    expect(input.className).not.toContain('rounded-[var(--radius-sm)]');
     fireEvent.change(input, { target: { value: 'kanso' } });
     expect(input).toHaveValue('kanso');
   });
