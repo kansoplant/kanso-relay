@@ -6,20 +6,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
-### Fixed (30s poll flash)
+### Added (kanso.routing extension)
 
-- The 30-second routing poll no longer flashes the workspace:
-  identical poll results keep the previous auth state object
-  (exhaustive typed DTO comparison), the human cookie adapter
-  is rebuilt only when an access primitive actually changes,
-  and the open conversation is retained across background
-  refetches inside the exact identity/mode/access context.
-  Refresh generation guards drop late poll/manual/error
-  results after a lock, identity/access change or sign-out,
-  silent polls coalesce instead of stacking, and mode/access/
-  identity changes clear protected content immediately, before
-  the replacement request resolves. Poll cadence, soft lock
-  and server/API behaviour are unchanged.
+- Registered the `kanso.routing` message-envelope extension key so
+  clients can carry flat routing metadata
+  (`origin_chat_id`, `task_id`, `report_kind`) in `extensions`;
+  Relay stores/forwards it without interpreting it, and unregistered
+  keys still fail closed.
 
 ### Fixed (PR #77 Codex review P1s)
 

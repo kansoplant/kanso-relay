@@ -433,9 +433,30 @@ test('metadata bound excludes extensions; extensions bounded separately', () => 
   );
 });
 
-test('extension registry is empty by default and duplicates are rejected', () => {
+test('extension registry contains kanso.routing and duplicates are rejected', () => {
   const { MESSAGE_ENVELOPE_EXTENSION_REGISTRY } = require('../dist/index.js');
-  assert.deepEqual([...MESSAGE_ENVELOPE_EXTENSION_REGISTRY], []);
+  assert.deepEqual([...MESSAGE_ENVELOPE_EXTENSION_REGISTRY], ['kanso.routing']);
+  assert.deepEqual(
+    validateMessageEnvelope(
+      envelope({
+        extensions: {
+          'kanso.routing': {
+            origin_chat_id: '86467075-b863-4a31-bacf-cd8bd4fa1603',
+            task_id: 'test-case-1',
+            report_kind: 'result',
+          },
+        },
+      }),
+      { allowedExtensionKeys: MESSAGE_ENVELOPE_EXTENSION_REGISTRY },
+    ).extensions,
+    {
+      'kanso.routing': {
+        origin_chat_id: '86467075-b863-4a31-bacf-cd8bd4fa1603',
+        report_kind: 'result',
+        task_id: 'test-case-1',
+      },
+    },
+  );
   assertCode(
     () =>
       validateMessageEnvelope(envelope({ extensions: { 'vendor.trace': 'x' } }), {
