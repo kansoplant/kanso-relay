@@ -20,6 +20,9 @@ jest.setTimeout(120000);
 describe('identity member admin (PostgreSQL)', () => {
   let ds: DataSource;
   let req: MemberAdminPgContext['req'];
+  let prepare: MemberAdminPgContext['prepare'];
+  let barrier: MemberAdminPgContext['barrier'];
+  let secondSession: MemberAdminPgContext['secondSession'];
   let code: MemberAdminPgContext['code'];
   let expiry: MemberAdminPgContext['expiry'];
   let close: MemberAdminPgContext['close'];
@@ -35,7 +38,8 @@ describe('identity member admin (PostgreSQL)', () => {
 
   beforeAll(async () => {
     const ctx = await setupMemberAdminPg({ checkMigrations: true });
-    ({ ds, req, code, expiry, close, ownerCookie, adminCookie, ownerId,
+    ({ ds, req, prepare, barrier, secondSession, code, expiry, close,
+      ownerCookie, adminCookie, ownerId,
       owner2Id, ownerBId, monitorId, partId, threadA,
       foreignThread } = ctx);
   });
@@ -57,11 +61,18 @@ describe('identity member admin (PostgreSQL)', () => {
   });
 
   it('concurrent grant creates: one 201, one 409, one row + audit', async () => {
-    const create = () => req('POST', `/identity/members/${monitorId}/grants`, {
-      cookie: ownerCookie,
-      body: { threadId: threadA, reason: 'Quan sát vận hành', expiresAt: expiry() },
-    });
-    const [a, b] = await Promise.all([create(), create()]);
+    const body = {
+      threadId: threadA, reason: 'Quan sát vận hành', expiresAt: expiry(),
+    };
+    const second = await secondSession(
+      'owner@example.test', 'OwnerPass123!');
+    const legs = [
+      await prepare('POST', `/identity/members/${monitorId}/grants`,
+        { cookie: ownerCookie, body }),
+      await prepare('POST', `/identity/members/${monitorId}/grants`,
+        { cookie: second, body }),
+    ];
+    const [a, b] = await barrier(legs);
     expect([a.status, b.status].sort()).toEqual([201, 409]);
     const rows = await ds.query(
       `SELECT * FROM human_thread_grants
@@ -163,14 +174,13 @@ describe('identity member admin (PostgreSQL)', () => {
       body: { threadId: threadA, reason: 'Theo dõi vận hành', expiresAt: expiry() },
     });
     expect(grant.status).toBe(201);
-    const [roleChange, lock] = await Promise.all([
-      req('POST', `/identity/members/${partId}/role`, {
-        cookie: ownerCookie, body: { role: 'monitor' },
-      }),
-      req('POST', `/identity/members/${partId}/lock`, {
-        cookie: ownerCookie, body: {},
-      }),
-    ]);
+    const legs = [
+      await prepare('POST', `/identity/members/${partId}/role`,
+        { cookie: ownerCookie, body: { role: 'monitor' } }),
+      await prepare('POST', `/identity/members/${partId}/lock`,
+        { cookie: ownerCookie, body: {} }),
+    ];
+    const [roleChange, lock] = await barrier(legs);
     // Serialized: no 500/deadlock; lock always lands.
     expect([roleChange.status, lock.status]).not.toContain(500);
     expect(lock.status).toBe(200);

@@ -18,8 +18,9 @@ import {
 import { IdentityModule } from '../src/identity/identity.module';
 import { DEFAULT_ORGANIZATION_ID } from '../src/identity/identity.types';
 import {
-  HEADERS, ORIGIN, cookieJar, createMockOAuth, generateTotp,
+  HEADERS, ORIGIN, cookieJar, createMockOAuth,
 } from './identity-harness';
+import { GateBPgClient } from './gate-b-pg-helper';
 import {
   TEST_ENTITIES, dropTestDb, resetTestDb, testDbOptions,
 } from './test-db';
@@ -46,6 +47,11 @@ export interface MemberAdminPgContext {
       body: Json & { error?: { details?: { identityCode?: string } } };
       res: Response;
     }>;
+  /** Gate B race preparation: attempt + pre-confirm, fire later. */
+  prepare: GateBPgClient['prepare'];
+  barrier: GateBPgClient['barrier'];
+  /** Second session for same manager (distinct Gate B binding). */
+  secondSession: (email: string, password: string) => Promise<string>;
   code: (r: {
     body: { error?: { details?: { identityCode?: string } } };
   }) => string | undefined;
@@ -166,7 +172,7 @@ export async function setupMemberAdminPg(
   const provider = nest.get<IdentityProvider>(IDENTITY_PROVIDER);
   const closeApp = async () => { await nest.close(); };
 
-  const req = async (method: string, path: string,
+  const rawReq = async (method: string, path: string,
     options: { cookie?: string; body?: unknown } = {}) => {
     const res = await fetch(`${base}${path}`, {
       method,
@@ -179,6 +185,8 @@ export async function setupMemberAdminPg(
     };
     return { status: res.status, body, res };
   };
+  const gateB = new GateBPgClient(rawReq);
+  const req = gateB.req;
   const code = (r: { body: { error?: { details?: { identityCode?: string } } } }) =>
     r.body.error?.details?.identityCode;
   const expiry = () => new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
@@ -202,31 +210,8 @@ export async function setupMemberAdminPg(
         created_at: string;
       }>>;
 
-  const managerCookie = async (email: string, password: string) => {
-    let res = await fetch(`${base}/api/auth/sign-in/email`, {
-      method: 'POST', headers: HEADERS,
-      body: JSON.stringify({ email, password }),
-    });
-    const cookie = cookieJar(res);
-    const enable = await fetch(`${base}/api/auth/two-factor/enable`, {
-      method: 'POST', headers: { ...HEADERS, cookie },
-      body: JSON.stringify({ password }),
-    });
-    const enableBody = (await enable.json()) as { totpURI: string };
-    const secret = new URL(enableBody.totpURI).searchParams.get('secret') as string;
-    res = await fetch(`${base}/identity/step-up`, {
-      method: 'POST', headers: { ...HEADERS, cookie },
-      body: JSON.stringify({ code: generateTotp(secret) }),
-    });
-    // Step-up rotates the session: keep only the newest cookie
-    // per name, or the revoked first token shadows the live one.
-    const jar = new Map<string, string>();
-    for (const part of `${cookie}; ${cookieJar(res)}`.split(';')) {
-      const [name, ...rest] = part.trim().split('=');
-      if (name) jar.set(name, rest.join('='));
-    }
-    return [...jar].map(([n, v]) => `${n}=${v}`).join('; ');
-  };
+  const managerCookie = (email: string, password: string) =>
+    gateB.managerCookie(base, email, password);
 
   const seedMember = async (email: string, password: string,
     role: string, orgId: string) => {
@@ -294,5 +279,9 @@ export async function setupMemberAdminPg(
     ds, ownerCookie, adminCookie, ownerId, owner2Id, adminId, ownerBId,
     monitorId, partId, raceId, threadA, foreignThread,
     req, code, expiry, signInCookie, sessionAudits, close,
+    prepare: gateB.prepare.bind(gateB),
+    barrier: gateB.barrier.bind(gateB),
+    secondSession: (email: string, password: string) =>
+      gateB.secondSession(base, email, password),
   };
 }

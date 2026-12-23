@@ -66,14 +66,15 @@ describe('settings agents (postgres)', () => {
   });
 
   it('concurrent rotate: exactly one wins under row locks', async () => {
-    const [a, b] = await Promise.all([
-      ctx.req('POST', `${base}/tokens/${tokenId}/rotate`, {
-        cookie: ctx.ownerCookie, body: {},
-      }),
-      ctx.req('POST', `${base}/tokens/${tokenId}/rotate`, {
-        cookie: ctx.ownerCookie, body: {},
-      }),
-    ]);
+    const second = await ctx.secondSession(
+      'owner@example.test', 'OwnerPass123!');
+    const legs = [
+      await ctx.prepare('POST', `${base}/tokens/${tokenId}/rotate`,
+        { cookie: ctx.ownerCookie }),
+      await ctx.prepare('POST', `${base}/tokens/${tokenId}/rotate`,
+        { cookie: second }),
+    ];
+    const [a, b] = await ctx.barrier(legs);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     const active = await ctx.ds.query(
       `SELECT id FROM agent_tokens
