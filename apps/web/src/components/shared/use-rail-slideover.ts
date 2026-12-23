@@ -1,21 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { inertBackground, isModalViewport, reducedMotion } from './rail-slideover-dom';
 
-/**
- * Slide-over state machine (M2): closed -> entering -> open ->
- * exiting -> closed. Transform + backdrop fade run
- * `--motion-normal`/`--ease-emphasized`; transitionend settles a
- * phase, a timer fallback settles it if the transition is missing.
- * Reduced motion (or no matchMedia) skips animation, keeps
- * focus/inert/Escape. Reopen during exiting cancels the exit;
- * crossing to xl mid-animation cancels into the static column
- * (tab preserved, inert dropped); crossing back re-applies inert.
- * Normal close drops inert, then returns focus to the opener.
- * `forceClose` is the security exception (grant loss, 401/403/404,
- * logout, identity/org/mode/thread change): immediate close,
- * timers cancelled, opener forgotten, no focus restore. Unmount
- * cleans timers/listeners/inert, never restores focus.
- */
+/** Slide-over state machine (M2); see contract §7. */
 export type RailPhase = 'closed' | 'entering' | 'open' | 'exiting';
 const SETTLE_MS = 300;
 
@@ -28,12 +14,17 @@ export function useRailSlideover(resetDeps: unknown[]) {
   const openerRef = useRef<HTMLElement | null>(null);
   const phaseRef = useRef<RailPhase>('closed');
   const timerRef = useRef<number | null>(null);
+  const focusTimerRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
   phaseRef.current = phase;
   const active = phase !== 'closed';
 
   const clearTimers = useCallback(() => {
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    if (focusTimerRef.current !== null) {
+      window.clearTimeout(focusTimerRef.current);
+    }
+    focusTimerRef.current = null;
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     timerRef.current = null; rafRef.current = null;
   }, []);
@@ -46,7 +37,8 @@ export function useRailSlideover(resetDeps: unknown[]) {
     openerRef.current = null;
     // Inert drops in the closed-phase effect cleanup; only then
     // can the opener take focus. Reopened meanwhile = stale, skip.
-    window.setTimeout(() => {
+    focusTimerRef.current = window.setTimeout(() => {
+      focusTimerRef.current = null;
       if (phaseRef.current === 'closed'
         && opener?.isConnected) opener.focus?.();
     }, 0);

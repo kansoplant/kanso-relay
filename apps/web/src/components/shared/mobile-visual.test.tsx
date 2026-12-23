@@ -258,7 +258,7 @@ describe('M1 search + time formatting', () => {
 
 const member = (agentId: string, name: string) => ({
   id: `m-${agentId}`, threadId: 't1', agentId,
-  agentHandle: name.toLowerCase(), agentDisplayName: name,
+  agentHandle: `muse-${name.toLowerCase()}`, agentDisplayName: name,
   joinedAt: '2026-12-20T00:00:00Z',
 });
 const dm: ThreadDto = {
@@ -310,7 +310,8 @@ describe('M1 workspace search UI', () => {
     expect(screen.getByRole('tab', { name: 'Trực tiếp' }))
       .toBeInTheDocument();
     const list = within(screen.getAllByRole('list')[0]);
-    fireEvent.change(search, { target: { value: 'ethan' } });
+    // Handle search works even though the label is a display name.
+    fireEvent.change(search, { target: { value: 'muse-ethan' } });
     await waitFor(() =>
       expect(list.queryByText('Hanah, Peter')).not.toBeInTheDocument());
     expect(list.getByText('Hanah, Peter, Ethan')).toBeInTheDocument();

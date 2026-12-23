@@ -63,8 +63,14 @@ export function ConversationWorkspace(props: {
   const query = queryState.key === queryKey ? queryState.query : '';
   const setQuery = (next: string) =>
     setQueryState({ key: queryKey, query: next });
+  // Search matches display label, display name and handle, so
+  // "muse-peter" finds Peter even when the label is "Peter".
   const visibleThreads = filterThreadsByQuery(
-    state.threads, query, (t) => memberLabelList(t.members));
+    state.threads, query, (t) => [
+      ...memberLabelList(t.members),
+      ...t.members.flatMap((m) => [m.agentHandle,
+        `@${m.agentHandle}`, m.agentDisplayName ?? '']),
+    ]);
   const [addObserverOpen, setAddObserverOpen] = useState(false);
   const timelineRef = useRef<HTMLDivElement>(null);
   const { listRef, onScroll } = useListScroll(
