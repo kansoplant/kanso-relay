@@ -36,8 +36,10 @@ describe('desktop visual D1-D4', () => {
     expect(root).toContain('--leading-title3: 25px');
     expect(root).toContain('--text-caption2: 11px');
     expect(root).toContain('--text-body: 17px');
-    expect(root).not.toContain('"Inter"');
-    expect(root).not.toContain('"JetBrains Mono"');
+    // Owner chốt 2026-12-23: Inter local, whole app, one family.
+    expect(root).toContain('--font-sans: "Inter Variable"');
+    expect(root).toContain('--font-mono: var(--font-sans)');
+    expect(tokensCss).not.toContain('JetBrains');
     // Export scale exists only inside the md+ surface scope.
     const scope = tokensCss.slice(
       tokensCss.indexOf('@media (min-width: 768px)'));
@@ -48,7 +50,9 @@ describe('desktop visual D1-D4', () => {
     expect(scope).toContain('--right-rail-width: 320px');
     expect(scope).toContain('--bubble-max-width: 78%');
     expect(scope).toContain('[data-avatar-size="md"]');
-    // R6: named in the stack only — no @font-face/assets ship.
+    // R6 closed: font ships locally via Fontsource import in
+    // main.tsx (bundled woff2, no runtime CDN); tokens.css
+    // itself declares no @font-face.
     expect(tokensCss).not.toMatch(/@font-face\s*{/);
   });
 

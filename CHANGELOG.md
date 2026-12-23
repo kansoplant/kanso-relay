@@ -8,7 +8,7 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Fixed (PR #76 Codex review R3-R6)
 
-- R3: desktop export tokens (type scale, columns, font stack)
+- R3: desktop export tokens (type scale, columns)
   are scoped to `[data-conversation-surface]` at md+ instead of
   `:root`, so Settings/Profile/other pages and the mobile
   variants keep the previous global tokens (Settings heading
@@ -22,11 +22,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   (filter tabs, details/add-observer buttons, search, File
   filters, rail tabs, sidebar logout) via
   `.coarse-touch-target` under `@media (pointer: coarse)`.
-- R6 font deviation (pending Owner approval): Inter/JetBrains
-  Mono are named first in the scoped stack only — no
-  `@font-face`/font assets ship (snapshot push is UTF-8 only),
-  so exact font parity is not claimed and fallback is system
-  sans/mono.
+- R6 font (Owner chốt 2026-12-23): Inter for the whole app,
+  one family everywhere, self-hosted locally via
+  `@fontsource-variable/inter` (bundled woff2 subsets incl.
+  vietnamese, no Google Fonts/runtime CDN); `--font-sans` and
+  `--font-mono` share the Inter stack and the previous scoped
+  Inter/JetBrains Mono stack is removed.
 - R3-R5 follow-up: global Avatar md/lg and GroupAvatar stack
   restored (40px/3) with the export 36px/2-stack scoped to the
   conversation surface; search 40px height scoped to the
@@ -39,8 +40,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 ### Changed (Desktop visual D1-D4, same PR as mobile M1-M3)
 
 - Desktop Monitor/Messenger now follow the desktop export code
-  (addendum desktop + D-A/D-B): scoped Inter/JetBrains Mono
-  font stack (deviation above, no exact parity claim) and
+  (addendum desktop + D-A/D-B): global self-hosted Inter
+  (above) and
   export type scale in tokens, columns sidebar 76 + list
   300 (md) / 340 (xl) + timeline + right rail 320 (xl), sidebar
   form (sidebar background, 68x56 radius-16 items, brand 40,

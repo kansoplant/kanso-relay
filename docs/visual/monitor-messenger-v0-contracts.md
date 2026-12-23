@@ -200,13 +200,13 @@ vùng, không chỉ bố cục từ ảnh chụp.
   breakpoint md (768px) trở lên; token global `:root` giữ nguyên
   thang cũ nên Settings/Profile/trang khác và mobile không đổi
   (heading Settings giữ 20/25, badge pill tổng + badge "Chỉ xem"
-  chỉ hiện từ md, mobile giữ chữ đếm thường). Inter/JetBrains
-  Mono chỉ đứng đầu font stack trong scope đó — **deviation
-  font (R6), chờ Owner duyệt:** không có `@font-face`/file font
-  đi kèm (snapshot push chỉ mang UTF-8, woff2 là nhị phân; không
-  CDN lúc runtime), máy không có Inter thì rơi về system
-  sans/mono, nên **không claim exact font parity**; muốn
-  self-host phải có đường ngoài snapshot được Owner duyệt.
+  chỉ hiện từ md, mobile giữ chữ đếm thường). **Font (R6,
+  Owner chốt 2026-12-23): Inter dùng toàn app, một họ duy
+  nhất** — self-host nội tại qua `@fontsource-variable/inter`
+  (import ở `main.tsx`, woff2 subset gồm vietnamese đóng gói
+  cùng app, truy xuất local, không Google Fonts/CDN runtime);
+  `--font-sans`/`--font-mono` cùng stack Inter, không màn nào
+  font riêng. Chỉ thang chữ/cột desktop mới scope như trên.
   Thang chữ export (title 22/28,
   17/22, 15/20; body 15/21, 13/18; label 13/18, 12/16, 12/14;
   mono 12/18). Cột: sidebar 76 + danh sách 300 (md) / 340 (xl) +
