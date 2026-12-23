@@ -195,10 +195,19 @@ export/code.html` (+ tab phụ Monitor): quét toàn bộ export lấy
 font/thang chữ/cột/nền/radius/spacing/trạng thái chọn/cách chia
 vùng, không chỉ bố cục từ ảnh chụp.
 
-- **D1 Token + khung:** Inter/JetBrains Mono đứng đầu font stack
-  (không CDN lúc runtime, không nhúng file font nhị phân qua
-  snapshot push — máy không có Inter thì rơi về system sans/mono,
-  ghi là lệch capability font), thang chữ export (title 22/28,
+- **D1 Token + khung:** thang chữ/cột/font desktop chỉ áp trong
+  scope `[data-conversation-surface]` (Monitor/Messenger) từ
+  breakpoint md (768px) trở lên; token global `:root` giữ nguyên
+  thang cũ nên Settings/Profile/trang khác và mobile không đổi
+  (heading Settings giữ 20/25, badge pill tổng + badge "Chỉ xem"
+  chỉ hiện từ md, mobile giữ chữ đếm thường). Inter/JetBrains
+  Mono chỉ đứng đầu font stack trong scope đó — **deviation
+  font (R6), chờ Owner duyệt:** không có `@font-face`/file font
+  đi kèm (snapshot push chỉ mang UTF-8, woff2 là nhị phân; không
+  CDN lúc runtime), máy không có Inter thì rơi về system
+  sans/mono, nên **không claim exact font parity**; muốn
+  self-host phải có đường ngoài snapshot được Owner duyệt.
+  Thang chữ export (title 22/28,
   17/22, 15/20; body 15/21, 13/18; label 13/18, 12/16, 12/14;
   mono 12/18). Cột: sidebar 76 + danh sách 300 (md) / 340 (xl) +
   timeline + cột phải 320 từ xl; dưới xl cột phải là slide-over,
@@ -249,3 +258,18 @@ vùng, không chỉ bố cục từ ảnh chụp.
   effect sau khi gỡ inert, không dùng timer 0ms (timer có thể
   chạy trước khi React commit pha đóng, nút mở còn inert nên
   focus bị nuốt — lỗi timeout CI vòng trước).
+
+- **Coarse pointer (R5):** ở mọi bề rộng, thiết bị cảm ứng
+  (`pointer: coarse`) giữ vùng chạm ≥44px cho tab lọc, nút
+  chi tiết/thêm người quan sát, ô tìm, lọc File, tab cột phải
+  và nút đăng xuất sidebar, kể cả khi mật độ desktop md/xl thu
+  nhỏ chúng; safe-area, vòng đời modal 220ms, lớp lồng nhau và
+  huỷ nội dung ngay khi mất quyền giữ nguyên.
+- **Bằng chứng rendered comparison (R6):** vòng sửa này không
+  có live browser nên chưa có ảnh chụp so sánh rendered; bằng
+  chứng thay thế là regression test khẳng định token scope,
+  kích thước target coarse và side mapping. Ảnh cần chụp trước
+  merge (xin Codex xác nhận có phải blocker không): Monitor +
+  Messenger desktop 1280/1440, tablet cảm ứng 900, mobile
+  390 (danh sách + thread + slide-over), Settings/Profile
+  desktop để chứng minh không regress.

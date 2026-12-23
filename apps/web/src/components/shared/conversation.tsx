@@ -6,8 +6,8 @@ import { Avatar, GroupAvatar } from './avatar';
  * Segmented filter tabs (export form): the tabs sit on their own
  * subtle-background track (radius 8, padding 4, border), the
  * selected segment is white with shadow-sm, label 12/16. Roving
- * tabindex + arrow/Home/End; touch target ≥44px below md, exact
- * export height on desktop.
+ * tabindex + arrow/Home/End; touch target ≥44px below md and
+ * on coarse pointers at any width (R5), export height otherwise.
  */
 export function FilterTabs<T extends string>({ tabs, value, onChange, label }: {
   tabs: readonly { value: T; label: string }[]; value: T; onChange: (v: T) => void; label: string;
@@ -33,7 +33,7 @@ export function FilterTabs<T extends string>({ tabs, value, onChange, label }: {
             ref={(el) => { refs.current[index] = el; }}
             onKeyDown={(event) => onKeyDown(event, index)}
             onClick={() => onChange(t.value)}
-            className={cn('min-h-11 min-w-0 flex-1 truncate rounded-[var(--radius-xs)] px-2 py-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:text-[var(--text-primary)] md:min-h-0',
+            className={cn('coarse-touch-target min-h-11 min-w-0 flex-1 truncate rounded-[var(--radius-xs)] px-2 py-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:text-[var(--text-primary)] md:min-h-0',
               value === t.value
                 && 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)]')}>
             {t.label}

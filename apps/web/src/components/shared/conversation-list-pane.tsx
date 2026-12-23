@@ -41,9 +41,14 @@ export function ConversationListPane(props: {
           {mode === 'messages' ? 'Messenger' : 'Monitor'}
         </h1>
       </div>
+      {/* Desktop export pill badge; mobile keeps the plain
+          count text of its own export (no badge leak, R3). */}
       <span role="status" aria-label={`${total} hội thoại`}
-        className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[var(--action-primary)] px-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-inverse)]">
+        className="hidden h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[var(--action-primary)] px-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-inverse)] md:inline-flex">
         {total}
+      </span>
+      <span aria-hidden className="shrink-0 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium tabular-nums text-[var(--text-secondary)] md:hidden">
+        {total} hội thoại
       </span>
     </div>
     <div className="mb-3">

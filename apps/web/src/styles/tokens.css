@@ -80,23 +80,27 @@
 
 
 :root {
-  /* Typography — desktop export scale (Inter/JetBrains Mono first;
-     no runtime CDN and no binary font in snapshot pushes, so the
-     stack falls back to the system sans/mono where Inter is absent) */
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
-    Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo,
+  /* Typography — global iOS system stack. The desktop export
+     scale (Inter/JetBrains Mono first) is scoped to the
+     Monitor/Messenger surface at md+ below; it must not leak
+     into Settings/Profile/mobile (Codex R3). No @font-face or
+     binary font ships, so exact font parity is NOT claimed
+     (R6 deviation, pending Owner approval). */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text",
+    "SF Pro Display", "Segoe UI", Roboto, "Helvetica Neue", Arial,
+    sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo,
     Consolas, monospace;
   --text-badge: 10px;     --leading-badge: 12px;
-  --text-caption2: 12px;  --leading-caption2: 14px;
+  --text-caption2: 11px;  --leading-caption2: 13px;
   --text-caption1: 12px;  --leading-caption1: 16px;
   --text-footnote: 13px;  --leading-footnote: 18px;
   --text-subheadline: 15px; --leading-subheadline: 20px;
   --text-body-md: 15px;   --leading-body-md: 21px;
-  --text-body: 15px;      --leading-body: 21px;
-  --text-callout: 15px;   --leading-callout: 21px;
+  --text-body: 17px;      --leading-body: 22px;
+  --text-callout: 16px;   --leading-callout: 21px;
   --text-headline: 17px;  --leading-headline: 22px;
-  --text-title3: 17px;    --leading-title3: 22px;
+  --text-title3: 20px;    --leading-title3: 25px;
   --text-title2: 22px;    --leading-title2: 28px;
   --text-mono-sm: 12px;   --leading-mono-sm: 18px;
   --text-title1: 28px;    --leading-title1: 34px;
@@ -136,7 +140,7 @@
   --icon-color-disabled: var(--status-offline);
 
   /* Avatar */
-  --avatar-xs: 24px; --avatar-sm: 32px; --avatar-md: 36px;
+  --avatar-xs: 24px; --avatar-sm: 32px; --avatar-md: 40px;
   --avatar-lg: 48px; --avatar-xl: 64px;
   --presence-dot: 10px; --presence-ring: 2px;
 
@@ -147,14 +151,14 @@
 
   /* Layout columns */
   --sidebar-width: 76px; --sidebar-expanded-width: 232px;
-  --conversation-list-width: 300px; --conversation-list-min: 300px;
+  --conversation-list-width: 340px; --conversation-list-min: 300px;
   --conversation-list-width-xl: 340px;
   --timeline-min-width: 420px; --timeline-max-width: 880px;
-  --right-rail-width: 320px; --right-rail-min: 320px;
+  --right-rail-width: 384px; --right-rail-min: 320px;
   --right-rail-sheet-max: 92vw;
-  --bubble-max-width: 78%; --bubble-group-max-width: 82%;
-  --bubble-padding-x: var(--space-4);
-  --bubble-padding-y: var(--space-3); --header-height: 64px;
+  --bubble-max-width: 72%; --bubble-group-max-width: 82%;
+  --bubble-padding-x: var(--space-3);
+  --bubble-padding-y: var(--space-2); --header-height: 56px;
   --composer-min-height: 52px; --content-padding: var(--space-5);
 
   /* Activity feed — compact SaaS rows, not cards */
@@ -173,8 +177,8 @@
   --activity-icon-size: var(--icon-xs);
   --activity-icon-box: 20px;
   --activity-title-size: var(--text-footnote);
-  --activity-title-leading: 18px;
-  --activity-meta-size: var(--text-caption1);
+  --activity-title-leading: 16px;
+  --activity-meta-size: var(--text-caption2);
   --activity-meta-leading: 14px;
 
   /* Motion — short, calm */
@@ -210,6 +214,57 @@
 
 :root{
  --breakpoint-sm:640px;--breakpoint-md:900px;--breakpoint-lg:1200px;--breakpoint-xl:1440px;
- --sidebar-width:76px;--conversation-list-width:300px;--right-rail-width:320px;
+ --sidebar-width:76px;--conversation-list-width:340px;--right-rail-width:384px;
+ --conversation-list-width-compact:300px;--right-rail-width-compact:340px;
 }
-@media (min-width:1280px){:root{--conversation-list-width:var(--conversation-list-width-xl)}}
+@media (max-width:1199px){:root{--conversation-list-width:var(--conversation-list-width-compact);--right-rail-width:var(--right-rail-width-compact)}}
+@media (max-width:899px){:root{--sidebar-width:64px}}
+
+/* Desktop Monitor/Messenger scope (D1-D4, Codex R3): the export
+   type scale, columns and font stack apply ONLY inside
+   [data-conversation-surface] at md+ (768px, the breakpoint the
+   workspace layout switches at). Settings, Profile, other pages
+   and the mobile variants keep the global tokens above.
+   Font deviation (R6): Inter/JetBrains Mono are named first in
+   the stack only — no @font-face/assets ship (snapshot push is
+   UTF-8 only, woff2 is binary), so machines without them fall
+   back to system sans/mono. Exact font parity is not claimed;
+   self-hosting needs an Owner-approved route outside snapshot. */
+@media (min-width: 768px) {
+  [data-conversation-surface] {
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont,
+      "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo,
+      Consolas, monospace;
+    font-family: var(--font-sans);
+    --text-caption2: 12px;  --leading-caption2: 14px;
+    --text-body: 15px;      --leading-body: 21px;
+    --text-callout: 15px;   --leading-callout: 21px;
+    --text-title3: 17px;    --leading-title3: 22px;
+    --avatar-md: 36px;
+    --conversation-list-width: 300px;
+    --right-rail-width: 320px;
+    --bubble-max-width: 78%;
+    --bubble-padding-x: var(--space-4);
+    --bubble-padding-y: var(--space-3);
+    --header-height: 64px;
+    --activity-title-leading: 18px;
+    --activity-meta-size: var(--text-caption1);
+  }
+}
+@media (min-width: 1280px) {
+  [data-conversation-surface] {
+    --conversation-list-width: var(--conversation-list-width-xl);
+  }
+}
+
+/* Coarse pointers (touch tablet/phone) keep >=44px targets even
+   where md/xl desktop density shrinks a control (Codex R5).
+   Applied via .coarse-touch-target on those controls; the
+   !important wins over the md:/xl: min-height utilities. */
+@media (pointer: coarse) {
+  .coarse-touch-target {
+    min-height: var(--touch-target-min) !important;
+    min-width: var(--touch-target-min);
+  }
+}

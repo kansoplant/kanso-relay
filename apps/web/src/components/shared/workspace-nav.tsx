@@ -98,10 +98,10 @@ export function DesktopSidebar({ items, route, onRoute, profileName, onProfile, 
                 <span className="relative">
                   <NavIcon route={item.route} />
                   {item.badge ? (
-                    <span aria-label={`${item.badge} thông báo chưa đọc`} className="absolute -right-2 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-inverse)]">{item.badge}</span>
+                    <span aria-label={`${item.badge} thông báo chưa đọc`} className="absolute -right-2 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[12px] leading-[14px] font-medium text-[var(--text-inverse)]">{item.badge}</span>
                   ) : null}
                 </span>
-                <span className="max-w-full truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium">{item.label}</span>
+                <span className="max-w-full truncate text-[12px] leading-[14px] font-medium">{item.label}</span>
               </button>
             );
           })}
@@ -114,11 +114,11 @@ export function DesktopSidebar({ items, route, onRoute, profileName, onProfile, 
           <span aria-hidden className="grid size-9 place-items-center rounded-full bg-[var(--avatar-sage)] text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--primary-900)]">
             {profileName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?'}
           </span>
-          <span className="max-w-full truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">Hồ sơ</span>
+          <span className="max-w-full truncate text-[12px] leading-[14px] font-medium text-[var(--text-secondary)]">Hồ sơ</span>
         </button>
         {onLogout && (
           <button type="button" onClick={onLogout} aria-label={logoutLabel}
-            className="min-h-8 rounded-[var(--radius-sm)] px-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">
+            className="coarse-touch-target min-h-8 rounded-[var(--radius-sm)] px-2 text-[12px] leading-[14px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">
             {logoutLabel}
           </button>
         )}

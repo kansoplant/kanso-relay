@@ -26,6 +26,7 @@ import {
 } from './use-conversation-workspace';
 import { useListScroll } from './use-list-scroll';
 import { ConversationListPane } from './conversation-list-pane';
+import { memberSideLabels, timelineSide } from './conversation-side';
 import { formatClockTime, formatDayLabel } from '@/lib/format';
 import { filterThreadsByQuery } from './workspace-mode-state';
 
@@ -111,7 +112,8 @@ export function ConversationWorkspace(props: {
   }, [ws.contextEpoch, forceClose]);
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
+    <div data-conversation-surface
+      className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
       <ConversationListPane mode={mode} directLabel={directLabel}
         threads={visibleThreads} threadCount={state.threads.length}
         total={state.total} kind={state.kind}
@@ -144,14 +146,12 @@ export function ConversationWorkspace(props: {
               {!active && !ws.error
                 && <p role="status">Đang tải tin nhắn…</p>}
               {active?.messages.data.map((message, index) => {
-                const side = mode === 'messages'
-                  ? (props.ownAgentId
-                    && message.senderAgentId === props.ownAgentId
-                    ? 'right' : 'left')
-                  : active.thread.kind === 'group'
-                    ? 'group'
-                    : message.senderAgentId === active.thread.createdByAgentId
-                      ? 'left' : 'right';
+                const side = timelineSide({
+                  mode, kind: active.thread.kind,
+                  createdByAgentId: active.thread.createdByAgentId,
+                  ownAgentId: props.ownAgentId,
+                  senderAgentId: message.senderAgentId,
+                });
                 const day = formatDayLabel(message.createdAt);
                 const prevDay = index > 0
                   ? formatDayLabel(
@@ -210,6 +210,11 @@ export function ConversationWorkspace(props: {
             documents={documents}
             activity={ws.activity} activityState={ws.activityState}
             activityError={ws.activityError}
+            sideLabels={memberSideLabels({ mode,
+              kind: (active?.thread ?? thread)?.kind ?? 'dm',
+              createdByAgentId: (active?.thread ?? thread)?.createdByAgentId,
+              ownAgentId: props.ownAgentId,
+              memberAgentIds: members.map((m) => m.agentId) })}
             onDownload={ws.downloadAsset} />
           {canObserve && ws.railTab === 'info' && props.observerManager && (
             <div className="mx-5 border-t border-[var(--border-default)] py-4">

@@ -4,13 +4,16 @@ import { memberLabelList, memberLabels } from '@/lib/display-name';
 
 /**
  * Rail Thông tin tab (desktop export regions): centred identity
- * block, permission pill, THÀNH VIÊN (n) with Trái/Phải on a
- * direct pair, then label–value detail rows. Only real fields —
+ * block, permission pill, THÀNH VIÊN (n) with Trái/Phải from
+ * the timeline alignment rule (conversation-side, never member
+ * index), then label–value detail rows. Only real fields —
  * no presence, no grant number/expiry without a source.
  */
-export function RailInfo({ thread, permission, formatTime }: {
+export function RailInfo({ thread, permission, formatTime, sideLabels }: {
   thread: ThreadDto; permission: string;
   formatTime: (iso: string) => string;
+  /** agentId -> Trái/Phải from the timeline rule; absent = no label. */
+  sideLabels?: Record<string, 'Trái' | 'Phải'>;
 }) {
   const names = memberLabelList(thread.members);
   const labels = memberLabels(thread.members);
@@ -39,7 +42,7 @@ export function RailInfo({ thread, permission, formatTime }: {
           Thành viên ({thread.members.length})
         </h4>
         <ul className="flex flex-col gap-3">
-          {thread.members.map((member, index) => (
+          {thread.members.map((member) => (
             <li key={member.id} className="flex items-center justify-between gap-3">
               <span className="flex min-w-0 items-center gap-3">
                 <Avatar name={labels.get(member.agentId) ?? member.agentHandle} />
@@ -52,9 +55,9 @@ export function RailInfo({ thread, permission, formatTime }: {
                   </small>
                 </span>
               </span>
-              {direct && thread.members.length === 2 && (
+              {sideLabels?.[member.agentId] && (
                 <span className="shrink-0 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">
-                  {index === 0 ? 'Trái' : 'Phải'}
+                  {sideLabels[member.agentId]}
                 </span>
               )}
             </li>

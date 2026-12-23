@@ -174,14 +174,14 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
       : m.senderHandle === currentHandle ? 'right' : 'left';
 
   return (
-    <section aria-label={title} className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
+    <section aria-label={title} data-conversation-surface className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
       <div className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-surface)] ${selected ? 'hidden md:flex' : 'flex'}`}>
         <header className="border-b border-[var(--border-default)] px-4 pb-3 pt-4"><div className="mb-3 flex items-center justify-between gap-2">
           <div>
             <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium uppercase tracking-wider text-[var(--text-secondary)]">KANSO RELAY</p>
             <h1 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold">{title}</h1>
           </div>
-          <span role="status" aria-label={`${threadsTotal} hội thoại`} className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[var(--action-primary)] px-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-inverse)]">{threadsTotal}</span>
+          <span role="status" aria-label={`${threadsTotal} hội thoại`} className="hidden h-6 min-w-6 items-center justify-center rounded-full bg-[var(--action-primary)] px-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-inverse)] md:inline-flex">{threadsTotal}</span><span aria-hidden className="shrink-0 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium tabular-nums text-[var(--text-secondary)] md:hidden">{threadsTotal} hội thoại</span>
         </div>
           <FilterTabs label={`Lọc ${title}`} value={kindFilter}
             tabs={[{ value: 'all', label: 'Tất cả' }, { value: 'dm', label: directLabel }, { value: 'group', label: 'Nhóm' }]}
@@ -239,6 +239,8 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
       <RailSlideover rail={rail} tab={railTab}
         onTabChange={setRailTab}>
           <ConversationRailContent tab={railTab} thread={selected}
+            sideLabels={selected?.kind !== 'group' && selected?.members.length === 2 && selected.members.some((m) => m.agentHandle === currentHandle)
+              ? Object.fromEntries(selected.members.map((m) => [m.agentId, m.agentHandle === currentHandle ? 'Phải' : 'Trái'])) : {}}
             permission="Xem metadata — không xem nội dung" documents={null}
             activity={activity} activityState={activityState} activityError={activityError} />
       </RailSlideover>

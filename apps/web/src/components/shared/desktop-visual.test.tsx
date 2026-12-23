@@ -11,6 +11,8 @@ import { FilterTabs, MessageBubble } from './conversation';
 import { ConversationHeader } from './conversation-header';
 import { ConversationRailContent } from './conversation-rail';
 import { DesktopSidebar } from './workspace-nav';
+import { memberSideLabels, timelineSide } from './conversation-side';
+import { PeopleButton } from './conversation-header';
 import tokensCss from '../../styles/tokens.css?raw';
 
 const member = (agentId: string, name: string) => ({
@@ -25,13 +27,70 @@ const dm: ThreadDto = {
 };
 
 describe('desktop visual D1-D4', () => {
-  it('tokens carry the export scale and columns', () => {
-    expect(tokensCss).toContain('"Inter"');
-    expect(tokensCss).toContain('"JetBrains Mono"');
-    expect(tokensCss).toContain('--text-body-md: 15px');
-    expect(tokensCss).toContain('--conversation-list-width:300px');
-    expect(tokensCss).toContain('--right-rail-width:320px');
-    expect(tokensCss).toContain('--bubble-max-width: 78%');
+  it('R3: desktop tokens are scoped, global tokens unchanged', () => {
+    // Global :root keeps the pre-desktop scale, so Settings /
+    // Profile / mobile do not regress (heading stays 20/25).
+    const root = tokensCss.slice(0,
+      tokensCss.indexOf('[data-conversation-surface]'));
+    expect(root).toContain('--text-title3: 20px');
+    expect(root).toContain('--leading-title3: 25px');
+    expect(root).toContain('--text-caption2: 11px');
+    expect(root).toContain('--text-body: 17px');
+    expect(root).not.toContain('"Inter"');
+    expect(root).not.toContain('"JetBrains Mono"');
+    // Export scale exists only inside the md+ surface scope.
+    const scope = tokensCss.slice(
+      tokensCss.indexOf('@media (min-width: 768px)'));
+    expect(scope).toContain('[data-conversation-surface]');
+    expect(scope).toContain('--text-title3: 17px');
+    expect(scope).toContain('--text-caption2: 12px');
+    expect(scope).toContain('--conversation-list-width: 300px');
+    expect(scope).toContain('--right-rail-width: 320px');
+    expect(scope).toContain('--bubble-max-width: 78%');
+    // R6: named in the stack only — no @font-face/assets ship.
+    expect(tokensCss).not.toMatch(/@font-face\s*{/);
+  });
+
+  it('R5: coarse pointers keep >=44px targets', () => {
+    expect(tokensCss).toContain('@media (pointer: coarse)');
+    expect(tokensCss).toContain('.coarse-touch-target');
+    expect(tokensCss).toContain(
+      'min-height: var(--touch-target-min) !important');
+    render(<PeopleButton label="Thêm người quan sát"
+      onClick={vi.fn()} />);
+    expect(screen.getByRole('button',
+      { name: 'Thêm người quan sát' }).className)
+      .toContain('coarse-touch-target');
+  });
+
+  it('R4: side labels follow the timeline rule, not index', () => {
+    // Monitor: creator is left even when listed second.
+    expect(memberSideLabels({
+      mode: 'monitor', kind: 'dm', createdByAgentId: 'a2',
+      memberAgentIds: ['a1', 'a2'],
+    })).toEqual({ a1: 'Phải', a2: 'Trái' });
+    expect(timelineSide({
+      mode: 'monitor', kind: 'dm', createdByAgentId: 'a2',
+      senderAgentId: 'a2',
+    })).toBe('left');
+    // Messenger: own agent is right even when listed first.
+    expect(memberSideLabels({
+      mode: 'messages', kind: 'dm', ownAgentId: 'a1',
+      memberAgentIds: ['a1', 'a2'],
+    })).toEqual({ a1: 'Phải', a2: 'Trái' });
+    // Group / unknown anchor: no invented labels.
+    expect(memberSideLabels({
+      mode: 'monitor', kind: 'group', createdByAgentId: 'a1',
+      memberAgentIds: ['a1', 'a2'],
+    })).toEqual({});
+    expect(memberSideLabels({
+      mode: 'messages', kind: 'dm', ownAgentId: null,
+      memberAgentIds: ['a1', 'a2'],
+    })).toEqual({});
+    expect(memberSideLabels({
+      mode: 'monitor', kind: 'dm', createdByAgentId: 'zz',
+      memberAgentIds: ['a1', 'a2'],
+    })).toEqual({});
   });
 
   it('segmented tabs sit on a subtle track, selected is white', () => {
@@ -47,6 +106,7 @@ describe('desktop visual D1-D4', () => {
     expect(selected.className).toContain('bg-[var(--bg-surface)]');
     expect(selected.className).toContain('shadow-[var(--shadow-sm)]');
     expect(selected.className).toContain('md:min-h-0');
+    expect(selected.className).toContain('coarse-touch-target');
   });
 
   it('bubble: desktop name above, time below, avatar both sides', () => {
@@ -67,11 +127,15 @@ describe('desktop visual D1-D4', () => {
         onOpenRail={vi.fn()} />);
     expect(container.querySelector('header')!.className)
       .toContain('md:h-16');
-    expect(screen.getByText('Chỉ xem')).toBeInTheDocument();
+    expect(screen.getByText('Chỉ xem').className)
+      .toContain('hidden');
+    expect(screen.getByText('Chỉ xem').className)
+      .toContain('md:inline-flex');
   });
 
   it('rail info regions: pill, members Trái/Phải, detail rows', () => {
     render(<ConversationRailContent tab="info" thread={dm}
+      sideLabels={{ a1: 'Trái', a2: 'Phải' }}
       permission="Chỉ xem · Được cấp Monitor" documents={[]} />);
     expect(screen.getByText(/Quyền: Chỉ xem/)).toBeInTheDocument();
     expect(screen.getByText('Thành viên (2)')).toBeInTheDocument();

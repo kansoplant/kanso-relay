@@ -95,7 +95,7 @@ export const ACTIVITY_LABEL: Record<ActivityEventType, string> = {
   'token.revoked': 'Token đã bị thu hồi',
 };
 
-export function ConversationRailContent({ tab, thread, permission, documents, onDownload, activity, activityState = 'ok', activityError }: {
+export function ConversationRailContent({ tab, thread, permission, documents, onDownload, activity, activityState = 'ok', activityError, sideLabels }: {
   tab: RailTab;
   thread: ThreadDto | null;
   /** e.g. 'Tham gia' | 'Chỉ xem · Được cấp Monitor' | 'Metadata only' */
@@ -107,6 +107,8 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
   activity?: ActivityEvent[] | null;
   activityState?: 'loading' | 'error' | 'ok';
   activityError?: string;
+  /** Trái/Phải per agentId from the timeline rule (R4). */
+  sideLabels?: Record<string, 'Trái' | 'Phải'>;
 }) {
   const [filter, setFilter] = useState<DocFilter>('all');
   if (!thread) return <EmptyState title="Chưa chọn hội thoại" />;
@@ -156,7 +158,7 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
           {FILTERS.map((f) => (
             <button key={f.value} type="button" aria-pressed={filter === f.value}
               onClick={() => setFilter(f.value)}
-              className={cn('min-h-11 rounded-[var(--radius-sm)] px-[var(--space-3)] text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:min-h-8',
+              className={cn('coarse-touch-target min-h-11 rounded-[var(--radius-sm)] px-[var(--space-3)] text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:min-h-8',
                 filter === f.value && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]')}>
               {f.label}
             </button>
@@ -189,5 +191,5 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
     );
   }
 
-  return <RailInfo thread={thread} permission={permission} formatTime={formatTime} />;
+  return <RailInfo thread={thread} permission={permission} formatTime={formatTime} sideLabels={sideLabels} />;
 }

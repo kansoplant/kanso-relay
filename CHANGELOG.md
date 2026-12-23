@@ -6,11 +6,35 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (PR #76 Codex review R3-R6)
+
+- R3: desktop export tokens (type scale, columns, font stack)
+  are scoped to `[data-conversation-surface]` at md+ instead of
+  `:root`, so Settings/Profile/other pages and the mobile
+  variants keep the previous global tokens (Settings heading
+  back to 20/25); the desktop count pill and Monitor "Chỉ xem"
+  badge no longer render on mobile.
+- R4: rail Trái/Phải labels come from the shared timeline
+  alignment rule (`conversation-side`: Messenger own agent
+  right, Monitor thread creator left; group/unknown anchor
+  shows no label), never from member index.
+- R5: coarse-pointer devices keep ≥44px targets at any width
+  (filter tabs, details/add-observer buttons, search, File
+  filters, rail tabs, sidebar logout) via
+  `.coarse-touch-target` under `@media (pointer: coarse)`.
+- R6 font deviation (pending Owner approval): Inter/JetBrains
+  Mono are named first in the scoped stack only — no
+  `@font-face`/font assets ship (snapshot push is UTF-8 only),
+  so exact font parity is not claimed and fallback is system
+  sans/mono. Rendered comparison screenshots still need a
+  live-browser pass before merge.
+
 ### Changed (Desktop visual D1-D4, same PR as mobile M1-M3)
 
 - Desktop Monitor/Messenger now follow the desktop export code
-  (addendum desktop + D-A/D-B): Inter/JetBrains Mono font stack
-  and export type scale in tokens, columns sidebar 76 + list
+  (addendum desktop + D-A/D-B): scoped Inter/JetBrains Mono
+  font stack (deviation above, no exact parity claim) and
+  export type scale in tokens, columns sidebar 76 + list
   300 (md) / 340 (xl) + timeline + right rail 320 (xl), sidebar
   form (sidebar background, 68x56 radius-16 items, brand 40,
   avatar + "Hồ sơ" identity block) shared by all three shells.

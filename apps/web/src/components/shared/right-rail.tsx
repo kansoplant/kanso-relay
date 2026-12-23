@@ -52,7 +52,7 @@ export function RightRail({ tab, onTabChange, children }: {
               ref={(el) => { refs.current[index] = el; }}
               onKeyDown={(event) => onKeyDown(event, index)}
               onClick={() => onTabChange(t.value)}
-              className={cn('flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 truncate rounded-[var(--radius-xs)] px-2 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:text-[var(--text-primary)] xl:min-h-0 xl:rounded-none xl:border-b-2',
+              className={cn('coarse-touch-target flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 truncate rounded-[var(--radius-xs)] px-2 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:text-[var(--text-primary)] xl:min-h-0 xl:rounded-none xl:border-b-2',
                 tab === t.value
                   ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] xl:border-[var(--action-primary)] xl:bg-transparent xl:text-[var(--action-primary)] xl:shadow-none'
                   : 'xl:border-transparent')}>

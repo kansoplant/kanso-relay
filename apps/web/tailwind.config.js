@@ -49,8 +49,8 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', "'Segoe UI'", 'Roboto', 'sans-serif'],
-        mono: ["'JetBrains Mono'", 'ui-monospace', 'Menlo', 'monospace'],
+        sans: ['-apple-system', 'BlinkMacSystemFont', "'SF Pro Text'", "'Segoe UI'", 'Roboto', 'sans-serif'],
+        mono: ['ui-monospace', "'SF Mono'", 'Menlo', 'monospace'],
       },
     },
   },
