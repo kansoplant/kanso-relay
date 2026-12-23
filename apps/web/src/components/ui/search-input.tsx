@@ -116,7 +116,7 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
             }}
             className={cn(
               inputClassName,
-              'coarse-touch-target rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] placeholder:text-[var(--text-secondary)] focus:bg-[var(--bg-surface)] md:min-h-10',
+              'coarse-touch-target rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] placeholder:text-[var(--text-secondary)] focus:bg-[var(--bg-surface)]',
               'pl-[calc(var(--space-3)+var(--icon-sm)+var(--space-2))]',
               showClear && 'pr-[calc(var(--touch-target-min)+var(--space-1))]',
               '[&::-webkit-search-cancel-button]:hidden',

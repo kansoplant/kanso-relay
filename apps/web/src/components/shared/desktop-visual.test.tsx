@@ -47,6 +47,7 @@ describe('desktop visual D1-D4', () => {
     expect(scope).toContain('--conversation-list-width: 300px');
     expect(scope).toContain('--right-rail-width: 320px');
     expect(scope).toContain('--bubble-max-width: 78%');
+    expect(scope).toContain('[data-avatar-size="md"]');
     // R6: named in the stack only — no @font-face/assets ship.
     expect(tokensCss).not.toMatch(/@font-face\s*{/);
   });
@@ -56,6 +57,8 @@ describe('desktop visual D1-D4', () => {
     expect(tokensCss).toContain('.coarse-touch-target');
     expect(tokensCss).toContain(
       'min-height: var(--touch-target-min) !important');
+    expect(tokensCss).toContain(
+      'min-width: var(--touch-target-min) !important');
     render(<PeopleButton label="Thêm người quan sát"
       onClick={vi.fn()} />);
     expect(screen.getByRole('button',
@@ -87,6 +90,15 @@ describe('desktop visual D1-D4', () => {
       mode: 'messages', kind: 'dm', ownAgentId: null,
       memberAgentIds: ['a1', 'a2'],
     })).toEqual({});
+    // No anchor: timeline invents no side either.
+    expect(timelineSide({
+      mode: 'monitor', kind: 'dm', createdByAgentId: null,
+      senderAgentId: 'a1',
+    })).toBe('group');
+    expect(timelineSide({
+      mode: 'messages', kind: 'dm', ownAgentId: null,
+      senderAgentId: 'a1',
+    })).toBe('group');
     expect(memberSideLabels({
       mode: 'monitor', kind: 'dm', createdByAgentId: 'zz',
       memberAgentIds: ['a1', 'a2'],

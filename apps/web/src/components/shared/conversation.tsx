@@ -65,7 +65,7 @@ export function ConversationListItem({ title, preview, time, timeLabel, unread, 
     <button onClick={onSelect} aria-current={selected || undefined}
       className={cn('flex w-full items-start gap-3 border-b border-[var(--border-default)] px-4 py-3 text-left [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
         selected && 'bg-[var(--bg-selected)] hover:bg-[var(--bg-selected)]')}>
-      <span className="mt-0.5 shrink-0">{group || (members && members.length > 1) ? <GroupAvatar members={members ?? [title]} memberCount={memberCount ?? members?.length ?? 0} hideCount={!group} /> : <Avatar name={title} />}</span>
+      <span className="mt-0.5 shrink-0">{group || (members && members.length > 1) ? <GroupAvatar members={members ?? [title]} memberCount={memberCount ?? members?.length ?? 0} hideCount={!group} stacked={2} /> : <Avatar name={title} />}</span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline justify-between gap-2">
           <strong className="min-w-0 truncate text-[length:var(--text-subheadline)] leading-[var(--leading-subheadline)] font-semibold text-[var(--text-primary)]">{title}</strong>

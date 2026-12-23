@@ -23,7 +23,7 @@ export function RailInfo({ thread, permission, formatTime, sideLabels }: {
       <div className="flex flex-col items-center border-b border-[var(--border-default)] pb-4 text-center">
         <span className="mb-3">
           {names.length > 1
-            ? <GroupAvatar members={names} memberCount={names.length} size="lg" hideCount={direct} />
+            ? <GroupAvatar members={names} memberCount={names.length} size="lg" hideCount={direct} stacked={2} />
             : <Avatar name={names[0] ?? 'Conversation'} size="lg" />}
         </span>
         <p className="text-[length:var(--text-headline)] leading-[var(--leading-headline)] font-semibold tracking-[-0.01em] text-[var(--text-primary)] [overflow-wrap:anywhere]">

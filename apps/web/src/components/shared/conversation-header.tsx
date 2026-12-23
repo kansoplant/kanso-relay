@@ -37,7 +37,7 @@ export function ConversationHeader({
         </button>
       )}
       {members && members.length > 1
-        ? <GroupAvatar members={members} memberCount={members.length} hideCount={!group} />
+        ? <GroupAvatar members={members} memberCount={members.length} hideCount={!group} stacked={2} />
         : <Avatar name={title} />}
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">

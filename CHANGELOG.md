@@ -26,8 +26,15 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   Mono are named first in the scoped stack only — no
   `@font-face`/font assets ship (snapshot push is UTF-8 only),
   so exact font parity is not claimed and fallback is system
-  sans/mono. Rendered comparison screenshots still need a
-  live-browser pass before merge.
+  sans/mono.
+- R3-R5 follow-up: global Avatar md/lg and GroupAvatar stack
+  restored (40px/3) with the export 36px/2-stack scoped to the
+  conversation surface; search 40px height scoped to the
+  conversation list; timeline invents no side without an
+  anchor; coarse min-width also `!important`. Rendered
+  Chromium screenshots (simulated data) at 1440/900-coarse/390
+  verify tab/search 44px coarse, avatar 36 in-surface vs 40
+  outside, Settings heading 20/25 outside.
 
 ### Changed (Desktop visual D1-D4, same PR as mobile M1-M3)
 

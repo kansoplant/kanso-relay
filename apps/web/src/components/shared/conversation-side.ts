@@ -19,12 +19,15 @@ export function timelineSide(args: {
   senderAgentId: string;
 }): ConversationSide {
   if (args.kind === 'group') return 'group';
+  const anchor = args.mode === 'messages'
+    ? args.ownAgentId : args.createdByAgentId;
+  // No anchor: side is indeterminate — never invent one (all
+  // left/right would contradict the empty rail labels).
+  if (!anchor) return 'group';
   if (args.mode === 'messages') {
-    return args.ownAgentId && args.senderAgentId === args.ownAgentId
-      ? 'right' : 'left';
+    return args.senderAgentId === anchor ? 'right' : 'left';
   }
-  return args.senderAgentId === args.createdByAgentId
-    ? 'left' : 'right';
+  return args.senderAgentId === anchor ? 'left' : 'right';
 }
 
 /**

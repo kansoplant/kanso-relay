@@ -251,6 +251,17 @@
     --activity-title-leading: 18px;
     --activity-meta-size: var(--text-caption1);
   }
+  /* Export avatar 36px only on this surface; Settings/Profile/
+     Directory keep the global 40px md avatar (R3). */
+  [data-conversation-surface] [data-avatar-size="md"] {
+    width: 36px; height: 36px;
+    font-size: var(--text-caption1);
+    line-height: var(--leading-caption1); font-weight: 500;
+  }
+  [data-conversation-surface] [data-avatar-size="lg"] {
+    font-size: var(--text-footnote);
+    line-height: var(--leading-footnote); font-weight: 600;
+  }
 }
 @media (min-width: 1280px) {
   [data-conversation-surface] {
@@ -265,6 +276,6 @@
 @media (pointer: coarse) {
   .coarse-touch-target {
     min-height: var(--touch-target-min) !important;
-    min-width: var(--touch-target-min);
+    min-width: var(--touch-target-min) !important;
   }
 }
