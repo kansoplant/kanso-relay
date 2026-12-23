@@ -64,7 +64,8 @@ export interface SystemSecurityStatus {
   sessionPolicy: {
     rememberDeviceDays: number;
     totpRequiredRoles: Array<'owner' | 'admin'>;
-    stepUpFreshMinutes: number;
+    idleLockMinutes: number;
+    sensitiveConfirmationMinutes: number;
   };
   viewerFallback: {
     enabled: boolean;

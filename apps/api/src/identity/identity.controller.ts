@@ -4,7 +4,7 @@
  * these are the Relay-owned surfaces: principal, step-up, device
  * sessions (token-redacted), active organization.
  */
-import { All, Body, Controller, Get, HttpCode, Inject, Param, Post, Req, Res } from '@nestjs/common';
+import { All, Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import {
   ForbiddenError,
@@ -13,6 +13,7 @@ import {
 } from '../common/errors';
 import type { IdentityRequest } from './identity.middleware';
 import { IdentityService } from './identity.service';
+import { SessionActionsService } from './session-actions.service';
 import { MailOutboxService } from './mail-outbox.service';
 import { IDENTITY_CONFIG, type IdentityConfig } from './identity-config';
 import { viewerFallbackEnabled } from '../auth/viewer-fallback';
@@ -22,6 +23,7 @@ import type { IdentityCapabilitiesDto } from '@kanso-relay/shared';
 export class IdentityController {
   constructor(
     private readonly identity: IdentityService,
+    private readonly actions: SessionActionsService,
     private readonly mailOutbox: MailOutboxService,
     @Inject(IDENTITY_CONFIG) private readonly config: IdentityConfig,
   ) {}
@@ -83,7 +85,7 @@ export class IdentityController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const method = body?.method === 'backup-code' ? 'backup-code' : 'totp';
-    const { setCookies } = await this.identity.stepUp(
+    const { setCookies } = await this.actions.stepUp(
       req.identitySession ?? null,
       req.headers,
       body?.code ?? '',
@@ -91,29 +93,6 @@ export class IdentityController {
     );
     if (setCookies.length > 0) res.setHeader('set-cookie', setCookies);
     return { ok: true };
-  }
-
-  @Get('sessions')
-  sessions(@Req() req: IdentityRequest) {
-    return this.identity.listSessions(req.identitySession ?? null);
-  }
-
-  @Post('sessions/revoke-others')
-  @HttpCode(200)
-  revokeOthers(@Req() req: IdentityRequest) {
-    return this.identity.revokeOtherSessions(req.identitySession ?? null);
-  }
-
-  @Post('sessions/:sessionId/revoke')
-  @HttpCode(200)
-  revoke(
-    @Req() req: IdentityRequest,
-    @Param('sessionId') sessionId: string,
-  ) {
-    if (!sessionId || sessionId.length > 128) {
-      throw new ValidationError('sessionId is invalid', { field: 'sessionId' });
-    }
-    return this.identity.revokeSession(req.identitySession ?? null, sessionId);
   }
 
   @Post('active-organization')

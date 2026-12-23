@@ -7,6 +7,7 @@
  */
 import {
   Body, Controller, Delete, Get, HttpCode, Inject, Param, Post, Query, Req, Res,
+  UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { assertUuid } from '../common/validation';
@@ -15,6 +16,10 @@ import { parseInviteStatusQuery } from './invite.dto';
 import { assertCsrfOrigin, rethrowWithRetryAfter } from './invite-http';
 import type { IdentityRequest } from './identity.middleware';
 import { InviteService } from './invite.service';
+import { HumanSessionGuard } from './human-session.guard';
+import {
+  SensitiveAction, SensitiveActionGuard,
+} from './sensitive-action.guard';
 
 @Controller('identity/invites')
 export class InviteController {
@@ -25,6 +30,8 @@ export class InviteController {
 
   @Post()
   @HttpCode(201)
+  @UseGuards(HumanSessionGuard, SensitiveActionGuard)
+  @SensitiveAction('invite.create')
   async create(
     @Req() req: IdentityRequest,
     @Body() body: unknown,
@@ -52,6 +59,8 @@ export class InviteController {
 
   @Post(':inviteId/resend')
   @HttpCode(200)
+  @UseGuards(HumanSessionGuard, SensitiveActionGuard)
+  @SensitiveAction('invite.resend')
   async resend(
     @Req() req: IdentityRequest,
     @Param('inviteId') inviteId: string,
@@ -68,6 +77,8 @@ export class InviteController {
 
   @Delete(':inviteId')
   @HttpCode(200)
+  @UseGuards(HumanSessionGuard, SensitiveActionGuard)
+  @SensitiveAction('invite.revoke')
   revoke(@Req() req: IdentityRequest, @Param('inviteId') inviteId: string) {
     assertCsrfOrigin(req.headers, this.config.trustedOrigins, true);
     return this.invites.revokeInvite(

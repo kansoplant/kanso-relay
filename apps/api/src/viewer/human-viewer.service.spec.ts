@@ -20,6 +20,7 @@ function principal(role: OrganizationRole): HumanPrincipal {
     organizationId: ORG,
     role,
     sessionId: 'sess-1',
+    totpVerified: true,
   };
 }
 

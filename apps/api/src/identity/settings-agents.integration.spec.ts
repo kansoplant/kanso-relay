@@ -37,6 +37,16 @@ describe('settings agents integration', () => {
     const body = (await res.json().catch(() => ({}))) as Json & {
       error?: { details?: { identityCode?: string; field?: string } };
     };
+    const retry = await h.retrySensitive({
+      cookie: options.cookie, method, path, body: options.body,
+      headers: (options as { headers?: Record<string, string> }).headers,
+      firstBody: body,
+    });
+    if (retry) {
+      return retry as unknown as {
+        status: number; body: typeof body; headers: Headers; res: Response;
+      };
+    }
     return { status: res.status, body, res };
   };
   const code = (r: { body: { error?: { details?: { identityCode?: string } } } }) =>
@@ -236,18 +246,27 @@ describe('settings agents integration', () => {
     expect(DEFAULT_ORGANIZATION_ID).not.toBe(ORG_B);
   });
 
-  it('expired step-up proof blocks until fresh proof, then works', async () => {
+  it('past 5 minutes reads stay open; token issue needs Gate B code', async () => {
     h.clock.advance(6 * 60 * 1000);
-    const blocked = await req('GET', `${base}/agents`,
+    const list = await req('GET', `${base}/agents`,
       { cookie: ownerCookie });
-    expect(blocked.status).toBe(403);
-    expect(code(blocked)).toBe('step_up_required');
-    const blockedIssue = await req(
+    expect(list.status).toBe(200);
+    // Raw attempt without confirmation: blocked, nothing issued.
+    const raw = await fetch(`${h.base}${base}/agents/${agentId}/tokens`, {
+      method: 'POST',
+      headers: { ...HEADERS, cookie: ownerCookie },
+      body: '{}',
+    });
+    expect(raw.status).toBe(403);
+    const rawBody = (await raw.json()) as {
+      error: { details: { identityCode: string } };
+    };
+    expect(rawBody.error.details.identityCode)
+      .toBe('sensitive_confirmation_required');
+    // In-place confirmation (harness req) issues exactly once.
+    const issued = await req(
       'POST', `${base}/agents/${agentId}/tokens`,
       { cookie: ownerCookie, body: {} });
-    expect(blockedIssue.status).toBe(403);
-    ownerCookie = await h.stepUp(ownerCookie, 'owner@example.test');
-    const ok = await req('GET', `${base}/agents`, { cookie: ownerCookie });
-    expect(ok.status).toBe(200);
+    expect(issued.status).toBe(201);
   });
 });

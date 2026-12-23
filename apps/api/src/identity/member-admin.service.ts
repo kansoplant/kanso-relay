@@ -1,9 +1,11 @@
 /**
  * Slice 3 member/grant administration service. Every action passes
- * the privileged gate (verified TOTP + fresh step-up); authority is
- * re-read inside the store transaction. Role/lock changes clear the
- * target's step-up proofs and take effect on the next request
- * (membership is read per request); locking also revokes sessions.
+ * Gate A (verified TOTP + per-session assurance) and mutations
+ * Gate B one-shot confirmation (ADR-0028); authority is re-read
+ * inside the store transaction. Role/lock changes clear the
+ * target's assurance/confirmations and take effect on the next
+ * request (membership is read per request); locking also revokes
+ * sessions.
  */
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { IdentityProvider, IdentitySession } from './identity-provider';
@@ -115,7 +117,7 @@ export class MemberAdminService {
     const result = await this.store.changeRole({
       actor, userId, role: dto.role, reason: dto.reason, now: this.now(),
     });
-    this.identityStore.clearUserStepUps(userId);
+    this.identityStore.sessionGate.clearUserAssurance(userId);
     return result;
   }
 
@@ -126,7 +128,7 @@ export class MemberAdminService {
     const result = await this.store.setLocked({
       actor, userId, locked, reason: dto.reason, now: this.now(),
     });
-    this.identityStore.clearUserStepUps(userId);
+    this.identityStore.sessionGate.clearUserAssurance(userId);
     let revokedSessions = 0;
     if (locked) revokedSessions = await this.revokeAllSessions(userId);
     return { ...result, revokedSessions };
@@ -159,7 +161,7 @@ export class MemberAdminService {
         if (await this.provider.revokeDeviceSession(userId,
           device.sessionId)) {
           unrecorded += 1;
-          this.identityStore.clearStepUp(device.sessionId);
+          this.identityStore.sessionGate.clearSession(device.sessionId);
           // Best effort only: the durable snapshot, not this
           // progress write, guarantees the audit count.
           await this.store.recordSessionRevokeProgress({
@@ -178,7 +180,7 @@ export class MemberAdminService {
       }).catch(() => undefined);
       throw error;
     }
-    this.identityStore.clearUserStepUps(userId);
+    this.identityStore.sessionGate.clearUserAssurance(userId);
     const remaining = await this.provider.listDeviceSessions(userId, '');
     const { revokedCount } = await this.store.completeSessionRevoke({
       actor, userId, intentId: operation.intentId,
@@ -194,7 +196,7 @@ export class MemberAdminService {
     for (const device of sessions) {
       if (await this.provider.revokeDeviceSession(userId, device.sessionId)) {
         revoked += 1;
-        this.identityStore.clearStepUp(device.sessionId);
+        this.identityStore.sessionGate.clearSession(device.sessionId);
       }
     }
     return revoked;

@@ -16,16 +16,22 @@ export type HumanRole = 'owner' | 'admin' | 'participant' | 'monitor';
 export type HumanLandingMode = 'messages' | 'monitor';
 
 /**
- * Privileged-gate state for the current session. `ok` is required
- * before any content route; other values route the UI to TOTP
- * enrollment / step-up / a locked-account notice.
+ * Gate A state for the current session (ADR-0028). `ok` is
+ * required before any content route; other values route the UI
+ * to TOTP enrollment, one-time per-session code entry, a
+ * locked-account notice, or the inactivity soft-lock overlay.
  */
 export type HumanGateCode =
   | 'ok'
   | 'no_membership'
   | 'account_locked'
   | 'totp_enrollment_required'
-  | 'step_up_required';
+  | 'step_up_required'
+  | 'session_locked_inactivity';
+
+/** Stable identityCode when a Gate B confirmation is needed. */
+export const SENSITIVE_CONFIRMATION_IDENTITY_CODE =
+  'sensitive_confirmation_required';
 
 /**
  * How far the human's Monitor access reaches in the active tenant:

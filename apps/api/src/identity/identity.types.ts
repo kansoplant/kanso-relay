@@ -17,7 +17,12 @@ export const ORGANIZATION_ROLES: readonly OrganizationRole[] = [
   'monitor',
 ];
 
-/** Roles that must pass Relay TOTP step-up on every session (spec §4.2). */
+/**
+ * Roles that must prove Relay TOTP once per session before Gate A
+ * opens (spec §4.2, ADR-0028). Google sign-in never creates this
+ * assurance; the account-level `totpVerified` flag alone is not
+ * enough — assurance is bound to the individual session.
+ */
 export const PRIVILEGED_ROLES: ReadonlySet<OrganizationRole> = new Set([
   'owner',
   'admin',
@@ -50,8 +55,17 @@ export const ABSOLUTE_SESSION_CAP_MS = 30 * 24 * 3600 * 1000;
  * (chốt ~30 days); Settings S3a shows this exact source value.
  */
 export const IDENTITY_SESSION_EXPIRES_IN_SECONDS = 30 * 24 * 3600;
-/** Step-up proof freshness for sensitive actions (spec §7). */
-export const STEP_UP_FRESH_MS = 5 * 60 * 1000;
+/**
+ * Soft lock after this long without genuine user activity
+ * (Owner chốt 2026-12-23, ADR-0028). Background polls never move
+ * the marker; only the activity heartbeat and human mutations do.
+ */
+export const SESSION_IDLE_LOCK_MS = 60 * 60 * 1000;
+/**
+ * Gate B sensitive-action confirmation lifetime: one-shot and
+ * action-bound, at most 2 minutes from code entry to execution.
+ */
+export const SENSITIVE_CONFIRMATION_TTL_MS = 2 * 60 * 1000;
 
 /** Injectable clock so tests travel in time (Slice 0 wrapper pattern). */
 export interface IdentityClock {
@@ -72,10 +86,18 @@ export function makeFakeClock(start = Date.now()): IdentityClock & {
   };
 }
 
-/** Step-up proof bound to one session + user + role snapshot. */
-export interface StepUpProof {
-  at: number;
-  method: 'totp' | 'backup-code';
+export type MfaMethod = 'totp' | 'backup-code';
+
+/**
+ * Gate A MFA assurance bound to one session + user + organization
+ * + role snapshot (ADR-0028). Durable for the session's life —
+ * there is no freshness window for ordinary chat — and cleared on
+ * sign-out, revocation, role/status change, password/TOTP change,
+ * organization switch and soft-lock activation.
+ */
+export interface MfaAssurance {
+  mfaVerifiedAt: number;
+  mfaMethod: MfaMethod;
   userId: string;
   organizationId: string;
   role: OrganizationRole;
@@ -86,13 +108,18 @@ export type PrivilegedGateCode =
   | 'no_membership'
   | 'account_locked'
   | 'totp_enrollment_required'
-  | 'step_up_required';
+  /** Session has no Relay MFA assurance yet (enter code once). */
+  | 'step_up_required'
+  /** Soft-locked after 60 minutes without genuine activity. */
+  | 'session_locked_inactivity';
 
 export interface PrivilegedGateResult {
   ok: boolean;
   code: PrivilegedGateCode;
   role: OrganizationRole | null;
   organizationId: string | null;
+  /** True only on the request that transitions into soft lock. */
+  justLocked?: boolean;
 }
 
 /** Normalized email is the global human identity key (spec §5). */

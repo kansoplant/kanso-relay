@@ -1,8 +1,9 @@
 /**
  * Profile > Bảo mật (M9 Slice 4): device sessions with per-device
  * revoke + revoke-others, backed by /identity/sessions (token
- * redacted server-side). Revoking the current device signs out.
- * Only controls with a real backend route render here.
+ * redacted server-side). Revoke is Gate B sensitive (ADR-0028):
+ * the code box opens in place via the shared coordinator.
+ * Revoking the current device signs out.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -19,7 +20,9 @@ function deviceLabel(session: DeviceSession): string {
   return 'Thiết bị';
 }
 
-export function ProfileSecurity() {
+export function ProfileSecurity({ runWithStepUp }: {
+  runWithStepUp: <T>(fn: () => Promise<T>) => Promise<T>;
+}) {
   const { api, refresh, signOut } = useHumanAuth();
   const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +46,7 @@ export function ProfileSecurity() {
     setBusy(session.sessionId);
     setNotice(null);
     try {
-      await api.revokeSession(session.sessionId);
+      await runWithStepUp(() => api.revokeSession(session.sessionId));
       if (session.current) {
         await signOut();
         return;
@@ -61,12 +64,12 @@ export function ProfileSecurity() {
     setBusy('others');
     setNotice(null);
     try {
-      const revoked = await api.revokeOtherSessions();
+      const revoked = await runWithStepUp(
+        () => api.revokeOtherSessions());
       setNotice(revoked > 0
         ? `Đã thu hồi ${revoked} phiên khác.`
         : 'Không có phiên nào khác.');
       await load();
-      // Step-up proof clears server-side; re-check routing/gate.
       await refresh();
     } catch {
       setError('Không thu hồi được các phiên khác. Thử lại sau.');
@@ -113,8 +116,14 @@ export function ProfileSecurity() {
                 </strong>
                 <small className="text-[var(--text-muted)]">
                   Dùng gần nhất{' '}
-                  {new Date(session.updatedAt).toLocaleString()}
+                  {new Date(
+                    session.lastActivityAt ?? session.updatedAt,
+                  ).toLocaleString()}
                   {session.ipAddress ? ` · ${session.ipAddress}` : ''}
+                  {session.locked ? ' · Đang khóa mềm' : ''}
+                  {session.mfaVerifiedAt
+                    ? ' · Đã xác thực hai lớp trong phiên'
+                    : ''}
                 </small>
               </span>
               <Button

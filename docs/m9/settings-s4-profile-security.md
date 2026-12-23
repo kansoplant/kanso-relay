@@ -49,16 +49,18 @@ luồng thiết lập thiết bị mới.
 
 | Mối đe dọa | Kiểm soát |
 |---|---|
-| Session bị chiếm dùng đổi mật khẩu / tắt TOTP / cấp mã dự phòng | Step-up proof tươi 5 phút bắt buộc khi TOTP đã verified (mọi vai, không chỉ Owner/Admin); tài khoản có mật khẩu phải nhập mật khẩu hiện tại (thư viện kiểm lại); ngân sách riêng 10 request/phút/người cho thao tác nhạy cảm + ngân sách Settings chung 120/phút tenant+user, 429 + `Retry-After`, không mutation khi quá giới hạn |
+| Session bị chiếm dùng đổi mật khẩu / tắt TOTP / cấp mã dự phòng | Xác nhận Gate B một lần gắn action + payload (≤2 phút, chống replay) bắt buộc khi TOTP đã verified (mọi vai, không chỉ Owner/Admin; ADR-0028); tài khoản có mật khẩu phải nhập mật khẩu hiện tại (thư viện kiểm lại); ngân sách riêng 10 request/phút/người cho thao tác nhạy cảm + ngân sách Settings chung 120/phút tenant+user, 429 + `Retry-After`, không mutation khi quá giới hạn |
 | Cross-user / cross-tenant (gửi `userId` nạn nhân, tenant khác) | Body strict: trường lạ (`userId`, `email`, `role`, `revokeOtherSessions`…) là 422; danh tính chỉ từ principal phía server; membership đọc lại trước mutation, đổi vai/trạng thái từ lúc guard chạy là fail-closed `step_up_required`; provider không có tham số userId cho mutation |
 | Dual credential cookie + Bearer (`kv_`/`kr_` cưỡi session người) | Middleware + guard từ chối 403 `dual_credential_rejected` trước khi tin credential nào; Bearer-only là 401 |
 | CSRF | Origin tin cậy bắt buộc cho mutation cookie (middleware + guard); thư viện giữ trusted-origins riêng |
-| Mật khẩu cũ / thiết bị cũ còn quyền sau đổi mật khẩu, tắt TOTP | Đổi mật khẩu luôn thu hồi mọi phiên khác + xoay phiên hiện tại + xóa mọi step-up proof; tắt TOTP thu hồi phiên khác (trừ phiên vừa xoay), xóa proof; Owner/Admin tắt xong là enroll-only tới khi thiết lập lại |
+| Mật khẩu cũ / thiết bị cũ còn quyền sau đổi mật khẩu, tắt TOTP | Đổi mật khẩu luôn thu hồi mọi phiên khác + xoay phiên hiện tại + xóa assurance mọi phiên; tắt TOTP thu hồi phiên khác (trừ phiên vừa xoay), xóa assurance; Owner/Admin tắt xong là enroll-only tới khi thiết lập lại |
 | Mã dự phòng / mật khẩu / secret rò qua audit, log, response | Audit metadata-only (action, `via`, method, số lượng mã) — không mật khẩu/mã/secret/token; mã dự phòng chỉ trả một lần trong response cấp lại; lỗi thư viện map sang mã ổn định, không echo input; token phiên trong body thư viện bị bỏ, chỉ forward `Set-Cookie` |
 | Đoán mật khẩu hiện tại qua endpoint | Rate limit nhạy cảm 10/phút/người; lỗi sai mật khẩu là 422 theo trường, không phân biệt thêm; hash kiểm phía thư viện |
-| Google-only (không mật khẩu) bị khóa khỏi bảo mật tài khoản | Tắt TOTP / cấp mã dự phòng bằng session + step-up proof tươi; đổi mật khẩu trả 409 `profile_no_password` rõ ràng, UI không hiện form chết |
+| Google-only (không mật khẩu) bị khóa khỏi bảo mật tài khoản | Tắt TOTP / cấp mã dự phòng bằng session + xác nhận Gate B tại chỗ; đổi mật khẩu trả 409 `profile_no_password` rõ ràng, UI không hiện form chết |
 | Nâng quyền qua tên hiển thị (script/log injection) | Tên trim, gộp khoảng trắng, tối đa 80 ký tự, chặn ký tự điều khiển; render qua React text |
-| Step-up proof dùng lại sau đổi vai/org/thu hồi phiên | Proof gắn session+user+org+role, hết tươi 5 phút; đổi vai/org/thu hồi xóa proof (cơ chế có từ Slice 0/4); mutation nhạy cảm kiểm proof tại thời điểm chạy |
+| Assurance/xác nhận dùng lại sau đổi vai/org/thu hồi phiên | Assurance gắn session+user+org+role, mất khi đổi vai/org/thu hồi/khóa mềm/đổi mật khẩu-TOTP; xác nhận Gate B gắn thêm action + digest payload, dùng một lần ≤2 phút, tiêu thụ nguyên tử trước khi chạy mutation (ADR-0028) |
+| Phiên bị chiếm/máy bỏ quên đọc chat hoặc Nhật ký | Khóa mềm 60 phút không hoạt động thật (poll nền không tính): API không trả nội dung, UI che + inert; xem Nhật ký và mọi thao tác nhạy cảm cần mã Gate B tại chỗ kể cả khi phiên đang mở; phiên Google Owner/Admin chưa nhập mã Relay trong phiên bị Gate A chặn (không dựa cờ totpVerified) |
+| Dò mã TOTP/mã dự phòng | Khóa tạm nhập mã sau 10 lần sai/10 phút/người, audit metadata-only thành công/thất bại, digest HMAC không lộ payload, lỗi không phân biệt thừa thông tin |
 
 Ngoài phạm vi / chấp nhận: proof là generic (không action-bound)
 theo chốt plan §5; audit ghi sau mutation thư viện thành công

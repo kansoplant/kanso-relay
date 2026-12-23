@@ -61,7 +61,7 @@ function principal(role: OrganizationRole = 'participant'): HumanPrincipal {
   return {
     kind: 'human', userId: 'user-1', email: 'user@example.test',
     displayName: 'Sim User', organizationId: ORG, role,
-    sessionId: 'session-1',
+    sessionId: 'session-1', totpVerified: true,
   };
 }
 
@@ -85,7 +85,7 @@ async function setup(role: OrganizationRole = 'participant') {
 function stepUp(
   store: IdentityStoreService, role: OrganizationRole = 'participant',
 ) {
-  store.recordStepUp('session-1', {
+  store.recordAssurance('session-1', {
     method: 'totp', userId: 'user-1', organizationId: ORG, role,
   });
 }
@@ -135,20 +135,21 @@ describe('settings profile service', () => {
     expect(provider.calls).toEqual([]);
   });
 
-  it('sensitive actions need fresh step-up when TOTP verified', async () => {
-    const { service, me, provider, store, clock } = await setup();
-    await expectCode(service.changePassword(me, {}, {
-      currentPassword: 'OldPass123!', newPassword: 'NewPass123!',
-    }), 403, 'step_up_required');
+  it('Gate B confirmation is the guard bar, not a 5-minute proof', async () => {
+    // ADR-0028: SensitiveActionGuard enforces the one-shot
+    // action-bound confirmation before the controller; the
+    // service no longer re-checks a freshness window, so an
+    // assurance older than 5 minutes does not block here.
+    const { service, me, store, clock } = await setup();
     stepUp(store);
-    clock.advance(5 * 60 * 1000 + 1);
-    await expectCode(service.regenerateBackupCodes(me, {}, {
+    clock.advance(30 * 60 * 1000);
+    const out = await service.regenerateBackupCodes(me, {}, {
       password: 'OldPass123!',
-    }), 403, 'step_up_required');
-    expect(provider.calls).toEqual([]);
+    });
+    expect(out.data.backupCodes).toEqual(['aaaaa-bbbbb']);
   });
 
-  it('password change clears proofs and audits without secrets', async () => {
+  it('password change clears assurance and audits without secrets', async () => {
     const { service, me, store, auditRows } = await setup('owner');
     stepUp(store, 'owner');
     const out = await service.changePassword(me, {}, {
@@ -156,7 +157,7 @@ describe('settings profile service', () => {
     });
     expect(out.data).toEqual({ changed: true });
     expect(out.setCookies).toEqual(['session=new']);
-    expect(store.hasFreshStepUp('session-1', 'user-1', ORG, 'owner'))
+    expect(store.sessionGate.hasAssurance('session-1', 'user-1', ORG, 'owner'))
       .toBe(false);
     expect(auditRows).toHaveLength(1);
     expect(auditRows[0]).toMatchObject({
@@ -192,7 +193,7 @@ describe('settings profile service', () => {
     expect(provider.calls).toEqual([]);
   });
 
-  it('TOTP disable revokes other sessions and clears proofs', async () => {
+  it('TOTP disable revokes other sessions and clears assurance', async () => {
     const { service, me, store, provider, auditRows } =
       await setup('admin');
     stepUp(store, 'admin');
@@ -201,12 +202,12 @@ describe('settings profile service', () => {
     });
     expect(out.data).toEqual({ totpVerified: false, totpRequired: true });
     expect(provider.revokedOthers).toBe(1);
-    expect(store.hasFreshStepUp('session-1', 'user-1', ORG, 'admin'))
+    expect(store.sessionGate.hasAssurance('session-1', 'user-1', ORG, 'admin'))
       .toBe(false);
     expect(JSON.stringify(auditRows)).not.toContain('OldPass123!');
   });
 
-  it('passwordless account: no password change, TOTP via proof', async () => {
+  it('passwordless account: no password change, TOTP via confirmation', async () => {
     const { service, me, store, provider } = await setup('owner');
     provider.state = {
       hasPassword: false, emailVerified: true, totpVerified: true,

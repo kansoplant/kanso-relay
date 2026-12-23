@@ -44,8 +44,11 @@ function PickerHarness({ api, max, disabledIds }: {
   api: IdentityApi; max?: number; disabledIds?: Set<string>;
 }) {
   const [selected, setSelected] = useState<Map<string, ThreadOption>>(new Map());
-  const stepUp = useStepUpCoordinator(
-    api.stepUp ? (code) => api.stepUp!(code) : undefined);
+  const stepUp = useStepUpCoordinator(api.stepUp ? {
+    stepUp: (code, method) => api.stepUp!(code, method),
+    confirmSensitive: api.confirmSensitive
+      ? (c, m, a, d) => api.confirmSensitive!(c, m, a, d) : undefined,
+  } : undefined);
   return (
     <>
       <ThreadPicker api={api} stepUp={stepUp} selected={selected}
@@ -58,8 +61,12 @@ function PickerHarness({ api, max, disabledIds }: {
 
 /** InviteDialog with its own coordinator + dialog, as MembersPage wires it. */
 function InviteHarness(props: Omit<InviteDialogProps, 'stepUp'>) {
-  const stepUp = useStepUpCoordinator(
-    props.api?.stepUp ? (code) => props.api!.stepUp!(code) : undefined);
+  const stepUp = useStepUpCoordinator(props.api?.stepUp ? {
+    stepUp: (code, method) => props.api!.stepUp!(code, method),
+    confirmSensitive: props.api.confirmSensitive
+      ? (c, m, a, d) => props.api!.confirmSensitive!(c, m, a, d)
+      : undefined,
+  } : undefined);
   return (
     <>
       <InviteDialog {...props} stepUp={stepUp} />

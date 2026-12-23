@@ -1,6 +1,9 @@
 /**
- * Step-up gate + blocked account (M9 Slice 4): privileged sessions
- * (password or Google) prove TOTP/backup-code before the shell.
+ * Gate A page + blocked account (ADR-0028): a privileged session
+ * (password or Google) proves Relay TOTP/backup-code once per
+ * session before the shell; chat then stays open without a fresh
+ * proof. The 60-minute soft lock is the in-place overlay, not
+ * this page.
  */
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
@@ -10,10 +13,14 @@ import {
 } from '@/components/human/auth-card';
 import { useHumanAuth } from '@/lib/human-auth';
 
+export type TotpMethod = 'totp' | 'backup-code';
+
 export function TwoFactorCodeForm({
   onSubmit,
+  submitLabel = 'Xác nhận',
 }: {
-  onSubmit: (code: string, method: 'totp' | 'backup-code') => Promise<void>;
+  onSubmit: (code: string, method: TotpMethod) => Promise<void>;
+  submitLabel?: string;
 }) {
   const [method, setMethod] = useState<'totp' | 'backup-code'>('totp');
   const [code, setCode] = useState('');
@@ -52,7 +59,7 @@ export function TwoFactorCodeForm({
         </label>
         {error && <p role="alert" className={authErrorCls}>{error}</p>}
         <Button type="submit" disabled={busy || code.trim().length < 6}>
-          {busy ? 'Đang xác nhận…' : 'Xác nhận'}
+          {busy ? 'Đang xác nhận…' : submitLabel}
         </Button>
       </form>
       <button
@@ -75,7 +82,7 @@ export function StepUpGatePage() {
   return (
     <AuthCard
       title="Xác nhận hai lớp"
-      subtitle="Nhập mã từ ứng dụng xác thực để tiếp tục. Áp dụng cho cả phiên đăng nhập bằng Google."
+      subtitle="Nhập mã từ ứng dụng xác thực một lần cho phiên này, kể cả khi đăng nhập bằng Google. Sau đó xem chat không cần nhập lại; chỉ thao tác nhạy cảm mới hỏi mã tại chỗ."
     >
       <TwoFactorCodeForm
         onSubmit={async (code, method) => {

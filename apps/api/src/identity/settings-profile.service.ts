@@ -9,18 +9,19 @@
  *   cross-tenant mutation have no input to abuse. Membership is
  *   re-read before every sensitive mutation; a role/status change
  *   since the guard ran fails closed as step-up-required.
- * - Sensitive mutations require a fresh 5-minute step-up proof
- *   whenever TOTP is verified (Owner/Admin already pass the
- *   privileged gate; Participant/Monitor with TOTP get the same
- *   bar here). Password accounts must also present the current
- *   password (library re-checks); passwordless Google-only
- *   accounts rely on session + fresh TOTP proof.
+ * - Sensitive mutations require Gate B one-shot action-bound
+ *   confirmation whenever TOTP is verified (SensitiveActionGuard,
+ *   ADR-0028; Owner/Admin already pass Gate A, Participant/
+ *   Monitor with TOTP get the same bar here). Password accounts
+ *   must also present the current password (library re-checks);
+ *   passwordless Google-only accounts rely on session + the
+ *   in-place code confirmation.
  * - Password change always revokes other sessions and rotates
- *   the current one; TOTP disable revokes other sessions too and
- *   clears every step-up proof, so a hijacked session cannot keep
- *   authority after the factor is removed. Owner/Admin disabling
- *   TOTP lands in enroll-only until re-enrollment (gate), never
- *   in a TOTP-less privileged state.
+ *   the current one; TOTP disable revokes other sessions too.
+ *   Both clear Gate A assurance everywhere, so a hijacked session
+ *   cannot keep authority after the credential/factor changes.
+ *   Owner/Admin disabling TOTP lands in enroll-only until
+ *   re-enrollment (gate), never in a TOTP-less privileged state.
  * - One shared 120/min tenant+user Settings budget plus a tighter
  *   10/min per-user budget on sensitive mutations (password
  *   guessing / backup-code churn), 429 + Retry-After, no mutation
@@ -165,8 +166,8 @@ export class SettingsProfileService {
       headers, input.currentPassword, input.newPassword);
     this.assertOk(result, 'currentPassword');
     // Library revoked every other session and rotated this one;
-    // all step-up proofs die with the old credential.
-    this.identityStore.clearUserStepUps(principal.userId);
+    // Gate A assurance dies with the old credential everywhere.
+    this.identityStore.sessionGate.clearUserAssurance(principal.userId);
     await this.record(principal, 'identity.password_change', {
       via: 'settings-profile', revokedOtherSessions: true,
     });
@@ -208,7 +209,7 @@ export class SettingsProfileService {
         ? rotated.sessionId
         : principal.sessionId,
     ).catch(() => 0);
-    this.identityStore.clearUserStepUps(principal.userId);
+    this.identityStore.sessionGate.clearUserAssurance(principal.userId);
     await this.record(principal, 'identity.totp_disable', {
       via: 'settings-profile',
       method: state.hasPassword ? 'password' : 'passwordless',
@@ -239,6 +240,18 @@ export class SettingsProfileService {
     const result = await this.provider.regenerateBackupCodes(
       headers, state.hasPassword ? input.password : undefined);
     this.assertOk(result, 'password');
+    // Factor unchanged and Gate B just proved it: assurance
+    // follows the session if the library rotated it.
+    if (result.setCookies.length > 0) {
+      const rotated = await this.provider.getSession({
+        cookie: result.setCookies
+          .map((c) => c.split(';')[0]).join('; '),
+      }).catch(() => null);
+      if (rotated?.userId === principal.userId) {
+        this.identityStore.sessionGate.migrateSession(
+          principal.sessionId, rotated.sessionId);
+      }
+    }
     const backupCodes = result.backupCodes ?? [];
     await this.record(principal, 'identity.backup_codes_regenerate', {
       via: 'settings-profile',
@@ -249,8 +262,9 @@ export class SettingsProfileService {
   }
 
   /**
-   * Membership re-read + fresh step-up (when TOTP verified).
-   * Returns the account security state for the mutation checks.
+   * Membership re-read before a sensitive mutation (Gate B
+   * confirmation itself is enforced by SensitiveActionGuard
+   * before the controller). Returns the account security state.
    */
   private async requireSensitive(
     principal: HumanPrincipal,
@@ -262,15 +276,7 @@ export class SettingsProfileService {
       throw profileError(
         HttpStatus.FORBIDDEN, 'step_up_required', 'Step-up required');
     }
-    const state = await this.state(principal);
-    if (state.totpVerified && !this.identityStore.hasFreshStepUp(
-      principal.sessionId, principal.userId,
-      principal.organizationId, principal.role,
-    )) {
-      throw profileError(
-        HttpStatus.FORBIDDEN, 'step_up_required', 'Step-up required');
-    }
-    return state;
+    return this.state(principal);
   }
 
   private requirePasswordIfCredential(

@@ -123,22 +123,44 @@ describe('identity integration (sessions + tenant)', () => {
     expect(cross.status).toBe(404);
   });
 
-  it('revoke-others kills other devices and clears step-up proof', async () => {
+  it('revoke-others is Gate B sensitive and keeps current assurance', async () => {
     h.setMockEmail('owner@example.test');
     const other = await h.oauthFlow();
     expect(other.cookie).toContain('session_token');
-    const res = await fetch(`${h.base}/identity/sessions/revoke-others`, {
+    const attempt = () => fetch(`${h.base}/identity/sessions/revoke-others`, {
       method: 'POST',
       headers: { ...HEADERS, cookie: ownerCookie },
       body: '{}',
     });
+    // Without a one-shot confirmation nothing is revoked.
+    const blocked = await attempt();
+    expect(blocked.status).toBe(403);
+    const blockedBody = (await blocked.json()) as {
+      error: { details: {
+        identityCode: string; action: string; payloadDigest: string;
+      } };
+    };
+    expect(blockedBody.error.details.identityCode)
+      .toBe('sensitive_confirmation_required');
+    expect((await me(other.cookie)).status).toBe(200);
+    const confirm = await fetch(`${h.base}/identity/sensitive-confirmations`, {
+      method: 'POST',
+      headers: { ...HEADERS, cookie: ownerCookie },
+      body: JSON.stringify({
+        code: generateTotp(ownerSecret),
+        action: blockedBody.error.details.action,
+        payloadDigest: blockedBody.error.details.payloadDigest,
+      }),
+    });
+    expect(confirm.status).toBe(200);
+    const res = await attempt();
     expect(res.status).toBe(200);
     expect((await me(other.cookie)).status).toBe(401);
-    expect((await me(ownerCookie)).body.gate).toBe('step_up_required');
-    ownerCookie = (await stepUp(ownerCookie, ownerSecret)).cookie;
+    // Current session just proved the code: Gate A stays open.
     expect((await me(ownerCookie)).body.gate).toBe('ok');
+    // Confirmation was one-shot: a second revoke needs a new code.
+    expect((await attempt()).status).toBe(403);
   });
-
   it('cross-tenant switch denied; tenant role applies after switch', async () => {
     const denied = await fetch(`${h.base}/identity/active-organization`, {
       method: 'POST',
@@ -165,7 +187,7 @@ describe('identity integration (sessions + tenant)', () => {
       body: JSON.stringify({ organizationId: DEFAULT_ORGANIZATION_ID }),
     });
     expect(back.status).toBe(200);
-    // Proof was cleared on switch; owner authority needs fresh step-up.
+    // Assurance was cleared on switch; owner authority needs a code.
     expect((await me(ownerCookie)).body.gate).toBe('step_up_required');
     ownerCookie = (await stepUp(ownerCookie, ownerSecret)).cookie;
   });

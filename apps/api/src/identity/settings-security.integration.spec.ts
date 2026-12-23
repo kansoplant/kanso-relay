@@ -40,6 +40,16 @@ describe('settings security integration', () => {
     const body = (await res.json().catch(() => ({}))) as Json & {
       error?: { details?: { identityCode?: string; field?: string } };
     };
+    const retry = await h.retrySensitive({
+      cookie: options.cookie, method, path, body: options.body,
+      headers: (options as { headers?: Record<string, string> }).headers,
+      firstBody: body,
+    });
+    if (retry) {
+      return retry as unknown as {
+        status: number; body: typeof body; headers: Headers; res: Response;
+      };
+    }
     return { status: res.status, body, res };
   };
   const code = (r: { body: { error?: { details?: { identityCode?: string } } } }) =>
@@ -224,20 +234,31 @@ describe('settings security integration', () => {
     expect(keyword.status).toBe(422);
   });
 
-  it('expired step-up proof blocks until fresh proof, then works', async () => {
+  it('past 5 minutes allowlist reads open; audit view needs Gate B code', async () => {
     h.clock.advance(6 * 60 * 1000);
-    const blocked = await req('GET', `${base}/allowlist`, {
-      cookie: ownerCookie,
-    });
-    expect(blocked.status).toBe(403);
-    expect(code(blocked)).toBe('step_up_required');
-    const blockedAudit = await req('GET', `${base}/audit-logs`, {
-      cookie: adminCookie,
-    });
-    expect(blockedAudit.status).toBe(403);
-    ownerCookie = await h.stepUp(ownerCookie, 'owner@example.test');
     expect((await req('GET', `${base}/allowlist`, {
       cookie: ownerCookie,
     })).status).toBe(200);
+    // Nhật ký is sensitive: raw view is blocked and leaks no rows.
+    const raw = await fetch(`${h.base}${base}/audit-logs`, {
+      headers: { ...HEADERS, cookie: adminCookie },
+    });
+    expect(raw.status).toBe(403);
+    const rawBody = (await raw.json()) as {
+      error: { details: { identityCode: string } };
+      items?: unknown[];
+    };
+    expect(rawBody.error.details.identityCode)
+      .toBe('sensitive_confirmation_required');
+    expect(rawBody.items).toBeUndefined();
+    // Confirm in place, then the same view succeeds once.
+    const audit = await req('GET', `${base}/audit-logs`, {
+      cookie: adminCookie,
+    });
+    expect(audit.status).toBe(200);
+    const replay = await fetch(`${h.base}${base}/audit-logs`, {
+      headers: { ...HEADERS, cookie: adminCookie },
+    });
+    expect(replay.status).toBe(403);
   });
 });

@@ -230,7 +230,7 @@ describe('ProfileSecurity', () => {
     const api = fakeApi({
       routing: vi.fn(async () => routing()),
     });
-    wrap(api, <ProfileSecurity />);
+    wrap(api, <ProfileSecurity runWithStepUp={(fn) => fn()} />);
     expect(await screen.findByText(/Thiết bị này/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Thu hồi' }));
     await waitFor(() => expect(api.revokeSession)

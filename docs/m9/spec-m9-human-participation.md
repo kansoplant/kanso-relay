@@ -261,6 +261,30 @@ sau khi đăng nhập để có đường chính thống.
 - Người tham gia/chỉ xem: hai lớp tùy chọn trong Hồ sơ > Bảo mật.
 - Mất thiết bị hai lớp: Owner đặt lại cho người khác sau xác nhận lại; chính
   Owner dùng mã dự phòng. Mọi lần đặt lại ghi audit.
+- **Gate A — assurance theo phiên (ADR-0028, Owner chốt 2026-12-23):**
+  Owner/admin nhập mã Relay một lần cho mỗi phiên; bằng chứng gắn đúng
+  phiên + người + tổ chức + vai phía máy chủ (`mfaVerifiedAt`/`mfaMethod`),
+  không suy từ cờ `totpVerified` của tài khoản — phiên Google chưa nhập
+  mã trong phiên đó vẫn bị chặn. Xem chat/Monitor không cần proof tươi
+  5 phút như trước. Assurance mất khi đăng xuất, thu hồi phiên, đổi mật
+  khẩu/TOTP, khóa tài khoản, đổi vai, chuyển tổ chức hoặc khóa mềm kích
+  hoạt.
+- **Khóa mềm 60 phút:** phiên đã có assurance (và vai đặc quyền) không có
+  hoạt động thật trong 60 phút thì khóa: API trả
+  `session_locked_inactivity`, không trả nội dung chat/Nhật ký; UI che
+  nội dung, hộp mã tại chỗ giữ nguyên màn hình/ngữ cảnh, nhập đúng mở
+  khóa đúng chỗ cũ. Chỉ hoạt động thật (nhập liệu, bấm, cuộn — heartbeat
+  có CSRF + giới hạn tốc độ) mới tính; poll nền/tab mở để đó không tính.
+  Nhiều tab cùng phiên chia sẻ trạng thái khóa/mở khóa. Người tham
+  gia/chỉ xem chưa bật hai lớp không bị khóa mềm (không có mã Relay để mở;
+  chính sách hiện tại không ép bật), đã bật và đã xác thực trong phiên thì
+  khóa như vai đặc quyền.
+- **Gate B — thao tác nhạy cảm:** xác nhận một lần gắn đúng action +
+  payload, tối đa 2 phút, chống replay, hộp mã tại chỗ giữ ngữ cảnh;
+  hủy không thực thi, sai mã không mất dữ liệu đang nhập. Xem Nhật ký
+  kiểm toán là thao tác nhạy cảm. Danh sách đầy đủ theo endpoint matrix
+  (`docs/api/endpoint-matrix.md`, nguồn sự thật
+  `apps/api/src/identity/endpoint-matrix.ts`).
 
 ### 4.3 Cài đặt > Thành viên
 
@@ -301,7 +325,9 @@ không tạo tài khoản.
   (không hủy được phương thức cuối cùng còn lại).
 - Bật/tắt hai lớp theo vai; xem lại mã dự phòng chỉ bằng cách tạo bộ mới.
 - Danh sách thiết bị đang đăng nhập: tên thiết bị/trình duyệt, lần dùng gần
-  nhất, nút thu hồi từng thiết bị và thu hồi tất cả trừ thiết bị hiện tại.
+  nhất, trạng thái khóa mềm/assurance của phiên, nút thu hồi từng thiết bị
+  và thu hồi tất cả trừ thiết bị hiện tại. Thu hồi là thao tác nhạy cảm
+  Gate B (hộp mã tại chỗ), có hiệu lực ngay ở yêu cầu kế tiếp.
 
 ### 4.6 Messages — soạn và gửi
 
@@ -795,9 +821,13 @@ thao tác quản trị có audit.
 - Phiên nhớ thiết bị: hết hạn sau khoảng 30 ngày không dùng, tự gia hạn khi
   còn dùng trong giới hạn trần tuyệt đối do thư viện hỗ trợ; thu hồi từng
   thiết bị có hiệu lực ngay ở yêu cầu kế tiếp.
-- Thao tác nhạy cảm (mời admin, đổi vai, cấp/thu hồi quyền, tạo/thu hồi token
-  agent, khóa tài khoản, đặt lại hai lớp) yêu cầu xác nhận lại trong thời
-  gian ngắn gần nhất.
+- Thao tác nhạy cảm (xem Nhật ký, mời/thu hồi mời, đổi vai, cấp/thu hồi
+  quyền, khóa/mở tài khoản, thu hồi phiên thành viên, tạo/tạm dừng/kích
+  hoạt agent, cấp/xoay/thu hồi token agent, allowlist, đổi mật khẩu, tắt
+  TOTP, tạo lại mã dự phòng, thu hồi phiên thiết bị) yêu cầu xác nhận
+  Gate B một lần gắn đúng action + payload, tối đa 2 phút, chống replay
+  (ADR-0028). Xác nhận gắn người + phiên + tổ chức + vai; đổi payload/
+  action/vai/tổ chức/phiên, hết hạn hoặc dùng lại đều bị từ chối.
 - Chống dò mật khẩu: giới hạn tốc độ theo IP + email, khóa tạm tăng dần,
   thông báo lỗi chung; không CAPTCHA tự chế ở M9.
 - Google OAuth: kiểm tra `state`/PKCE theo thư viện, chỉ nhận email đã xác
@@ -821,6 +851,19 @@ thao tác quản trị có audit.
   phải là bằng chứng mới gắn đúng phiên, bị xóa khi thu hồi/đăng xuất/
   hết trần/đổi vai, không tái dùng dấu xác nhận cũ vô hạn. Ba lớp bọc
   này là bắt buộc của lát cắt 1 theo bằng chứng spike lát cắt 0.
+- Gate A/B + khóa mềm (ADR-0028): assurance theo phiên, không dựa cờ tài
+  khoản; khóa mềm 60 phút không hoạt động thật với lỗi ổn định
+  `session_locked_inactivity`, API không trả nội dung khi khóa, UI che
+  nội dung (`aria-hidden` + inert) và hộp mã tại chỗ; heartbeat chỉ từ
+  hoạt động thật, có CSRF + giới hạn 30/phút/phiên; nhập mã sai 10 lần
+  trong 10 phút khóa tạm việc nhập mã. Audit metadata-only cho tạo/mất
+  assurance, khóa/mở khóa, xác nhận nhạy cảm thành công/thất bại, thu
+  hồi phiên — không ghi mã, digest, token hay nội dung. Trạng thái gate
+  ở bộ nhớ máy chủ: khởi động lại xóa assurance (fail-closed, nhập lại
+  một lần) và đồng hồ nhàn rỗi tính lại từ yêu cầu đầu tiên sau khởi
+  động lại. Xoay phiên giữ theo thư viện ở đăng nhập/thiết lập TOTP/đổi
+  mật khẩu/tắt TOTP; mở khóa và xác nhận Gate B không xoay phiên (lý do
+  ở ADR-0028).
 
 ## 8. Email
 

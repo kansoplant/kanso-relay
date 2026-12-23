@@ -27,7 +27,7 @@ function principal(
 ): HumanPrincipal {
   return {
     kind: 'human', userId, email: `${userId}@example.test`,
-    displayName: null, organizationId, role, sessionId: 'sess-1',
+    displayName: null, organizationId, role, sessionId: 'sess-1', totpVerified: true,
   };
 }
 
@@ -405,7 +405,8 @@ describe('rate limit and system security status', () => {
     expect(status.sessionPolicy).toEqual({
       rememberDeviceDays: 30,
       totpRequiredRoles: ['owner', 'admin'],
-      stepUpFreshMinutes: 5,
+      idleLockMinutes: 60,
+      sensitiveConfirmationMinutes: 2,
     });
     expect(status.viewerFallback).toEqual({
       enabled: true, state: 'enabled', reenableUntil: null,

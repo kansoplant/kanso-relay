@@ -40,6 +40,16 @@ describe('member admin integration', () => {
     const body = (await res.json().catch(() => ({}))) as Json & {
       error?: { details?: { identityCode?: string } };
     };
+    const retry = await h.retrySensitive({
+      cookie: options.cookie, method, path, body: options.body,
+      headers: (options as { headers?: Record<string, string> }).headers,
+      firstBody: body,
+    });
+    if (retry) {
+      return retry as unknown as {
+        status: number; body: typeof body; headers: Headers; res: Response;
+      };
+    }
     return { status: res.status, body, res };
   };
   const code = (r: { body: { error?: { details?: { identityCode?: string } } } }) =>

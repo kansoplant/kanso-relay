@@ -191,9 +191,10 @@ describe('identity integration (gate + linking)', () => {
     expect((await me(flow2.cookie)).body.gate).toBe('step_up_required');
     expect((await me(cookie)).body.gate).toBe('ok');
 
-    // Staleness: +6 minutes on the Relay clock, proof expires.
+    // No 5-minute freshness window (ADR-0028): +6 minutes on the
+    // Relay clock, Gate A assurance still holds for chat.
     h.clock.advance(6 * 60 * 1000);
-    expect((await me(cookie)).body.gate).toBe('step_up_required');
+    expect((await me(cookie)).body.gate).toBe('ok');
     const renew = await fetch(`${h.base}/identity/step-up`, {
       method: 'POST',
       headers: { ...HEADERS, cookie },

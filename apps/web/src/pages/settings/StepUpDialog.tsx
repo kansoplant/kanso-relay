@@ -3,7 +3,7 @@ import { AccessibleDialog } from '@/components/AccessibleDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-/** TOTP step-up prompt; on success the pending action retries once. */
+/** In-place TOTP prompt (Gate A/B); success retries the action once. */
 export function StepUpDialog({ open, onClose, onSubmit }: {
   open: boolean;
   onClose: () => void;
@@ -29,7 +29,7 @@ export function StepUpDialog({ open, onClose, onSubmit }: {
   };
   return (
     <AccessibleDialog open={open} title="Xác nhận lại danh tính"
-      description="Nhập mã từ ứng dụng xác thực hai lớp để tiếp tục thao tác quản trị."
+      description="Nhập mã từ ứng dụng xác thực hai lớp để xác nhận đúng thao tác này. Màn hình và dữ liệu đang nhập được giữ nguyên."
       onClose={onClose} initialFocusRef={inputRef}>
       <form onSubmit={submit} className="flex flex-col gap-[var(--space-4)]">
         <label className="flex flex-col gap-[var(--space-1)] font-medium text-[var(--text-primary)]">

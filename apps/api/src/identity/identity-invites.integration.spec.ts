@@ -42,6 +42,16 @@ describe('identity invites integration', () => {
     const body = (await res.json().catch(() => ({}))) as Json & {
       error?: { code: string; details?: { identityCode?: string } };
     };
+    const retry = await h.retrySensitive({
+      cookie: options.cookie, method, path, body: options.body,
+      headers: (options as { headers?: Record<string, string> }).headers,
+      firstBody: body,
+    });
+    if (retry) {
+      return retry as unknown as {
+        status: number; body: typeof body; headers: Headers; res: Response;
+      };
+    }
     return { status: res.status, body, headers: res.headers, res };
   };
 
@@ -422,23 +432,33 @@ describe('identity invites integration', () => {
     expect(expired.some((m) => m.invite.id === oldId)).toBe(true);
   });
 
-  it('step-up gate: stale proof cannot invite admin (or anyone)', async () => {
-    h.clock.advance(6 * 60 * 1000);
-    const stale = await req('POST', '/identity/invites', {
-      cookie: ownerCookie,
-      body: { email: 'late@example.test', role: 'admin' },
-    });
-    expect(stale.status).toBe(403);
-    expect(stale.body.error?.details?.identityCode).toBe('step_up_required');
+  it('Gate B: invite needs in-place code, not a fresh 5-minute proof', async () => {
+    // Previous test jumped the clock 8 days: unlock first.
     ownerCookie = await h.stepUp(ownerCookie, 'owner@example.test');
-    adminCookie = await h.stepUp(adminCookie, 'admin@example.test');
+    h.clock.advance(6 * 60 * 1000);
+    // Reads stay open past 5 minutes (Gate A assurance is durable).
+    expect((await req('GET', '/identity/invites', {
+      cookie: ownerCookie,
+    })).status).toBe(200);
+    // Raw invite without confirmation is blocked, nothing created.
+    const raw = await fetch(`${h.base}/identity/invites`, {
+      method: 'POST',
+      headers: { ...HEADERS, cookie: ownerCookie },
+      body: JSON.stringify({ email: 'late@example.test', role: 'admin' }),
+    });
+    expect(raw.status).toBe(403);
+    const rawBody = (await raw.json()) as {
+      error: { details: { identityCode: string } };
+    };
+    expect(rawBody.error.details.identityCode)
+      .toBe('sensitive_confirmation_required');
+    // Confirm in place (harness req) and the invite goes through.
     const fresh = await req('POST', '/identity/invites', {
       cookie: ownerCookie,
       body: { email: 'late@example.test', role: 'admin' },
     });
     expect(fresh.status).toBe(201);
   });
-
   it('expiry: pending invite expires, accept/preview stable 410', async () => {
     const monToken = await tokenFor('mon@example.test');
     h.clock.advance(8 * 24 * 3600 * 1000);

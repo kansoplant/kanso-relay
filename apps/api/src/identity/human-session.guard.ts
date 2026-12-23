@@ -13,8 +13,10 @@
  * - Bearer-only on a human route is 401: agent/viewer tokens have
  *   their own routes and gain nothing here.
  * - No/invalid session is 401; signed-in but no active membership,
- *   locked, or privileged gate not passed (TOTP enrollment /
- *   step-up) is 403 with a stable identityCode.
+ *   account locked, or Gate A not passed (TOTP enrollment, no
+ *   per-session MFA assurance, or the 60-minute inactivity soft
+ *   lock) is 403 with a stable identityCode. Ordinary chat needs
+ *   no fresh code once assurance exists (ADR-0028).
  * - Mutations (non-GET/HEAD/OPTIONS) additionally require CSRF
  *   origin proof (trusted Origin or same-origin Sec-Fetch-Site),
  *   same rule as invite/member-admin mutations.
@@ -116,6 +118,11 @@ export class HumanSessionGuard implements CanActivate {
       );
     }
     req.humanPrincipal = principal;
+    // A human mutation is genuine activity and moves the soft-lock
+    // marker; reads/polls never do (the heartbeat covers those).
+    if (!SAFE_METHODS.has(req.method.toUpperCase())) {
+      this.identity.touchActivity(session);
+    }
     return true;
   }
 }

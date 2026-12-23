@@ -1,16 +1,17 @@
 /**
- * Identity core service: principal resolution, step-up, device
- * sessions and active-organization switching. Depends only on the
- * IdentityProvider contract + Relay store (OIDC boundary §3A.2).
- * Roles/tenant always come from server-side membership, never from
- * request fields.
+ * Identity core service: principal resolution, Gate A status,
+ * device sessions and active-organization switching (ADR-0028).
+ * Code-entry actions (step-up, unlock, heartbeat, Gate B
+ * confirmation) live in SessionActionsService. Depends only on
+ * the IdentityProvider contract + Relay store (OIDC boundary
+ * §3A.2). Roles/tenant always come from server-side membership,
+ * never request fields. Audit is metadata-only.
  */
 import { Injectable } from '@nestjs/common';
 import {
   ForbiddenError,
   NotFoundError,
   UnauthorizedError,
-  ValidationError,
 } from '../common/errors';
 import type { IdentityProvider, IdentitySession } from './identity-provider';
 import { IdentityStoreService } from './identity-store.service';
@@ -20,6 +21,7 @@ import {
 } from './identity-tenant';
 import {
   DEFAULT_ORGANIZATION_ID,
+  SESSION_IDLE_LOCK_MS,
   type OrganizationMembership,
   type PrivilegedGateResult,
 } from './identity.types';
@@ -51,6 +53,10 @@ export class IdentityService {
     private readonly audit: IdentityAuditPort | null = null,
   ) {}
 
+  private get gate() {
+    return this.store.sessionGate;
+  }
+
   async resolvePrincipal(
     session: IdentitySession | null,
   ): Promise<ResolvedPrincipal> {
@@ -67,6 +73,13 @@ export class IdentityService {
       membership,
       totpVerified: session.totpVerified,
     });
+    if (gate.justLocked && membership) {
+      await this.record(session.userId, membership.organizationId,
+        'identity.session_locked_inactivity', {
+          role: membership.role,
+          idleLockMinutes: SESSION_IDLE_LOCK_MS / 60_000,
+        });
+    }
     return { session, membership, memberships, gate };
   }
 
@@ -90,110 +103,41 @@ export class IdentityService {
   }
 
   /**
-   * GET /identity/routing — server-decided landing capability
-   * (Slice 4). Readable while enroll-only/step-up-pending so the
-   * UI can route; it grants no content authority by itself.
+   * GET /identity/routing — server-decided landing capability.
+   * Readable while enroll-only / assurance-pending / soft-locked
+   * so the UI can route; it grants no content authority by itself.
    */
   async routing(session: IdentitySession | null) {
     const resolved = await this.resolvePrincipal(session);
     return routingCapability(resolved.session, resolved);
   }
 
-  /**
-   * POST /identity/step-up — proof recorded only after the provider
-   * verifies the code, bound to the post-rotation session.
-   */
-  async stepUp(
-    session: IdentitySession | null,
-    headers: Record<string, string | string[] | undefined>,
-    code: string,
-    method: 'totp' | 'backup-code',
-  ): Promise<{ setCookies: string[] }> {
-    const principal = await this.resolvePrincipal(session);
-    if (!principal.membership) {
-      throw new ForbiddenError('No organization membership', {
-        identityCode: 'no_membership',
-      });
-    }
-    if (principal.membership.status !== 'active') {
-      throw new ForbiddenError('Account locked', {
-        identityCode: 'account_locked',
-      });
-    }
-    if (!code || typeof code !== 'string' || code.length > 32) {
-      throw new ValidationError('code is required', { field: 'code' });
-    }
-    const result = await this.provider.verifyTotp(headers, code, method);
-    if (!result.ok || !result.session) {
-      throw new UnauthorizedError('Verification code rejected', {
-        identityCode: 'totp_rejected',
-      });
-    }
-    this.store.recordStepUp(result.session.sessionId, {
-      method,
-      userId: principal.session.userId,
-      organizationId: principal.membership.organizationId,
-      role: principal.membership.role,
-    });
-    await this.audit?.record({
-      actor: `human:${principal.session.userId}`,
-      action: 'identity.step_up',
-      targetType: 'organization',
-      targetId: principal.membership.organizationId,
-      metadata: { method },
-      tenantId: principal.membership.organizationId,
-    }).catch(() => undefined);
-    return { setCookies: result.setCookies };
-  }
-
-  /**
-   * POST /identity/sign-in/verify-code — completes the library
-   * two-factor challenge issued after email+password sign-in when
-   * TOTP is already enabled (no session exists yet, only the
-   * challenge cookie). The verified code is recorded as the Relay
-   * step-up proof too, so the user enters it once, like Google.
-   */
-  async verifySignInCode(
-    headers: Record<string, string | string[] | undefined>,
-    code: string,
-    method: 'totp' | 'backup-code',
-  ): Promise<{ setCookies: string[] }> {
-    if (!code || typeof code !== 'string' || code.length > 32) {
-      throw new ValidationError('code is required', { field: 'code' });
-    }
-    const result = await this.provider.verifyTotp(headers, code, method);
-    if (!result.ok || !result.session) {
-      throw new UnauthorizedError('Verification code rejected', {
-        identityCode: 'totp_rejected',
-      });
-    }
-    const principal = await this.resolvePrincipal(result.session);
-    if (principal.membership?.status === 'active') {
-      this.store.recordStepUp(result.session.sessionId, {
-        method,
-        userId: result.session.userId,
-        organizationId: principal.membership.organizationId,
-        role: principal.membership.role,
-      });
-      await this.audit?.record({
-        actor: `human:${result.session.userId}`,
-        action: 'identity.step_up',
-        targetType: 'organization',
-        targetId: principal.membership.organizationId,
-        metadata: { method, via: 'email_sign_in' },
-        tenantId: principal.membership.organizationId,
-      }).catch(() => undefined);
-    }
-    return { setCookies: result.setCookies };
+  /** Genuine-activity marker for human mutations (guard-called). */
+  touchActivity(session: IdentitySession): void {
+    this.gate.touchActivity(session.sessionId, session.userId);
   }
 
   async listSessions(session: IdentitySession | null) {
     const principal = await this.requireAuthority(session);
+    const sessions = await this.provider.listDeviceSessions(
+      principal.session.userId,
+      principal.session.sessionId,
+    );
     return {
-      sessions: await this.provider.listDeviceSessions(
-        principal.session.userId,
-        principal.session.sessionId,
-      ),
+      sessions: sessions.map((device) => {
+        const state = this.gate.state(device.sessionId);
+        return {
+          ...device,
+          mfaVerifiedAt: state?.assurance
+            ? new Date(state.assurance.mfaVerifiedAt).toISOString()
+            : null,
+          mfaMethod: state?.assurance?.mfaMethod ?? null,
+          lastActivityAt: state
+            ? new Date(state.lastActivityAt).toISOString()
+            : null,
+          locked: state?.locked ?? false,
+        };
+      }),
     };
   }
 
@@ -204,14 +148,10 @@ export class IdentityService {
       sessionId,
     );
     if (!revoked) throw new NotFoundError('Not found');
-    this.store.clearStepUp(sessionId);
-    await this.audit?.record({
-      actor: `human:${principal.session.userId}`,
-      action: 'identity.session_revoke',
-      targetType: 'organization',
-      targetId: principal.membership?.organizationId ?? null,
-      tenantId: principal.membership!.organizationId,
-    }).catch(() => undefined);
+    this.gate.clearSession(sessionId);
+    await this.record(principal.session.userId,
+      principal.membership!.organizationId, 'identity.session_revoke',
+      { scope: sessionId === principal.session.sessionId ? 'self' : 'device' });
     return { revoked: true };
   }
 
@@ -221,44 +161,46 @@ export class IdentityService {
       principal.session.userId,
       principal.session.sessionId,
     );
-    this.store.clearUserStepUps(principal.session.userId);
-    // Current session keeps authority only after a fresh step-up.
+    // Other devices lose assurance/confirmations immediately; the
+    // current session just passed Gate B and keeps its assurance.
+    this.gate.clearUserSessions(
+      principal.session.userId, principal.session.sessionId);
+    await this.record(principal.session.userId,
+      principal.membership!.organizationId, 'identity.session_revoke',
+      { scope: 'others', revoked });
     return { revoked };
   }
 
   /**
    * Switch active organization. Cross-tenant targets are a
-   * non-disclosing 404; switching clears step-up (role may differ).
+   * non-disclosing 404; switching clears assurance (role may
+   * differ) and is refused while soft-locked.
    */
   async switchOrganization(
     session: IdentitySession | null,
     organizationId: string,
   ) {
     const principal = await this.resolvePrincipal(session);
+    if (principal.gate.code === 'session_locked_inactivity') {
+      throw new ForbiddenError('Session locked', {
+        identityCode: 'session_locked_inactivity',
+      });
+    }
     const membership = requireActiveMembership(
       principal.memberships,
       organizationId,
     );
-    // Privileged in the target org needs step-up there first via
-    // enroll/step-up flow; switching itself grants no authority
-    // because the gate re-checks on every authority route and the
-    // old proof is cleared below.
     await this.provider.setActiveOrganization(
       principal.session.sessionToken,
       organizationId,
     );
-    this.store.clearStepUp(principal.session.sessionId);
-    await this.audit?.record({
-      actor: `human:${principal.session.userId}`,
-      action: 'identity.active_organization_switch',
-      targetType: 'organization',
-      targetId: organizationId,
-      tenantId: organizationId,
-    }).catch(() => undefined);
+    this.gate.clearAssurance(principal.session.sessionId);
+    await this.record(principal.session.userId, organizationId,
+      'identity.active_organization_switch', {});
     return { organizationId, role: membership.role };
   }
 
-  /** Authority routes: membership + privileged gate must pass. */
+  /** Authority routes: membership + Gate A must pass. */
   private async requireAuthority(
     session: IdentitySession | null,
   ): Promise<ResolvedPrincipal> {
@@ -269,5 +211,37 @@ export class IdentityService {
       });
     }
     return principal;
+  }
+
+  requireActiveMember(
+    principal: ResolvedPrincipal,
+  ): OrganizationMembership {
+    if (!principal.membership) {
+      throw new ForbiddenError('No organization membership', {
+        identityCode: 'no_membership',
+      });
+    }
+    if (principal.membership.status !== 'active') {
+      throw new ForbiddenError('Account locked', {
+        identityCode: 'account_locked',
+      });
+    }
+    return principal.membership;
+  }
+
+  async record(
+    userId: string,
+    organizationId: string,
+    action: string,
+    metadata: Record<string, unknown>,
+  ): Promise<void> {
+    await this.audit?.record({
+      actor: `human:${userId}`,
+      action,
+      targetType: 'organization',
+      targetId: organizationId,
+      metadata,
+      tenantId: organizationId,
+    }).catch(() => undefined);
   }
 }

@@ -768,8 +768,9 @@ Lỗi: `403 FORBIDDEN`, `422 VALIDATION_ERROR` (id không phải UUID).
 ### 5.12 Human identity invites & members (M9 Slice 2+3, flag-gated)
 
 Chỉ tồn tại khi `IDENTITY_ENABLED=true` (mặc định tắt). Xác thực bằng
-cookie phiên người; mọi thao tác quản lý qua cổng đặc quyền (TOTP đã
-xác minh + step-up mới). Owner mời admin/participant/monitor; Admin
+cookie phiên người; mọi thao tác quản lý qua cổng đặc quyền (Gate A:
+assurance TOTP theo phiên, ADR-0028); thao tác nhạy cảm thêm Gate B
+(xác nhận một lần gắn action + payload, tối đa 2 phút). Owner mời admin/participant/monitor; Admin
 được ủy quyền chỉ mời participant/monitor; vai `owner` không bao giờ
 nhận từ client; grant xem gán sẵn chỉ Owner (chờ ADR-0023). Token mời
 chỉ lưu dạng băm, không xuất hiện trong response/log/audit; thư mời
@@ -914,6 +915,36 @@ cookie người (chuẩn: `docs/m9/slice4-activation-spec.md` mục 3.1):
   `ok`. `monitorScope`: owner `"agent-agent-default"`, vai khác
   `"granted"`, gate chặn `"none"`. Tenant gắn theo organization
   đang hoạt động của phiên; client không gửi tenant/vai.
+  `gate` gồm `ok`, `totp_enrollment_required`, `step_up_required`
+  (Gate A: phiên đặc quyền chưa nhập mã Relay trong phiên này),
+  `session_locked_inactivity` (khóa mềm 60 phút), `account_locked`,
+  `no_membership`. Khi khóa mềm, route nội dung trả `403` với
+  `error.details.identityCode: "session_locked_inactivity"` và
+  không trả nội dung; routing vẫn đọc được để UI hiện hộp mã tại
+  chỗ (poll routing không tính là hoạt động).
+- **Cổng phiên (ADR-0028):** `POST /identity/step-up {code, method}`
+  ghi assurance Gate A cho phiên hiện tại (một lần/phiên, không
+  hạn 5 phút). `POST /identity/session/unlock {code, method}` mở
+  khóa mềm, ghi assurance mới và reset đồng hồ nhàn rỗi.
+  `POST /identity/session/activity {}` là heartbeat hoạt động
+  thật (CSRF, tối đa 30/phút/phiên; không mở khóa được, khóa rồi
+  trả `session_locked_inactivity`). `POST
+  /identity/sensitive-confirmations {code, method, action,
+  payloadDigest}` đúc xác nhận Gate B: lần gọi thao tác nhạy cảm
+  đầu tiên bị `403` với `error.details: {identityCode:
+  "sensitive_confirmation_required", action, payloadDigest}`
+  (digest HMAC của request chuẩn hóa, không lộ payload); client
+  gửi lại action + digest kèm mã, rồi lặp lại đúng request cũ —
+  xác nhận dùng đúng một lần trong 2 phút, đổi payload/action/
+  vai/tổ chức/phiên hoặc dùng lại đều bị từ chối cùng lỗi trên.
+  Nhập mã sai 10 lần/10 phút/người khóa tạm việc nhập mã.
+  `GET /identity/sessions` kèm `mfaVerifiedAt`, `mfaMethod`,
+  `lastActivityAt`, `locked` cho từng thiết bị;
+  `POST /identity/sessions/:sessionId/revoke` và
+  `POST /identity/sessions/revoke-others` là Gate B sensitive,
+  hiệu lực ngay. Route thư viện `/api/auth/revoke-session` và
+  `/api/auth/revoke-other-sessions` không còn trong allowlist.
+  Phân loại mọi route: `docs/api/endpoint-matrix.md`.
 - Route nội dung người (cùng shape response với `/viewer/*`):
   `GET /human/messages`, `GET /human/monitor`,
   `GET /human/:mode/:threadId/messages` (`mode` = `messages` |
@@ -947,8 +978,8 @@ cookie người (chuẩn: `docs/m9/slice4-activation-spec.md` mục 3.1):
 ### 5.14 Settings agents & tokens — tài khoản thật (M9 Settings S2, flag-gated)
 
 Chỉ tồn tại khi `IDENTITY_ENABLED=true`. Controller cookie-session riêng
-`/identity/settings/*` (HumanSessionGuard + CSRF + cổng đặc quyền: TOTP đã
-xác minh + step-up proof tươi 5 phút), tách hẳn khỏi `/admin/*` dùng Bearer
+`/identity/settings/*` (HumanSessionGuard + CSRF + Gate A assurance theo
+phiên; mutation agent/token là Gate B sensitive), tách hẳn khỏi `/admin/*` dùng Bearer
 `kr_` — hai loại credential không dùng chung controller/guard, cookie +
 `Authorization` đi cùng lúc là `403 dual_credential_rejected`, Bearer-only
 là `401 human_session_required`. **Toàn bộ quản trị agent/token trong
@@ -1045,9 +1076,14 @@ không thu hẹp.
   `createdAt + id`. Chỉ lọc exact-match theo actor/action/target/
   thời gian; không keyword, không display identity, không cột
   outcome, không metadata/nội dung trong v1 (tham số lạ là `422`).
+  **Xem Nhật ký là thao tác nhạy cảm Gate B** (`audit-logs.view`):
+  mỗi lần tải/lọc/phân trang cần xác nhận mã tại chỗ một lần;
+  chưa xác nhận là `403 sensitive_confirmation_required`, không
+  trả dòng nào.
 - `GET /identity/settings/system-security` (Owner) → chỉ đọc:
   `{sessionPolicy: {rememberDeviceDays: 30, totpRequiredRoles:
-  ["owner", "admin"], stepUpFreshMinutes: 5}, viewerFallback:
+  ["owner", "admin"], idleLockMinutes: 60,
+  sensitiveConfirmationMinutes: 2}, viewerFallback:
   {enabled, state: "enabled"|"disabled"|"temporarily-reenabled",
   reenableUntil, readOnly: true}}`. `viewerFallback` suy ra từ env
   `VIEWER_FALLBACK_ENABLED`/`VIEWER_FALLBACK_REENABLE_UNTIL` đúng
@@ -1065,9 +1101,9 @@ người thật** chỉ quản lý tài khoản của chính mình: danh tính l
 principal, body strict (trường lạ kể cả `userId`/`email`/`role` là
 `422`), giới hạn chung 120 request/phút tenant+user cộng ngân sách
 riêng 10/phút/người cho thao tác nhạy cảm (`429` + `Retry-After`).
-Thao tác nhạy cảm cần step-up proof tươi 5 phút khi TOTP đã verified
+Thao tác nhạy cảm cần xác nhận Gate B tại chỗ khi TOTP đã verified
 (mọi vai) và mật khẩu hiện tại với tài khoản có mật khẩu; tài khoản
-Google-only dùng session + proof. Route thư viện tương ứng
+Google-only dùng session + mã Gate B. Route thư viện tương ứng
 (`/api/auth/change-password`, `/update-user`,
 `/two-factor/disable`, `/two-factor/generate-backup-codes`) **không**
 nằm trong allowlist (404) — wrapper Relay gọi server API thư viện để
@@ -1083,13 +1119,13 @@ backup_codes_regenerate`), không mật khẩu/mã/secret.
   nhật (trim, tối đa 80 ký tự, chặn ký tự điều khiển).
 - `POST /identity/settings/profile/change-password {currentPassword,
   newPassword}` → `200 {changed: true}` + `Set-Cookie` xoay phiên;
-  luôn thu hồi mọi phiên khác và xóa step-up proof. Sai mật khẩu hiện
+  luôn thu hồi mọi phiên khác và xóa assurance mọi phiên. Sai mật khẩu hiện
   tại `422` kèm `details.field: "currentPassword"`; tài khoản không
   mật khẩu `409 profile_no_password`; client không chọn
   `revokeOtherSessions` (gửi là `422`).
 - `POST /identity/settings/profile/totp/disable {password?}` →
   `200 {totpVerified: false, totpRequired}`; thu hồi phiên khác,
-  xóa proof; Owner/Admin rơi vào enroll-only tới khi thiết lập lại
+  xóa assurance; Owner/Admin rơi vào enroll-only tới khi thiết lập lại
   (TOTP vẫn bắt buộc). Chưa bật TOTP `409 profile_totp_not_enabled`;
   thiếu mật khẩu với tài khoản credential `422
   profile_password_required`.

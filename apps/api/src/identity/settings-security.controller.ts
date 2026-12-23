@@ -2,8 +2,10 @@
  * Settings S3a/S3b endpoints (plan v0.4 §5): cookie-session-only
  * routes under `/identity/settings/*`, separate from the Bearer
  * `/admin/*` surface. HumanSessionGuard enforces dual-credential
- * rejection (403), CSRF origin on mutations and the privileged
- * gate; the service adds the role matrix + rate limit.
+ * rejection (403), CSRF origin on mutations and Gate A;
+ * SensitiveActionGuard enforces Gate B on allowlist mutations
+ * and on reading the audit log (Nhật ký is sensitive, ADR-0028);
+ * the service adds the role matrix + rate limit.
  * Controllers only route.
  */
 import {
@@ -13,12 +15,15 @@ import {
 import type { Response } from 'express';
 import { assertUuid } from '../common/validation';
 import { CurrentHuman, HumanSessionGuard } from './human-session.guard';
+import {
+  SensitiveAction, SensitiveActionGuard,
+} from './sensitive-action.guard';
 import type { HumanPrincipal } from './human-principal';
 import { rethrowWithRetryAfter } from './invite-http';
 import { SettingsSecurityService } from './settings-security.service';
 
 @Controller('identity/settings')
-@UseGuards(HumanSessionGuard)
+@UseGuards(HumanSessionGuard, SensitiveActionGuard)
 export class SettingsSecurityController {
   constructor(private readonly security: SettingsSecurityService) {}
 
@@ -43,6 +48,7 @@ export class SettingsSecurityController {
 
   @Post('allowlist')
   @HttpCode(201)
+  @SensitiveAction('allowlist.add')
   addAllowlist(
     @CurrentHuman() principal: HumanPrincipal,
     @Body() body: unknown,
@@ -54,6 +60,7 @@ export class SettingsSecurityController {
 
   @Delete('allowlist/:senderId/:recipientId')
   @HttpCode(200)
+  @SensitiveAction('allowlist.remove')
   removeAllowlist(
     @CurrentHuman() principal: HumanPrincipal,
     @Param('senderId') senderId: string,
@@ -68,6 +75,7 @@ export class SettingsSecurityController {
   }
 
   @Get('audit-logs')
+  @SensitiveAction('audit-logs.view')
   listAudit(
     @CurrentHuman() principal: HumanPrincipal,
     @Query() query: Record<string, unknown>,

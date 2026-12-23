@@ -1,32 +1,35 @@
 /**
  * Relay-owned identity store: organization memberships (roles) and
- * step-up proofs. Port of the Slice 0 wrappers' Relay store.
+ * the session gate (ADR-0028). Port of the Slice 0 wrappers' Relay
+ * store.
  *
  * Roles live here (organization_members), never on the library user
- * and never from the client. Step-up proofs are in-memory by design:
- * a restart clears them and privileged users simply step up again
- * (fail-closed). Proof lifecycle: written only after a successful
- * TOTP verify, bound to session+user+org+role, cleared on
- * revoke/sign-out/absolute-cap/org-switch, and every proof of a user
- * is cleared on any role change (spec §7).
+ * and never from the client. Gate state lives in SessionGateService
+ * (in-memory by design: a restart clears it and privileged users
+ * prove TOTP once again, fail-closed). Gate A assurance is written
+ * only after a successful TOTP verify, bound to
+ * session+user+org+role, and cleared on revoke/sign-out/
+ * absolute-cap/org-switch, on any role/status change, and when the
+ * 60-minute inactivity soft lock activates.
  */
 import { Injectable } from '@nestjs/common';
 import type { Repository } from 'typeorm';
 import { OrganizationMember } from '../database/entities/organization-member.entity';
 import {
-  STEP_UP_FRESH_MS,
   isPrivilegedRole,
   systemClock,
   type IdentityClock,
+  type MfaMethod,
   type OrganizationMembership,
   type OrganizationRole,
   type PrivilegedGateResult,
-  type StepUpProof,
 } from './identity.types';
+import { SessionGateService } from './session-gate.service';
 
 @Injectable()
 export class IdentityStoreService {
-  private readonly stepUp = new Map<string, StepUpProof>();
+  /** Gate A assurance + soft lock + Gate B confirmations. */
+  readonly sessionGate: SessionGateService;
   private readonly memoryMemberships = new Map<string, OrganizationMembership>();
 
   constructor(
@@ -34,6 +37,7 @@ export class IdentityStoreService {
     private readonly clock: IdentityClock = systemClock,
     seedMemberships: readonly OrganizationMembership[] = [],
   ) {
+    this.sessionGate = new SessionGateService(clock);
     for (const seed of seedMemberships) {
       this.memoryMemberships.set(this.key(seed.organizationId, seed.userId), { ...seed });
     }
@@ -110,9 +114,10 @@ export class IdentityStoreService {
         { ...membership },
       );
     }
-    // Any role/status change invalidates existing step-up proofs.
+    // Any role/status change invalidates Gate A assurance and
+    // pending Gate B confirmations for every session of the user.
     if (!existing || existing.role !== membership.role || existing.status !== membership.status) {
-      this.clearUserStepUps(membership.userId);
+      this.sessionGate.clearUserAssurance(membership.userId);
     }
   }
 
@@ -130,52 +135,30 @@ export class IdentityStoreService {
     });
   }
 
-  // ---- Wrapper 2: step-up binding -------------------------------------
+  // ---- Gate A: per-session MFA assurance + soft lock ------------
 
-  recordStepUp(
+  /** Record assurance after a verified code (also unlocks). */
+  recordAssurance(
     sessionId: string,
-    proof: Omit<StepUpProof, 'at'>,
+    input: {
+      userId: string;
+      organizationId: string;
+      role: OrganizationRole;
+      method: MfaMethod;
+    },
   ): void {
-    this.stepUp.set(sessionId, { ...proof, at: this.clock.now() });
+    this.sessionGate.recordAssurance(sessionId, input);
   }
 
   /**
-   * Fresh only for the same session, user, organization and role as
-   * at verify time. Client claims are never read here.
-   */
-  hasFreshStepUp(
-    sessionId: string,
-    userId: string,
-    organizationId: string,
-    role: OrganizationRole,
-  ): boolean {
-    const proof = this.stepUp.get(sessionId);
-    if (!proof) return false;
-    if (this.clock.now() - proof.at > STEP_UP_FRESH_MS) return false;
-    return (
-      proof.userId === userId &&
-      proof.organizationId === organizationId &&
-      proof.role === role
-    );
-  }
-
-  clearStepUp(sessionId: string): void {
-    this.stepUp.delete(sessionId);
-  }
-
-  clearUserStepUps(userId: string): void {
-    for (const [sessionId, proof] of this.stepUp) {
-      if (proof.userId === userId) this.stepUp.delete(sessionId);
-    }
-  }
-
-  // ---- Wrapper 3: privileged gate --------------------------------------
-
-  /**
-   * Owner/admin need verified TOTP + fresh Relay step-up whatever the
-   * sign-in method (Google sign-in skips library TOTP, spec §4.2).
-   * Privileged without verified TOTP is enroll-only. No membership
-   * means no authority at all; non-privileged members pass.
+   * Owner/Admin need verified TOTP plus Gate A assurance proved in
+   * this very session, whatever the sign-in method (Google sign-in
+   * creates no Relay assurance, spec §4.2). Privileged without
+   * verified TOTP is enroll-only. The 60-minute inactivity soft
+   * lock is evaluated first for lockable sessions, so a locked
+   * session reports `session_locked_inactivity` and no content
+   * route opens until a code unlocks it. No membership means no
+   * authority at all; non-privileged members otherwise pass.
    */
   privilegedGate(input: {
     sessionId: string;
@@ -191,19 +174,33 @@ export class IdentityStoreService {
     if (membership.status !== 'active') {
       return { ok: false, code: 'account_locked', ...base };
     }
+    const lock = this.sessionGate.checkInactivity({
+      sessionId: input.sessionId,
+      userId: input.userId,
+      role: membership.role,
+      totpVerified: input.totpVerified,
+    });
+    if (lock.locked) {
+      return {
+        ok: false,
+        code: 'session_locked_inactivity',
+        justLocked: lock.justLocked,
+        ...base,
+      };
+    }
     if (!isPrivilegedRole(membership.role)) {
       return { ok: true, code: 'ok', ...base };
     }
     if (!input.totpVerified) {
       return { ok: false, code: 'totp_enrollment_required', ...base };
     }
-    const fresh = this.hasFreshStepUp(
+    const assured = this.sessionGate.hasAssurance(
       input.sessionId,
       input.userId,
       membership.organizationId,
       membership.role,
     );
-    return fresh
+    return assured
       ? { ok: true, code: 'ok', ...base }
       : { ok: false, code: 'step_up_required', ...base };
   }

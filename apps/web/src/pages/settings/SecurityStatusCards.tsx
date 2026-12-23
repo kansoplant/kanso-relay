@@ -35,9 +35,14 @@ export function SecurityStatusCards({
             {status.sessionPolicy.rememberDeviceDays} ngày.
           </li>
           <li>
-            TOTP bắt buộc với vai Owner và Admin; thao tác nhạy cảm cần
-            xác nhận lại trong {status.sessionPolicy.stepUpFreshMinutes}{' '}
-            phút gần nhất.
+            TOTP bắt buộc với vai Owner và Admin, xác thực một lần cho
+            mỗi phiên. Xem chat không cần nhập lại mã.
+          </li>
+          <li>
+            Khóa mềm sau {status.sessionPolicy.idleLockMinutes} phút
+            không hoạt động thật; thao tác nhạy cảm (kể cả xem Nhật ký)
+            hỏi mã ngay tại chỗ, xác nhận dùng một lần trong{' '}
+            {status.sessionPolicy.sensitiveConfirmationMinutes} phút.
           </li>
         </ul>
       </div>

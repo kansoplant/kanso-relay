@@ -30,6 +30,8 @@ import type { Route } from '@/lib/routes';
 import { SettingsFrame } from '../settings/SettingsFrame';
 import { canEnterSettings } from '../settings/settings-navigation';
 import { HumanProfilePage } from './HumanProfilePage';
+import { SessionLockOverlay } from './SessionLockOverlay';
+import { useSessionActivity } from './use-session-activity';
 import {
   useWorkspaceNavigation, type HumanRoute,
 } from './use-workspace-navigation';
@@ -45,6 +47,9 @@ export function HumanWorkspace() {
     canMonitor: routing?.canMonitor ?? false,
   });
   const { route, navigate } = navigation;
+  const locked = routing?.gate === 'session_locked_inactivity';
+  // Genuine input only; polls never count as activity (ADR-0028).
+  useSessionActivity(api, routing?.gate === 'ok', () => void refresh());
   const mode: ViewerMode = route === 'monitor' ? 'monitor' : 'messages';
   const identityApi = useMemo(() => publicIdentityApi(), []);
   const adapter = useMemo(
@@ -83,7 +88,13 @@ export function HumanWorkspace() {
     && !!navigation.threadId;
 
   return (
-    <div className="flex h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <>
+    <div
+      aria-hidden={locked || undefined}
+      // @ts-expect-error inert is supported by React 19 + browsers
+      inert={locked || undefined}
+      className="flex h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+    >
       <DesktopSidebar route={route as Route}
         onRoute={(next) => navigate(next as HumanRoute)}
         items={sidebarNav.filter((item) => item.route !== 'profile')
@@ -154,5 +165,20 @@ export function HumanWorkspace() {
         )}
       </div>
     </div>
+    {locked && (
+      <SessionLockOverlay
+        onUnlock={async (code, method) => {
+          try {
+            await api.unlock(code, method);
+          } catch {
+            return false;
+          }
+          await refresh();
+          return true;
+        }}
+        onSignOut={() => void signOut()}
+      />
+    )}
+    </>
   );
 }

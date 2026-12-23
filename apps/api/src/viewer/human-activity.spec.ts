@@ -26,7 +26,7 @@ function principal(
 ): HumanPrincipal {
   return {
     kind: 'human', userId: 'user-1', email: 'a@example.test',
-    displayName: 'A', organizationId: ORG, role, sessionId: 'sess-1',
+    displayName: 'A', organizationId: ORG, role, sessionId: 'sess-1', totpVerified: true,
     ...over,
   };
 }

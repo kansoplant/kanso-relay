@@ -12,7 +12,8 @@ import { ValidationError } from '../common/errors';
 import { assertUuid } from '../common/validation';
 import {
   IDENTITY_SESSION_EXPIRES_IN_SECONDS, PRIVILEGED_ROLES,
-  STEP_UP_FRESH_MS, type OrganizationRole,
+  SENSITIVE_CONFIRMATION_TTL_MS, SESSION_IDLE_LOCK_MS,
+  type OrganizationRole,
 } from './identity.types';
 import type {
   SettingsAllowlistRow, SettingsAuditFilters, SettingsAuditRow,
@@ -77,8 +78,10 @@ export interface SystemSecurityDto {
     rememberDeviceDays: number;
     /** Chốt: TOTP is mandatory for these roles. */
     totpRequiredRoles: OrganizationRole[];
-    /** Fresh step-up proof window for sensitive actions. */
-    stepUpFreshMinutes: number;
+    /** Soft lock after this many minutes without real activity. */
+    idleLockMinutes: number;
+    /** Gate B one-shot confirmation lifetime, minutes. */
+    sensitiveConfirmationMinutes: number;
   };
   viewerFallback: {
     /** Effective kv_ acceptance right now (server rule). */
@@ -128,7 +131,9 @@ export function systemSecurityDto(
       rememberDeviceDays:
         IDENTITY_SESSION_EXPIRES_IN_SECONDS / (24 * 3600),
       totpRequiredRoles: [...PRIVILEGED_ROLES],
-      stepUpFreshMinutes: STEP_UP_FRESH_MS / 60_000,
+      idleLockMinutes: SESSION_IDLE_LOCK_MS / 60_000,
+      sensitiveConfirmationMinutes:
+        SENSITIVE_CONFIRMATION_TTL_MS / 60_000,
     },
     viewerFallback: viewerFallbackStatus(env, now),
   };
