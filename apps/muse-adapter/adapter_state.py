@@ -15,6 +15,12 @@ bound duplicates to at most one re-attempt per crash window.
 
 Metrics and logs carry counts, timings, result enums and bounded
 IDs only — never message content, tokens or free-text errors.
+
+Retention: full message content lives in the journal only while a
+message is incomplete. Compaction (threshold-triggered in claim,
+or the `compact` command) reduces completed entries to
+content-free tombstones bounded by age and count, so neither
+content nor the file grows without limit; see compact_journal().
 """
 import hashlib
 import json
@@ -22,6 +28,7 @@ import os
 import pathlib
 import re
 import time
+import uuid
 
 _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 RESULTS = (
@@ -45,12 +52,23 @@ def bounded_ids(values, cap=20):
     return [bounded_id(v) for v in list(values or [])[:cap]]
 
 
+EFFECT_NAMESPACE = uuid.uuid5(
+    uuid.NAMESPACE_DNS, "kanso-relay.adapter-effect"
+)
+JOURNAL_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+JOURNAL_MAX_COMPLETED = 1000
+JOURNAL_COMPACT_LINES = 2000
+JOURNAL_COMPACT_BYTES = 8 * 1024 * 1024
+
+
 def effect_key(message_id):
-    """Deterministic downstream idempotency key for one message."""
-    digest = hashlib.sha256(
-        f"kanso-adapter-effect:{message_id}".encode()
-    ).hexdigest()
-    return f"adapter-{digest[:40]}"
+    """Deterministic UUIDv5 idempotency key for one message.
+
+    Relay MCP requires idempotencyKey to be a UUID, so the stable
+    per-message effect key is a name-based UUID, never a prefixed
+    digest string.
+    """
+    return str(uuid.uuid5(EFFECT_NAMESPACE, str(message_id)))
 
 
 def now_ms():
@@ -123,10 +141,12 @@ def read_journal(state):
                 batch_id=event.get("batch_id"),
                 entry_id=event.get("entry_id"),
                 route=event.get("route"),
+                claimed_ts_ms=event.get("ts_ms"),
             )
         elif kind in ("completed", "no_effect"):
             slot["completed"] = True
             slot["result"] = event.get("result") or kind
+            slot["completed_ts_ms"] = event.get("ts_ms")
             if event.get("batch_id"):
                 slot["batch_id"] = event["batch_id"]
             if event.get("entry_id"):
@@ -146,7 +166,101 @@ def journal_stats(state):
                 json.loads(line)
             except ValueError:
                 torn += 1
-    return {"journal_lines": total, "journal_torn_lines": torn}
+    size = journal.stat().st_size if journal.exists() else 0
+    return {"journal_lines": total, "journal_torn_lines": torn,
+            "journal_bytes": size}
+
+
+def compact_journal(state, now=None, retention_ms=JOURNAL_RETENTION_MS,
+                    max_completed=JOURNAL_MAX_COMPLETED):
+    """Bound journal growth without losing dedupe/resume state.
+
+    Incomplete messages keep their latest full `claimed` event so
+    redelivery can resume them. Completed messages are reduced to
+    content-free tombstones (message/batch/entry/result/time only),
+    kept for at most `retention_ms` and at most the newest
+    `max_completed` entries; older tombstones are dropped, which
+    bounds the dedupe window explicitly. Torn lines (never durable,
+    never ACKed) are dropped. Rewrite is tmp + fsync + rename +
+    directory fsync, mode 600.
+    """
+    state = pathlib.Path(state)
+    journal = state / "journal.jsonl"
+    if not journal.exists():
+        return {"compacted": False, "before_lines": 0, "after_lines": 0}
+    now = now_ms() if now is None else int(now)
+    claimed, completed, torn, before = {}, {}, 0, 0
+    for line in journal.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        before += 1
+        try:
+            event = json.loads(line)
+            mid = event["message_id"]
+            kind = event["event"]
+        except (ValueError, KeyError, TypeError):
+            torn += 1
+            continue
+        if kind == "claimed":
+            claimed[mid] = event
+        elif kind in ("completed", "no_effect"):
+            completed[mid] = event
+    retained = []
+    incomplete = 0
+    for mid, event in claimed.items():
+        if mid not in completed:
+            retained.append(event)
+            incomplete += 1
+    fresh = [
+        event for event in completed.values()
+        if isinstance(event.get("ts_ms"), int)
+        and now - event["ts_ms"] <= retention_ms
+    ]
+    fresh.sort(key=lambda e: e["ts_ms"], reverse=True)
+    kept = fresh[:max(0, int(max_completed))]
+    for event in kept:
+        retained.append({
+            "event": "completed", "ts_ms": event["ts_ms"],
+            "message_id": event["message_id"],
+            "batch_id": event.get("batch_id"),
+            "entry_id": event.get("entry_id"),
+            "result": event.get("result") or event["event"],
+            "compacted": True,
+        })
+    retained.sort(key=lambda e: e.get("ts_ms") or 0)
+    tmp = state / f".journal.jsonl.tmp-{os.getpid()}"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        for event in retained:
+            handle.write(json.dumps(
+                event, ensure_ascii=False, separators=(",", ":")) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, journal)
+    _fsync_dir(state)
+    return {
+        "compacted": True, "before_lines": before,
+        "after_lines": len(retained), "incomplete_kept": incomplete,
+        "tombstones_kept": len(kept),
+        "completed_dropped": len(completed) - len(kept),
+        "torn_dropped": torn,
+        "journal_bytes": journal.stat().st_size,
+    }
+
+
+def maybe_compact_journal(state, now=None, retention_ms=JOURNAL_RETENTION_MS,
+                          max_completed=JOURNAL_MAX_COMPLETED,
+                          compact_lines=JOURNAL_COMPACT_LINES,
+                          compact_bytes=JOURNAL_COMPACT_BYTES):
+    """Compact only past the line/byte thresholds; else return None."""
+    stats = journal_stats(state)
+    if (stats["journal_lines"] <= compact_lines
+            and stats["journal_bytes"] <= compact_bytes):
+        return None
+    return compact_journal(
+        state, now=now, retention_ms=retention_ms,
+        max_completed=max_completed)
 
 
 def metric(state, event, result, counts=None, timings=None,

@@ -6,6 +6,23 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Muse adapter hook/wake v2, ADR-0029)
+
+- Per-agent Muse adapter template at `apps/muse-adapter/`:
+  detect-only hook (coalesce, busy defer, stale-PID recovery),
+  claim -> journal (fsync) -> process with auto lease renewal ->
+  ACK only after durable completion. Confirmation/no-effect and
+  already-completed duplicates are the only immediate ACKs, and a
+  confirmation is silent only as a strict bare phrase from an
+  explicitly trusted confirmation sender (or trusted
+  `kanso.routing` confirmation metadata with strict text).
+  Effect idempotency keys are deterministic UUIDv5 values, as
+  Relay MCP requires a UUID `idempotencyKey`. Journal retention
+  is bounded: completed entries compact to content-free
+  tombstones (30 days / newest 1000 by default). Adapter tests
+  run in CI on Ubuntu via `pnpm test:muse-adapter`. Template
+  only: nothing is enabled by this change.
+
 ### Added (kanso.routing extension)
 
 - Registered the `kanso.routing` message-envelope extension key so

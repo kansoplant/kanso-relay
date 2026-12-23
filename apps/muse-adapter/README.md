@@ -14,8 +14,9 @@ after its effect is recorded durably, with two immediate-ACK
 exceptions: confirmation / no-effect messages, and duplicates
 already completed in the journal. While processing, the lease is
 auto-renewed. Delivery is at-least-once; processing is idempotent
-via the journal plus a per-message effect idempotency key.
-Exactly-once is never claimed.
+via the journal plus a per-message effect idempotency key
+(deterministic UUIDv5 — Relay MCP requires a UUID
+`idempotencyKey`). Exactly-once is never claimed. See ADR-0029.
 
 ```
 hook-v2.sh (poll)         worker (woken)
@@ -72,9 +73,15 @@ Crash windows, all covered by stub tests:
   the local registry, and a trusted sender (`trusted_senders` or
   a matching `trusted_origins` entry). Otherwise ignored entirely
   — never delivered to the supplied id, never silenced by it —
-  with a bounded `routing_warning`, falling through to registered
-  outbound origin → confirmation-only silent → urgent to main →
-  known route → `reuse_or_create` (never main by default).
+  with a bounded `routing_warning`, falling through to strict
+  trusted confirmation → registered outbound origin → urgent to
+  main → known route → `reuse_or_create` (never main by
+  default). Confirmation is silent/no-effect ONLY as a whole
+  bare phrase ("received", "đã nhận, cảm ơn"; text parts only)
+  from a sender in registry `trusted_confirmation_senders`
+  (empty by default), or trusted confirmation metadata with
+  strict text. "OK, please deploy the fix" is work, never
+  silenced or ACKed as no-effect.
 - **`send_routed.py`** — strict input validation; sends via the
   agent MCP client with `kanso.routing` extensions. Pass
   `--idempotency-key <_effect_idempotency_key>` so crash replays
@@ -112,10 +119,21 @@ Environment wins over the env file (parsed as whitelisted
 | `KANSO_RENEW_MAX` | `9` | renew budget per claim (server cap 10) |
 | `KANSO_PROGRESS_TTL_SECS` | `1200` | no-progress stop for renewer |
 | `KANSO_CLAIM_MAX_BATCHES` | `5` | drain bound per worker run |
+| `KANSO_JOURNAL_RETENTION_DAYS` | `30` | completed tombstone age bound |
+| `KANSO_JOURNAL_MAX_COMPLETED` | `1000` | completed tombstone count bound |
+| `KANSO_JOURNAL_COMPACT_LINES` | `2000` | auto-compact line threshold |
+| `KANSO_JOURNAL_COMPACT_BYTES` | `8388608` | auto-compact byte threshold |
 
 The token never goes in the env file, registry or repo.
-`journal.jsonl` holds full message content: state dir mode `700`,
-your own retention rule.
+`journal.jsonl` holds full message content only while a message
+is incomplete (state dir mode `700`). Compaction — automatic at
+claim past the line/byte thresholds, or
+`claim_journal_ack.py compact` (no network/token) — atomically
+rewrites it: incomplete entries keep full content for resume,
+completed entries become content-free tombstones bounded by
+`KANSO_JOURNAL_RETENTION_DAYS` / `KANSO_JOURNAL_MAX_COMPLETED`,
+torn lines drop. Dedupe therefore has an explicit finite
+window; the UUID effect key still dedupes downstream replays.
 
 ## Install (per agent, starts disabled)
 
@@ -185,12 +203,17 @@ Stubbed Relay/MCP; no server, network or token.
 
 ```bash
 cd apps/muse-adapter
-python3 -m unittest discover -s tests -v   # 45 tests
+python3 -m unittest discover -s tests -v   # 56 tests
 bash tests/hook.test.sh                    # 16 checks
 ```
 
-Covered: ACK-only-after-durable-complete, confirmation immediate
-ACK, untrusted routing never silences/ACKs, every crash window
+Also wired into CI: `pnpm test:muse-adapter` in the Ubuntu job
+(POSIX adapter; the Windows job stays deploy-CLI only).
+
+Covered: ACK-only-after-durable-complete, strict trusted
+confirmation immediate ACK ("OK, please deploy" never silent),
+UUIDv5 effect keys, journal compaction/retention tombstones,
+untrusted routing never silences/ACKs, every crash window
 above, renewer done/progress-stale/failure/budget, strict
 `kanso.routing` validation and trust, metrics without content,
 installer dry-run/mode-600/shared-token/apply/rollback-verified,

@@ -13,6 +13,7 @@ KNOWN = "00000000-0000-4000-8000-000000000003"
 REGISTRY = {
     "main_chat_id": MAIN,
     "trusted_senders": ["muse-b"],
+    "trusted_confirmation_senders": ["muse-b"],
     "trusted_origins": [{"agent": "muse-b", "chat_id": ORIGIN}],
     "routes": [{"agent": "muse-a", "topic": "topic-a", "chat_id": KNOWN}],
     "outbound_origins": [],
@@ -59,7 +60,7 @@ class RouteTest(unittest.TestCase):
     def test_extensions_confirmation_is_silent(self):
         decision = route_module.route(
             msg(
-                "done",
+                "received",
                 extensions={
                     "kanso.routing": {
                         "origin_chat_id": ORIGIN,
@@ -95,6 +96,40 @@ class RouteTest(unittest.TestCase):
     def test_confirmation_only_is_silent(self):
         decision = route_module.route(msg("Đã nhận, cảm ơn"), REGISTRY)
         self.assertEqual(decision["action"], "silent")
+
+    def test_ok_with_work_is_never_silent(self):
+        # Codex P1 example: confirmation prefix + real work.
+        for sender in ("muse-b", "muse-evil"):
+            decision = route_module.route(
+                msg("OK, please deploy the fix", sender=sender), REGISTRY)
+            self.assertNotEqual(decision["action"], "silent", sender)
+            self.assertNotEqual(decision.get("report_kind"),
+                                "confirmation", sender)
+
+    def test_strict_confirmation_untrusted_sender_not_silent(self):
+        decision = route_module.route(
+            msg("received", sender="muse-evil"), REGISTRY)
+        self.assertNotEqual(decision["action"], "silent")
+
+    def test_strict_confirmation_no_trusted_list_not_silent(self):
+        registry = dict(REGISTRY, trusted_confirmation_senders=[])
+        decision = route_module.route(msg("received"), registry)
+        self.assertNotEqual(decision["action"], "silent")
+
+    def test_confirmation_kind_with_work_delivered_not_silent(self):
+        decision = route_module.route(
+            msg("OK, please deploy the fix",
+                extensions=ext(kind="confirmation")), REGISTRY)
+        self.assertEqual(decision["action"], "deliver")
+        self.assertEqual(decision["chat_id"], ORIGIN)
+
+    def test_confirmation_with_attachment_part_not_silent(self):
+        decision = route_module.route(
+            msg("received", parts=[
+                {"type": "text", "text": "received"},
+                {"type": "file", "assetId": "a1"},
+            ]), REGISTRY)
+        self.assertNotEqual(decision["action"], "silent")
 
     def test_urgent_goes_to_main(self):
         decision = route_module.route(

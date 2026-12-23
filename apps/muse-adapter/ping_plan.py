@@ -15,6 +15,7 @@ that agent's hook definition, report counts — do not retry blind.
 import argparse
 import json
 import sys
+import uuid
 
 AGENTS = ("muse-peter", "muse-ethan", "muse-tony")
 
@@ -34,7 +35,9 @@ def build_plan(run_id):
              "action": "Hanah sends ONE message via send_routed.py",
              "report_kind": "confirmation",
              "task_id": f"ping-{run_id}-{agent}",
-             "idempotency_key": f"ping-{run_id}-{agent}",
+             "idempotency_key": str(uuid.uuid5(
+                 uuid.NAMESPACE_DNS,
+                 f"kanso-relay.ping:{run_id}:{agent}")),
              "expected": "journaled, no-effect completed, ACKed "
                          "immediately, no chat woken, no reply"},
             {"step": "verify_one", "agent": agent,

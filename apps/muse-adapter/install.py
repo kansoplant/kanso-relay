@@ -113,6 +113,7 @@ def build_plan(home, agent, adapter_dir, token_file, url, main_chat_id):
         "main_chat_id": main_chat_id,
         "trusted_senders": [],
         "trusted_origins": [],
+        "trusted_confirmation_senders": [],
         "routes": [],
         "outbound_origins": [],
     }

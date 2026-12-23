@@ -47,6 +47,16 @@ TASK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 MAX_TEXT_CHARS = 20000
 
 
+def validate_idempotency_key(key):
+    """Relay MCP requires idempotencyKey to be a UUID."""
+    if key is None:
+        return str(uuid.uuid4())
+    try:
+        return str(uuid.UUID(str(key)))
+    except (ValueError, AttributeError, TypeError):
+        raise ValueError("idempotency_key_not_uuid")
+
+
 def validate_send(to, origin_chat_id, task_id, report_kind, text):
     """Strict local validation; raises ValueError with a code."""
     if not HANDLE_RE.match(to or ""):
@@ -74,7 +84,7 @@ def build_payload(to, origin_chat_id, task_id, report_kind, text,
                 "report_kind": report_kind,
             }
         },
-        "idempotencyKey": idempotency_key or str(uuid.uuid4()),
+        "idempotencyKey": validate_idempotency_key(idempotency_key),
     }
 
 
@@ -90,7 +100,7 @@ def build_fallback_payload(to, origin_chat_id, task_id, report_kind, text,
         # Same key as the rejected attempt: the extension send was
         # refused before acceptance, and reusing the key can only
         # dedupe, never duplicate.
-        "idempotencyKey": idempotency_key or str(uuid.uuid4()),
+        "idempotencyKey": validate_idempotency_key(idempotency_key),
     }
 
 
@@ -109,7 +119,7 @@ def send(call, to, origin_chat_id, task_id, report_kind, text,
     sending twice.
     """
     validate_send(to, origin_chat_id, task_id, report_kind, text)
-    key = idempotency_key or str(uuid.uuid4())
+    key = validate_idempotency_key(idempotency_key)
     result = call(
         build_payload(to, origin_chat_id, task_id, report_kind, text,
                       idempotency_key=key)
@@ -172,6 +182,7 @@ def main(argv=None):
     try:
         validate_send(args.to, args.origin_chat_id, args.task_id,
                       args.report_kind, args.text)
+        validate_idempotency_key(args.idempotency_key)
     except ValueError as error:
         parser.error(str(error))
     if args.dry_run:

@@ -3,6 +3,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import adapter_state as st  # noqa: E402
@@ -171,6 +172,9 @@ class ClaimCompleteTest(unittest.TestCase):
         second = self.claim(relay)["new_messages"][0]
         self.assertEqual(first["_effect_idempotency_key"],
                          second["_effect_idempotency_key"])
+        # Relay MCP requires a UUID idempotencyKey (Codex P1).
+        parsed = uuid.UUID(first["_effect_idempotency_key"])
+        self.assertEqual(parsed.version, 5)
         self.assertFalse(effect(second))  # replay deduped downstream
         self.assertEqual(sum(len(v) for v in effects.values()), 2)
         adapter.complete_message(relay, self.state, "m1")

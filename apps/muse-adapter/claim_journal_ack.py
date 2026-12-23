@@ -18,6 +18,9 @@ ACKs a message whose effect is not yet recorded durably:
             one re-attempt per crash window), no lost effect.
   heartbeat Refresh worker progress (renewer progress TTL).
   status    Bounded counts only; no content.
+  compact   Bound journal retention now (no network/token):
+            incomplete keep full content, completed become
+            content-free tombstones bounded by age/count.
 
 Crash windows: before journal -> lease redelivers, no effect yet;
 after journal -> resumed from journal on redelivery; after effect
@@ -121,6 +124,21 @@ def claim_batch(req, state, route_fn=_route, spawn=None, now_ms=st.now_ms):
         st.clear_busy(state)  # stale: crashed worker, recover
         st.metric(state, "claim", "stale_busy_cleared",
                   batch_id=busy.get("batch_id"))
+    try:
+        compacted = st.maybe_compact_journal(
+            state,
+            retention_ms=config.journal_retention_ms(),
+            max_completed=config.journal_max_completed(),
+            compact_lines=config.journal_compact_lines(),
+            compact_bytes=config.journal_compact_bytes())
+        if compacted:
+            st.metric(state, "journal_compact", "ok", counts={
+                "before_lines": compacted["before_lines"],
+                "after_lines": compacted["after_lines"],
+                "completed_dropped": compacted["completed_dropped"],
+            })
+    except Exception as error:  # hygiene only: never block claim
+        st.metric(state, "journal_compact", "error", error=error)
     folded = st.read_journal(state)
     try:
         claim = req("POST", "/queue/claim", {})
@@ -217,9 +235,9 @@ def complete_message(req, state, message_id, result_kind="effect",
     state = pathlib.Path(state)
     t0 = now_ms()
     slot = st.read_journal(state).get(message_id)
-    if not slot or not slot.get("message"):
+    if not slot:
         raise KeyError("message not journaled; claim first")
-    if slot.get("completed"):
+    if slot.get("completed"):  # incl. compacted tombstone (no content)
         # Idempotent replay: ACK the live entry, never re-effect.
         acked, missing = _ack(req, slot.get("batch_id"),
                               [slot["entry_id"]] if slot.get("entry_id") else [])
@@ -230,6 +248,8 @@ def complete_message(req, state, message_id, result_kind="effect",
                   message_ids=[message_id])
         return {"message_id": message_id, "acked": acked,
                 "missing": missing, "already_completed": True}
+    if not slot.get("message"):
+        raise KeyError("message not journaled; claim first")
     st.append_fsync(state / "journal.jsonl", {
         "event": "completed", "ts_ms": now_ms(),
         "message_id": message_id, "batch_id": slot.get("batch_id"),
@@ -300,6 +320,7 @@ def main(argv=None):
     done.add_argument("--result", default="effect", choices=RESULT_KINDS)
     sub.add_parser("heartbeat")
     sub.add_parser("status")
+    sub.add_parser("compact")
     args = parser.parse_args(argv)
     command = args.command or "claim"
     state = config.state_dir()
@@ -316,6 +337,13 @@ def main(argv=None):
                 **st.journal_stats(state),
                 "busy": bool(st.read_busy(state)),
             }))
+            return 0
+        if command == "compact":
+            result = _locked(state, lambda: st.compact_journal(
+                state,
+                retention_ms=config.journal_retention_ms(),
+                max_completed=config.journal_max_completed()))
+            print(json.dumps(result))
             return 0
         if command == "heartbeat":
             print(json.dumps({"heartbeat": st.touch_busy(state, progress=True)}))

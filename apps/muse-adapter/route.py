@@ -18,13 +18,26 @@ routing falls through to the safe defaults with a bounded
   (agent, chat_id) exactly.
 
 Decision order (first match wins):
-1. Valid + trusted kanso.routing origin (confirmation silent).
+1. Valid + trusted kanso.routing origin. A confirmation kind is
+   silent ONLY when the whole text is a strict confirmation (see
+   below); a mislabelled confirmation carrying work is delivered
+   to the origin chat instead of being silenced.
 2. Valid + trusted legacy origin_chat_id marker in text.
-3. Latest registered outbound origin for this agent/thread.
-4. Confirmation-only text — silent, never wakes a chat.
+3. Strict confirmation text from a sender explicitly listed in
+   registry `trusted_confirmation_senders` — silent, never wakes
+   a chat, ACKed as no-effect. Confirmation-looking text from any
+   other sender, or with any extra work in it ("OK, please
+   deploy the fix"), is ordinary work and is never silenced.
+4. Latest registered outbound origin for this agent/thread.
 5. Urgent / owner-decision text — the configured main chat.
 6. Known per-agent route from the registry.
 7. reuse_or_create. New work never lands in main by default.
+
+Strict confirmation: the entire message is one short phrase —
+da nhan / nhan duoc / ack / ok / da ro / xac nhan / received,
+optionally with a thanks and punctuation, text parts only, no
+attachments or other part types. Anything else is not a
+confirmation for silent/ACK purposes.
 
 Registry (KANSO_ROUTING_REGISTRY, see registry.example.json) is
 local owner configuration; entries are still shape-validated and
@@ -37,8 +50,11 @@ import sys
 import config
 
 CONFIRM = re.compile(
-    r"^\s*(đã nhận|nhận được|ack|ok|đã rõ|xác nhận|received)\b", re.I
+    r"^\s*(đã nhận|nhận được|ack|ok|đã rõ|xác nhận|received)"
+    r"(\s*[,.-]?\s*(cảm ơn|thank you|thanks))?\s*[.!]?\s*$",
+    re.I,
 )
+MAX_CONFIRM_CHARS = 80
 URGENT = re.compile(
     r"(khẩn|urgent|cần anh (trần )?(quyết|duyệt|chốt)"
     r"|owner decision|approval needed)",
@@ -74,6 +90,7 @@ def load_registry(path=None):
     registry = {
         "main_chat_id": None, "routes": [], "outbound_origins": [],
         "trusted_senders": [], "trusted_origins": [],
+        "trusted_confirmation_senders": [],
     }
     try:
         loaded = json.loads((path or config.registry_path()).read_text("utf-8"))
@@ -107,6 +124,28 @@ def _sender_trusted(sender, chat_id, registry):
         if row.get("agent") == sender and _uuid(row.get("chat_id")) == chat_id:
             return True
     return False
+
+
+def _confirmation_trusted(sender, registry):
+    trusted = registry.get("trusted_confirmation_senders") or []
+    return (
+        isinstance(trusted, list)
+        and HANDLE_RE.match(sender or "") is not None
+        and sender in trusted[:MAX_REGISTRY_ENTRIES]
+    )
+
+
+def is_strict_confirmation(msg, text):
+    """Whole message is a bare confirmation phrase, text only."""
+    if not text or len(text) > MAX_CONFIRM_CHARS:
+        return False
+    parts = msg.get("parts")
+    if isinstance(parts, list) and parts:
+        if any(not isinstance(part, dict)
+               or part.get("type") not in (None, "text")
+               for part in parts):
+            return False
+    return CONFIRM.match(text) is not None
 
 
 def validate_routing(ext, sender, registry):
@@ -171,9 +210,17 @@ def route(msg, registry=None):
                 "task_id": clean["task_id"],
                 "report_kind": clean["report_kind"],
             }
-            if clean["report_kind"] == "confirmation":
+            if clean["report_kind"] == "confirmation" and \
+                    is_strict_confirmation(msg, text):
                 return {"action": "silent", "chat_id": None,
                         "reason": "extensions confirmation", **base}
+            if clean["report_kind"] == "confirmation":
+                # Mislabelled: confirmation metadata carrying work
+                # must surface, never be silenced/ACKed as no-effect.
+                return {"action": "deliver",
+                        "chat_id": clean["origin_chat_id"],
+                        "reason": "confirmation kind with work text",
+                        **base}
             return {"action": "deliver", "chat_id": clean["origin_chat_id"],
                     "reason": "extensions kanso.routing", **base}
 
@@ -197,6 +244,14 @@ def route(msg, registry=None):
             out["routing_warning"] = warning
         return out
 
+    # Silent/no-effect only for a strict bare confirmation from an
+    # explicitly trusted confirmation sender. A message carrying
+    # an untrusted/invalid routing claim is never silenced either.
+    if (not warning and _confirmation_trusted(sender, reg)
+            and is_strict_confirmation(msg, text)):
+        return decision("silent", None, "trusted strict confirmation",
+                        report_kind="confirmation")
+
     for origin in reversed(_entries(reg, "outbound_origins")):
         chat = _uuid(origin.get("chat_id"))
         if chat and origin.get("agent") == sender and (
@@ -204,12 +259,6 @@ def route(msg, registry=None):
             or origin.get("thread_id") == msg.get("threadId")
         ):
             return decision("deliver", chat, "registered outbound origin")
-
-    # A message carrying an untrusted/invalid routing claim is
-    # never silenced by confirmation-looking text either.
-    if not warning and CONFIRM.search(text) and len(text) < 300:
-        return decision("silent", None, "confirmation only",
-                        report_kind="confirmation")
 
     if URGENT.search(text):
         main = _uuid(reg.get("main_chat_id"))

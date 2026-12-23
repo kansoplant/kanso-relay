@@ -32,7 +32,8 @@
     "test:int": "pnpm --filter @kanso-relay/api test:e2e",
     "test:compose": "node --test scripts/check-compose-duplicates.test.mjs && node scripts/check-compose-duplicates.mjs",
     "deploy:trial": "node scripts/deploy-trial.mjs",
-    "test:deploy-trial": "node --test scripts/deploy-trial.test.mjs"
+    "test:deploy-trial": "node --test scripts/deploy-trial.test.mjs",
+    "test:muse-adapter": "python3 -m unittest discover -s apps/muse-adapter/tests -v && bash apps/muse-adapter/tests/hook.test.sh"
   },
   "version": "0.1.0",
   "type": "module"
