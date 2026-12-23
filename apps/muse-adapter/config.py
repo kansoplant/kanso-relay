@@ -132,3 +132,22 @@ def progress_ttl_secs():
 def claim_max_batches():
     # Drain bound per worker run: recheck/claim at most this many.
     return _bounded_int("KANSO_CLAIM_MAX_BATCHES", 5, 1, 20)
+
+
+def journal_retention_ms():
+    # Completed tombstones bound dedupe; keep a finite window.
+    days = _bounded_int("KANSO_JOURNAL_RETENTION_DAYS", 30, 1, 365)
+    return days * 24 * 60 * 60 * 1000
+
+
+def journal_max_completed():
+    return _bounded_int("KANSO_JOURNAL_MAX_COMPLETED", 1000, 0, 100000)
+
+
+def journal_compact_lines():
+    return _bounded_int("KANSO_JOURNAL_COMPACT_LINES", 2000, 1, 1000000)
+
+
+def journal_compact_bytes():
+    return _bounded_int(
+        "KANSO_JOURNAL_COMPACT_BYTES", 8388608, 1024, 67108864)

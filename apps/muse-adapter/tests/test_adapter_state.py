@@ -7,6 +7,8 @@ import uuid
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import adapter_state as st  # noqa: E402
+import config  # noqa: E402
+from unittest import mock  # noqa: E402
 
 DAY = 24 * 60 * 60 * 1000
 NOW = 1_800_000_000_000
@@ -95,6 +97,25 @@ class CompactJournalTest(unittest.TestCase):
     def test_compact_missing_journal_is_noop(self):
         result = st.compact_journal(self.state, now=NOW)
         self.assertFalse(result["compacted"])
+
+
+class RetentionConfigTest(unittest.TestCase):
+    def test_defaults_and_bounds(self):
+        with mock.patch.dict("os.environ", {}, clear=True), \
+                mock.patch.object(config, "load_env_file", return_value={}):
+            self.assertEqual(config.journal_retention_ms(), 30 * DAY)
+            self.assertEqual(config.journal_max_completed(), 1000)
+            self.assertEqual(config.journal_compact_lines(), 2000)
+            self.assertEqual(config.journal_compact_bytes(), 8388608)
+        env = {"KANSO_JOURNAL_RETENTION_DAYS": "9999",
+               "KANSO_JOURNAL_MAX_COMPLETED": "-1",
+               "KANSO_JOURNAL_COMPACT_LINES": "bad",
+               "KANSO_JOURNAL_COMPACT_BYTES": "1"}
+        with mock.patch.dict("os.environ", env, clear=True):
+            self.assertEqual(config.journal_retention_ms(), 365 * DAY)
+            self.assertEqual(config.journal_max_completed(), 0)
+            self.assertEqual(config.journal_compact_lines(), 2000)
+            self.assertEqual(config.journal_compact_bytes(), 1024)
 
 
 if __name__ == "__main__":
