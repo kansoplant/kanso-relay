@@ -66,7 +66,7 @@ describe('AppShell', () => {
       </AuthProvider>,
     );
 
-    expect(await screen.findByText('Hanah — Chief Agent')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Hồ sơ cá nhân \(Hanah — Chief Agent\)/ })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
     expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
   });

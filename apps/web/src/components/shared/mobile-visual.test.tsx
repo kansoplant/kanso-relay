@@ -324,4 +324,36 @@ describe('M1 workspace search UI', () => {
     expect(screen.queryByLabelText(/tin chưa đọc/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Đang hoạt động|Đã xem/)).not.toBeInTheDocument();
   });
+
+  it('search query does not resurrect after a mode round-trip', async () => {
+    const adapter: ConversationDataAdapter = {
+      capabilities: vi.fn(async () => caps),
+      listThreads: vi.fn(async (_mode, q) => ({
+        data: [dm, group], total: 2, limit: q.limit, offset: q.offset,
+      })),
+      getConversation: vi.fn(async () => ({
+        thread: dm, mode: 'monitor' as const,
+        messages: { data: [], total: 0, limit: 50, offset: 0 },
+      })),
+      downloadAsset: vi.fn(async () => new Blob(['x'])),
+      listActivity: vi.fn(async () => ({
+        data: [], total: 0, limit: 50, offset: 0,
+      })),
+    };
+    const view = (mode: 'monitor' | 'messages') => (
+      <ConversationWorkspace adapter={adapter} mode={mode}
+        identityKey="id-1" selfName="Owner" selfRole="Owner" />
+    );
+    const { rerender } = render(view('monitor'));
+    const search = await screen.findByLabelText(
+      'Tìm hội thoại theo tên hoặc thành viên');
+    fireEvent.change(search, { target: { value: 'muse-ethan' } });
+    expect(search).toHaveValue('muse-ethan');
+    rerender(view('messages'));
+    expect(screen.getByLabelText(
+      'Tìm hội thoại theo tên hoặc thành viên')).toHaveValue('');
+    rerender(view('monitor'));
+    expect(screen.getByLabelText(
+      'Tìm hội thoại theo tên hoặc thành viên')).toHaveValue('');
+  });
 });

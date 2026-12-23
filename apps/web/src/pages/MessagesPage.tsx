@@ -174,20 +174,19 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
       : m.senderHandle === currentHandle ? 'right' : 'left';
 
   return (
-    <section aria-label={title} className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
-      <div className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-surface)] ${selected ? 'hidden lg:flex' : 'flex'}`}>
-        <header className="flex items-center justify-between px-4 pb-2 pt-5">
+    <section aria-label={title} className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
+      <div className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-surface)] ${selected ? 'hidden md:flex' : 'flex'}`}>
+        <header className="border-b border-[var(--border-default)] px-4 pb-3 pt-4"><div className="mb-3 flex items-center justify-between gap-2">
           <div>
-            <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] tracking-widest text-[var(--text-muted)]">KANSO RELAY</p>
+            <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium uppercase tracking-wider text-[var(--text-secondary)]">KANSO RELAY</p>
             <h1 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold">{title}</h1>
           </div>
-          <span aria-label={`${threadsTotal} hội thoại`} className="rounded-full bg-[var(--bg-subtle)] px-2 py-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)]">{threadsTotal}</span>
-        </header>
-        <div className="px-4 pb-3">
+          <span role="status" aria-label={`${threadsTotal} hội thoại`} className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[var(--action-primary)] px-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-inverse)]">{threadsTotal}</span>
+        </div>
           <FilterTabs label={`Lọc ${title}`} value={kindFilter}
             tabs={[{ value: 'all', label: 'Tất cả' }, { value: 'dm', label: directLabel }, { value: 'group', label: 'Nhóm' }]}
             onChange={(v) => { setKindFilter(v); setThreadsOffset(0); }} />
-        </div>
+        </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
           {threadsState === 'loading' && threads.length === 0 && <p role="status" className="p-4">Đang tải hội thoại…</p>}
           {threadsState === 'error' && (
@@ -212,7 +211,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
         <Pagination total={threadsTotal} offset={threadsOffset} onPage={setThreadsOffset} />
       </div>
 
-      <div className={`min-h-0 flex-col bg-[var(--bg-canvas)] ${selected ? 'flex' : 'hidden lg:flex'}`}>
+      <div className={`min-h-0 flex-col bg-[var(--bg-canvas)] ${selected ? 'flex' : 'hidden md:flex'}`}>
         {selected ? (
           <>
             <ConversationHeader title={threadTitle(selected)}
@@ -221,7 +220,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
               group={selected.kind === 'group'}
               onBack={() => setSelectedId(null)}
               railOpen={rail.railOpen} onOpenRail={openRail} />
-            <div ref={timelineRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+            <div ref={timelineRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 md:gap-4 md:px-6 md:py-5">
               {messagesState === 'loading' && messages.length === 0 && <p>Loading messages…</p>}
               {messagesState === 'error' && <p role="alert" className="text-[var(--status-error)]">Could not load messages — {messagesError}</p>}
               {messagesState === 'ok' && messages.length === 0 && <EmptyState title="No messages in this thread." />}

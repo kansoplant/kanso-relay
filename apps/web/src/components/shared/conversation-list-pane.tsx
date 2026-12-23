@@ -32,30 +32,29 @@ export function ConversationListPane(props: {
   } = props;
   return (
 <section aria-label={`${mode} conversations`}
-  className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-surface)] ${selected ? 'hidden lg:flex' : 'flex'}`}>
-  <header className="px-4 pb-3 pt-5">
-    <div className="flex items-center justify-between gap-2">
+  className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-surface)] ${selected ? 'hidden md:flex' : 'flex'}`}>
+  <header className="border-b border-[var(--border-default)] px-4 pb-3 pt-4">
+    <div className="mb-3 flex items-center justify-between gap-2">
       <div>
-        <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] tracking-widest text-[var(--text-muted)]">KANSO RELAY</p>
-        <h1 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold">
+        <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium uppercase tracking-wider text-[var(--text-secondary)]">KANSO RELAY</p>
+        <h1 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold tracking-[-0.02em]">
           {mode === 'messages' ? 'Messenger' : 'Monitor'}
         </h1>
       </div>
-      <span className="shrink-0 rounded-full bg-[var(--bg-subtle)] px-2 py-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
-        {total} hội thoại
+      <span role="status" aria-label={`${total} hội thoại`}
+        className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[var(--action-primary)] px-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-inverse)]">
+        {total}
       </span>
     </div>
-    <div className="mt-3">
+    <div className="mb-3">
       <SearchInput hideLabel
         label="Tìm hội thoại theo tên hoặc thành viên"
         placeholder="Tìm hội thoại, agent..."
         value={query} onValueChange={setQuery} />
-      <p className="mt-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
+      <p className="mt-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] text-[var(--text-muted)]">
         Tìm theo tên/thành viên trong danh sách đã tải — không tìm nội dung tin nhắn.
       </p>
     </div>
-  </header>
-  <div className="px-4 pb-3">
     <FilterTabs label="Lọc loại hội thoại" value={kind}
       tabs={[
         { value: 'all', label: 'Tất cả' },
@@ -63,9 +62,9 @@ export function ConversationListPane(props: {
         { value: 'group', label: 'Nhóm' },
       ]}
       onChange={onKind} />
-  </div>
+  </header>
   <div ref={listRef} data-list-scroll onScroll={onScroll}
-    className="min-h-0 flex-1 overflow-y-auto pb-2" role="list">
+    className="min-h-0 flex-1 overflow-y-auto" role="list">
     {loading && !loaded
       && <p role="status" className="p-4">Đang tải hội thoại…</p>}
     {error
@@ -97,7 +96,8 @@ export function ConversationListPane(props: {
           title={names.join(', ')
             || (item.kind === 'dm' ? 'Hội thoại trực tiếp' : 'Hội thoại nhóm')}
           preview={item.kind === 'dm'
-            ? directLabel : `Nhóm · ${item.members.length} thành viên`}
+            ? `${directLabel} · ${item.members.length} thành viên`
+            : `Nhóm · ${item.members.length} thành viên`}
           group={item.kind === 'group'} members={names}
           memberCount={item.members.length}
           time={formatThreadTime(item.updatedAt)}

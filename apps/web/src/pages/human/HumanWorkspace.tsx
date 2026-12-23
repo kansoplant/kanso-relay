@@ -19,7 +19,7 @@ import type { ViewerMode } from '@kanso-relay/shared';
 import { Avatar } from '@/components/shared';
 import { ConversationWorkspace } from '@/components/shared/conversation-workspace';
 import { NavIcon } from '@/components/shared/nav-icons';
-import { WorkspaceMobileNav } from '@/components/shared/workspace-nav';
+import { DesktopSidebar, WorkspaceMobileNav } from '@/components/shared/workspace-nav';
 import { NAV_ITEMS } from '@/lib/routes';
 import { useHumanAuth } from '@/lib/human-auth';
 import {
@@ -81,42 +81,15 @@ export function HumanWorkspace() {
   // brand header + bottom nav return on the list screen.
   const inThread = (route === 'messages' || route === 'monitor')
     && !!navigation.threadId;
-  const navButtonCls = (active: boolean) =>
-    `grid min-h-11 min-w-11 place-items-center rounded-[var(--radius-md)] px-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] ${active ? 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'}`;
 
   return (
     <div className="flex h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <aside className="hidden w-[var(--sidebar-width)] shrink-0 flex-col items-center border-r border-[var(--border-default)] bg-[var(--bg-surface)] py-4 md:flex">
-        <div aria-hidden className="mb-6 grid size-10 place-items-center rounded-[var(--radius-lg)] bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]">K</div>
-        <nav aria-label="Chính" className="flex flex-col gap-1">
-          {sidebarNav.map((item) => (
-            <button
-              key={item.route}
-              type="button"
-              aria-label={item.label}
-              aria-current={route === item.route ? 'page' : undefined}
-              onClick={() => navigate(item.route)}
-              className={navButtonCls(route === item.route)}
-            >
-              <NavIcon route={item.route as Route} />
-              {item.label}
-            </button>
-          ))}
-        </nav>
-        <div className="mt-auto flex flex-col items-center gap-2 px-1 text-center">
-          <Avatar name={name} size="sm" />
-          <span className="max-w-16 truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] text-[var(--text-secondary)]">
-            {name}
-          </span>
-          <button
-            type="button"
-            onClick={() => void signOut()}
-            className="min-h-11 rounded-[var(--radius-md)] px-2 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-          >
-            Log out
-          </button>
-        </div>
-      </aside>
+      <DesktopSidebar route={route as Route}
+        onRoute={(next) => navigate(next as HumanRoute)}
+        items={sidebarNav.filter((item) => item.route !== 'profile')
+          .map((item) => ({ route: item.route as Route, label: item.label }))}
+        profileName={name} onProfile={() => navigate('profile')}
+        onLogout={() => void signOut()} />
       <div className="flex min-w-0 flex-1 flex-col">
         <header className={`${inThread ? 'hidden' : 'flex'} min-h-14 items-center gap-[var(--space-2)] border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-4)] pt-[env(safe-area-inset-top)] md:hidden`}>
           <div aria-hidden className="grid size-9 place-items-center rounded-[var(--radius-lg)] bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]">K</div>

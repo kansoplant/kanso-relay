@@ -60,6 +60,12 @@ export function ConversationWorkspace(props: {
   // access-loss change (security exception).
   const queryKey = `${mode}:${props.identityKey}:${ws.contextEpoch}`;
   const [queryState, setQueryState] = useState({ key: '', query: '' });
+  // Drop the stored query as soon as the context key changes, so
+  // switching mode/identity (or losing access) and coming back can
+  // never resurrect a previous context's search text.
+  if (queryState.key !== '' && queryState.key !== queryKey) {
+    setQueryState({ key: '', query: '' });
+  }
   const query = queryState.key === queryKey ? queryState.query : '';
   const setQuery = (next: string) =>
     setQueryState({ key: queryKey, query: next });
@@ -105,7 +111,7 @@ export function ConversationWorkspace(props: {
   }, [ws.contextEpoch, forceClose]);
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
+    <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
       <ConversationListPane mode={mode} directLabel={directLabel}
         threads={visibleThreads} threadCount={state.threads.length}
         total={state.total} kind={state.kind}
@@ -117,12 +123,13 @@ export function ConversationWorkspace(props: {
         unreadByThread={props.unreadByThread}
         listRef={listRef} onScroll={onScroll} />
       <section aria-label="Conversation"
-        className={`min-h-0 flex-col bg-[var(--bg-canvas)] ${state.selected ? 'flex' : 'hidden lg:flex'}`}>
+        className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-canvas)] ${state.selected ? 'flex' : 'hidden md:flex'}`}>
         {state.selected ? (
           <>
             <ConversationHeader
               title={memberLabelList(members).join(', ') || 'Hội thoại'}
-              subtitle={`${members.length} thành viên`}
+              subtitle={`${(thread?.kind ?? active?.thread.kind) === 'group' ? 'Nhóm' : directLabel} · ${members.length} thành viên`}
+              readOnly={mode === 'monitor'}
               members={memberLabelList(members)}
               group={thread?.kind === 'group'
                 || active?.thread.kind === 'group'}
@@ -133,7 +140,7 @@ export function ConversationWorkspace(props: {
                     onClick={() => setAddObserverOpen(true)} />
                 : undefined} />
             <div ref={timelineRef} aria-live="polite"
-              className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+              className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 md:gap-4 md:px-6 md:py-5">
               {!active && !ws.error
                 && <p role="status">Đang tải tin nhắn…</p>}
               {active?.messages.data.map((message, index) => {
@@ -152,7 +159,7 @@ export function ConversationWorkspace(props: {
                 return (
                   <div key={message.id} className="contents">
                   {day !== prevDay && (
-                    <p className="mx-auto rounded-full bg-[var(--bg-subtle)] px-3 py-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
+                    <p className="mx-auto my-1 rounded-full border border-[var(--border-default)] bg-[var(--message-system)] px-3 py-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">
                       {day}
                     </p>
                   )}
@@ -177,10 +184,15 @@ export function ConversationWorkspace(props: {
               {active && active.messages.data.length === 0
                 && <EmptyState title="Hội thoại chưa có tin nhắn." />}
             </div>
-            <footer className="border-t border-[var(--border-default)] bg-[var(--bg-surface)] p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
-              {mode === 'monitor'
-                ? 'Bạn chỉ xem được hội thoại này, không gửi tin từ đây.'
-                : 'Bạn đang xem hội thoại này. Hiện chưa gửi tin được từ đây.'}
+            <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5">
+              <span className="flex items-center gap-2 text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">
+                {mode === 'monitor' && (
+                  <svg aria-hidden viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
+                )}
+                {mode === 'monitor'
+                  ? 'Chế độ Chỉ xem — Monitor chỉ hiển thị hội thoại giữa các agent được cấp quyền.'
+                  : 'Bạn đang xem hội thoại này. Hiện chưa gửi tin được từ đây.'}
+              </span>
             </footer>
           </>
         ) : (
@@ -200,7 +212,7 @@ export function ConversationWorkspace(props: {
             activityError={ws.activityError}
             onDownload={ws.downloadAsset} />
           {canObserve && ws.railTab === 'info' && props.observerManager && (
-            <div className="mt-6 border-t border-[var(--border-default)] pt-4">
+            <div className="mx-5 border-t border-[var(--border-default)] py-4">
               <ThreadViewersPanel api={props.observerManager.identityApi}
                 viewers={ws.viewersState.viewers}
                 canManageViewers={ws.viewersState.canManageViewers}
@@ -210,7 +222,7 @@ export function ConversationWorkspace(props: {
                 onAdd={() => setAddObserverOpen(true)} />
             </div>
           )}
-          <div className="mt-6 flex items-center gap-3 border-t border-[var(--border-default)] pt-4">
+          <div className="mx-5 flex items-center gap-3 border-t border-[var(--border-default)] py-4">
             <Avatar name={props.selfName} size="sm" />
             <span>
               <strong className="block">{props.selfName}</strong>

@@ -187,3 +187,65 @@ giờ trong bong bóng, phân cách ngày (Hôm nay/Hôm qua/ngày).
 composer. Trạng thái rỗng/lỗi tiếng Việt cho người dùng cuối,
 không thuật ngữ nội bộ. Padding đáy + safe-area để bottom nav/
 footer không che nội dung.
+
+## 8. Desktop visual D1–D4 (2026-12-23, addendum desktop + D-A/D-B)
+
+Chuẩn là export `docs/visual/screens/{monitor,messenger}/desktop/
+export/code.html` (+ tab phụ Monitor): quét toàn bộ export lấy
+font/thang chữ/cột/nền/radius/spacing/trạng thái chọn/cách chia
+vùng, không chỉ bố cục từ ảnh chụp.
+
+- **D1 Token + khung:** Inter/JetBrains Mono đứng đầu font stack
+  (không CDN lúc runtime, không nhúng file font nhị phân qua
+  snapshot push — máy không có Inter thì rơi về system sans/mono,
+  ghi là lệch capability font), thang chữ export (title 22/28,
+  17/22, 15/20; body 15/21, 13/18; label 13/18, 12/16, 12/14;
+  mono 12/18). Cột: sidebar 76 + danh sách 300 (md) / 340 (xl) +
+  timeline + cột phải 320 từ xl; dưới xl cột phải là slide-over,
+  dưới md một cột + bottom nav. Sidebar nền `#F0F3F2`, item
+  68×56 radius 16, icon 20 stroke 1.75, nhãn 12/14, gap 8, brand
+  40 radius 16, đáy avatar 36 + "Hồ sơ" trên border-top; mục
+  thiếu capability vẫn ẩn theo chốt, nút đăng xuất giữ dạng nút
+  nhỏ có nhãn dưới khối hồ sơ.
+- **D2 Danh sách + header thread:** header cột px16 pt16 pb12
+  border-bottom, eyebrow 12 uppercase, title 22, badge tổng nền
+  primary chữ trắng pill h24 có nhãn truy cập. Search "Tìm hội
+  thoại, agent..." h40 (mobile giữ vùng chạm 44) radius 8 nền
+  subtle ngay dưới header cột, giữ contract phạm vi đã tải §7;
+  đổi mode/identity/mất quyền rồi quay lại không hồi sinh query
+  cũ. Tab lọc nằm trên vùng segmented nền subtle radius 8
+  padding 4 border, tab chọn nền trắng + shadow-sm chữ 12
+  (mobile giữ min-height 44). Hàng px16 py12 items-start gap12,
+  avatar chồng 36 ring, badge số thành viên, title 15/20, dòng
+  phụ 12/14, selected `#DFEAE3`. Header thread h64 px20 desktop,
+  avatar chồng, title 17/22, badge "Chỉ xem" radius 6 nền subtle
+  border (Monitor có grant thật), subtitle 12, nút icon 40×40
+  radius 8 chỉ khi có capability (không kính lúp tìm trong
+  thread, không nút làm mới giả).
+- **D3 Timeline + footer:** px24 py20 gap16 desktop, pill ngày
+  border nền message-system chữ 12, bong bóng max 78% (nhóm
+  82%) padding 16×12 radius 18 góc đuôi 6 body 15/21, tên + vai
+  trò trên bong bóng, giờ dưới ngoài bong bóng, avatar 32 hai
+  phía, code inline mono nền trắng border radius 6; mobile giữ
+  tên/giờ trong bong bóng theo M3. Footer Monitor px20 py12:
+  trái khoá + "Chế độ Chỉ xem — Monitor chỉ hiển thị hội thoại
+  giữa các agent được cấp quyền."; "Audit: Đang ghi" ẩn vì chưa
+  có nguồn thật. Messenger không composer giả.
+- **D4 Cột phải chia vùng:** desktop tab h64 chữ 12 kèm icon,
+  tab chọn gạch chân 2px primary (dưới xl giữ segmented
+  slide-over). Thông tin p20: khối định danh avatar chồng 48
+  căn giữa → title 17 căn giữa → dòng phụ → pill quyền nền
+  success-bg; mục THÀNH VIÊN (n) uppercase, hàng avatar 36 + tên
+  13 semibold + vai trò/handle 12 + nhãn Trái/Phải (chỉ cặp trực
+  tiếp); khối chi tiết label–value hai đầu (Khởi tạo, Cập nhật
+  cuối). File p16: tiêu đề vùng + số tệp thật, thẻ p12 radius 12
+  nền canvas border, icon 36 radius 8, tên 13 semibold, meta 12;
+  nhãn phạm vi 50 tin giữ nguyên. Hoạt động px12 py12: tiêu đề
+  "Sự kiện Relay" + số sự kiện thật, hàng min-40 py6 px8 chia
+  border, cuộn trong cột riêng. Trường mẫu thiếu nguồn (presence,
+  preview tin cuối, unread cookie, Grant #, hiệu lực grant,
+  Audit đang ghi) ẩn, không trình bày giả.
+- **Focus trả về:** đóng slide-over thường thì trả focus trong
+  effect sau khi gỡ inert, không dùng timer 0ms (timer có thể
+  chạy trước khi React commit pha đóng, nút mở còn inert nên
+  focus bị nuốt — lỗi timeout CI vòng trước).

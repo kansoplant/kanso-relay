@@ -20,7 +20,7 @@ import {
   NAV_ITEMS, parseRoutePath, routePath, type Route,
 } from '@/lib/routes';
 import { cn } from '@/lib/utils';
-import { WorkspaceMobileNav } from '@/components/shared/workspace-nav';
+import { DesktopSidebar, WorkspaceMobileNav } from '@/components/shared/workspace-nav';
 import {
   ConversationWorkspace, type OpenThreadRequest,
 } from '@/components/shared/conversation-workspace';
@@ -133,32 +133,13 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
           <Avatar name={personLabel({ handle, displayName })} size="sm" />
         </button>
       </header>
-      <aside aria-label="Main navigation"
-        className="hidden flex-col items-center border-r border-[var(--border-default)] bg-[var(--bg-surface)] py-4 md:row-span-full md:flex">
-        <div aria-hidden className="mb-6 grid size-10 place-items-center rounded-[var(--radius-lg)] bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]">K</div>
-        <nav className="flex flex-col gap-1">
-          {navItems.filter((item) => item.route !== 'notifications')
-            .map((item) => (
-            <button key={item.route} type="button"
-              aria-label={item.label}
-              aria-current={route === item.route ? 'page' : undefined}
-              onClick={() => setRoute(item.route)}
-              className={cn('flex min-h-14 w-[68px] flex-col items-center justify-center gap-1 rounded-[var(--radius-lg)] px-0 text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
-                route === item.route
-                  && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]')}>
-              <NavIcon route={item.route} />
-              <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)]">
-                {item.label}
-              </span>
-            </button>
-          ))}
-        </nav>
-        <button type="button" onClick={onLogout} aria-label="Sign out"
-          className="mt-auto min-h-11 rounded-[var(--radius-md)] px-2 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">
-          Sign out
-        </button>
-      </aside>
-
+      <DesktopSidebar route={route} onRoute={setRoute}
+        className="md:row-span-full"
+        items={navItems.filter((item) => item.route !== 'notifications' && item.route !== 'profile')
+          .map((item) => ({ route: item.route, label: item.label }))}
+        profileName={personLabel({ handle, displayName })}
+        onProfile={() => setRoute('profile')}
+        onLogout={onLogout} logoutLabel="Sign out" />
       {!conversationRoute ? (
         <section className="min-h-0 overflow-y-auto p-6">
           {route !== 'notifications' && (

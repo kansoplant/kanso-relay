@@ -14,17 +14,13 @@ export function useRailSlideover(resetDeps: unknown[]) {
   const openerRef = useRef<HTMLElement | null>(null);
   const phaseRef = useRef<RailPhase>('closed');
   const timerRef = useRef<number | null>(null);
-  const focusTimerRef = useRef<number | null>(null);
+  const pendingFocusRef = useRef<HTMLElement | null>(null);
   const rafRef = useRef<number | null>(null);
   phaseRef.current = phase;
   const active = phase !== 'closed';
 
   const clearTimers = useCallback(() => {
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    if (focusTimerRef.current !== null) {
-      window.clearTimeout(focusTimerRef.current);
-    }
-    focusTimerRef.current = null;
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     timerRef.current = null; rafRef.current = null;
   }, []);
@@ -35,13 +31,11 @@ export function useRailSlideover(resetDeps: unknown[]) {
     setPhase('closed'); setEntered(false);
     const opener = openerRef.current;
     openerRef.current = null;
-    // Inert drops in the closed-phase effect cleanup; only then
-    // can the opener take focus. Reopened meanwhile = stale, skip.
-    focusTimerRef.current = window.setTimeout(() => {
-      focusTimerRef.current = null;
-      if (phaseRef.current === 'closed'
-        && opener?.isConnected) opener.focus?.();
-    }, 0);
+    // Focus returns in the closed-phase effect below, after the
+    // inert cleanup has run — a 0ms timer can fire before React
+    // commits the closed phase, while the opener is still inert,
+    // and the focus call is then silently dropped (CI timeout).
+    pendingFocusRef.current = opener;
   }, [clearTimers]);
 
   const settleLater = useCallback((fn: () => void) => {
@@ -50,6 +44,7 @@ export function useRailSlideover(resetDeps: unknown[]) {
   }, [clearTimers]);
 
   const openRail = useCallback(() => {
+    pendingFocusRef.current = null;
     const current = phaseRef.current;
     if (current === 'entering' || current === 'open') return;
     if (current === 'exiting') {
@@ -89,6 +84,7 @@ export function useRailSlideover(resetDeps: unknown[]) {
   /** Security exception: immediate, no animation, no focus restore. */
   const forceClose = useCallback(() => {
     clearTimers();
+    pendingFocusRef.current = null;
     openerRef.current = null;
     phaseRef.current = 'closed';
     setPhase('closed'); setEntered(false); setModal(false);
@@ -106,7 +102,7 @@ export function useRailSlideover(resetDeps: unknown[]) {
   // Context change: security close (see forceClose).
   useEffect(() => { forceClose(); }, resetDeps);
   // Unmount: cancel timers; never restore focus here.
-  useEffect(() => () => { clearTimers(); openerRef.current = null; }, [clearTimers]);
+  useEffect(() => () => { clearTimers(); openerRef.current = null; pendingFocusRef.current = null; }, [clearTimers]);
 
   useEffect(() => {
     if (!active) { setModal(false); return; }
@@ -182,6 +178,15 @@ export function useRailSlideover(resetDeps: unknown[]) {
       restoreInert?.();
     };
   }, [active, clearTimers, closeRail]);
+
+  // Declared after the inert effect: on close its cleanup drops
+  // inert first, then this runs and the opener can take focus.
+  useEffect(() => {
+    if (phase !== 'closed') return;
+    const opener = pendingFocusRef.current;
+    pendingFocusRef.current = null;
+    if (opener?.isConnected) opener.focus?.();
+  }, [phase]);
 
   return {
     phase, entered, modal,

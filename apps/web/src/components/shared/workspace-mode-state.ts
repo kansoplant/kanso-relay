@@ -26,13 +26,13 @@ export interface SelectThreadOptions {
 
 /**
  * Desktop (list + timeline side by side) may auto-open the first
- * thread; below the lg breakpoint the list is the landing screen,
+ * thread; below the md breakpoint the list is the landing screen,
  * matching the approved mobile sample. No matchMedia (tests/SSR)
  * counts as desktop.
  */
 export function isWideViewport(): boolean {
   return typeof window.matchMedia !== 'function'
-    || window.matchMedia('(min-width: 1024px)').matches;
+    || window.matchMedia('(min-width: 768px)').matches;
 }
 
 /** Diacritic-insensitive fold for metadata search (tên/thành viên). */

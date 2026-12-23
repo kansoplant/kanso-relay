@@ -6,6 +6,38 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (Desktop visual D1-D4, same PR as mobile M1-M3)
+
+- Desktop Monitor/Messenger now follow the desktop export code
+  (addendum desktop + D-A/D-B): Inter/JetBrains Mono font stack
+  and export type scale in tokens, columns sidebar 76 + list
+  300 (md) / 340 (xl) + timeline + right rail 320 (xl), sidebar
+  form (sidebar background, 68x56 radius-16 items, brand 40,
+  avatar + "Hồ sơ" identity block) shared by all three shells.
+- List header with primary count badge, search h40 radius 8 on
+  subtle background under the column header (loaded-scope
+  contract unchanged), filter tabs on their own segmented
+  subtle track (selected white + shadow-sm, 12px label), rows
+  px16 py12 items-start with stacked avatars and member badge;
+  thread header h64 with stacked avatar, "Chỉ xem" badge on
+  Monitor and 40x40 radius-8 icon buttons only with capability.
+- Timeline px24 py20 gap16, day pill, bubbles max 78%/82%
+  padding 16x12 radius 18 tail 6, name/role above and time below
+  outside the bubble, avatar 32 on both sides (mobile keeps
+  name/time inside), Monitor footer lock + read-only line at
+  px20 py12; no fake audit/composer/search controls.
+- Right rail desktop tabs are a 64px underline bar with icons
+  (segmented kept in the slide-over below xl); Info is split
+  into centred identity, permission pill, THÀNH VIÊN (n) with
+  Trái/Phải on direct pairs and label-value detail rows; File
+  cards and Activity rows follow export density. Missing-source
+  fields (presence, preview, cookie unread, grant number/expiry,
+  audit state) stay hidden.
+- Fixes from Codex review of the mobile round: slide-over focus
+  return no longer races a 0ms timer against the inert cleanup
+  (CI focus timeout), and the metadata search query can no
+  longer resurrect after a mode/identity round-trip.
+
 ### Changed (Mobile visual M1–M3 — bottom nav, search, slide-over, thread)
 
 - Owner-approved mobile visual fix (plan v0.2 + M2 addendum,

@@ -8,6 +8,11 @@ export { useRailSlideover } from './use-rail-slideover';
 export type { RailPhase } from './use-rail-slideover';
 
 export type RailTab = 'info' | 'documents' | 'activity';
+const tabIcons: Record<RailTab, ReactNode> = {
+  info: <><circle cx="12" cy="12" r="9" /><path d="M12 16v-4" /><path d="M12 8h.01" /></>,
+  documents: <><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /></>,
+  activity: <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />,
+};
 const tabs: { value: RailTab; label: string }[] = [
   { value: 'info', label: 'Thông tin' },
   { value: 'documents', label: 'File' },
@@ -15,9 +20,11 @@ const tabs: { value: RailTab; label: string }[] = [
 ];
 
 /**
- * Right rail content: segmented Thông tin / File / Hoạt động tabs
- * (slide-over export form, roving tabindex + arrows/Home/End).
- * Static column on desktop; inside the slide-over below xl.
+ * Right rail content: Thông tin / File / Hoạt động tabs. Below xl
+ * (slide-over export) they are segmented on a subtle track; at xl
+ * (desktop export) they are a 64px underline tab bar with icons,
+ * selected tab underlined 2px primary. Roving tabindex +
+ * arrows/Home/End in both forms.
  */
 export function RightRail({ tab, onTabChange, children }: {
   tab: RailTab; onTabChange: (t: RailTab) => void; children: ReactNode;
@@ -36,18 +43,20 @@ export function RightRail({ tab, onTabChange, children }: {
   };
   return (
     <aside aria-label="Thông tin hội thoại" className="flex min-h-0 w-full flex-1 flex-col bg-[var(--bg-surface)]">
-      <div className="shrink-0 border-b border-[var(--border-default)] px-3 py-2">
+      <div className="shrink-0 border-b border-[var(--border-default)] px-3 py-2 xl:p-0">
         <div role="tablist" aria-label="Nội dung chi tiết"
-          className="flex gap-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-subtle)] p-1">
+          className="flex gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-subtle)] p-1 xl:grid xl:h-16 xl:grid-cols-3 xl:gap-0 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0">
           {tabs.map((t, index) => (
             <button key={t.value} role="tab" aria-selected={tab === t.value}
               tabIndex={tab === t.value ? 0 : -1}
               ref={(el) => { refs.current[index] = el; }}
               onKeyDown={(event) => onKeyDown(event, index)}
               onClick={() => onTabChange(t.value)}
-              className={cn('min-h-11 min-w-0 flex-1 truncate rounded-[var(--radius-sm)] px-2 text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)] [transition:var(--transition-interactive)]',
+              className={cn('flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 truncate rounded-[var(--radius-xs)] px-2 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:text-[var(--text-primary)] xl:min-h-0 xl:rounded-none xl:border-b-2',
                 tab === t.value
-                  && 'bg-[var(--bg-surface)] font-semibold text-[var(--primary-900)] shadow-[var(--shadow-xs)]')}>
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] xl:border-[var(--action-primary)] xl:bg-transparent xl:text-[var(--action-primary)] xl:shadow-none'
+                  : 'xl:border-transparent')}>
+              <svg aria-hidden viewBox="0 0 24 24" className="hidden size-4 shrink-0 xl:block" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">{tabIcons[t.value]}</svg>
               {t.label}
             </button>
           ))}
@@ -55,20 +64,20 @@ export function RightRail({ tab, onTabChange, children }: {
       </div>
       <div data-rail-scroll role="tabpanel"
         aria-label={tabs.find((t) => t.value === tab)?.label}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">{children}</div>
     </aside>
   );
 }
 /** Compact SaaS activity row. Label is a pure Relay event + actor; ACK is transport only. */
 export function ActivityRow({ event, actor, time }: { event: string; actor: string; time?: string }) {
   return (
-    <div className="flex min-h-[var(--activity-row-min-height)] items-center gap-[var(--activity-row-gap)] border-b border-[var(--bg-subtle)] px-[var(--activity-row-padding-x)] py-[var(--activity-row-padding-y)]">
-      <span aria-hidden className="grid size-[var(--activity-icon-box)] shrink-0 place-items-center text-[var(--icon-color)]">
+    <div className="flex min-h-[var(--activity-row-min-height)] items-start gap-[var(--activity-row-gap)] border-b border-[var(--border-default)] px-[var(--activity-row-padding-x)] py-1.5 last:border-b-0 hover:bg-[var(--bg-hover)]">
+      <span aria-hidden className="mt-0.5 grid size-[var(--activity-icon-box)] shrink-0 place-items-center text-[var(--icon-color)]">
         <svg viewBox="0 0 24 24" className="size-[var(--activity-icon-size)]" fill="none" stroke="currentColor" strokeWidth="1.75"><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></svg>
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[length:var(--activity-title-size)] leading-[var(--activity-title-leading)] text-[var(--text-primary)]">{event} · {actor}</span>
-        {time ? <time className="block text-[length:var(--activity-meta-size)] leading-[var(--activity-meta-leading)] text-[var(--text-muted)]">{time}</time> : null}
+        {time ? <time className="block text-[length:var(--activity-meta-size)] leading-[var(--activity-meta-leading)] tabular-nums text-[var(--text-muted)]">{time}</time> : null}
       </span>
     </div>
   );

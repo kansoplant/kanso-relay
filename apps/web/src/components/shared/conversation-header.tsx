@@ -9,10 +9,12 @@ import { Avatar, GroupAvatar } from './avatar';
  * there is no full-text capability to back it (plan M0.2).
  */
 export function ConversationHeader({
-  title, subtitle, members, group, onBack, actions, railOpen, onOpenRail,
+  title, subtitle, members, group, readOnly = false, onBack, actions, railOpen, onOpenRail,
 }: {
   title: string;
   subtitle: string;
+  /** Monitor read-only badge (export); only with a real grant. */
+  readOnly?: boolean;
   /** Member names for the header avatar; omitted = title avatar. */
   members?: string[];
   group?: boolean;
@@ -22,10 +24,10 @@ export function ConversationHeader({
   onOpenRail: () => void;
 }) {
   return (
-    <header className="flex items-center gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 sm:px-4">
+    <header className="flex shrink-0 items-center gap-3 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 md:h-16 md:px-5 md:py-0">
       {onBack && (
         <button type="button" aria-label="Quay lại danh sách hội thoại"
-          className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-[var(--radius-md)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] lg:hidden"
+          className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:hidden"
           onClick={onBack}>
           <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-md)]"
             fill="none" stroke="currentColor" strokeWidth="1.75"
@@ -34,12 +36,20 @@ export function ConversationHeader({
           </svg>
         </button>
       )}
-      {group && members && members.length > 0
-        ? <GroupAvatar members={members} memberCount={members.length} size="sm" />
-        : <Avatar name={title} size="sm" />}
+      {members && members.length > 1
+        ? <GroupAvatar members={members} memberCount={members.length} hideCount={!group} />
+        : <Avatar name={title} />}
       <div className="min-w-0 flex-1">
-        <h2 className="line-clamp-2 font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">{title}</h2>
-        <p className="truncate text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
+        <div className="flex items-center gap-2">
+          <h2 className="line-clamp-2 text-[length:var(--text-headline)] leading-[var(--leading-headline)] font-semibold tracking-[-0.01em] text-[var(--text-primary)] [overflow-wrap:anywhere] md:line-clamp-1 md:truncate">{title}</h2>
+          {readOnly && (
+            <span role="status" className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">
+              <svg aria-hidden viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+              Chỉ xem
+            </span>
+          )}
+        </div>
+        <p className="truncate text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)]">
           {subtitle}
         </p>
       </div>
@@ -47,9 +57,9 @@ export function ConversationHeader({
       <button type="button" aria-expanded={railOpen}
         aria-haspopup="dialog"
         aria-label="Chi tiết hội thoại"
-        className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] xl:hidden"
+        className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:size-10 md:min-h-10 md:min-w-10 xl:hidden"
         onClick={onOpenRail}>
-        <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-lg)]"
+        <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-md)]"
           fill="none" stroke="currentColor" strokeWidth="1.75"
           strokeLinecap="round">
           <circle cx="12" cy="12" r="9" />
@@ -68,7 +78,7 @@ export function PeopleButton({ label, onClick }: {
 }) {
   return (
     <button type="button" aria-label={label} title={label}
-      className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-[var(--radius-md)] text-[var(--icon-color)] hover:bg-[var(--bg-hover)]"
+      className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--icon-color)] hover:bg-[var(--bg-hover)] md:size-10 md:min-h-10 md:min-w-10"
       onClick={onClick}>
       <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-md)]"
         fill="none" stroke="currentColor" strokeWidth="1.75"

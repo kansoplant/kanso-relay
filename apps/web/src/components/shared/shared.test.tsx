@@ -37,7 +37,7 @@ describe('shared UI components (M8.5 Slice 1)', () => {
   it('message bubble renders sender and content on the right side', () => {
     render(<MessageBubble sender="Peter" role="Content" time="21:47" side="right">Đã kiểm tra</MessageBubble>);
     expect(screen.getByText('Đã kiểm tra')).toBeTruthy();
-    expect(screen.getByText('Content')).toBeTruthy();
+    expect(screen.getAllByText('Content').length).toBeGreaterThan(0);
   });
   it('right rail has Thông tin/File/Hoạt động and activity row is event · actor', () => {
     render(<RightRail tab="activity" onTabChange={() => undefined}><ActivityRow event="Message acked" actor="Peter" time="21:47" /></RightRail>);
@@ -67,7 +67,7 @@ describe('shared UI components (M8.5 Slice 1)', () => {
       ] };
     render(<ConversationRailContent tab="info" thread={thread}
       permission="Chỉ xem · Được cấp Monitor" documents={[]} />);
-    expect(screen.getByText('Chỉ xem · Được cấp Monitor')).toBeTruthy();
+    expect(screen.getByText(/Quyền: Chỉ xem · Được cấp Monitor/)).toBeTruthy();
     expect(screen.getByText(/Nhóm · 2 thành viên/)).toBeTruthy();
     expect(screen.getAllByText('Peter').length).toBeGreaterThan(0);
   });
