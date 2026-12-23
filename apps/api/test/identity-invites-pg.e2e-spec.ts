@@ -20,8 +20,9 @@ import { DEFAULT_ORGANIZATION_ID } from '../src/identity/identity.types';
 import { MailOutboxService } from '../src/identity/mail-outbox.service';
 import { PgInviteStore } from '../src/identity/pg-invite-store';
 import {
-  HEADERS, ORIGIN, cookieJar, createMockOAuth, generateTotp,
+  HEADERS, ORIGIN, cookieJar, createMockOAuth,
 } from './identity-harness';
+import { GateBPgClient } from './gate-b-pg-helper';
 import {
   TEST_ENTITIES, dropTestDb, resetTestDb, testDbOptions,
 } from './test-db';
@@ -46,7 +47,7 @@ describe('identity invites (PostgreSQL)', () => {
   const spies: jest.SpyInstance[] = [];
   const savedDatabaseUrl = process.env.DATABASE_URL;
 
-  const req = async (
+  const rawReq = async (
     method: string, path: string,
     options: { cookie?: string; body?: unknown } = {},
   ) => {
@@ -63,6 +64,8 @@ describe('identity invites (PostgreSQL)', () => {
     };
     return { status: res.status, body, res };
   };
+  const gateB = new GateBPgClient(rawReq);
+  const req = gateB.req;
 
   const tokenFor = async (email: string): Promise<string> => {
     for (let i = 0; i < 200; i++) {
@@ -76,25 +79,8 @@ describe('identity invites (PostgreSQL)', () => {
     throw new Error(`no mail captured for ${email}`);
   };
 
-  const managerCookie = async (email: string, password: string) => {
-    let res = await fetch(`${base}/api/auth/sign-in/email`, {
-      method: 'POST', headers: HEADERS,
-      body: JSON.stringify({ email, password }),
-    });
-    let cookie = cookieJar(res);
-    const enable = await fetch(`${base}/api/auth/two-factor/enable`, {
-      method: 'POST', headers: { ...HEADERS, cookie },
-      body: JSON.stringify({ password }),
-    });
-    const enableBody = (await enable.json()) as { totpURI: string };
-    const secret = new URL(enableBody.totpURI).searchParams.get('secret') as string;
-    res = await fetch(`${base}/identity/step-up`, {
-      method: 'POST', headers: { ...HEADERS, cookie },
-      body: JSON.stringify({ code: generateTotp(secret) }),
-    });
-    cookie = cookieJar(res) || cookie;
-    return cookie;
-  };
+  const managerCookie = (email: string, password: string) =>
+    gateB.managerCookie(base, email, password);
 
   const seedMember = async (
     email: string, password: string, role: string, orgId: string,
@@ -275,11 +261,16 @@ describe('identity invites (PostgreSQL)', () => {
   });
 
   it('concurrent creates same email: one 201, one 409 pending', async () => {
-    const create = () => req('POST', '/identity/invites', {
-      cookie: ownerCookie,
-      body: { email: 'race@example.test', role: 'participant' },
-    });
-    const [a, b] = await Promise.all([create(), create()]);
+    const body = { email: 'race@example.test', role: 'participant' };
+    const second = await gateB.secondSession(
+      base, 'owner@example.test', 'OwnerPass123!');
+    const legs = [
+      await gateB.prepare('POST', '/identity/invites',
+        { cookie: ownerCookie, body }),
+      await gateB.prepare('POST', '/identity/invites',
+        { cookie: second, body }),
+    ];
+    const [a, b] = await gateB.barrier(legs);
     expect([a.status, b.status].sort()).toEqual([201, 409]);
     const rows = await ds.query(
       `SELECT id FROM human_invites
@@ -291,13 +282,14 @@ describe('identity invites (PostgreSQL)', () => {
     const token = await tokenFor('race@example.test');
     const invites = await ds.query(
       `SELECT id FROM human_invites WHERE email = 'race@example.test'`);
-    const [accept, revoke] = await Promise.all([
-      req('POST', '/identity/invites/accept/password', {
+    const revokeLeg = await gateB.prepare(
+      'DELETE', `/identity/invites/${invites[0].id}`,
+      { cookie: ownerCookie });
+    const [accept, revoke] = await gateB.barrier([
+      () => req('POST', '/identity/invites/accept/password', {
         body: { token, password: 'RacePass123!' },
       }),
-      req('DELETE', `/identity/invites/${invites[0].id}`, {
-        cookie: ownerCookie,
-      }),
+      revokeLeg,
     ]);
     const statuses = [accept.status, revoke.status].sort();
     expect(statuses[0]).toBe(200);
@@ -569,13 +561,14 @@ describe('identity invites (PostgreSQL)', () => {
       headers: { ...HEADERS, cookie: stateCookie }, redirect: 'manual',
     });
     const sessionCookie = cookieJar(res);
-    const [complete, resend] = await Promise.all([
-      req('POST', '/identity/invites/accept/google/complete', {
+    const resendLeg = await gateB.prepare(
+      'POST', `/identity/invites/${inviteId}/resend`,
+      { cookie: ownerCookie });
+    const [complete, resend] = await gateB.barrier([
+      () => req('POST', '/identity/invites/accept/google/complete', {
         cookie: `${sessionCookie}; ${bindingCookie}`, body: {},
       }),
-      req('POST', `/identity/invites/${inviteId}/resend`, {
-        cookie: ownerCookie,
-      }),
+      resendLeg,
     ]);
     // Invite-first lock ordering: exactly one transition wins,
     // the loser gets a stable conflict/gone — never a 500

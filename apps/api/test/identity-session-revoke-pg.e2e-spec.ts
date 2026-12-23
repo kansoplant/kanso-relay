@@ -19,6 +19,8 @@ jest.setTimeout(120000);
 describe('identity session revoke (PostgreSQL)', () => {
   let ds: DataSource;
   let req: MemberAdminPgContext['req'];
+  let prepare: MemberAdminPgContext['prepare'];
+  let barrier: MemberAdminPgContext['barrier'];
   let signInCookie: MemberAdminPgContext['signInCookie'];
   let sessionAudits: MemberAdminPgContext['sessionAudits'];
   let close: MemberAdminPgContext['close'];
@@ -32,7 +34,8 @@ describe('identity session revoke (PostgreSQL)', () => {
 
   beforeAll(async () => {
     const ctx = await setupMemberAdminPg();
-    ({ ds, req, signInCookie, sessionAudits, close, ownerCookie,
+    ({ ds, req, prepare, barrier, signInCookie, sessionAudits, close,
+      ownerCookie,
       adminCookie, ownerId, owner2Id, adminId, partId, raceId } = ctx);
   });
 
@@ -213,12 +216,13 @@ describe('identity session revoke (PostgreSQL)', () => {
   it('concurrent revoke vs promote: audit invariant either way', async () => {
     const cookie = await signInCookie('race@example.test', 'RacePass123!');
     const before = await sessionAudits(raceId);
-    const [revoke, promote] = await Promise.all([
-      req('POST', `/identity/members/${raceId}/sessions/revoke`,
+    const legs = [
+      await prepare('POST', `/identity/members/${raceId}/sessions/revoke`,
         { cookie: adminCookie, body: { reason: 'Thu hồi phiên đua' } }),
-      req('POST', `/identity/members/${raceId}/role`,
+      await prepare('POST', `/identity/members/${raceId}/role`,
         { cookie: ownerCookie, body: { role: 'admin' } }),
-    ]);
+    ];
+    const [revoke, promote] = await barrier(legs);
     expect(promote.status).toBe(200);
     const added = (await sessionAudits(raceId)).slice(before.length);
     if (revoke.status === 403) {

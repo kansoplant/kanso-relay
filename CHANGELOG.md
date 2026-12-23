@@ -6,6 +6,15 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (CI E2E Gate B test helper)
+
+- PostgreSQL identity E2E suites now model the ADR-0028 Gate B
+  UI flow (attempt, in-place confirmation, identical retry)
+  through a shared test helper, with race legs pre-confirmed
+  behind a barrier and identical concurrent legs on distinct
+  sessions. Test-only; assertions and product behaviour are
+  unchanged.
+
 ### Added (kanso.routing extension)
 
 - Registered the `kanso.routing` message-envelope extension key so
