@@ -256,5 +256,8 @@ Rollback:
 - Full repository/CI results for the current branch head must be read from
   the handoff evidence for that head; do not infer them from this note.
 - No deployment, merge, production data access or live Relay traffic was used.
-- Extension registry is still empty in v1; registering a key needs Owner
-  approval. ADR-0019 numeric bounds remain subject to final approval.
+- Extension registry contains `kanso.routing` (flat client-routing
+  metadata, stored/forwarded without Relay interpreting it; semantic
+  validation belongs to the client producer/consumer). Registering a new
+  vendor namespace still needs Owner approval. ADR-0019 numeric bounds
+  remain subject to final approval.
