@@ -1,35 +1,48 @@
 #!/usr/bin/env python3
-"""Claim -> durable journal (fsync, dedupe) -> ACK immediately.
+"""Claim -> journal -> process (lease auto-renewed) -> ACK.
 
-The woken worker runs this FIRST, before any processing. Processing
-then happens from the journal, so a slow worker turn can never burn
-the 300 s claim lease, and a redelivered batch is deduplicated by
-message id against the journal instead of being processed twice.
-Delivery stays at-least-once; the journal makes processing idempotent.
+Owner rule: ACK only after durable processing. This script never
+ACKs a message whose effect is not yet recorded durably:
 
-State (KANSO_ADAPTER_STATE_DIR, default ~/.kanso-relay/muse-adapter):
-  busy.json      worker start marker the detect-only hook defers on
-  journal.jsonl  one fsynced line per newly seen message (full content;
-                 treat as sensitive, keep the state dir mode 700)
-  metrics.jsonl  one line per run: counts and claim/journal/ack timings
-  worker.lock    flock so two workers never claim/journal concurrently
+  claim     POST /queue/claim, journal every message (fsync),
+            start the lease renewer, return messages to process.
+            ACKs immediately ONLY (a) confirmation / no-effect
+            messages and (b) duplicates already completed in the
+            journal (crash after complete, before ACK).
+  complete  After the worker's effect is durable, fsync a
+            `completed` journal event, THEN ACK that entry.
+            Effects must use the per-message idempotency key from
+            the claim output, so a crash between effect and
+            complete replays into the same downstream key:
+            at-least-once delivery, bounded duplicates (at most
+            one re-attempt per crash window), no lost effect.
+  heartbeat Refresh worker progress (renewer progress TTL).
+  status    Bounded counts only; no content.
 
-Output: JSON {batch_id, acked, missing, duplicates, new_messages}.
-new_messages are the journaled messages not seen before, each with a
-_route decision from route.py. A second concurrent run prints
-{"skipped": "worker_lock_held", ...} and claims nothing.
+Crash windows: before journal -> lease redelivers, no effect yet;
+after journal -> resumed from journal on redelivery; after effect
+before complete -> idempotency key dedupes the replay; after
+complete before ACK -> redelivery ACKs immediately, no re-effect.
+
+State (KANSO_ADAPTER_STATE_DIR): journal.jsonl (sensitive, mode
+700 dir), metrics.jsonl (counts/timings/result/bounded IDs only),
+busy.json (atomic marker: renewer PID + heartbeats), worker.lock.
 """
+import argparse
 import fcntl
 import json
 import os
 import pathlib
+import stat
 import sys
-import time
 import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import adapter_state as st  # noqa: E402
 import config  # noqa: E402
 from route import route as _route  # noqa: E402
+
+RESULT_KINDS = ("effect", "delivered", "replied", "no_effect")
 
 
 def make_req(url=None, token_path=None):
@@ -37,7 +50,9 @@ def make_req(url=None, token_path=None):
     token_file = token_path or config.token_file()
 
     def req(method, path, body=None):
-        token = token_file.read_text(encoding="utf-8").strip()
+        token = pathlib.Path(token_file).read_text(
+            encoding="utf-8"
+        ).strip()
         request = urllib.request.Request(
             base + path,
             method=method,
@@ -54,140 +69,271 @@ def make_req(url=None, token_path=None):
     return req
 
 
-def append_fsync(path, line):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(line + "\n")
-        handle.flush()
-        os.fsync(handle.fileno())
+def check_token_file(token_path=None):
+    """Refuse a token file readable by group/other or a symlink."""
+    path = pathlib.Path(token_path or config.token_file()).expanduser()
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode) or info.st_mode & 0o077:
+        raise PermissionError("token file must be a regular mode-600 file")
+    return path
 
 
-def _seen_ids(journal):
-    seen = set()
-    if journal.exists():
-        for line in journal.read_text(encoding="utf-8").splitlines():
-            try:
-                seen.add(json.loads(line)["message"]["id"])
-            except Exception:
-                continue
-    return seen
+def _ack(req, batch_id, entry_ids):
+    if not batch_id or not entry_ids:
+        return [], []
+    result = req("POST", "/queue/ack",
+                 {"batchId": batch_id, "entryIds": list(entry_ids)})
+    return result.get("acked") or [], result.get("missing") or []
 
 
-def claim_journal_ack(req, state, route_fn=_route, now_ms=None):
-    """Run one claim/journal/ack cycle. Raises before ACK on failure,
-    so the lease expires and the batch is redelivered; anything
-    already journaled is then deduplicated, never reprocessed."""
-    now_ms = now_ms or (lambda: int(time.time() * 1000))
-    state = pathlib.Path(state)
-    journal = state / "journal.jsonl"
-    metrics = state / "metrics.jsonl"
-    t0 = now_ms()
-    state.mkdir(parents=True, exist_ok=True)
-    (state / "busy.json").write_text(
-        json.dumps({"worker_start_ms": t0, "pid": os.getpid()}),
-        encoding="utf-8",
+def _is_no_effect(decision):
+    return (
+        decision.get("action") == "silent"
+        and decision.get("report_kind") == "confirmation"
     )
-    seen = _seen_ids(journal)
+
+
+def claim_batch(req, state, route_fn=_route, spawn=None, now_ms=st.now_ms):
+    """One claim/journal cycle. ACKs only no-effect/completed."""
+    state = pathlib.Path(state)
+    state.mkdir(parents=True, exist_ok=True)
+    t0 = now_ms()
+    busy = st.read_busy(state)
+    if busy:
+        pid = busy.get("pid") or 0
+        heartbeat = busy.get("heartbeat_ms") or busy.get(
+            "worker_start_ms") or 0
+        alive = False
+        if isinstance(pid, int) and pid > 0:
+            try:
+                os.kill(pid, 0)
+                alive = True
+            except OSError:
+                alive = False
+        fresh = 0 <= t0 - int(heartbeat) < 600_000
+        if alive and fresh:
+            # A live worker owns a batch: claiming now would steal
+            # its busy marker and stop its lease renewer.
+            st.metric(state, "claim", "skipped_lock",
+                      batch_id=busy.get("batch_id"))
+            return {"skipped": "worker_busy", "new_messages": [],
+                    "pending_completion": []}
+        st.clear_busy(state)  # stale: crashed worker, recover
+        st.metric(state, "claim", "stale_busy_cleared",
+                  batch_id=busy.get("batch_id"))
+    folded = st.read_journal(state)
     try:
         claim = req("POST", "/queue/claim", {})
         t_claim = now_ms()
         batch_id = claim.get("batchId")
         entries = claim.get("entries") or []
         messages = claim.get("messages") or []
-        new, duplicates = [], 0
+        entry_by_message = {
+            e.get("messageId"): e.get("id")
+            for e in entries if isinstance(e, dict)
+        }
+        to_process, ack_now = [], []
+        counts = {"claimed": len(messages), "new": 0, "resumed": 0,
+                  "completed_duplicates": 0, "confirmations": 0,
+                  "anomalies": 0}
         for message in messages:
-            if message.get("id") in seen:
-                duplicates += 1
+            mid = message.get("id") if isinstance(message, dict) else None
+            entry_id = entry_by_message.get(mid)
+            if not mid or not entry_id:
+                counts["anomalies"] += 1
+                continue  # never ACK what we cannot journal/identify
+            prior = folded.get(mid) or {}
+            if prior.get("completed"):
+                counts["completed_duplicates"] += 1
+                ack_now.append(entry_id)
                 continue
-            append_fsync(
-                journal,
-                json.dumps(
-                    {
-                        "journaled_ms": now_ms(),
-                        "batch_id": batch_id,
-                        "message": message,
-                    },
-                    ensure_ascii=False,
-                ),
-            )
-            seen.add(message.get("id"))
+            decision = route_fn(message)
+            resumed = bool(prior.get("message"))
+            st.append_fsync(state / "journal.jsonl", {
+                "event": "claimed", "ts_ms": now_ms(),
+                "message_id": mid, "batch_id": batch_id,
+                "entry_id": entry_id, "route": decision,
+                "message": message,
+            })
+            if _is_no_effect(decision):
+                st.append_fsync(state / "journal.jsonl", {
+                    "event": "no_effect", "ts_ms": now_ms(),
+                    "message_id": mid, "batch_id": batch_id,
+                    "entry_id": entry_id, "result": "no_effect",
+                })
+                counts["confirmations"] += 1
+                ack_now.append(entry_id)
+                continue
+            counts["resumed" if resumed else "new"] += 1
             routed = dict(message)
-            routed["_route"] = route_fn(message)
-            new.append(routed)
+            routed["_route"] = decision
+            routed["_effect_idempotency_key"] = st.effect_key(mid)
+            routed["_resumed"] = resumed
+            to_process.append(routed)
         t_journal = now_ms()
-        acked, missing = [], []
-        if batch_id and entries:
-            result = req(
-                "POST",
-                "/queue/ack",
-                {
-                    "batchId": batch_id,
-                    "entryIds": [entry["id"] for entry in entries],
-                },
-            )
-            acked = result.get("acked", [])
-            missing = result.get("missing", [])
+        acked, missing = _ack(req, batch_id, ack_now)
         t_ack = now_ms()
     except Exception as error:
-        append_fsync(
-            metrics,
-            json.dumps(
-                {
-                    "worker_start_ms": t0,
-                    "error": type(error).__name__,
-                    "elapsed_ms": now_ms() - t0,
-                }
-            ),
-        )
+        st.metric(state, "claim", "error",
+                  timings={"elapsed": now_ms() - t0}, error=error)
         raise
-    append_fsync(
-        metrics,
-        json.dumps(
-            {
-                "batch_id": batch_id,
-                "count": len(messages),
-                "new": len(new),
-                "duplicates": duplicates,
-                "acked": len(acked),
+    renewer_pid = None
+    if to_process and batch_id:
+        st.write_busy(state, batch_id, os.getpid())
+        if spawn is not None:
+            renewer_pid = spawn(state, batch_id)
+            if renewer_pid:
+                busy = st.read_busy(state) or {}
+                busy["pid"] = renewer_pid
+                st.atomic_write_json(state / "busy.json", busy)
+    elif batch_id:
+        st.clear_busy(state, batch_id)
+    st.metric(
+        state, "claim", "ok" if messages else "empty",
+        counts={**counts, "acked_immediately": len(acked),
                 "missing": len(missing),
-                "worker_start_ms": t0,
-                "claim_ms": t_claim - t0,
-                "journal_ms": t_journal - t_claim,
-                "ack_ms": t_ack - t_journal,
-            }
-        ),
+                "pending_completion": len(to_process)},
+        timings={"claim": t_claim - t0, "journal": t_journal - t_claim,
+                 "ack": t_ack - t_journal},
+        batch_id=batch_id,
+        message_ids=[m["id"] for m in to_process],
     )
     return {
         "batch_id": batch_id,
-        "acked": acked,
+        "acked_immediately": acked,
         "missing": missing,
-        "duplicates": duplicates,
-        "new_messages": new,
+        "counts": counts,
+        "renewer_pid": renewer_pid,
+        "new_messages": to_process,
+        "pending_completion": [m["id"] for m in to_process],
     }
 
 
-def main():
-    state = config.state_dir()
+def complete_message(req, state, message_id, result_kind="effect",
+                     now_ms=st.now_ms):
+    """Record durable completion (fsync), then ACK that one entry."""
+    if result_kind not in RESULT_KINDS:
+        raise ValueError(f"result_kind must be one of {RESULT_KINDS}")
+    state = pathlib.Path(state)
+    t0 = now_ms()
+    slot = st.read_journal(state).get(message_id)
+    if not slot or not slot.get("message"):
+        raise KeyError("message not journaled; claim first")
+    if slot.get("completed"):
+        # Idempotent replay: ACK the live entry, never re-effect.
+        acked, missing = _ack(req, slot.get("batch_id"),
+                              [slot["entry_id"]] if slot.get("entry_id") else [])
+        st.metric(state, "complete", "already_completed",
+                  counts={"acked": len(acked), "missing": len(missing)},
+                  timings={"elapsed": now_ms() - t0},
+                  batch_id=slot.get("batch_id"),
+                  message_ids=[message_id])
+        return {"message_id": message_id, "acked": acked,
+                "missing": missing, "already_completed": True}
+    st.append_fsync(state / "journal.jsonl", {
+        "event": "completed", "ts_ms": now_ms(),
+        "message_id": message_id, "batch_id": slot.get("batch_id"),
+        "entry_id": slot.get("entry_id"), "result": result_kind,
+    })
+    t_journal = now_ms()
+    try:
+        acked, missing = _ack(
+            req, slot.get("batch_id"),
+            [slot["entry_id"]] if slot.get("entry_id") else [],
+        )
+    except Exception as error:
+        # Completion is durable; redelivery will ACK immediately.
+        st.metric(state, "complete", "error",
+                  timings={"journal": t_journal - t0,
+                           "elapsed": now_ms() - t0},
+                  batch_id=slot.get("batch_id"),
+                  message_ids=[message_id], error=error)
+        raise
+    remaining = [
+        mid for mid, s in st.read_journal(state).items()
+        if s.get("batch_id") == slot.get("batch_id")
+        and s.get("message") and not s.get("completed")
+    ]
+    if not remaining:
+        st.clear_busy(state, slot.get("batch_id"))
+    else:
+        st.touch_busy(state, slot.get("batch_id"), progress=True)
+    st.metric(
+        state, "complete",
+        "ok" if acked else "ack_missing",
+        counts={"acked": len(acked), "missing": len(missing),
+                "remaining_in_batch": len(remaining)},
+        timings={"journal": t_journal - t0, "ack": now_ms() - t_journal},
+        batch_id=slot.get("batch_id"), message_ids=[message_id],
+    )
+    return {"message_id": message_id, "acked": acked, "missing": missing,
+            "remaining_in_batch": len(remaining),
+            "next_action": "claim_again" if not remaining else "process"}
+
+
+def pending_count(req):
+    """Detect-only drain recheck: pending total, claims nothing."""
+    result = req("GET", "/queue?status=pending&limit=1")
+    total = result.get("total")
+    return int(total) if isinstance(total, int) else None
+
+
+def _locked(state, fn):
     state.mkdir(parents=True, exist_ok=True)
-    lock_handle = open(state / "worker.lock", "a+", encoding="utf-8")
+    handle = open(state / "worker.lock", "a+", encoding="utf-8")
     try:
-        fcntl.flock(lock_handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        print(
-            json.dumps(
-                {"skipped": "worker_lock_held", "new_messages": []}
-            )
-        )
-        return 0
+        return {"skipped": "worker_lock_held", "new_messages": []}
     try:
-        result = claim_journal_ack(make_req(), state)
-    except Exception as error:  # surfaced to the worker, never hidden
-        print(
-            json.dumps(
-                {"error": type(error).__name__, "detail": str(error)[:300]}
-            ),
-            file=sys.stderr,
-        )
+        return fn()
+    finally:
+        handle.close()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("claim")
+    done = sub.add_parser("complete")
+    done.add_argument("--message-id", required=True)
+    done.add_argument("--result", default="effect", choices=RESULT_KINDS)
+    sub.add_parser("heartbeat")
+    sub.add_parser("status")
+    args = parser.parse_args(argv)
+    command = args.command or "claim"
+    state = config.state_dir()
+    try:
+        if command == "status":
+            folded = st.read_journal(state)
+            print(json.dumps({
+                "journaled": len(folded),
+                "completed": sum(1 for s in folded.values()
+                                 if s.get("completed")),
+                "incomplete": sum(1 for s in folded.values()
+                                  if s.get("message")
+                                  and not s.get("completed")),
+                **st.journal_stats(state),
+                "busy": bool(st.read_busy(state)),
+            }))
+            return 0
+        if command == "heartbeat":
+            print(json.dumps({"heartbeat": st.touch_busy(state, progress=True)}))
+            return 0
+        check_token_file()
+        req = make_req()
+        if command == "complete":
+            result = _locked(state, lambda: complete_message(
+                req, state, args.message_id, args.result))
+            if "skipped" not in result:
+                result["pending_after"] = pending_count(req)
+        else:
+            from renewer import spawn_renewer
+
+            result = _locked(state, lambda: claim_batch(
+                req, state, spawn=spawn_renewer))
+    except Exception as error:  # class only: never leak content/secret
+        print(json.dumps({"error": type(error).__name__}), file=sys.stderr)
         return 1
     print(json.dumps(result, ensure_ascii=False))
     return 0

@@ -12,9 +12,19 @@ ORIGIN = "00000000-0000-4000-8000-000000000002"
 KNOWN = "00000000-0000-4000-8000-000000000003"
 REGISTRY = {
     "main_chat_id": MAIN,
+    "trusted_senders": ["muse-b"],
+    "trusted_origins": [{"agent": "muse-b", "chat_id": ORIGIN}],
     "routes": [{"agent": "muse-a", "topic": "topic-a", "chat_id": KNOWN}],
     "outbound_origins": [],
 }
+UNKNOWN = "00000000-0000-4000-8000-000000000099"
+
+
+def ext(origin=ORIGIN, task="t1", kind="result", **extra):
+    value = {"origin_chat_id": origin, "task_id": task,
+             "report_kind": kind}
+    value.update(extra)
+    return {"kanso.routing": value}
 
 
 def msg(text="", sender="muse-b", **extra):
@@ -107,6 +117,43 @@ class RouteTest(unittest.TestCase):
         decision = route_module.route(msg("hello, new topic"), REGISTRY)
         self.assertEqual(decision["action"], "reuse_or_create")
         self.assertIsNone(decision["chat_id"])
+
+    def test_untrusted_sender_extension_ignored(self):
+        decision = route_module.route(
+            msg("done", sender="muse-evil", extensions=ext()), REGISTRY)
+        self.assertEqual(decision["action"], "reuse_or_create")
+        self.assertIsNone(decision["chat_id"])
+        self.assertEqual(decision["routing_warning"],
+                         "routing_sender_untrusted")
+
+    def test_unknown_origin_chat_ignored_even_if_trusted(self):
+        decision = route_module.route(
+            msg("done", extensions=ext(origin=UNKNOWN)), REGISTRY)
+        self.assertNotEqual(decision["chat_id"], UNKNOWN)
+        self.assertEqual(decision["routing_warning"],
+                         "routing_origin_unknown")
+
+    def test_strict_shape_extra_key_and_bad_kind(self):
+        for bad in (ext(extra="x"), ext(kind="explode"),
+                    ext(task="bad task!"), ext(origin="not-a-uuid"),
+                    {"kanso.routing": "ORIGIN"}):
+            decision = route_module.route(
+                msg("done", extensions=bad), REGISTRY)
+            self.assertEqual(decision["action"], "reuse_or_create", bad)
+            self.assertIn("routing_warning", decision)
+
+    def test_untrusted_confirmation_never_silences(self):
+        decision = route_module.route(
+            msg("done", sender="muse-evil",
+                extensions=ext(kind="confirmation")), REGISTRY)
+        self.assertNotEqual(decision["action"], "silent")
+
+    def test_untrusted_marker_ignored(self):
+        decision = route_module.route(
+            msg(f"result\norigin_chat_id={UNKNOWN}",
+                sender="muse-evil"), REGISTRY)
+        self.assertNotEqual(decision["chat_id"], UNKNOWN)
+        self.assertEqual(decision["routing_warning"], "marker_untrusted")
 
     def test_missing_registry_is_tolerated(self):
         with mock.patch.dict(os.environ, {"KANSO_MAIN_CHAT_ID": MAIN}):

@@ -14,6 +14,7 @@ import os
 import pathlib
 
 WHITELIST = (
+    "KANSO_ADAPTER_AGENT",
     "KANSO_RELAY_URL",
     "KANSO_RELAY_TOKEN_FILE",
     "KANSO_ADAPTER_STATE_DIR",
@@ -24,6 +25,10 @@ WHITELIST = (
     "KANSO_HOOK_BUSY_TTL_SECS",
     "KANSO_HOOK_QUEUE_LIMIT",
     "KANSO_HOOK_CURL_TIMEOUT_SECS",
+    "KANSO_RENEW_INTERVAL_SECS",
+    "KANSO_RENEW_MAX",
+    "KANSO_PROGRESS_TTL_SECS",
+    "KANSO_CLAIM_MAX_BATCHES",
 )
 
 DEFAULT_ENV_FILE = pathlib.Path.home() / ".config/kanso-relay/muse-adapter.env"
@@ -90,3 +95,36 @@ def registry_path():
 def mcp_client():
     configured = get("KANSO_RELAY_MCP_CLIENT")
     return pathlib.Path(configured).expanduser() if configured else None
+
+
+def agent_handle():
+    return get("KANSO_ADAPTER_AGENT")
+
+
+def _bounded_int(name, default, low, high):
+    try:
+        value = int(get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, value))
+
+
+def renew_interval_secs():
+    # Lease is 300 s; renew well inside it, never in a tight loop.
+    return _bounded_int("KANSO_RENEW_INTERVAL_SECS", 100, 10, 240)
+
+
+def renew_max():
+    # Server caps renewals at 10 per claim; stay one under it.
+    return _bounded_int("KANSO_RENEW_MAX", 9, 0, 9)
+
+
+def progress_ttl_secs():
+    # No worker progress for this long: stop renewing, let the
+    # lease expire and the batch redeliver (fail-safe, bounded).
+    return _bounded_int("KANSO_PROGRESS_TTL_SECS", 1200, 60, 3300)
+
+
+def claim_max_batches():
+    # Drain bound per worker run: recheck/claim at most this many.
+    return _bounded_int("KANSO_CLAIM_MAX_BATCHES", 5, 1, 20)

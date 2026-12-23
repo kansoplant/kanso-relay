@@ -43,7 +43,7 @@ class SendRoutedTest(unittest.TestCase):
             if len(calls) == 1:
                 return {
                     "isError": True,
-                    "content": "extension kanso.routing not registered",
+                    "content": "unknown_extension_key: kanso.routing",
                 }
             return {"ok": True}
 
@@ -54,6 +54,40 @@ class SendRoutedTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertIn(f"origin_chat_id={ORIGIN}", calls[1]["text"])
         self.assertNotIn("extensions", calls[1])
+
+    def test_generic_extension_error_never_resends(self):
+        calls = []
+        outcome = send_routed.send(
+            lambda args: calls.append(args)
+            or {"isError": True, "content": "extension processing failed"},
+            "muse-b", ORIGIN, "t1", "result", "done",
+        )
+        self.assertFalse(outcome["fallback"])
+        self.assertEqual(len(calls), 1)
+
+    def test_effect_idempotency_key_reused_on_fallback(self):
+        calls = []
+
+        def call(args):
+            calls.append(args)
+            if len(calls) == 1:
+                return {"isError": True,
+                        "content": "unknown_extension_key"}
+            return {"ok": True}
+
+        send_routed.send(call, "muse-b", ORIGIN, "t1", "result", "done",
+                         idempotency_key="adapter-fixed")
+        self.assertEqual([c["idempotencyKey"] for c in calls],
+                         ["adapter-fixed", "adapter-fixed"])
+
+    def test_strict_input_validation(self):
+        for args in [("Bad Handle", ORIGIN, "t1", "result", "x"),
+                     ("muse-b", "nope", "t1", "result", "x"),
+                     ("muse-b", ORIGIN, "bad task", "result", "x"),
+                     ("muse-b", ORIGIN, "t1", "explode", "x"),
+                     ("muse-b", ORIGIN, "t1", "result", "")]:
+            with self.assertRaises(ValueError):
+                send_routed.send(lambda a: {"ok": True}, *args)
 
     def test_other_errors_never_resend(self):
         calls = []

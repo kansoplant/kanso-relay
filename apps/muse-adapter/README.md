@@ -1,147 +1,198 @@
 # Muse adapter — hook/wake v2 + routing template
 
-A per-agent Muse-side adapter for KANSO Relay, generalised from the
-live Hanah trial (`kanso-relay-hook-2.sh`, `claim_journal_ack.py`,
-`message-routing/{route,send_routed}.py`). It replaces the v1 pattern
-in `apps/hook/` (hook claims, worker races the 300 s lease) with a
-detect-only hook plus a claim-journal-ack worker step, and adds
-chat routing via the `kanso.routing` envelope extension.
+A per-agent Muse-side adapter for KANSO Relay. Detect-only hook,
+claim-journal-process-ACK worker, auto lease renewal, and chat
+routing via the `kanso.routing` envelope extension. Nothing here
+is agent-specific: URL, per-agent token file, state directory and
+main chat all come from configuration. No `package.json`; this is
+a template directory, not a pnpm workspace.
 
-Nothing here is agent-specific: URL, token file, state directory and
-main chat all come from configuration. There is no `package.json`;
-this is a template directory, not a pnpm workspace.
+## Delivery rule (owner chốt)
 
-## How it works
+**ACK only after durable processing.** A message is ACKed only
+after its effect is recorded durably, with two immediate-ACK
+exceptions: confirmation / no-effect messages, and duplicates
+already completed in the journal. While processing, the lease is
+auto-renewed. Delivery is at-least-once; processing is idempotent
+via the journal plus a per-message effect idempotency key.
+Exactly-once is never claimed.
 
 ```
-hook-v2.sh (poll)          worker (woken)              chats
-  GET /queue?pending  ──►    claim_journal_ack.py
-  detect-only,               1. flock + busy marker
-  never claims               2. POST /queue/claim
-  coalesce same set          3. journal new msgs (fsync, dedupe)
-  defer while busy           4. POST /queue/ack immediately
-                             5. route each new msg ──►  deliver / silent /
-                                                         reuse_or_create
+hook-v2.sh (poll)         worker (woken)
+  GET /queue?pending        claim_journal_ack.py claim
+  detect-only, flock,   ──►   claim -> journal (fsync) -> renewer starts
+  atomic wake record,         confirmation/completed dup -> ACK now
+  stale-PID recovery          process new_messages (heartbeat)
+                              complete --message-id: journal fsync -> ACK
+                              drain: pending_after>0 -> claim again (≤5)
 ```
 
-- **Detect-only hook.** `hook-v2.sh` only reads the pending queue.
-  Pending entries stay pending — no lease is burned while a wake is
-  queued, coalesced or deferred. One wake per pending set inside
-  `KANSO_HOOK_COALESCE_SECS` (default 180); while the worker busy
-  marker is fresher than `KANSO_HOOK_BUSY_TTL_SECS` (default 600)
-  the hook stays silent. The wake payload carries IDs and count
-  only, never message content.
-- **Claim-journal-ack.** The worker runs `claim_journal_ack.py`
-  first. It claims, appends every not-seen-before message to
-  `journal.jsonl` with `fsync`, then ACKs the whole batch at once.
-  Processing happens afterwards from the journal, so a slow turn
-  cannot burn the lease. Delivery is at-least-once; dedupe by
-  message id against the journal makes processing idempotent. A
-  `flock` keeps two workers from claiming concurrently, and every
-  run appends counts plus claim/journal/ack timings to
-  `metrics.jsonl` (errors record only the exception class).
-- **Routing.** `route.py` decides per message, first match wins:
-  `extensions["kanso.routing"].origin_chat_id` (with
-  `report_kind=confirmation` routed silent), then a legacy
-  `origin_chat_id=<uuid>` text marker, then the latest registered
-  outbound origin, then confirmation-only text (silent), then
-  urgent/owner-decision text (main chat), then a known per-agent
-  registry route, otherwise `reuse_or_create` — reuse the per-agent
-  topic chat or create one. New work never lands in the main chat
-  by default.
-- **Sending routed replies.** `send_routed.py` sends through the
-  agent's MCP client so the message carries
-  `extensions: {"kanso.routing": {origin_chat_id, task_id,
-  report_kind}}`. Only if the server rejects the extension key
-  itself (older Relay without `kanso.routing` registered) does it
-  resend once as legacy text with an `origin_chat_id` marker
-  (`fallback=true`); any other error is reported without resending,
-  so an ambiguous failure never duplicates a send.
+Crash windows, all covered by stub tests:
+
+| Crash point | Result |
+|---|---|
+| after claim, before journal | lease expires, redelivery, no effect yet |
+| after journal, before effect | resumed from journal on redelivery |
+| after effect, before complete | replay with same `_effect_idempotency_key`; downstream dedupes — at most one re-attempt per crash window |
+| after complete fsync, before ACK | redelivery ACKs immediately, no re-effect |
+| lease lost during processing | complete ACK lands in `missing`; redelivery ACKs the completed duplicate |
+| torn journal tail | ignored; that event was never durable nor ACKed |
+
+## Components
+
+- **`hook-v2.sh`** — detect-only, never claims. Decide-and-record
+  runs under `flock`; coalesce state is tmp+rename+fsync *before*
+  wake, so polls cannot double-wake one set and a crash only
+  delays the next wake by the coalesce window (messages stay
+  pending). Defers only while the busy marker's PID is alive AND
+  its heartbeat is fresh; a dead PID / stale heartbeat clears the
+  marker, **rechecks the queue**, and recovery-wakes immediately
+  ignoring coalesce. Wake payload and logs carry counts, result
+  enums, timings and bounded IDs only. Dry-run writes no state.
+  Token file must be regular mode 600; the token never reaches
+  argv or logs.
+- **`claim_journal_ack.py`** — `claim` / `complete` / `heartbeat`
+  / `status`. Claim journals every message (fsync) with its route
+  decision and effect key, starts the renewer, ACKs only
+  confirmation/no-effect and completed duplicates. Complete
+  fsyncs the `completed` event first, then ACKs that one entry,
+  clears busy when the batch drains, and reports `pending_after`
+  (detect-only) for bounded drain/recheck.
+- **`renewer.py`** — detached heartbeat: `POST /queue/renew`
+  every `KANSO_RENEW_INTERVAL_SECS` (100) up to `KANSO_RENEW_MAX`
+  (9, under the server cap of 10). Stops fail-safe when the batch
+  is done, worker progress is stale beyond
+  `KANSO_PROGRESS_TTL_SECS` (1200), a renew fails, or the budget
+  ends — the lease then expires and the batch redelivers. It
+  never ACKs.
+- **`route.py`** — `kanso.routing` and the legacy origin marker
+  are **untrusted sender input**. Honoured only with strict shape
+  (exactly `{origin_chat_id, task_id, report_kind}`, UUID origin,
+  bounded task id, known report kind), an origin chat known in
+  the local registry, and a trusted sender (`trusted_senders` or
+  a matching `trusted_origins` entry). Otherwise ignored entirely
+  — never delivered to the supplied id, never silenced by it —
+  with a bounded `routing_warning`, falling through to registered
+  outbound origin → confirmation-only silent → urgent to main →
+  known route → `reuse_or_create` (never main by default).
+- **`send_routed.py`** — strict input validation; sends via the
+  agent MCP client with `kanso.routing` extensions. Pass
+  `--idempotency-key <_effect_idempotency_key>` so crash replays
+  dedupe. Falls back to the legacy marker (same idempotency key)
+  only on the server's explicit unknown-extension-key rejection;
+  any other error is reported without resending.
+- **`install.py`** — per-agent installer (below).
+- **`ping_plan.py`** — bounded real-ping plan, dry-run only.
+- **`adapter_state.py` / `config.py`** — journal/metrics/busy
+  state and whitelisted env config. Metrics lines carry counts,
+  timings, a result enum and bounded IDs (≤20) — never content,
+  tokens or free-text errors.
 
 ## Configuration
 
-Environment variables win over the env file
-(`KANSO_ADAPTER_ENV_FILE`, default
-`~/.config/kanso-relay/muse-adapter.env`; copy
-`muse-adapter.env.example`). The env file is parsed as whitelisted
-`KEY=VALUE` lines and never executed. A hook definition cannot
-carry environment variables, which is why the env file exists: the
-hook and the worker it wakes resolve identical values.
+Environment wins over the env file (parsed as whitelisted
+`KEY=VALUE`, never executed; default
+`~/.config/kanso-relay/muse-adapter.env`, per-agent installs use
+`~/.config/kanso-relay/<agent>/muse-adapter.env`).
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `KANSO_ADAPTER_AGENT` | — | this agent's handle |
 | `KANSO_RELAY_URL` | `http://localhost:3000` | Relay base URL |
-| `KANSO_RELAY_TOKEN_FILE` | `~/.config/kanso-relay/token` | mode-600 file holding the agent Bearer token |
-| `KANSO_ADAPTER_STATE_DIR` | `~/.kanso-relay/muse-adapter` | hook state, busy marker, journal, metrics, registry |
-| `KANSO_MAIN_CHAT_ID` | — | chat for urgent / owner-decision messages |
-| `KANSO_ROUTING_REGISTRY` | `$STATE_DIR/registry.json` | routing registry (see `registry.example.json`) |
-| `KANSO_RELAY_MCP_CLIENT` | — | MCP client CLI used by `send_routed.py` |
+| `KANSO_RELAY_TOKEN_FILE` | `~/.config/kanso-relay/token` | per-agent mode-600 token file |
+| `KANSO_ADAPTER_STATE_DIR` | `~/.kanso-relay/muse-adapter` | hook state, busy, journal, metrics, registry |
+| `KANSO_MAIN_CHAT_ID` | — | urgent / owner-decision chat |
+| `KANSO_ROUTING_REGISTRY` | `$STATE_DIR/registry.json` | routing registry |
+| `KANSO_RELAY_MCP_CLIENT` | — | MCP client CLI for `send_routed.py` |
 | `KANSO_HOOK_COALESCE_SECS` | `180` | same-set wake cooldown |
-| `KANSO_HOOK_BUSY_TTL_SECS` | `600` | busy-marker freshness window |
-| `KANSO_HOOK_QUEUE_LIMIT` | `100` | pending page size the hook reads |
+| `KANSO_HOOK_BUSY_TTL_SECS` | `600` | busy heartbeat freshness |
+| `KANSO_HOOK_QUEUE_LIMIT` | `100` | pending page size |
 | `KANSO_HOOK_CURL_TIMEOUT_SECS` | `5` | hook queue-read timeout |
+| `KANSO_RENEW_INTERVAL_SECS` | `100` | lease renew interval (lease 300 s) |
+| `KANSO_RENEW_MAX` | `9` | renew budget per claim (server cap 10) |
+| `KANSO_PROGRESS_TTL_SECS` | `1200` | no-progress stop for renewer |
+| `KANSO_CLAIM_MAX_BATCHES` | `5` | drain bound per worker run |
 
-The token never goes in the env file, the registry or this repo.
-`journal.jsonl` holds full message content: keep the state
-directory mode `700` and treat the journal as sensitive operational
-data with your own retention rule.
+The token never goes in the env file, registry or repo.
+`journal.jsonl` holds full message content: state dir mode `700`,
+your own retention rule.
 
-## Install (per agent)
-
-Starts disabled; enable only after a dry run is inspected.
+## Install (per agent, starts disabled)
 
 ```bash
-ADAPTER="$PWD/apps/muse-adapter"          # this directory, in a checkout
-mkdir -p ~/.config/kanso-relay ~/.kanso-relay/muse-adapter ~/hooks/scripts ~/hooks/definitions
-chmod 700 ~/.kanso-relay/muse-adapter
-cp "$ADAPTER/muse-adapter.env.example" ~/.config/kanso-relay/muse-adapter.env
-$EDITOR ~/.config/kanso-relay/muse-adapter.env   # URL, token file, main chat
-cp "$ADAPTER/registry.example.json" ~/.kanso-relay/muse-adapter/registry.json
-$EDITOR ~/.kanso-relay/muse-adapter/registry.json
-ln -sf "$ADAPTER/hook-v2.sh" ~/hooks/scripts/kanso-relay-hook-v2.sh
-cp "$ADAPTER/kanso-relay-hook-v2.json" ~/hooks/definitions/
-$EDITOR ~/hooks/definitions/kanso-relay-hook-v2.json  # replace <ADAPTER_DIR>
+ADAPTER="$PWD/apps/muse-adapter"
+python3 "$ADAPTER/install.py" --agent muse-peter \
+  --token-file ~/.config/kanso-relay/token-muse-peter \
+  --url https://relay.example.com --main-chat-id <uuid> --dry-run
+python3 "$ADAPTER/install.py" --agent muse-peter \
+  --token-file ~/.config/kanso-relay/token-muse-peter \
+  --url https://relay.example.com --main-chat-id <uuid> \
+  --apply --verify-token
 ```
 
-Then dry-run the hook (`HATCH_HOOK_DRY_RUN=1` writes no state) and
-check the decision, run `claim_journal_ack.py` once by hand against
-an empty queue (expect `new_messages: []`), and only then set
-`"enabled": true` in the definition. If a v1 hook from `apps/hook/`
-is still enabled for the same agent, disable it first — two hooks
-waking workers for one queue defeats coalescing (the worker lock
-still prevents double-claiming).
+Dry-run writes nothing, reads no token content, makes no network
+call — no claim, no wake. Apply refuses a token file that is not
+a regular owned mode-600 file, or one already referenced by
+another agent; `--verify-token` does one `GET /me` (no claim/wake)
+and checks the handle matches the agent. Files land per agent:
+env + manifest under `~/.config/kanso-relay/<agent>/`, state dir
+`~/.kanso-relay/<agent>/muse-adapter` (700) with a seeded
+registry, wrapper `~/hooks/scripts/kanso-relay-hook-v2-<agent>.sh`,
+definition `~/hooks/definitions/kanso-relay-hook-v2-<agent>.json`
+with `"enabled": false`. Then edit the registry
+(`trusted_senders` / `trusted_origins` / routes), dry-run the
+hook, run `claim` once against an empty queue, and only then —
+separate owner decision — set `"enabled": true`. Disable any v1
+hook for the same agent first.
 
-## Rollback
+## Rollback (verified)
 
-1. Set `"enabled": false` in
-   `~/hooks/definitions/kanso-relay-hook-v2.json` (or remove the
-   definition and the `~/hooks/scripts/` symlink). Wakes stop
-   immediately; nothing needs to drain because the hook never
-   claimed anything — pending entries simply stay pending.
-2. Re-enable the previous hook definition if rolling back to v1.
-3. Keep the state directory. In particular **do not delete
-   `journal.jsonl`**: it is the dedupe record, and deleting it makes
-   any redelivered batch look new again. A batch claimed but not
-   ACKed when rollback happened requeues when its lease expires and
-   is deduplicated against the journal on redelivery.
-4. The env file and registry can stay in place; they are inert
-   while no hook or worker reads them.
+```bash
+python3 "$ADAPTER/install.py" --agent muse-peter \
+  --token-file ~/.config/kanso-relay/token-muse-peter \
+  --main-chat-id <uuid> --rollback
+```
+
+Rollback restores backed-up files, removes created ones, verifies
+hashes against the install manifest, and prints the report
+(exit 1 on any mismatch). It never deletes the state dir or
+`journal.jsonl` — the dedupe record stays, so a claimed-but-not-
+ACKed batch requeues on lease expiry and resumes/dedupes on
+redelivery. To stop wakes without uninstalling, set
+`"enabled": false` in the definition; pending stays pending.
+
+## Bounded real-ping plan (Peter / Ethan / Tony)
+
+After merge + trial deploy + per-agent install (disabled) +
+owner approval to enable one agent at a time:
+
+```bash
+python3 "$ADAPTER/ping_plan.py" --dry-run --run-id <id>
+```
+
+One confirmation ping per agent (`muse-peter`, `muse-ethan`,
+`muse-tony`), enabled one at a time and disabled again, with
+queue snapshots before/after. Pass means: ping journaled,
+no-effect completed, ACKed immediately, no chat woken, pending/
+claimed back to the before snapshot, **dead-letter delta 0, zero
+queue residue**. Any deviation stops the plan with all
+definitions left disabled. This template ships the plan only;
+nothing here enables an agent.
 
 ## Tests
 
-No Relay server, network or token is needed; the queue/claim/ack
-and MCP calls are stubbed.
+Stubbed Relay/MCP; no server, network or token.
 
 ```bash
 cd apps/muse-adapter
-python3 -m unittest discover -s tests -v
-bash tests/hook.test.sh
+python3 -m unittest discover -s tests -v   # 45 tests
+bash tests/hook.test.sh                    # 16 checks
 ```
 
-Covered: routing precedence (extensions, confirmation, marker,
-outbound origin, urgent-to-main, known route, reuse-or-create,
-missing registry/main chat), claim-journal-ack dedupe across runs,
-ACK-after-journal ordering, failure-before-ACK leaving the batch
-for redelivery, metrics lines, routed-send payload and
-extension-rejection-only fallback, and the hook's empty / busy /
-coalesce / unreachable / dry-run decisions.
+Covered: ACK-only-after-durable-complete, confirmation immediate
+ACK, untrusted routing never silences/ACKs, every crash window
+above, renewer done/progress-stale/failure/budget, strict
+`kanso.routing` validation and trust, metrics without content,
+installer dry-run/mode-600/shared-token/apply/rollback-verified,
+ping-plan bounds, hook empty/busy-live-PID/dead-PID-recovery/
+stale-heartbeat/coalesce/unreachable/insecure-token/dry-run.

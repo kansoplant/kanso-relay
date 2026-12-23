@@ -7,6 +7,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" "$TMP/state"
 printf 'test-token\n' > "$TMP/token"
+chmod 600 "$TMP/token"
 
 cat > "$TMP/runtime.sh" <<'EOF'
 wake() { echo "DECISION wake $1 $2"; exit 0; }
@@ -68,15 +69,36 @@ expect "new set wakes again" "DECISION wake" \
   "$(run_hook "$TMP/pending2.json")"
 
 NOW_MS="$(date +%s%3N)"
-printf '{"worker_start_ms":%s,"pid":1}' "$NOW_MS" > "$TMP/state/busy.json"
-expect "fresh busy marker defers" "worker busy" \
+sleep 30 & LIVE_PID=$!
+printf '{"worker_start_ms":%s,"heartbeat_ms":%s,"pid":%s}' \
+  "$NOW_MS" "$NOW_MS" "$LIVE_PID" > "$TMP/state/busy.json"
+expect "fresh busy live pid defers" "worker busy" \
   "$(run_hook "$TMP/pending2.json")"
+kill "$LIVE_PID" 2>/dev/null || true
+# Dead PID + fresh heartbeat: crashed worker. Recovery wake must
+# ignore coalesce even for the identical pending set, clear the
+# stale marker, and recheck the queue before waking.
+printf '{"worker_start_ms":%s,"heartbeat_ms":%s,"pid":999999}' \
+  "$NOW_MS" "$NOW_MS" > "$TMP/state/busy.json"
+OUT="$(run_hook "$TMP/pending2.json")"
+expect "dead pid recovery wakes despite coalesce" "DECISION wake" "$OUT"
+expect "recovery flag set" '"recovery":true' "$OUT"
+[ ! -f "$TMP/state/busy.json" ] || {
+  echo "FAIL - stale busy not cleared" >&2; exit 1; }
+echo "ok - stale busy cleared"
 OLD_MS=$(( NOW_MS - 700000 ))
-printf '{"worker_start_ms":%s,"pid":1}' "$OLD_MS" > "$TMP/state/busy.json"
+sleep 30 & LIVE_PID=$!
+printf '{"worker_start_ms":%s,"heartbeat_ms":%s,"pid":%s}' \
+  "$OLD_MS" "$OLD_MS" "$LIVE_PID" > "$TMP/state/busy.json"
 printf '{"total":1,"data":[{"messageId":"m9"}]}' > "$TMP/pending3.json"
-expect "stale busy marker does not defer" "DECISION wake" \
+expect "stale heartbeat does not defer" "DECISION wake" \
   "$(run_hook "$TMP/pending3.json")"
+kill "$LIVE_PID" 2>/dev/null || true
 rm -f "$TMP/state/busy.json"
+chmod 644 "$TMP/token"
+expect "insecure token mode is silent" "token file mode insecure" \
+  "$(run_hook "$TMP/pending3.json")"
+chmod 600 "$TMP/token"
 
 expect "unreachable relay is silent" "silent relay unreachable" \
   "$(run_hook "$TMP/pending3.json" 503)"
@@ -88,4 +110,16 @@ expect "dry run still decides wake" "DECISION wake" \
 AFTER="$(cat "$TMP/state/hook-state/last_ids.json")"
 [ "$BEFORE" = "$AFTER" ] || { echo "FAIL - dry run wrote state" >&2; exit 1; }
 echo "ok - dry run writes no state"
+# Dry-run on a fresh state dir creates nothing at all.
+OUT="$(PATH="$TMP/bin:$PATH" HATCH_HOOK_RUNTIME="$TMP/runtime.sh" \
+  KANSO_ADAPTER_ENV_FILE="$TMP/no-env-file" \
+  KANSO_RELAY_URL="http://relay.invalid" \
+  KANSO_RELAY_TOKEN_FILE="$TMP/token" \
+  KANSO_ADAPTER_STATE_DIR="$TMP/fresh-state" \
+  QUEUE_FIXTURE="$TMP/pending4.json" HATCH_HOOK_DRY_RUN=1 \
+    bash ./hook-v2.sh)"
+expect "fresh dry run wakes" "DECISION wake" "$OUT"
+[ ! -e "$TMP/fresh-state" ] || {
+  echo "FAIL - dry run created state dir" >&2; exit 1; }
+echo "ok - dry run creates no state dir"
 echo "all hook tests passed"

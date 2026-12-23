@@ -34,9 +34,31 @@ REPORT_KINDS = ("result", "confirmation", "urgent", "owner_decision")
 UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I
 )
+# Fallback only on the server's explicit unknown-extension-key
+# rejection for kanso.routing — never on a generic error that
+# merely mentions extensions (that could duplicate a send).
 EXTENSION_REJECTION = re.compile(
-    r"extension|kanso\.routing|unknown key|not registered", re.I
+    r"unknown_extension_key|extension key kanso\.routing is not registered"
+    r"|kanso\.routing.*not registered",
+    re.I,
 )
+HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+TASK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
+MAX_TEXT_CHARS = 20000
+
+
+def validate_send(to, origin_chat_id, task_id, report_kind, text):
+    """Strict local validation; raises ValueError with a code."""
+    if not HANDLE_RE.match(to or ""):
+        raise ValueError("to_invalid")
+    if not UUID_RE.match(origin_chat_id or ""):
+        raise ValueError("origin_chat_id_invalid")
+    if not TASK_RE.match(task_id or ""):
+        raise ValueError("task_id_invalid")
+    if report_kind not in REPORT_KINDS:
+        raise ValueError("report_kind_invalid")
+    if not isinstance(text, str) or not text or len(text) > MAX_TEXT_CHARS:
+        raise ValueError("text_invalid")
 
 
 def build_payload(to, origin_chat_id, task_id, report_kind, text,
@@ -56,7 +78,8 @@ def build_payload(to, origin_chat_id, task_id, report_kind, text,
     }
 
 
-def build_fallback_payload(to, origin_chat_id, task_id, report_kind, text):
+def build_fallback_payload(to, origin_chat_id, task_id, report_kind, text,
+                           idempotency_key=None):
     marker = (
         f"\norigin_chat_id={origin_chat_id} task_id={task_id} "
         f"report_kind={report_kind}"
@@ -64,7 +87,10 @@ def build_fallback_payload(to, origin_chat_id, task_id, report_kind, text):
     return {
         "to": to,
         "text": text + marker,
-        "idempotencyKey": str(uuid.uuid4()),
+        # Same key as the rejected attempt: the extension send was
+        # refused before acceptance, and reusing the key can only
+        # dedupe, never duplicate.
+        "idempotencyKey": idempotency_key or str(uuid.uuid4()),
     }
 
 
@@ -74,15 +100,25 @@ def is_extension_rejection(result):
     return bool(EXTENSION_REJECTION.search(json.dumps(result)))
 
 
-def send(call, to, origin_chat_id, task_id, report_kind, text):
-    """call(args) -> MCP result dict. Returns {fallback, result}."""
+def send(call, to, origin_chat_id, task_id, report_kind, text,
+         idempotency_key=None):
+    """call(args) -> MCP result dict. Returns {fallback, result}.
+
+    Pass the claim output's _effect_idempotency_key so a crash
+    replay of the same message dedupes downstream instead of
+    sending twice.
+    """
+    validate_send(to, origin_chat_id, task_id, report_kind, text)
+    key = idempotency_key or str(uuid.uuid4())
     result = call(
-        build_payload(to, origin_chat_id, task_id, report_kind, text)
+        build_payload(to, origin_chat_id, task_id, report_kind, text,
+                      idempotency_key=key)
     )
     if is_extension_rejection(result):
         fallback = call(
             build_fallback_payload(
-                to, origin_chat_id, task_id, report_kind, text
+                to, origin_chat_id, task_id, report_kind, text,
+                idempotency_key=key,
             )
         )
         return {"fallback": True, "result": fallback}
@@ -110,11 +146,8 @@ def make_call(mcp_client, token_file):
         try:
             return json.loads(run.stdout)
         except ValueError:
-            return {
-                "isError": True,
-                "raw": run.stdout[:500],
-                "stderr": run.stderr[:500],
-            }
+            return {"isError": True, "error": "mcp_client_unparseable",
+                    "exit_code": run.returncode}
 
     return call
 
@@ -131,15 +164,21 @@ def main(argv=None):
                         help="default: KANSO_RELAY_MCP_CLIENT")
     parser.add_argument("--token-file", default=None,
                         help="default: KANSO_RELAY_TOKEN_FILE")
+    parser.add_argument("--idempotency-key", default=None,
+                        help="effect key from claim output")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
-    if not UUID_RE.match(args.origin_chat_id):
-        parser.error("--origin-chat-id must be a UUID")
+    try:
+        validate_send(args.to, args.origin_chat_id, args.task_id,
+                      args.report_kind, args.text)
+    except ValueError as error:
+        parser.error(str(error))
     if args.dry_run:
         print(json.dumps(
             build_payload(args.to, args.origin_chat_id, args.task_id,
-                          args.report_kind, args.text),
+                          args.report_kind, args.text,
+                          idempotency_key=args.idempotency_key),
             ensure_ascii=False,
         ))
         return 0
@@ -164,6 +203,7 @@ def main(argv=None):
         args.task_id,
         args.report_kind,
         args.text,
+        idempotency_key=args.idempotency_key,
     )
     print(json.dumps(outcome, ensure_ascii=False))
     result = outcome["result"]
