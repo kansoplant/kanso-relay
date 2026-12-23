@@ -31,10 +31,12 @@ const viteConfig = readFileSync(
   'utf8',
 );
 
-/** Body of `location <path> { ... }`, or undefined when absent. */
+/** Body of `location [=] <path> { ... }`, or undefined when absent. */
 function locationBody(path: string): string | undefined {
   const match = conf.match(
-    new RegExp(`location\\s+${path.replace('/', '\\/')}\\s*\\{([^}]*)\\}`),
+    new RegExp(
+      `location\\s+(?:=\\s+)?${path.replace('/', '\\/')}\\s*\\{([^}]*)\\}`,
+    ),
   );
   return match?.[1];
 }
@@ -63,6 +65,16 @@ describe('trial nginx proxy (apps/web/nginx.trial.conf)', () => {
     const body = locationBody(path);
     expect(body).toBeDefined();
     expect(body).toContain('proxy_pass http://api:3000;');
+  });
+
+  it('matches /me exactly so /messenger stays an SPA route', () => {
+    // Prefix matching would swallow /messenger[/<threadId>] (the
+    // canonical Messenger URL) into the API in both trial nginx and
+    // the Vite dev proxy.
+    expect(conf).toContain('location = /me {');
+    expect(conf).not.toMatch(/location\s+\/me\s*\{/);
+    expect(viteConfig).toContain("'^/me$': 'http://localhost:3000'");
+    expect(viteConfig).not.toContain("'/me':");
   });
 
   it('keeps Vite bundles outside the /assets API namespace', () => {

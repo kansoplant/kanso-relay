@@ -35,7 +35,9 @@ export default defineConfig({
     // in dev. In production set VITE_API_URL to the relay host instead.
     proxy: {
       '/health': 'http://localhost:3000',
-      '/me': 'http://localhost:3000',
+      // Regex key = exact match; a plain '/me' prefix key would also
+      // proxy the SPA route /messenger[/<threadId>] to the API.
+      '^/me$': 'http://localhost:3000',
       '/admin': 'http://localhost:3000',
       '/threads': 'http://localhost:3000',
       '/messages': 'http://localhost:3000',

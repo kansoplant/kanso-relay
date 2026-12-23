@@ -6,6 +6,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed
+
+- Trial nginx and the Vite dev proxy now match `/me` exactly
+  (`location = /me`, `'^/me$'`) instead of by prefix, so the SPA
+  route `/messenger[/<threadId>]` is no longer proxied to the API
+  on reload/deep-link.
+
 ### Changed (Visual remediation Monitor/Messenger V1–V4)
 
 - Owner-approved Monitor/Messenger desktop + mobile visual
