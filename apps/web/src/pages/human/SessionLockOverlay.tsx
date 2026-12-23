@@ -27,6 +27,50 @@ export function SessionLockOverlay({
     // on the only actionable control.
     boxRef.current
       ?.querySelector<HTMLInputElement>('input')?.focus();
+    // Focus containment: the locked workspace behind is inert,
+    // and Tab must cycle inside the lock box only. A document
+    // capture listener also recovers focus that somehow lands
+    // outside (e.g. browser chrome round-trip, programmatic
+    // focus from a poll re-render).
+    const focusables = () => Array.from(
+      boxRef.current?.querySelectorAll<HTMLElement>(
+        'input:not([disabled]), button:not([disabled]), ' +
+        '[href], [tabindex]:not([tabindex="-1"])') ?? [],
+    ).filter((el) => !el.hasAttribute('hidden'));
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+      const items = focusables();
+      if (items.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (!active || !boxRef.current?.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (boxRef.current &&
+          !boxRef.current.contains(event.target as Node)) {
+        boxRef.current
+          .querySelector<HTMLInputElement>('input')?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('focusin', onFocusIn, true);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('focusin', onFocusIn, true);
+    };
   }, []);
 
   async function submit(code: string, method: TotpMethod) {

@@ -14,7 +14,7 @@
  * bottom nav is capability-gated: only usable modes render, no
  * empty Dashboard/Danh bạ tabs (V0 contract).
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { ViewerMode } from '@kanso-relay/shared';
 import { Avatar } from '@/components/shared';
 import { ConversationWorkspace } from '@/components/shared/conversation-workspace';
@@ -48,6 +48,21 @@ export function HumanWorkspace() {
   });
   const { route, navigate } = navigation;
   const locked = routing?.gate === 'session_locked_inactivity';
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  // React 18 does not apply the `inert` prop (it is React 19+),
+  // so toggle the attribute/property imperatively: while locked
+  // the workspace must be unreachable by keyboard and pointer.
+  useEffect(() => {
+    const node = workspaceRef.current;
+    if (!node) return;
+    if (locked) {
+      node.setAttribute('inert', '');
+      (node as HTMLElement & { inert?: boolean }).inert = true;
+    } else {
+      node.removeAttribute('inert');
+      (node as HTMLElement & { inert?: boolean }).inert = false;
+    }
+  }, [locked]);
   // Genuine input only; polls never count as activity (ADR-0028).
   useSessionActivity(api, routing?.gate === 'ok', () => void refresh());
   const mode: ViewerMode = route === 'monitor' ? 'monitor' : 'messages';
@@ -90,9 +105,8 @@ export function HumanWorkspace() {
   return (
     <>
     <div
+      ref={workspaceRef}
       aria-hidden={locked || undefined}
-      // @ts-expect-error inert is supported by React 19 + browsers
-      inert={locked || undefined}
       className="flex h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)]"
     >
       <DesktopSidebar route={route as Route}

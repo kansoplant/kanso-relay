@@ -225,6 +225,26 @@ describe('HumanWorkspace landing', () => {
   });
 });
 
+describe('HumanWorkspace soft lock', () => {
+  it('workspace wrapper is really inert (React 18) while locked', async () => {
+    const api = fakeApi({
+      routing: vi.fn(async () => routing({
+        gate: 'session_locked_inactivity',
+      })),
+    });
+    const { container } = wrap(api, <HumanWorkspace />);
+    expect(await screen.findByRole('dialog',
+      { name: 'Phiên đã khóa mềm' })).toBeInTheDocument();
+    const wrapper = container.querySelector('[aria-hidden="true"]');
+    expect(wrapper).not.toBeNull();
+    // React 18 drops the inert prop; the attribute must be set
+    // imperatively so keyboard/pointer cannot reach the content.
+    expect(wrapper).toHaveAttribute('inert');
+    expect((wrapper as HTMLElement & { inert?: boolean }).inert)
+      .toBe(true);
+  });
+});
+
 describe('ProfileSecurity', () => {
   it('lists devices and revokes another session', async () => {
     const api = fakeApi({

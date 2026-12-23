@@ -6,6 +6,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (PR #77 Codex review P1s)
+
+- Cancelling the in-place step-up dialog now invalidates any
+  in-flight submit attempt: a late proof success after cancel
+  neither retries the parked sensitive calls nor mints further
+  confirmations.
+- Soft-lock workspace inerting works on React 18 (attribute set
+  imperatively, not via the React 19 `inert` prop) and the lock
+  overlay contains Tab focus inside the code box, pulling stray
+  focus back in.
+
 ### Changed (Session gate v0.2, ADR-0028)
 
 - Chat no longer needs a fresh 5-minute TOTP proof. Owner/Admin

@@ -91,6 +91,31 @@ describe('Gate B coordinator', () => {
     expect(action).toHaveBeenCalledTimes(2);
   });
 
+  it('cancel during in-flight submit invalidates the attempt', async () => {
+    let release!: () => void;
+    const confirmSensitive = vi.fn(
+      () => new Promise<void>((resolve) => { release = resolve; }));
+    const action = vi.fn(async (): Promise<string> => {
+      throw sensitiveError();
+    });
+    render(<CoordinatorHarness
+      confirmSensitive={confirmSensitive} action={action} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Xem Nhật ký' }));
+    await screen.findByRole('dialog');
+    fireEvent.change(
+      screen.getByLabelText('Mã xác thực hai lớp'),
+      { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+    await waitFor(() => expect(confirmSensitive).toHaveBeenCalledTimes(1));
+    // Cancel while the proof request is still in flight, then let
+    // it succeed late: the parked action must not retry.
+    fireEvent.click(screen.getByRole('button', { name: /Hủy|Đóng/ }));
+    expect(await screen.findByText('đã hủy')).toBeInTheDocument();
+    await act(async () => { release(); });
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('cancel rejects without executing again', async () => {
     const action = vi.fn(async (): Promise<string> => {
       throw sensitiveError();
@@ -127,6 +152,33 @@ describe('SessionLockOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mở khóa' }));
     await waitFor(() => expect(onUnlock)
       .toHaveBeenLastCalledWith('123456', 'totp'));
+  });
+
+  it('Tab cycles inside the lock box only', async () => {
+    render(
+      <>
+        <button type="button">Ngoài overlay</button>
+        <SessionLockOverlay
+          onUnlock={vi.fn(async () => true)}
+          onSignOut={() => undefined} />
+      </>);
+    const input = screen.getByLabelText('Mã xác thực hai lớp');
+    expect(document.activeElement).toBe(input);
+    const signOut = screen.getByRole('button', { name: 'Đăng xuất' });
+    signOut.focus();
+    fireEvent.keyDown(document, { key: 'Tab' });
+    // Wraps from last focusable back to the first, never outside.
+    expect(document.activeElement).not.toBe(
+      screen.getByRole('button', { name: 'Ngoài overlay' }));
+    expect(screen.getByRole('dialog')
+      .contains(document.activeElement)).toBe(true);
+    input.focus();
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
+    expect(screen.getByRole('dialog')
+      .contains(document.activeElement)).toBe(true);
+    // Focus landing outside is pulled back into the box.
+    screen.getByRole('button', { name: 'Ngoài overlay' }).focus();
+    expect(document.activeElement).toBe(input);
   });
 });
 
