@@ -116,7 +116,10 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
             }}
             className={cn(
               inputClassName,
-              'coarse-touch-target rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] placeholder:text-[var(--text-secondary)] focus:bg-[var(--bg-surface)]',
+              // Shared default stays the global input form (44px,
+              // surface, radius-md); chat export styling is passed
+              // by the conversation pane via className (R3).
+              'placeholder:text-[var(--text-secondary)]',
               'pl-[calc(var(--space-3)+var(--icon-sm)+var(--space-2))]',
               showClear && 'pr-[calc(var(--touch-target-min)+var(--space-1))]',
               '[&::-webkit-search-cancel-button]:hidden',

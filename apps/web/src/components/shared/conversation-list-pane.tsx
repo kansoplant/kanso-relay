@@ -55,7 +55,7 @@ export function ConversationListPane(props: {
       <SearchInput hideLabel
         label="Tìm hội thoại theo tên hoặc thành viên"
         placeholder="Tìm hội thoại, agent..."
-        value={query} onValueChange={setQuery} className="md:min-h-10" />
+        value={query} onValueChange={setQuery} className="coarse-touch-target rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] focus:bg-[var(--bg-surface)] md:min-h-10" />
       <p className="mt-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] text-[var(--text-muted)]">
         Tìm theo tên/thành viên trong danh sách đã tải — không tìm nội dung tin nhắn.
       </p>

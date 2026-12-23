@@ -5,6 +5,7 @@
  * - Messenger (mode 'messages'): the viewer's own agent is right,
  *   everyone else left. Without a known own agent among the
  *   members the side is indeterminate, so no label is shown.
+ * - Messenger group: own agent right, others left (group).
  * - Monitor: group threads have no sides; on a direct pair the
  *   thread creator is left and the other member right. If the
  *   creator is not one of the two members, no label is shown.
@@ -18,7 +19,10 @@ export function timelineSide(args: {
   ownAgentId?: string | null;
   senderAgentId: string;
 }): ConversationSide {
-  if (args.kind === 'group') return 'group';
+  if (args.kind === 'group') {
+    return args.mode === 'messages' && args.ownAgentId
+      && args.senderAgentId === args.ownAgentId ? 'right' : 'group';
+  }
   const anchor = args.mode === 'messages'
     ? args.ownAgentId : args.createdByAgentId;
   // No anchor: side is indeterminate — never invent one (all

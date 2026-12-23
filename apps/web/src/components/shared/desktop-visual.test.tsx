@@ -103,6 +103,20 @@ describe('desktop visual D1-D4', () => {
       mode: 'messages', kind: 'dm', ownAgentId: null,
       senderAgentId: 'a1',
     })).toBe('group');
+    // Messenger group: own messages right, others group-left;
+    // Monitor group stays all group-left.
+    expect(timelineSide({
+      mode: 'messages', kind: 'group', ownAgentId: 'a1',
+      senderAgentId: 'a1',
+    })).toBe('right');
+    expect(timelineSide({
+      mode: 'messages', kind: 'group', ownAgentId: 'a1',
+      senderAgentId: 'a2',
+    })).toBe('group');
+    expect(timelineSide({
+      mode: 'monitor', kind: 'group', createdByAgentId: 'a1',
+      senderAgentId: 'a1',
+    })).toBe('group');
     expect(memberSideLabels({
       mode: 'monitor', kind: 'dm', createdByAgentId: 'zz',
       memberAgentIds: ['a1', 'a2'],
