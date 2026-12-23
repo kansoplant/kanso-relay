@@ -23,8 +23,9 @@ import { DesktopSidebar, WorkspaceMobileNav } from '@/components/shared/workspac
 import { NAV_ITEMS } from '@/lib/routes';
 import { useHumanAuth } from '@/lib/human-auth';
 import {
-  humanCookieAdapter, ownerObserverManager,
+  humanAccessFingerprint, ownerObserverManager,
 } from '@/lib/conversation-adapter';
+import { useHumanCookieAdapter } from './use-human-cookie-adapter';
 import { publicIdentityApi, ROLE_LABELS } from '@/lib/identity-api';
 import type { Route } from '@/lib/routes';
 import { SettingsFrame } from '../settings/SettingsFrame';
@@ -67,9 +68,9 @@ export function HumanWorkspace() {
   useSessionActivity(api, routing?.gate === 'ok', () => void refresh());
   const mode: ViewerMode = route === 'monitor' ? 'monitor' : 'messages';
   const identityApi = useMemo(() => publicIdentityApi(), []);
-  const adapter = useMemo(
-    () => (routing ? humanCookieAdapter(api, routing) : null),
-    [api, routing]);
+  // Layer 2: adapter identity follows the access primitives
+  // only; an unchanged 30s poll must not rebuild it.
+  const adapter = useHumanCookieAdapter(api, routing);
   const observerManager = useMemo(
     () => (routing?.role === 'owner'
       ? ownerObserverManager(identityApi) : null),
@@ -166,6 +167,7 @@ export function HumanWorkspace() {
               onSelectThread={navigation.selectThread}
               onThreadUnavailable={navigation.threadUnavailable}
               identityKey={`human-cookie:${routing.userId}:${routing.organizationId ?? ''}:${routing.role ?? ''}`}
+              accessKey={humanAccessFingerprint(routing)}
               observerManager={observerManager}
               selfName={name}
               selfRole={routing.role ? ROLE_LABELS[routing.role] : 'Human'}

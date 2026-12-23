@@ -175,6 +175,7 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
             if (threadId === id) navigate(mode, null, true);
           }}
           identityKey={`viewer-token:${agentId}`}
+          accessKey="viewer-token"
           observerManager={null} openRequest={openRequest}
           unreadByThread={unreadByThread} ownAgentId={agentId}
           selfName={personLabel({ handle, displayName })}

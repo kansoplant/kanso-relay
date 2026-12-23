@@ -36,6 +36,7 @@ export function ConversationWorkspace(props: {
   adapter: ConversationDataAdapter;
   mode: ViewerMode;
   identityKey: string;
+  accessKey?: string; // fingerprint; change clears content at once
   observerManager?: OwnerObserverManager | null;
   openRequest?: OpenThreadRequest | null;
   unreadByThread?: Record<string, number>;
@@ -53,13 +54,13 @@ export function ConversationWorkspace(props: {
   const ws = useConversationWorkspace(props);
   const { state, capabilities } = ws;
   const rail = useRailSlideover(
-    [mode, state.selected, props.identityKey]);
+    [mode, state.selected, props.identityKey, props.accessKey]);
   const { railOpen, openRail, forceClose } = rail;
   // Metadata search, loaded scope only (M0.2): keyed by
   // mode/identity/context epoch, so it survives opening a thread
   // and coming back, but clears on mode, entry, identity or
   // access-loss change (security exception).
-  const queryKey = `${mode}:${props.identityKey}:${ws.contextEpoch}`;
+  const queryKey = `${mode}:${props.identityKey}:${props.accessKey ?? ''}:${ws.contextEpoch}`;
   const [queryState, setQueryState] = useState({ key: '', query: '' });
   // Drop the stored query as soon as the context key changes, so
   // switching mode/identity (or losing access) and coming back can
@@ -100,7 +101,7 @@ export function ConversationWorkspace(props: {
   }, [active, state.selected, mode]);
 
   useEffect(() => { setAddObserverOpen(false); },
-    [mode, state.selected, props.identityKey]);
+    [mode, state.selected, props.identityKey, props.accessKey]);
   // Access loss (401/403/404/identity): close the slide-over and
   // nested dialog immediately — no exit animation, no focus
   // restore to a stale opener; content/URL clear in the hook.

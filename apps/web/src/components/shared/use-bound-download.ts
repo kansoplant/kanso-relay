@@ -6,7 +6,7 @@ import type { ViewerMode } from '@kanso-relay/shared';
 
 /**
  * A pending download is bound to the identity/transport/mode/
- * thread (and context epoch) it started in: a stale failure —
+ * access fingerprint/thread (and context epoch) it started in: a stale failure —
  * e.g. a 404 arriving after the user opened another thread —
  * must not clear the newly opened thread. Unmount invalidates
  * the mount generation, so a failure landing after logout +
@@ -19,14 +19,15 @@ import type { ViewerMode } from '@kanso-relay/shared';
 export function useBoundDownload(opts: {
   adapter: ConversationDataAdapter;
   identityKey: string;
+  accessKey: string;
   mode: ViewerMode;
   threadId: string | null;
   epochRef: { current: number };
   onFailure: (err: unknown, threadId?: string) => boolean;
 }) {
-  const { adapter, identityKey, mode, threadId, epochRef } = opts;
-  const current = useRef({ adapter, identityKey, mode, threadId });
-  current.current = { adapter, identityKey, mode, threadId };
+  const { adapter, identityKey, accessKey, mode, threadId, epochRef } = opts;
+  const current = useRef({ adapter, identityKey, accessKey, mode, threadId });
+  current.current = { adapter, identityKey, accessKey, mode, threadId };
   const mountGen = useRef(0);
   useEffect(() => {
     mountGen.current += 1;
@@ -35,7 +36,7 @@ export function useBoundDownload(opts: {
 
   return useCallback(async (assetId: string) => {
     const started = {
-      adapter, identityKey, mode, threadId,
+      adapter, identityKey, accessKey, mode, threadId,
       epoch: epochRef.current, mount: mountGen.current,
     };
     const isCurrent = () => {
@@ -43,6 +44,7 @@ export function useBoundDownload(opts: {
       return mountGen.current === started.mount
         && now.adapter === started.adapter
         && now.identityKey === started.identityKey
+        && now.accessKey === started.accessKey
         && now.mode === started.mode
         && now.threadId === started.threadId
         && epochRef.current === started.epoch;
@@ -53,5 +55,5 @@ export function useBoundDownload(opts: {
       if (isCurrent()) opts.onFailure(err, started.threadId ?? undefined);
       throw err;
     }
-  }, [adapter, identityKey, mode, threadId, epochRef, opts]);
+  }, [adapter, identityKey, accessKey, mode, threadId, epochRef, opts]);
 }

@@ -5,9 +5,14 @@
  *  - viewer-token (kv_): Bearer only, credentials omitted;
  *  - human-cookie: session cookie only, never an Authorization header.
  * Rights never combine and there is no data/credential fallback
- * between adapters. Observer management is NOT part of this
- * contract: it is a cookie identity surface (OwnerObserverManager)
- * that only exists in the human Owner UI, so a kv_ session can
+ * between adapters. The human adapter captures only the four
+ * access primitives below (30s-flash fix Layer 2), never the
+ * whole routing DTO, so a poll that returns a fresh routing
+ * object with the same values keeps the adapter identity and
+ * the workspace effects do not re-run. Observer management is
+ * NOT part of this contract: it is a cookie identity surface
+ * (OwnerObserverManager) that only exists in the human Owner
+ * UI, so a kv_ session can
  * never borrow a browser cookie to manage observers.
  */
 import type {
@@ -123,17 +128,41 @@ export function viewerTokenAdapter(
   };
 }
 
+/**
+ * Minimal access config the human adapter actually captures.
+ * Deliberately a Pick of the routing DTO: callers pass exactly
+ * these primitives, never a cast partial routing object.
+ */
+export type HumanAdapterAccess = Pick<
+  HumanRoutingCapabilityDto,
+  'canMessages' | 'canMonitor' | 'monitorScope' | 'role'
+>;
+
+/**
+ * Explicit access fingerprint for workspace security contexts:
+ * any primitive change is a different context, even for the
+ * same user, mode and thread.
+ */
+export function humanAccessFingerprint(
+  access: HumanAdapterAccess,
+): string {
+  return [
+    access.canMessages, access.canMonitor,
+    access.monitorScope, access.role ?? '',
+  ].join(':');
+}
+
 /** Human cookie-session adapter: cookie only, server routing caps. */
 export function humanCookieAdapter(
   api: HumanSessionApi,
-  routing: HumanRoutingCapabilityDto,
+  access: HumanAdapterAccess,
 ): ConversationDataAdapter {
   return {
     capabilities: async () => ({
       transport: 'human-cookie',
-      canMessages: routing.canMessages,
-      canMonitor: routing.canMonitor,
-      monitorScope: routing.monitorScope,
+      canMessages: access.canMessages,
+      canMonitor: access.canMonitor,
+      monitorScope: access.monitorScope,
       activity: true,
       searchMetadata: false,
       searchNavigation: false,
@@ -141,7 +170,7 @@ export function humanCookieAdapter(
       presence: false,
       unread: false,
       notifications: false,
-      observerManagement: routing.role === 'owner',
+      observerManagement: access.role === 'owner',
       readOnly: true,
     }),
     listThreads: (mode, q) => api.listHumanThreads(mode, {

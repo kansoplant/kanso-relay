@@ -2,19 +2,26 @@
  * Shared conversation state, both entry paths (UI parity).
  * 404 clears the open thread; 401/403/identity change clears
  * the whole context. Server order is authoritative.
+ *
+ * 30s-flash fix Layer 3: security context = identity + mode +
+ * access fingerprint. Identity/access change clears protected
+ * content during render (before paint, before the replacement
+ * request resolves) and bumps the epoch so late old-context
+ * responses never repopulate it. Retention while refetching
+ * is stale-while-revalidate inside that exact context only.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ViewerMode } from '@kanso-relay/shared';
 import type {
-  ViewerConversationDto, ViewerMode,
-} from '@kanso-relay/shared';
-import {
-  adapterErrorStatus, type ConversationDataAdapter,
-  type OwnerObserverManager, type WorkspaceCapabilities,
+  ConversationDataAdapter, OwnerObserverManager,
+  WorkspaceCapabilities,
 } from '@/lib/conversation-adapter';
 import { useThreadViewers } from './use-thread-viewers';
 import { useBoundDownload } from './use-bound-download';
 import { useWorkspaceActivity } from './use-workspace-activity';
+import { useWorkspaceConversation } from './use-workspace-conversation';
 import { useWorkspaceThreadList } from './use-workspace-thread-list';
+import { useWorkspaceFailure } from './use-workspace-failure';
 import type { RailTab } from './right-rail';
 
 export type {
@@ -29,6 +36,8 @@ export function useConversationWorkspace(opts: {
   adapter: ConversationDataAdapter;
   mode: ViewerMode;
   identityKey: string;
+  /** Explicit access fingerprint; any change is a new context. */
+  accessKey?: string;
   observerManager?: OwnerObserverManager | null;
   openRequest?: OpenThreadRequest | null;
   onIdentityLost?: () => void;
@@ -43,12 +52,16 @@ export function useConversationWorkspace(opts: {
     adapter, mode, identityKey, observerManager, openRequest,
     selectedThreadId,
   } = opts;
+  const accessKey = opts.accessKey ?? '';
+  const accessContextKey =
+    `${identityKey.length}:${identityKey}|${accessKey}`;
+  const contextKey = `${accessContextKey}|${mode}`;
   const callbacksRef = useRef(opts);
   callbacksRef.current = opts;
-  const [capabilities, setCapabilities] = useState<WorkspaceCapabilities | null>(null);
+  const [capabilities, setCapabilities] =
+    useState<WorkspaceCapabilities | null>(null);
   const [byMode, setByMode] = useState<Record<ViewerMode, ModeState>>(
     { messages: emptyMode(), monitor: emptyMode() });
-  const [conversation, setConversation] = useState<ViewerConversationDto | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [railTab, setRailTab] = useState<RailTab>('info');
@@ -62,6 +75,31 @@ export function useConversationWorkspace(opts: {
   const state = byMode[mode];
   const byModeRef = useRef(byMode);
   byModeRef.current = byMode;
+
+  // Identity/access change: clear protected content in the same
+  // render that first sees the new context. The epoch bump is
+  // synchronous, so in-flight old-context results are dropped
+  // even if they resolve before passive effects run.
+  const [seen, setSeen] = useState({ accessContextKey, mode });
+  if (seen.accessContextKey !== accessContextKey) {
+    setSeen({ accessContextKey, mode });
+    setByMode({ messages: emptyMode(), monitor: emptyMode() });
+    setCapabilities(null); setError(null); setRailTab('info');
+    epochRef.current += 1;
+    setContextEpoch(epochRef.current);
+  } else if (seen.mode !== mode) {
+    setSeen({ accessContextKey, mode });
+    setError(null);
+  }
+  // Mirror the clear into the URL after commit: Back cannot
+  // resurrect the previous context's thread.
+  const deselectedForRef = useRef(accessContextKey);
+  useEffect(() => {
+    if (deselectedForRef.current === accessContextKey) return;
+    deselectedForRef.current = accessContextKey;
+    callbacksRef.current.onSelectThread?.(
+      null, { replace: true, mode });
+  }, [accessContextKey, mode]);
 
   const patch = useCallback((m: ViewerMode, part: Partial<ModeState>) =>
     setByMode((prev) => ({ ...prev, [m]: { ...prev[m], ...part } })), []);
@@ -90,58 +128,37 @@ export function useConversationWorkspace(opts: {
       }));
   }, [mode, selectedThreadId]);
 
-  const clearContext = useCallback(() => {
-    bumpEpoch();
-    setByMode({ messages: emptyMode(), monitor: emptyMode() });
-    setConversation(null); setError(null);
-    setRailTab('info');
-    // Clear thread in URL too: Back cannot resurrect old context.
-    callbacksRef.current.onSelectThread?.(
-      null, { replace: true, mode });
-  }, [bumpEpoch, mode]);
+  const failureRef = useRef<
+    (err: unknown, threadId?: string) => boolean>(() => false);
+  const { conversation, clearConversation } = useWorkspaceConversation({
+    adapter, mode, selected: state.selected, contextKey, epochRef,
+    setError, onFailure: (err, threadId) => failureRef.current(err, threadId),
+  });
 
-  const identityRef = useRef(identityKey);
-  useEffect(() => {
-    if (identityRef.current !== identityKey) {
-      identityRef.current = identityKey;
-      clearContext();
-    }
-  }, [identityKey, clearContext]);
+  const { clearContext, handleFailure } = useWorkspaceFailure({
+    mode, bumpEpoch, clearConversation, setByMode, setError,
+    setRailTab, onSelectThread: opts.onSelectThread,
+    onIdentityLost: opts.onIdentityLost,
+    onThreadUnavailable: opts.onThreadUnavailable,
+  });
+  failureRef.current = handleFailure;
 
+  // Capabilities are bound to identity+access (not mode): a late
+  // result from a previous identity/access/adapter/epoch drops.
+  const capsLatestRef = useRef({ adapter, accessContextKey });
+  capsLatestRef.current = { adapter, accessContextKey };
   useEffect(() => {
-    let live = true;
+    const epoch = epochRef.current;
+    const isCurrent = () => {
+      const now = capsLatestRef.current;
+      return now.adapter === adapter &&
+        now.accessContextKey === accessContextKey &&
+        epochRef.current === epoch;
+    };
     adapter.capabilities()
-      .then((caps) => { if (live) setCapabilities(caps); })
-      .catch(() => { if (live) setCapabilities(null); });
-    return () => { live = false; };
-  }, [adapter, identityKey]);
-
-  const handleFailure = useCallback((err: unknown, threadId?: string) => {
-    const status = adapterErrorStatus(err);
-    if (status === 401 || status === 403) {
-      clearContext();
-      callbacksRef.current.onIdentityLost?.();
-      return true;
-    }
-    if (status === 404 && threadId) {
-      bumpEpoch(); // access lost: drop thread + derived data
-      setConversation(null);
-      setByMode((prev) => ({
-        ...prev,
-        [mode]: {
-          ...prev[mode],
-          threads: prev[mode].threads.filter((t) => t.id !== threadId),
-          selected: prev[mode].selected === threadId
-            ? null : prev[mode].selected,
-          pinned: prev[mode].pinned === threadId ? null : prev[mode].pinned,
-        },
-      }));
-      setError('Hội thoại này không còn khả dụng với quyền hiện tại.');
-      callbacksRef.current.onThreadUnavailable?.(threadId);
-      return true;
-    }
-    return false;
-  }, [bumpEpoch, clearContext, mode]);
+      .then((caps) => { if (isCurrent()) setCapabilities(caps); })
+      .catch(() => { if (isCurrent()) setCapabilities(null); });
+  }, [adapter, accessContextKey]);
 
   useEffect(() => {
     if (!openRequest) return;
@@ -152,43 +169,25 @@ export function useConversationWorkspace(opts: {
   }, [openRequest, patch]);
 
   useWorkspaceThreadList({
-    adapter, mode, kind: state.kind, identityKey, byModeRef,
+    adapter, mode, kind: state.kind, contextKey, epochRef, byModeRef,
     setByMode, setLoading, setError, onFailure: handleFailure,
     onSelectThread: callbacksRef.current.onSelectThread,
     clearSignal: contextEpoch,
   });
 
-  useEffect(() => {
-    setConversation(null);
-    if (!state.selected) return;
-    let live = true;
-    adapter.getConversation(mode, state.selected, { limit: 50, offset: 0 })
-      .then((result) => {
-        if (live) { setConversation(result); setError(null); }
-      })
-      .catch((err: unknown) => {
-        if (!live) return;
-        if (!handleFailure(err, state.selected ?? undefined)) {
-          setError(err instanceof Error
-            ? err.message : 'Không mở được hội thoại này.');
-        }
-      });
-    return () => { live = false; };
-  }, [adapter, mode, state.selected, identityKey, handleFailure]);
-
   const { activity, activityState, activityError } =
     useWorkspaceActivity({
-      adapter, mode, railTab, selected: state.selected, identityKey,
-      clearSignal: contextEpoch, onFailure: handleFailure,
+      adapter, mode, railTab, selected: state.selected, contextKey,
+      epochRef, clearSignal: contextEpoch, onFailure: handleFailure,
     });
 
   const viewersState = useThreadViewers(
     observerManager ?? null, state.selected,
     mode === 'monitor' && !!capabilities?.observerManagement,
-    identityKey);
+    contextKey);
 
   const downloadAsset = useBoundDownload({
-    adapter, identityKey, mode, threadId: state.selected,
+    adapter, identityKey, accessKey, mode, threadId: state.selected,
     epochRef, onFailure: handleFailure,
   });
 

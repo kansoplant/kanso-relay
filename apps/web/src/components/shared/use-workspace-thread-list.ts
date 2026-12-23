@@ -5,6 +5,13 @@
  * A controlled URL selection (deep-link) always wins. Late
  * responses after unmount/mode change never mirror a selection
  * into the next screen's URL.
+ *
+ * 30s-flash fix Layer 3: every result is bound to its initiating
+ * security context (identity + mode + access fingerprint), the
+ * context epoch and the exact adapter/kind tuple. The guard
+ * reads the latest rendered tuple, so a response landing after
+ * an identity/access/mode change — even before passive-effect
+ * cleanups run — cannot repopulate a cleared list.
  */
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import type { ViewerMode } from '@kanso-relay/shared';
@@ -17,7 +24,9 @@ export function useWorkspaceThreadList(opts: {
   adapter: ConversationDataAdapter;
   mode: ViewerMode;
   kind: ModeState['kind'];
-  identityKey: string;
+  /** identity + mode + access fingerprint of the initiator. */
+  contextKey: string;
+  epochRef: { current: number };
   byModeRef: { current: Record<ViewerMode, ModeState> };
   setByMode: Dispatch<SetStateAction<Record<ViewerMode, ModeState>>>;
   setLoading: (loading: boolean) => void;
@@ -28,21 +37,31 @@ export function useWorkspaceThreadList(opts: {
   clearSignal: number;
 }) {
   const {
-    adapter, mode, kind, identityKey, byModeRef, setByMode,
+    adapter, mode, kind, contextKey, epochRef, byModeRef, setByMode,
     setLoading, setError, onFailure, onSelectThread, clearSignal,
   } = opts;
   const seqRef = useRef(0);
   const callbacksRef = useRef({ onFailure, onSelectThread });
   callbacksRef.current = { onFailure, onSelectThread };
+  const latestRef = useRef({ adapter, mode, kind, contextKey });
+  latestRef.current = { adapter, mode, kind, contextKey };
 
   useEffect(() => { seqRef.current += 1; }, [clearSignal]);
 
   useEffect(() => {
     const seq = ++seqRef.current;
+    const epoch = epochRef.current;
+    const isLatest = () => {
+      const now = latestRef.current;
+      return seq === seqRef.current &&
+        now.adapter === adapter && now.mode === mode &&
+        now.kind === kind && now.contextKey === contextKey;
+    };
+    const isCurrent = () => isLatest() && epochRef.current === epoch;
     setLoading(true);
     adapter.listThreads(mode, { kind, limit: 50, offset: 0 })
       .then((page) => {
-        if (seq !== seqRef.current) return;
+        if (!isCurrent()) return;
         const current = byModeRef.current[mode];
         const keep = current.selected
           && (current.pinned === current.selected
@@ -65,15 +84,18 @@ export function useWorkspaceThreadList(opts: {
         setError(null);
       })
       .catch((err: unknown) => {
-        if (seq !== seqRef.current) return;
+        if (!isCurrent()) return;
         if (!callbacksRef.current.onFailure(err)) {
           setError(err instanceof Error
             ? err.message : 'Không tải được danh sách hội thoại.');
         }
       })
       .finally(() => {
-        if (seq === seqRef.current) setLoading(false);
+        // Epoch-dropped results still end the loading state;
+        // only a superseding request keeps it on.
+        if (isLatest()) setLoading(false);
       });
     return () => { seqRef.current += 1; };
-  }, [adapter, mode, kind, identityKey]);
+  }, [adapter, mode, kind, contextKey, epochRef, byModeRef,
+    setByMode, setLoading, setError]);
 }
