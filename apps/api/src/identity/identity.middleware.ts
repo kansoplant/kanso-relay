@@ -116,7 +116,7 @@ export class IdentityMiddleware implements NestMiddleware {
         this.clock.now() - session.createdAt.getTime() > ABSOLUTE_SESSION_CAP_MS;
       if (overCap) {
         await this.provider.revokeSessionToken(session.sessionToken);
-        this.store.clearStepUp(session.sessionId);
+        this.store.sessionGate.clearSession(session.sessionId);
         req.identitySession = null;
         if (!isEntryAuthRoute(path)) {
           this.deny(res, 401, 'absolute_expiry', 'Session expired');
@@ -130,7 +130,7 @@ export class IdentityMiddleware implements NestMiddleware {
           return;
         }
         if (path === '/api/auth/sign-out' || path === '/api/auth/revoke-session') {
-          this.store.clearStepUp(session.sessionId);
+          this.store.sessionGate.clearSession(session.sessionId);
         }
       }
     }

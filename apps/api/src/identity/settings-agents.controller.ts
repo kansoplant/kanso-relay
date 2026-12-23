@@ -4,7 +4,8 @@
  * Bearer `/admin/*` surface — the two credential kinds never
  * share a controller or guard. HumanSessionGuard enforces
  * dual-credential rejection (403), CSRF origin on mutations and
- * the privileged gate (fresh step-up proof); the service adds
+ * Gate A; SensitiveActionGuard enforces Gate B one-shot
+ * confirmation on mutations (ADR-0028); the service adds
  * Owner-only policy + rate limit. Controllers only route.
  */
 import {
@@ -14,12 +15,15 @@ import {
 import type { Response } from 'express';
 import { assertUuid } from '../common/validation';
 import { CurrentHuman, HumanSessionGuard } from './human-session.guard';
+import {
+  SensitiveAction, SensitiveActionGuard,
+} from './sensitive-action.guard';
 import type { HumanPrincipal } from './human-principal';
 import { rethrowWithRetryAfter } from './invite-http';
 import { SettingsAgentsService } from './settings-agents.service';
 
 @Controller('identity/settings')
-@UseGuards(HumanSessionGuard)
+@UseGuards(HumanSessionGuard, SensitiveActionGuard)
 export class SettingsAgentsController {
   constructor(private readonly agents: SettingsAgentsService) {}
 
@@ -43,6 +47,7 @@ export class SettingsAgentsController {
 
   @Post('agents')
   @HttpCode(201)
+  @SensitiveAction('agent.create')
   createAgent(
     @CurrentHuman() principal: HumanPrincipal,
     @Body() body: unknown,
@@ -63,6 +68,7 @@ export class SettingsAgentsController {
 
   @Post('agents/:agentId/suspend')
   @HttpCode(200)
+  @SensitiveAction('agent.suspend')
   suspendAgent(
     @CurrentHuman() principal: HumanPrincipal,
     @Param('agentId') agentId: string,
@@ -75,6 +81,7 @@ export class SettingsAgentsController {
 
   @Post('agents/:agentId/reactivate')
   @HttpCode(200)
+  @SensitiveAction('agent.reactivate')
   reactivateAgent(
     @CurrentHuman() principal: HumanPrincipal,
     @Param('agentId') agentId: string,
@@ -98,6 +105,7 @@ export class SettingsAgentsController {
 
   @Post('agents/:agentId/tokens')
   @HttpCode(201)
+  @SensitiveAction('agent-token.issue')
   issueToken(
     @CurrentHuman() principal: HumanPrincipal,
     @Param('agentId') agentId: string,
@@ -110,6 +118,7 @@ export class SettingsAgentsController {
 
   @Post('tokens/:tokenId/rotate')
   @HttpCode(200)
+  @SensitiveAction('agent-token.rotate')
   rotateToken(
     @CurrentHuman() principal: HumanPrincipal,
     @Param('tokenId') tokenId: string,
@@ -122,6 +131,7 @@ export class SettingsAgentsController {
 
   @Post('tokens/:tokenId/revoke')
   @HttpCode(200)
+  @SensitiveAction('agent-token.revoke')
   revokeToken(
     @CurrentHuman() principal: HumanPrincipal,
     @Param('tokenId') tokenId: string,

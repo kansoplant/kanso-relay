@@ -31,7 +31,13 @@ export function useAudit(api: IdentityApi) {
   const [busy, setBusy] = useState(false);
   const offsetRef = useRef(0);
   const stepUp = useStepUpCoordinator(
-    api.stepUp ? (code, method) => api.stepUp!(code, method) : undefined);
+    api.stepUp ? {
+      stepUp: (code, method) => api.stepUp!(code, method),
+      confirmSensitive: api.confirmSensitive
+        ? (code, method, action, digest) =>
+          api.confirmSensitive!(code, method, action, digest)
+        : undefined,
+    } : undefined);
   const { runWithStepUp } = stepUp;
 
   const fetchPage = useCallback(async (

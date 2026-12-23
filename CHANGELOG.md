@@ -6,6 +6,33 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (PR #77 Codex review P1s)
+
+- Cancelling the in-place step-up dialog now invalidates any
+  in-flight submit attempt: a late proof success after cancel
+  neither retries the parked sensitive calls nor mints further
+  confirmations.
+- Soft-lock workspace inerting works on React 18 (attribute set
+  imperatively, not via the React 19 `inert` prop) and the lock
+  overlay contains Tab focus inside the code box, pulling stray
+  focus back in.
+
+### Changed (Session gate v0.2, ADR-0028)
+
+- Chat no longer needs a fresh 5-minute TOTP proof. Owner/Admin
+  prove Relay TOTP once per session (Gate A assurance bound to the
+  session, never the account flag — Google sessions included);
+  after 60 minutes without genuine activity the session soft-locks
+  (`session_locked_inactivity`, content covered, in-place code box,
+  context preserved). Sensitive actions — including viewing the
+  audit log — require a one-shot action-bound confirmation
+  (≤2 minutes, replay-proof) entered in place. Endpoint matrix
+  classifies every route with a fail-closed scan test; library
+  revoke routes leave the allowlist. System-security policy now
+  reports `idleLockMinutes: 60` and
+  `sensitiveConfirmationMinutes: 2` instead of
+  `stepUpFreshMinutes`.
+
 ### Fixed (PR #76 Codex review R3-R6)
 
 - R3: desktop export tokens (type scale, columns)

@@ -35,8 +35,11 @@ export function HumanProfilePage({ api }: { api: IdentityApi }) {
   const [savingName, setSavingName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [nameNotice, setNameNotice] = useState<string | null>(null);
-  const coordinator = useStepUpCoordinator(
-    (code, method) => humanApi.stepUp(code, method ?? 'totp'));
+  const coordinator = useStepUpCoordinator({
+    stepUp: (code, method) => humanApi.stepUp(code, method ?? 'totp'),
+    confirmSensitive: (code, method, action, digest) =>
+      humanApi.confirmSensitive(code, method, action, digest),
+  });
 
   const load = useCallback(async () => {
     try {
@@ -186,7 +189,7 @@ export function HumanProfilePage({ api }: { api: IdentityApi }) {
             enableTotp={(password) => humanApi.enableTotp(password)}
             confirmTotp={(code) => humanApi.stepUp(code, 'totp')}
           />
-          <ProfileSecurity />
+          <ProfileSecurity runWithStepUp={coordinator.runWithStepUp} />
 
           <button
             type="button"

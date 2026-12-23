@@ -174,7 +174,11 @@ function Root() {
     const { gate } = state.routing;
     if (gate === 'totp_enrollment_required') return <TotpEnrollPage />;
     if (gate === 'step_up_required') return <StepUpGatePage />;
-    if (gate !== 'ok') return <BlockedAccountPage gate={gate} />;
+    // Soft lock keeps the workspace mounted under the overlay so
+    // screen/thread/form context survives the unlock (ADR-0028).
+    if (gate !== 'ok' && gate !== 'session_locked_inactivity') {
+      return <BlockedAccountPage gate={gate} />;
+    }
     return <HumanWorkspace />;
   }
   return (

@@ -29,6 +29,11 @@ export interface DeviceSession {
   ipAddress: string | null;
   userAgent: string | null;
   current: boolean;
+  /** Gate A assurance for this session, when known server-side. */
+  mfaVerifiedAt?: string | null;
+  mfaMethod?: 'totp' | 'backup-code' | null;
+  lastActivityAt?: string | null;
+  locked?: boolean;
 }
 
 export interface TotpEnrollment {
@@ -152,8 +157,35 @@ export class HumanSessionApi {
     return { totpURI: payload.totpURI, backupCodes: payload.backupCodes };
   }
 
+  /** Gate A: prove Relay TOTP once for this session. */
   async stepUp(code: string, method: 'totp' | 'backup-code'): Promise<void> {
     await this.client.request('/identity/step-up', post({ code, method }));
+  }
+
+  /** Soft-lock unlock after 60 minutes without genuine activity. */
+  async unlock(code: string, method: 'totp' | 'backup-code'): Promise<void> {
+    await this.client.request(
+      '/identity/session/unlock', post({ code, method }));
+  }
+
+  /**
+   * Genuine-activity heartbeat. Call only from real user input
+   * (click/key/scroll), throttled; background polls must never
+   * call this or the soft lock would never engage.
+   */
+  async activity(): Promise<void> {
+    await this.client.request('/identity/session/activity', post({}));
+  }
+
+  /** Gate B: mint the one-shot action-bound confirmation. */
+  async confirmSensitive(
+    code: string,
+    method: 'totp' | 'backup-code',
+    action: string,
+    payloadDigest: string,
+  ): Promise<void> {
+    await this.client.request('/identity/sensitive-confirmations',
+      post({ code, method, action, payloadDigest }));
   }
 
   async listSessions(): Promise<DeviceSession[]> {

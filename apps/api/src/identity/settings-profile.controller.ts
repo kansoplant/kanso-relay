@@ -4,8 +4,10 @@
  * Every human role may manage only their own account — identity
  * comes from the cookie-session principal, never the body.
  * HumanSessionGuard enforces dual-credential rejection (403),
- * CSRF origin on mutations and the privileged gate; the service
- * adds fresh step-up, rate limits and audit. Library account
+ * CSRF origin on mutations and Gate A; SensitiveActionGuard
+ * enforces Gate B one-shot confirmation on password/TOTP/backup
+ * actions (ADR-0028); the service adds rate limits and audit.
+ * Library account
  * routes stay off the allowlist (see better-auth-account.ts).
  * Controllers only route; Set-Cookie rotation is forwarded.
  */
@@ -15,6 +17,9 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { CurrentHuman, HumanSessionGuard } from './human-session.guard';
+import {
+  SensitiveAction, SensitiveActionGuard,
+} from './sensitive-action.guard';
 import type { HumanPrincipal } from './human-principal';
 import type { IdentityRequest } from './identity.middleware';
 import { rethrowWithRetryAfter } from './invite-http';
@@ -23,7 +28,7 @@ import {
 } from './settings-profile.service';
 
 @Controller('identity/settings/profile')
-@UseGuards(HumanSessionGuard)
+@UseGuards(HumanSessionGuard, SensitiveActionGuard)
 export class SettingsProfileController {
   constructor(private readonly profile: SettingsProfileService) {}
 
@@ -67,6 +72,7 @@ export class SettingsProfileController {
 
   @Post('change-password')
   @HttpCode(200)
+  @SensitiveAction('profile.password.change')
   changePassword(
     @CurrentHuman() principal: HumanPrincipal,
     @Req() req: IdentityRequest,
@@ -79,6 +85,7 @@ export class SettingsProfileController {
 
   @Post('totp/disable')
   @HttpCode(200)
+  @SensitiveAction('profile.totp.disable')
   disableTotp(
     @CurrentHuman() principal: HumanPrincipal,
     @Req() req: IdentityRequest,
@@ -91,6 +98,7 @@ export class SettingsProfileController {
 
   @Post('totp/backup-codes')
   @HttpCode(200)
+  @SensitiveAction('profile.backup-codes.regenerate')
   regenerateBackupCodes(
     @CurrentHuman() principal: HumanPrincipal,
     @Req() req: IdentityRequest,

@@ -5,6 +5,7 @@
  */
 import {
   Body, Controller, Delete, Get, HttpCode, HttpStatus, Inject, Param, Post, Query, Req,
+  UseGuards,
 } from '@nestjs/common';
 import { assertUuid } from '../common/validation';
 import { IDENTITY_CONFIG, type IdentityConfig } from './identity-config';
@@ -12,6 +13,10 @@ import type { IdentityRequest } from './identity.middleware';
 import { assertCsrfOrigin } from './invite-http';
 import { InviteError } from './invite.types';
 import { MemberAdminService } from './member-admin.service';
+import { HumanSessionGuard } from './human-session.guard';
+import {
+  SensitiveAction, SensitiveActionGuard,
+} from './sensitive-action.guard';
 
 function userId(value: string): string {
   // Provider user ids are opaque text, bounded like session ids.
@@ -57,6 +62,8 @@ export class MemberAdminController {
 
   @Post('members/:userId/grants')
   @HttpCode(201)
+  @UseGuards(HumanSessionGuard, SensitiveActionGuard)
+  @SensitiveAction('member.grant.create')
   createGrant(@Req() req: IdentityRequest, @Param('userId') id: string,
     @Body() body: unknown) {
     this.csrf(req);
@@ -65,6 +72,8 @@ export class MemberAdminController {
 
   @Delete('members/:userId/grants/:grantId')
   @HttpCode(200)
+  @UseGuards(HumanSessionGuard, SensitiveActionGuard)
+  @SensitiveAction('member.grant.revoke')
   revokeGrant(@Req() req: IdentityRequest, @Param('userId') id: string,
     @Param('grantId') grantId: string, @Body() body: unknown) {
     this.csrf(req);
@@ -74,6 +83,8 @@ export class MemberAdminController {
 
   @Post('members/:userId/role')
   @HttpCode(200)
+  @UseGuards(HumanSessionGuard, SensitiveActionGuard)
+  @SensitiveAction('member.role.change')
   changeRole(@Req() req: IdentityRequest, @Param('userId') id: string,
     @Body() body: unknown) {
     this.csrf(req);
@@ -82,6 +93,8 @@ export class MemberAdminController {
 
   @Post('members/:userId/lock')
   @HttpCode(200)
+  @UseGuards(HumanSessionGuard, SensitiveActionGuard)
+  @SensitiveAction('member.lock')
   lock(@Req() req: IdentityRequest, @Param('userId') id: string,
     @Body() body: unknown) {
     this.csrf(req);
@@ -90,6 +103,8 @@ export class MemberAdminController {
 
   @Post('members/:userId/unlock')
   @HttpCode(200)
+  @UseGuards(HumanSessionGuard, SensitiveActionGuard)
+  @SensitiveAction('member.unlock')
   unlock(@Req() req: IdentityRequest, @Param('userId') id: string,
     @Body() body: unknown) {
     this.csrf(req);
@@ -98,6 +113,8 @@ export class MemberAdminController {
 
   @Post('members/:userId/sessions/revoke')
   @HttpCode(200)
+  @UseGuards(HumanSessionGuard, SensitiveActionGuard)
+  @SensitiveAction('member.sessions.revoke')
   revokeSessions(@Req() req: IdentityRequest, @Param('userId') id: string,
     @Body() body: unknown) {
     this.csrf(req);

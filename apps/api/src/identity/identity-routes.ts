@@ -8,8 +8,9 @@
  *
  * Password-reset routes are allowlisted only when mail is enabled
  * (spec §8). Session list/revoke for devices is served by Relay
- * (/identity/sessions, token-redacted); the library revoke routes
- * stay allowlisted for the sign-out-everywhere flows.
+ * (/identity/sessions, token-redacted, Gate B sensitive since
+ * ADR-0028); the library revoke routes are NOT allowlisted, so
+ * they cannot bypass the one-shot confirmation.
  *
  * Settings S4 account actions (change-password, update-user,
  * two-factor/disable, two-factor/generate-backup-codes) are
@@ -31,8 +32,6 @@ const BASE_ROUTES: readonly AllowlistedRoute[] = [
   { method: 'POST', path: '/api/auth/sign-in/social' },
   { method: 'GET', path: '/api/auth/get-session' },
   { method: 'POST', path: '/api/auth/sign-out' },
-  { method: 'POST', path: '/api/auth/revoke-session' },
-  { method: 'POST', path: '/api/auth/revoke-other-sessions' },
   { method: 'POST', path: '/api/auth/two-factor/enable' },
   { method: 'POST', path: '/api/auth/two-factor/verify-totp' },
   { method: 'POST', path: '/api/auth/two-factor/verify-backup-code' },

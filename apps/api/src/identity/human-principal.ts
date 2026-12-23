@@ -27,6 +27,8 @@ export interface HumanPrincipal {
   organizationId: string;
   role: OrganizationRole;
   sessionId: string;
+  /** Account has verified TOTP (Gate B applies when true). */
+  totpVerified: boolean;
 }
 
 /** Principal for an authorized (gate-ok, active member) session. */
@@ -45,14 +47,16 @@ export function toHumanPrincipal(
     organizationId: membership.organizationId,
     role: membership.role,
     sessionId: session.sessionId,
+    totpVerified: session.totpVerified,
   };
 }
 
 /**
  * Landing capability for GET /identity/routing. Returned even when
- * the privileged gate blocks (enroll/step-up/locked) so the UI can
- * route to the right screen; content routes still enforce the
- * gate, and canMessages/canMonitor stay false until it passes.
+ * Gate A blocks (enroll / assurance missing / account locked /
+ * inactivity soft lock) so the UI can route to the right screen;
+ * content routes still enforce the gate, and
+ * canMessages/canMonitor stay false until it passes.
  */
 export function routingCapability(
   session: IdentitySession,

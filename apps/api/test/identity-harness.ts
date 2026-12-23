@@ -69,6 +69,33 @@ export interface IdentityHarness {
   managerCookie(email: string, password: string): Promise<string>;
   /** Fresh step-up on an existing manager session cookie. */
   stepUp(cookie: string, email: string): Promise<string>;
+  /** Register a manually enrolled manager cookie+secret. */
+  registerManager(cookie: string, email: string, secret: string): void;
+  /** Current TOTP code for an enrolled manager (simulated). */
+  totpCode(email: string): string;
+  /** Gate B: mint a one-shot confirmation for action+digest. */
+  confirmSensitive(
+    cookie: string, email: string, action: string, payloadDigest: string,
+  ): Promise<void>;
+  /**
+   * When a request was rejected `sensitive_confirmation_required`
+   * and the cookie belongs to a known manager, confirm in place
+   * and retry the identical request once (the UI flow). Returns
+   * the retry result, or null when not applicable.
+   */
+  retrySensitive(input: {
+    cookie?: string;
+    method: string;
+    path: string;
+    body?: unknown;
+    headers?: Record<string, string>;
+    firstBody: unknown;
+  }): Promise<{
+    status: number;
+    body: Record<string, unknown>;
+    headers: Headers;
+    res: Response;
+  } | null>;
   close(): Promise<void>;
 }
 
@@ -164,6 +191,7 @@ export async function createIdentityHarness(options: {
   };
   const clock = makeFakeClock();
   const totpSecrets = new Map<string, string>();
+  const cookieEmails = new Map<string, string>();
 
   @Module({
     imports: [
@@ -307,6 +335,7 @@ export async function createIdentityHarness(options: {
         });
         cookie = cookieJar(res) || cookie;
       }
+      cookieEmails.set(cookie, email);
       return cookie;
     },
     async stepUp(cookie, email) {
@@ -318,7 +347,53 @@ export async function createIdentityHarness(options: {
       if (res.status !== 200) {
         throw new Error(`step-up failed with ${res.status}`);
       }
-      return cookieJar(res) || cookie;
+      const next = cookieJar(res) || cookie;
+      cookieEmails.set(next, email);
+      return next;
+    },
+    registerManager(cookie, email, secret) {
+      cookieEmails.set(cookie, email);
+      totpSecrets.set(email, secret);
+    },
+    totpCode(email) {
+      return generateTotp(totpSecrets.get(email) as string);
+    },
+    async confirmSensitive(cookie, email, action, payloadDigest) {
+      const secret = totpSecrets.get(email) as string;
+      const res = await fetch(`${base}/identity/sensitive-confirmations`, {
+        method: 'POST',
+        headers: { ...HEADERS, cookie },
+        body: JSON.stringify({
+          code: generateTotp(secret), action, payloadDigest,
+        }),
+      });
+      if (res.status !== 200) {
+        throw new Error(`sensitive confirmation failed with ${res.status}`);
+      }
+    },
+    async retrySensitive(this: IdentityHarness, input) {
+      const details = (input.firstBody as {
+        error?: { details?: {
+          identityCode?: string; action?: string; payloadDigest?: string;
+        } };
+      })?.error?.details;
+      if (details?.identityCode !== 'sensitive_confirmation_required' ||
+          !input.cookie || !details.action || !details.payloadDigest) {
+        return null;
+      }
+      const email = cookieEmails.get(input.cookie);
+      if (!email || !totpSecrets.has(email)) return null;
+      await this.confirmSensitive(
+        input.cookie, email, details.action, details.payloadDigest);
+      const res = await fetch(`${base}${input.path}`, {
+        method: input.method,
+        headers: { ...HEADERS, ...input.headers, cookie: input.cookie },
+        body: input.body === undefined
+          ? undefined : JSON.stringify(input.body),
+      });
+      const body = (await res.json().catch(() => ({}))) as
+        Record<string, unknown>;
+      return { status: res.status, body, headers: res.headers, res };
     },
     async close() {
       await nest.close();

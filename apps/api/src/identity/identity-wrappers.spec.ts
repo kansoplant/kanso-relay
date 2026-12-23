@@ -1,6 +1,6 @@
 /**
- * Unit tests: Relay wrappers (step-up binding, privileged gate),
- * route allowlist, tenant guards, config and sink mail.
+ * Unit tests: Relay wrappers (Gate A assurance binding, privileged
+ * gate), route allowlist, tenant guards, config and sink mail.
  */
 import { NotFoundError } from '../common/errors';
 import { loadIdentityConfig } from './identity-config';
@@ -34,39 +34,44 @@ const owner: OrganizationMembership = {
   status: 'active',
 };
 
-describe('step-up binding (wrapper 2)', () => {
-  it('is fresh only for same session/user/org/role within 5 minutes', () => {
+describe('Gate A assurance binding (wrapper 2)', () => {
+  it('binds to same session/user/org/role and does not expire at 5 minutes', () => {
     const clock = makeFakeClock();
     const store = new IdentityStoreService(null, clock, [owner]);
-    store.recordStepUp('s1', {
+    store.recordAssurance('s1', {
       method: 'totp',
       userId: 'u1',
       organizationId: ORG_A,
       role: 'owner',
     });
-    expect(store.hasFreshStepUp('s1', 'u1', ORG_A, 'owner')).toBe(true);
-    expect(store.hasFreshStepUp('s2', 'u1', ORG_A, 'owner')).toBe(false);
-    expect(store.hasFreshStepUp('s1', 'u2', ORG_A, 'owner')).toBe(false);
-    expect(store.hasFreshStepUp('s1', 'u1', ORG_B, 'owner')).toBe(false);
-    expect(store.hasFreshStepUp('s1', 'u1', ORG_A, 'admin')).toBe(false);
+    expect(store.sessionGate.hasAssurance('s1', 'u1', ORG_A, 'owner')).toBe(true);
+    expect(store.sessionGate.hasAssurance('s2', 'u1', ORG_A, 'owner')).toBe(false);
+    expect(store.sessionGate.hasAssurance('s1', 'u2', ORG_A, 'owner')).toBe(false);
+    expect(store.sessionGate.hasAssurance('s1', 'u1', ORG_B, 'owner')).toBe(false);
+    expect(store.sessionGate.hasAssurance('s1', 'u1', ORG_A, 'admin')).toBe(false);
+    // No 5-minute freshness window for ordinary chat (ADR-0028):
+    // assurance is durable for the session while activity keeps
+    // the 60-minute soft lock away.
     clock.advance(5 * 60 * 1000 + 1);
-    expect(store.hasFreshStepUp('s1', 'u1', ORG_A, 'owner')).toBe(false);
+    expect(store.sessionGate.hasAssurance('s1', 'u1', ORG_A, 'owner')).toBe(true);
+    clock.advance(50 * 60 * 1000);
+    expect(store.sessionGate.hasAssurance('s1', 'u1', ORG_A, 'owner')).toBe(true);
   });
 
-  it('role change clears every proof of the user', async () => {
+  it('role change clears every assurance of the user', async () => {
     const clock = makeFakeClock();
     const store = new IdentityStoreService(null, clock, [owner]);
-    store.recordStepUp('s1', {
+    store.recordAssurance('s1', {
       method: 'totp',
       userId: 'u1',
       organizationId: ORG_A,
       role: 'owner',
     });
     await store.setRole(ORG_A, 'u1', 'participant');
-    expect(store.hasFreshStepUp('s1', 'u1', ORG_A, 'owner')).toBe(false);
+    expect(store.sessionGate.hasAssurance('s1', 'u1', ORG_A, 'owner')).toBe(false);
     await store.setRole(ORG_A, 'u1', 'owner');
-    // Promotion does not resurrect the old proof.
-    expect(store.hasFreshStepUp('s1', 'u1', ORG_A, 'owner')).toBe(false);
+    // Promotion does not resurrect the old assurance.
+    expect(store.sessionGate.hasAssurance('s1', 'u1', ORG_A, 'owner')).toBe(false);
   });
 });
 
@@ -81,7 +86,7 @@ describe('privileged gate (wrapper 3)', () => {
     expect(store.privilegedGate({ ...base, totpVerified: true }).code).toBe(
       'step_up_required',
     );
-    store.recordStepUp('s1', {
+    store.recordAssurance('s1', {
       method: 'totp',
       userId: 'u1',
       organizationId: ORG_A,

@@ -32,7 +32,7 @@ const ENTRY: SettingsAllowlistEntry = {
 const STATUS: SystemSecurityStatus = {
   sessionPolicy: {
     rememberDeviceDays: 30, totpRequiredRoles: ['owner', 'admin'],
-    stepUpFreshMinutes: 5,
+    idleLockMinutes: 60, sensitiveConfirmationMinutes: 2,
   },
   viewerFallback: {
     enabled: false, state: 'disabled', reenableUntil: null,

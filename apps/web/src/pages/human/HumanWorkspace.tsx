@@ -14,7 +14,7 @@
  * bottom nav is capability-gated: only usable modes render, no
  * empty Dashboard/Danh bạ tabs (V0 contract).
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { ViewerMode } from '@kanso-relay/shared';
 import { Avatar } from '@/components/shared';
 import { ConversationWorkspace } from '@/components/shared/conversation-workspace';
@@ -30,6 +30,8 @@ import type { Route } from '@/lib/routes';
 import { SettingsFrame } from '../settings/SettingsFrame';
 import { canEnterSettings } from '../settings/settings-navigation';
 import { HumanProfilePage } from './HumanProfilePage';
+import { SessionLockOverlay } from './SessionLockOverlay';
+import { useSessionActivity } from './use-session-activity';
 import {
   useWorkspaceNavigation, type HumanRoute,
 } from './use-workspace-navigation';
@@ -45,6 +47,24 @@ export function HumanWorkspace() {
     canMonitor: routing?.canMonitor ?? false,
   });
   const { route, navigate } = navigation;
+  const locked = routing?.gate === 'session_locked_inactivity';
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  // React 18 does not apply the `inert` prop (it is React 19+),
+  // so toggle the attribute/property imperatively: while locked
+  // the workspace must be unreachable by keyboard and pointer.
+  useEffect(() => {
+    const node = workspaceRef.current;
+    if (!node) return;
+    if (locked) {
+      node.setAttribute('inert', '');
+      (node as HTMLElement & { inert?: boolean }).inert = true;
+    } else {
+      node.removeAttribute('inert');
+      (node as HTMLElement & { inert?: boolean }).inert = false;
+    }
+  }, [locked]);
+  // Genuine input only; polls never count as activity (ADR-0028).
+  useSessionActivity(api, routing?.gate === 'ok', () => void refresh());
   const mode: ViewerMode = route === 'monitor' ? 'monitor' : 'messages';
   const identityApi = useMemo(() => publicIdentityApi(), []);
   const adapter = useMemo(
@@ -83,7 +103,12 @@ export function HumanWorkspace() {
     && !!navigation.threadId;
 
   return (
-    <div className="flex h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <>
+    <div
+      ref={workspaceRef}
+      aria-hidden={locked || undefined}
+      className="flex h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)]"
+    >
       <DesktopSidebar route={route as Route}
         onRoute={(next) => navigate(next as HumanRoute)}
         items={sidebarNav.filter((item) => item.route !== 'profile')
@@ -154,5 +179,20 @@ export function HumanWorkspace() {
         )}
       </div>
     </div>
+    {locked && (
+      <SessionLockOverlay
+        onUnlock={async (code, method) => {
+          try {
+            await api.unlock(code, method);
+          } catch {
+            return false;
+          }
+          await refresh();
+          return true;
+        }}
+        onSignOut={() => void signOut()}
+      />
+    )}
+    </>
   );
 }

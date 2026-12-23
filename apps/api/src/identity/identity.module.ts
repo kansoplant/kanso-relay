@@ -73,6 +73,9 @@ import type { MemberAdminStore } from './member-admin-store';
 import { MemoryMemberAdminStore } from './memory-member-admin-store';
 import { PgMemberAdminStore } from './pg-member-admin-store';
 import { HumanSessionGuard } from './human-session.guard';
+import { SensitiveActionGuard } from './sensitive-action.guard';
+import { SessionGateController } from './session-gate.controller';
+import { SessionActionsService } from './session-actions.service';
 import { SettingsAgentsController } from './settings-agents.controller';
 import { SettingsAgentsService } from './settings-agents.service';
 import type { SettingsAgentsStore } from './settings-agents-store';
@@ -214,7 +217,8 @@ export class IdentityModule implements NestModule {
         : [],
       controllers: config.enabled
         ? [
-            IdentityController, IdentityAuthController, SignInController, InviteController,
+            IdentityController, IdentityAuthController, SignInController,
+            SessionGateController, InviteController,
             MembersController, InviteAcceptController, MemberAdminController,
             SettingsAgentsController, SettingsSecurityController,
             SettingsProfileController,
@@ -353,7 +357,17 @@ export class IdentityModule implements NestModule {
           settingsAgentsStore: options.settingsAgentsStore,
           settingsSecurityStore: options.settingsSecurityStore,
         }),
+        {
+          provide: SessionActionsService,
+          useFactory: (
+            identity: IdentityService,
+            store: IdentityStoreService,
+          ) => new SessionActionsService(
+            provider, store, identity, clock),
+          inject: [IdentityService, IdentityStoreService],
+        },
         HumanSessionGuard,
+        SensitiveActionGuard,
         IdentityMiddleware,
       ],
       exports: [
@@ -364,6 +378,8 @@ export class IdentityModule implements NestModule {
         SETTINGS_SECURITY_STORE, SettingsSecurityService,
         SettingsProfileService,
         HumanSessionGuard,
+        SensitiveActionGuard,
+        SessionActionsService,
       ],
     };
   }

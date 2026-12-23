@@ -38,6 +38,16 @@ describe('settings profile integration', () => {
     const body = (await res.json().catch(() => ({}))) as Json & {
       error?: { details?: { identityCode?: string; field?: string } };
     };
+    const retry = await h.retrySensitive({
+      cookie: options.cookie, method, path, body: options.body,
+      headers: (options as { headers?: Record<string, string> }).headers,
+      firstBody: body,
+    });
+    if (retry) {
+      return retry as unknown as {
+        status: number; body: typeof body; headers: Headers; res: Response;
+      };
+    }
     return { status: res.status, body, res };
   };
   const code = (r: { body: { error?: { details?: { identityCode?: string } } } }) =>
@@ -220,6 +230,7 @@ describe('settings profile integration', () => {
     });
     expect(stepUp.status).toBe(200);
     cookie = cookieJar(stepUp.res) || cookie;
+    h.registerManager(cookie, 'google-admin@example.test', secret);
     const profile = await req('GET', base, { cookie });
     expect(profile.body).toMatchObject({
       hasPassword: false, totpVerified: true, totpRequired: true,
@@ -270,13 +281,22 @@ describe('settings profile integration', () => {
     const profile = await req('GET', base, { cookie: ownerCookie });
     expect(profile.status).toBe(200);
     expect(profile.body).toMatchObject({ totpVerified: true });
-    // Fresh proof expires: sensitive action + gate both refuse.
+    // Past 5 minutes Gate A still holds; the sensitive action
+    // asks for a Gate B code in place instead of a fresh proof.
     h.clock.advance(6 * 60 * 1000);
-    const stale = await req('POST', `${base}/totp/backup-codes`, {
-      cookie: ownerCookie, body: { password: 'OwnerPass123!' },
+    expect((await req('GET', base, { cookie: ownerCookie })).status)
+      .toBe(200);
+    const raw = await fetch(`${h.base}${base}/totp/backup-codes`, {
+      method: 'POST',
+      headers: { ...HEADERS, cookie: ownerCookie },
+      body: JSON.stringify({ password: 'OwnerPass123!' }),
     });
-    expect(stale.status).toBe(403);
-    expect(code(stale)).toBe('step_up_required');
+    expect(raw.status).toBe(403);
+    const rawBody = (await raw.json()) as {
+      error: { details: { identityCode: string } };
+    };
+    expect(rawBody.error.details.identityCode)
+      .toBe('sensitive_confirmation_required');
   });
 
   it('sensitive rate limit: 429 + Retry-After, no mutation', async () => {

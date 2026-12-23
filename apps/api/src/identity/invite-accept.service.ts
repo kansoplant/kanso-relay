@@ -87,7 +87,7 @@ export class InviteAcceptService {
         createdAt: this.now().toISOString(),
       });
     }
-    this.identityStore.clearUserStepUps(userId);
+    this.identityStore.sessionGate.clearUserAssurance(userId);
   }
 
   async acceptPassword(body: unknown, ip: string) {

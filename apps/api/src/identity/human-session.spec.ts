@@ -78,6 +78,7 @@ function config(enabled = true) {
 function guardWith(res: ResolvedPrincipal, enabled = true) {
   const identity = {
     resolvePrincipal: jest.fn().mockResolvedValue(res),
+    touchActivity: jest.fn(),
   };
   return {
     identity,
@@ -232,7 +233,7 @@ describe('IdentityMiddleware dual-credential + CSRF', () => {
         organizationId: ORG, userId: 'user-1',
         role: 'participant', status: 'active',
       }]),
-      clearStepUp: jest.fn(),
+      sessionGate: { clearSession: jest.fn() },
     };
     return new IdentityMiddleware(
       config(), provider as never, store as never);
@@ -303,6 +304,7 @@ describe('mail health + module wiring', () => {
         {
           routing: jest.fn().mockResolvedValue({ role, gate }),
         } as never,
+        {} as never,
         { health: jest.fn().mockResolvedValue(health) } as never,
         { enabled: true, mailEnabled: true, googleClientId: 'x' } as never,
       );
@@ -316,7 +318,7 @@ describe('mail health + module wiring', () => {
 
   it('capabilities expose booleans only; kill switch hides fallback', () => {
     const make = (mailEnabled: boolean) => new IdentityController(
-      {} as never, {} as never,
+      {} as never, {} as never, {} as never,
       { enabled: true, mailEnabled, googleClientId: null } as never);
     expect(make(false).capabilities()).toEqual({
       identityEnabled: true, mailEnabled: false,

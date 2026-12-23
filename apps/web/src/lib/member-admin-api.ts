@@ -71,6 +71,10 @@ export interface MemberAdminApi {
   setMemberLocked(userId: string, locked: boolean, reason?: string): Promise<void>;
   revokeMemberSessions(userId: string, reason?: string): Promise<number>;
   stepUp(code: string, method?: 'totp' | 'backup-code'): Promise<void>;
+  confirmSensitive(
+    code: string, method: 'totp' | 'backup-code',
+    action: string, payloadDigest: string,
+  ): Promise<void>;
 }
 
 const enc = encodeURIComponent;
@@ -118,6 +122,11 @@ export function createMemberAdminApi(client: RelayApiClient): MemberAdminApi {
     async stepUp(code, method = 'totp') {
       await post('/identity/step-up', { code, method });
     },
+    async confirmSensitive(code, method, action, payloadDigest) {
+      await post('/identity/sensitive-confirmations', {
+        code, method, action, payloadDigest,
+      });
+    },
   };
 }
 
@@ -126,6 +135,10 @@ export function identityErrorMessage(err: unknown): string {
   const details = (err as { details?: { identityCode?: string } })?.details;
   switch (details?.identityCode) {
     case 'step_up_required': return 'Cần xác nhận lại bằng mã xác thực hai lớp.';
+    case 'sensitive_confirmation_required':
+      return 'Cần nhập mã xác thực hai lớp ngay tại thao tác này.';
+    case 'session_locked_inactivity':
+      return 'Phiên đã khóa mềm sau 60 phút không hoạt động. Nhập mã để mở khóa.';
     case 'totp_enrollment_required': return 'Cần thiết lập xác thực hai lớp trước.';
     case 'grant_forbidden': return 'Chỉ Owner mới cấp hoặc thu hồi quyền xem hội thoại.';
     case 'grant_self_forbidden': return 'Không thể tự cấp quyền xem cho chính mình.';
@@ -147,4 +160,23 @@ export function identityErrorMessage(err: unknown): string {
 export function isStepUpError(err: unknown): boolean {
   const code = (err as { details?: { identityCode?: string } })?.details?.identityCode;
   return code === 'step_up_required';
+}
+
+export interface SensitiveChallenge {
+  action: string;
+  payloadDigest: string;
+}
+
+/** Gate B challenge carried by a sensitive_confirmation_required error. */
+export function sensitiveChallenge(err: unknown): SensitiveChallenge | null {
+  const details = (err as {
+    details?: {
+      identityCode?: string; action?: string; payloadDigest?: string;
+    };
+  })?.details;
+  if (details?.identityCode !== 'sensitive_confirmation_required' ||
+      !details.action || !details.payloadDigest) {
+    return null;
+  }
+  return { action: details.action, payloadDigest: details.payloadDigest };
 }

@@ -4,8 +4,9 @@
  * participant / monitor, delegated Admin participant / monitor
  * only, role `owner` never comes from a client, pre-assigned
  * thread grants are Owner-only until ADR-0023. Every manager
- * action passes the privileged gate (verified TOTP + fresh
- * step-up), so inviting an Admin always requires step-up.
+ * action passes Gate A (verified TOTP + per-session assurance)
+ * and invite mutations Gate B one-shot confirmation (ADR-0028),
+ * so inviting anyone always requires a fresh code in place.
  * Nothing here logs email addresses or token material.
  */
 import { HttpStatus, Injectable } from '@nestjs/common';
