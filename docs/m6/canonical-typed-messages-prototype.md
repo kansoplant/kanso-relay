@@ -48,7 +48,10 @@ pure functions:
 
 Extensions fail closed: a key must be lowercase namespaced
 (`vendor.key`, max 128 chars) and present in the configured registry. The
-canonical registry (`MESSAGE_ENVELOPE_EXTENSION_REGISTRY`) is empty in v1;
+canonical registry (`MESSAGE_ENVELOPE_EXTENSION_REGISTRY`) contains
+`kanso.routing` (flat client-routing metadata
+`{origin_chat_id, task_id, report_kind}`, stored/forwarded without Relay
+interpreting it);
 duplicate or malformed registry entries are rejected. Extension values are
 scalars, or one flat object/array whose children are scalars only.
 Deployment limit options may only tighten the canonical bounds; loosening
@@ -253,5 +256,8 @@ Rollback:
 - Full repository/CI results for the current branch head must be read from
   the handoff evidence for that head; do not infer them from this note.
 - No deployment, merge, production data access or live Relay traffic was used.
-- Extension registry is still empty in v1; registering a key needs Owner
-  approval. ADR-0019 numeric bounds remain subject to final approval.
+- Extension registry contains `kanso.routing` (flat client-routing
+  metadata, stored/forwarded without Relay interpreting it; semantic
+  validation belongs to the client producer/consumer). Registering a new
+  vendor namespace still needs Owner approval. ADR-0019 numeric bounds
+  remain subject to final approval.

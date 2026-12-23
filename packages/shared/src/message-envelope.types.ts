@@ -120,13 +120,16 @@ export type MessageEnvelopeLimits = {
 };
 
 /**
- * Canonical extension-key registry. Empty in v1: extensions fail closed
- * until a key is registered here (Hanah review; a new vendor namespace
- * needs Owner approval, per the roadmap). Deployments pass this registry
+ * Canonical extension-key registry. Extensions fail closed until a key is
+ * registered here (a new vendor namespace needs Owner approval, per the
+ * roadmap). `kanso.routing` carries flat client-routing metadata
+ * ({origin_chat_id, task_id, report_kind}) so receivers can route reports
+ * deterministically; Relay stores/forwards it without interpreting it.
+ * Deployments pass this registry
  * (or a subset) via `allowedExtensionKeys`; they must not invent keys
  * locally, or stored envelopes would fail validation on other nodes.
  */
-export const MESSAGE_ENVELOPE_EXTENSION_REGISTRY: readonly string[] = [];
+export const MESSAGE_ENVELOPE_EXTENSION_REGISTRY: readonly string[] = ['kanso.routing'];
 
 export interface MessageEnvelopeOptions {
   /**

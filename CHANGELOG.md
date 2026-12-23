@@ -6,6 +6,14 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (kanso.routing extension)
+
+- Registered the `kanso.routing` message-envelope extension key so
+  clients can carry flat routing metadata
+  (`origin_chat_id`, `task_id`, `report_kind`) in `extensions`;
+  Relay stores/forwards it without interpreting it, and unregistered
+  keys still fail closed.
+
 ### Fixed (30s poll flash)
 
 - The 30-second routing poll no longer flashes the workspace:
