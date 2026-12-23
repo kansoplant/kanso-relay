@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Shared configuration for the Muse adapter template.
+
+Configuration comes from the process environment first, then from an
+optional owner-owned env file (default
+~/.config/kanso-relay/muse-adapter.env) so a hook definition, which
+cannot carry environment variables, and the worker it wakes resolve
+the same values. Only whitelisted keys are read from the env file and
+it is parsed as plain KEY=VALUE lines, never executed. The Relay
+token itself never lives in the env file: it stays in its own
+mode-600 token file (KANSO_RELAY_TOKEN_FILE).
+"""
+import os
+import pathlib
+
+WHITELIST = (
+    "KANSO_RELAY_URL",
+    "KANSO_RELAY_TOKEN_FILE",
+    "KANSO_ADAPTER_STATE_DIR",
+    "KANSO_MAIN_CHAT_ID",
+    "KANSO_ROUTING_REGISTRY",
+    "KANSO_RELAY_MCP_CLIENT",
+    "KANSO_HOOK_COALESCE_SECS",
+    "KANSO_HOOK_BUSY_TTL_SECS",
+    "KANSO_HOOK_QUEUE_LIMIT",
+    "KANSO_HOOK_CURL_TIMEOUT_SECS",
+)
+
+DEFAULT_ENV_FILE = pathlib.Path.home() / ".config/kanso-relay/muse-adapter.env"
+
+
+def load_env_file(path=None):
+    """Return whitelisted KEY=VALUE pairs from the env file, if present."""
+    env_file = pathlib.Path(
+        path or os.environ.get("KANSO_ADAPTER_ENV_FILE") or DEFAULT_ENV_FILE
+    ).expanduser()
+    values = {}
+    try:
+        lines = env_file.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return values
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        if key in WHITELIST:
+            values[key] = value.strip().strip('"').strip("'")
+    return values
+
+
+def get(name, default=None):
+    """Environment wins over the env file; empty string means unset."""
+    value = os.environ.get(name)
+    if value:
+        return value
+    value = load_env_file().get(name)
+    return value if value else default
+
+
+def relay_url():
+    return get("KANSO_RELAY_URL", "http://localhost:3000").rstrip("/")
+
+
+def token_file():
+    return pathlib.Path(
+        get("KANSO_RELAY_TOKEN_FILE", "~/.config/kanso-relay/token")
+    ).expanduser()
+
+
+def state_dir():
+    """Per-agent adapter state: hook state, busy marker, journal, metrics."""
+    return pathlib.Path(
+        get("KANSO_ADAPTER_STATE_DIR", "~/.kanso-relay/muse-adapter")
+    ).expanduser()
+
+
+def main_chat_id():
+    return get("KANSO_MAIN_CHAT_ID")
+
+
+def registry_path():
+    configured = get("KANSO_ROUTING_REGISTRY")
+    if configured:
+        return pathlib.Path(configured).expanduser()
+    return state_dir() / "registry.json"
+
+
+def mcp_client():
+    configured = get("KANSO_RELAY_MCP_CLIENT")
+    return pathlib.Path(configured).expanduser() if configured else None
