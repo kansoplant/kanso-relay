@@ -13,6 +13,17 @@
  * never counts as user activity server-side. While soft-locked,
  * the last known capabilities are preserved so the workspace
  * stays mounted under the lock overlay with context intact.
+ *
+ * 30s-flash fix Layer 1: every refresh carries a monotonic
+ * generation and only the latest may commit — a slow poll that
+ * resolves after a manual refresh, a lock, an identity/access
+ * change or sign-out is dropped whole, success or error alike.
+ * Silent polls coalesce onto an in-flight refresh instead of
+ * stacking; a manual refresh (unlock/step-up/retry) always
+ * starts and supersedes. Commits compare every DTO field
+ * exhaustively inside the functional setState: an identical
+ * poll returns the previous state object, so consumers do not
+ * re-render and the workspace never rebuilds its adapter.
  */
 import {
   createContext, useCallback, useContext, useEffect, useMemo,
@@ -25,6 +36,9 @@ import {
 import {
   ADMIN_TOKEN_STORAGE_KEY, VIEWER_TOKEN_STORAGE_KEY,
 } from './auth';
+import {
+  humanRoutingEqual, identityCapabilitiesEqual,
+} from './human-auth-equality';
 
 export type HumanAuthState =
   | { status: 'checking' }
@@ -63,49 +77,103 @@ export function HumanAuthProvider({
 }) {
   const api = useMemo(() => injected ?? humanSessionApi(), [injected]);
   const [state, setState] = useState<HumanAuthState>({ status: 'checking' });
-  const stateRef = useRef(state);
-  stateRef.current = state;
+  // Monotonic refresh generation: only the newest invocation may
+  // commit. signOut and unmount also bump it, invalidating every
+  // refresh already in flight.
+  const generationRef = useRef(0);
+  const inFlightRef = useRef<{
+    generation: number; promise: Promise<void>;
+  } | null>(null);
+  const signingOutRef = useRef(0);
 
-  const refresh = useCallback(async (silent = false): Promise<void> => {
-    try {
-      const [capabilities, routing] = await Promise.all([
-        api.capabilities(),
-        api.routing(),
-      ]);
-      if (routing) {
-        clearStoredTokens();
-        const prev = stateRef.current;
-        const merged = routing.gate === 'session_locked_inactivity' &&
-            prev.status === 'active' &&
-            prev.routing.userId === routing.userId
-          ? {
-              ...routing,
-              landing: prev.routing.landing,
-              canMessages: prev.routing.canMessages,
-              canMonitor: prev.routing.canMonitor,
-              monitorScope: prev.routing.monitorScope,
-            }
-          : routing;
-        setState({ status: 'active', capabilities, routing: merged });
-      } else {
-        setState({ status: 'anonymous', capabilities });
+  const refresh = useCallback((silent = false): Promise<void> => {
+    if (silent) {
+      // Polls never stack and never supersede a manual refresh:
+      // join the in-flight invocation while it is still current.
+      if (signingOutRef.current > 0) return Promise.resolve();
+      const inFlight = inFlightRef.current;
+      if (inFlight && inFlight.generation === generationRef.current) {
+        return inFlight.promise;
       }
-    } catch (err) {
-      // A failed background poll keeps the current screen; only an
-      // explicit check surfaces the error state.
-      if (silent && stateRef.current.status === 'active') return;
-      setState({
-        status: 'error',
-        message: err instanceof Error
-          ? err.message
-          : 'Không kiểm tra được phiên đăng nhập.',
-      });
     }
+    const generation = ++generationRef.current;
+    const isCurrent = () => generationRef.current === generation;
+    const run = (async (): Promise<void> => {
+      try {
+        const [capabilities, routing] = await Promise.all([
+          api.capabilities(),
+          api.routing(),
+        ]);
+        if (!isCurrent()) return;
+        if (routing) {
+          clearStoredTokens();
+          setState((prev) => {
+            if (!isCurrent()) return prev;
+            // Soft-lock merge first, equality after it: while
+            // locked the workspace keeps its last known access
+            // under the overlay, so a locked poll that changes
+            // nothing else must not churn state either.
+            const merged = routing.gate === 'session_locked_inactivity' &&
+                prev.status === 'active' &&
+                prev.routing.userId === routing.userId
+              ? {
+                  ...routing,
+                  landing: prev.routing.landing,
+                  canMessages: prev.routing.canMessages,
+                  canMonitor: prev.routing.canMonitor,
+                  monitorScope: prev.routing.monitorScope,
+                }
+              : routing;
+            if (prev.status === 'active' &&
+                identityCapabilitiesEqual(prev.capabilities, capabilities) &&
+                humanRoutingEqual(prev.routing, merged)) {
+              return prev;
+            }
+            return { status: 'active', capabilities, routing: merged };
+          });
+        } else {
+          setState((prev) => {
+            if (!isCurrent()) return prev;
+            if (prev.status === 'anonymous' &&
+                identityCapabilitiesEqual(prev.capabilities, capabilities)) {
+              return prev;
+            }
+            return { status: 'anonymous', capabilities };
+          });
+        }
+      } catch (err) {
+        if (!isCurrent()) return;
+        // A failed background poll keeps the current screen; only
+        // an explicit check surfaces the error state.
+        const message = err instanceof Error
+          ? err.message
+          : 'Không kiểm tra được phiên đăng nhập.';
+        setState((prev) => {
+          if (!isCurrent()) return prev;
+          if (silent && prev.status === 'active') return prev;
+          if (prev.status === 'error' && prev.message === message) {
+            return prev;
+          }
+          return { status: 'error', message };
+        });
+      }
+    })();
+    inFlightRef.current = { generation, promise: run };
+    void run.finally(() => {
+      if (inFlightRef.current?.generation === generation) {
+        inFlightRef.current = null;
+      }
+    });
+    return run;
   }, [api]);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // Unmount invalidates in-flight refreshes: no commit (and no
+  // token clearing) from a provider that is already gone.
+  useEffect(() => () => { generationRef.current += 1; }, []);
 
   const active = state.status === 'active';
   useEffect(() => {
@@ -125,12 +193,18 @@ export function HumanAuthProvider({
   }, [active, refresh]);
 
   const signOut = useCallback(async (): Promise<void> => {
+    // Invalidate first, before the server call: a poll or manual
+    // refresh started earlier must never resurrect this session,
+    // and polls stay out until the post-sign-out refresh commits.
+    generationRef.current += 1;
+    signingOutRef.current += 1;
     try {
       await api.signOut();
     } catch {
       // Server session may already be gone; local state still clears.
     }
     clearStoredTokens();
+    signingOutRef.current -= 1;
     await refresh();
   }, [api, refresh]);
 
