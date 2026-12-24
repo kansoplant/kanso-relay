@@ -63,7 +63,14 @@ export interface SettingsAuditRow {
   createdAt: Date;
 }
 
-/** Exact-match filters only; no keyword search in v1 (plan S3a). */
+/**
+ * Exact-match filters only; no keyword search in v1 (plan S3a).
+ * The time range is half-open [from, to): `from` is inclusive
+ * (created_at >= from) and `to` is EXCLUSIVE (created_at < to)
+ * in both stores (visual S3, plan v0.6 mục 4). Clients send the
+ * next local day start as `to`; a row exactly at `to` belongs to
+ * the next day, never to the filtered range.
+ */
 export interface SettingsAuditFilters {
   actor?: string;
   action?: string;

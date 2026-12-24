@@ -6,6 +6,39 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (Settings/Profile visual S3 security + audit)
+
+- Security (plan mục 3): export card order on desktop and
+  mobile — agent allowlist first (one divider box, rows
+  px16 py12, mono handles, last-row badge spelling out that
+  removal widens access), then read-only `kv_` fallback, then
+  session policy as label–value divider rows. Radius-12
+  cards, mobile grouped-card section labels. Mobile keeps
+  the real desktop functions (allowlist + `kv_`); SSO/IP
+  allowlist/HMAC from the mobile export have no backend and
+  stay hidden — no dead buttons, no fake numbers. Step-up
+  code input is centred mono with wide tracking (modal
+  448/radius-12, title 17/22 from the shared dialog).
+- Audit (plan mục 4): compact main filter like the export —
+  client search labelled "Tìm trong dữ liệu đã tải" over
+  loaded rows only (scope stated when paginated), exact
+  action select, Hôm nay/7 ngày/30 ngày presets — with exact
+  actor/action/target and specific local datetimes in an
+  advanced panel opened on demand. Desktop table in a
+  radius-12 card with footer, mobile compact cards,
+  Vietnamese action labels (unknown codes render raw),
+  tabular local time, no outcome column or fake counts.
+- **Breaking (audit query semantics):** the Settings audit
+  `to` bound is now EXCLUSIVE — the range is half-open
+  `[from, to)` (`created_at >= from AND created_at < to`) in
+  both the PostgreSQL and memory stores. Presets derive
+  `[local day start, next local day start)` converted to UTC;
+  no `23:59:59.999` end-of-day remains. Boundary tests cover
+  rows at `from`, `to` − 1ms and exactly `to` for the
+  1/7/30-day presets in a non-UTC zone and a DST day.
+  `docs/api/rest.md` §5.15 documents the new meaning. The
+  legacy admin audit endpoint is unchanged.
+
 ### Changed (Settings/Profile visual S2 members + agents)
 
 - Agent token state is isolated per agent: late list/issue/

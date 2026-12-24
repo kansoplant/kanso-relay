@@ -264,7 +264,9 @@ implements SettingsSecurityStore {
           (filters.targetId === undefined ||
             r.targetId === filters.targetId) &&
           (filters.from === undefined || r.createdAt >= filters.from) &&
-          (filters.to === undefined || r.createdAt <= filters.to))
+          // Half-open [from, to): upper bound exclusive (visual S3),
+          // matching the PostgreSQL store at the exact boundary.
+          (filters.to === undefined || r.createdAt < filters.to))
         // Newest first; seq is the insertion-order id tie-breaker
         // equivalent (ids are random UUIDs in memory mode).
         .sort((a, b) =>

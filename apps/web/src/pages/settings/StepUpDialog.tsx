@@ -3,7 +3,10 @@ import { AccessibleDialog } from '@/components/AccessibleDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-/** In-place TOTP prompt (Gate A/B); success retries the action once. */
+/** In-place TOTP prompt (Gate A/B); success retries the action
+ * once. Presentation per export (plan mục 3): modal 448 radius
+ * 12, title 17/22, centred mono code input with wide tracking.
+ * The overlay keeps the shared S0 token for every dialog. */
 export function StepUpDialog({ open, onClose, onSubmit }: {
   open: boolean;
   onClose: () => void;
@@ -37,6 +40,7 @@ export function StepUpDialog({ open, onClose, onSubmit }: {
           <Input ref={inputRef} inputMode={method === 'totp' ? 'numeric' : 'text'} autoComplete="one-time-code"
             value={code} onChange={(e) => setCode(e.target.value)}
             aria-label={method === 'totp' ? 'Mã xác thực hai lớp' : 'Mã dự phòng'}
+            className="text-center font-mono tracking-[0.3em]"
             placeholder={method === 'totp' ? '123456' : 'xxxx-xxxx'} />
         </label>
         {error && <p role="alert" className="text-[var(--status-error)]">{error}</p>}

@@ -315,7 +315,9 @@ export class PgSettingsSecurityStore implements SettingsSecurityStore {
         qb.andWhere('audit.created_at >= :from', { from: filters.from });
       }
       if (filters.to !== undefined) {
-        qb.andWhere('audit.created_at <= :to', { to: filters.to });
+        // Half-open [from, to): the upper bound is exclusive (visual S3),
+        // so a row exactly at `to` belongs to the next local day.
+        qb.andWhere('audit.created_at < :to', { to: filters.to });
       }
       const [rows, total] = await qb
         .orderBy('audit.created_at', 'DESC')
