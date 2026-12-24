@@ -1,12 +1,19 @@
 /**
- * Profile > Bảo mật (M9 Slice 4): device sessions with per-device
- * revoke + revoke-others, backed by /identity/sessions (token
- * redacted server-side). Revoke is Gate B sensitive (ADR-0028):
- * the code box opens in place via the shared coordinator.
- * Revoking the current device signs out.
+ * Profile > Phiên đăng nhập (visual S4): divider box of device
+ * sessions (rows px16 py12, current row selected with a
+ * "Hiện tại" badge, real active count) with per-device revoke
+ * + revoke-others, backed by /identity/sessions. No session
+ * location or full IP is shown. Revoke is Gate B sensitive
+ * (ADR-0028): the code box opens in place via the shared
+ * coordinator. Revoking the current device signs out.
  */
 import { useCallback, useEffect, useState } from 'react';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/utils';
+import {
+  profileBodyTextCls, profileRowTitleCls,
+} from './profile-classes';
 import { useHumanAuth } from '@/lib/human-auth';
 import type { DeviceSession } from '@/lib/human-session-api';
 
@@ -79,56 +86,76 @@ export function ProfileSecurity({ runWithStepUp }: {
   }
 
   return (
-    <section aria-label="Bảo mật đăng nhập" className="mt-[var(--space-6)] border-t border-[var(--border-default)] pt-[var(--space-4)]">
-      <h2 className="font-semibold text-[var(--text-primary)]">
-        Bảo mật đăng nhập
-      </h2>
-      <p className="mt-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">
-        Thiết bị đang đăng nhập bằng tài khoản của bạn. Thu hồi một
-        thiết bị sẽ đăng xuất thiết bị đó ngay ở yêu cầu kế tiếp.
-      </p>
+    <div className="flex flex-col gap-3 p-4 md:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className={profileRowTitleCls}>Thiết bị và phiên đăng nhập</p>
+          <p className={`mt-0.5 ${profileBodyTextCls}`}>
+            {sessions
+              ? `${sessions.length} phiên đang hoạt động trên tài khoản của bạn. Thu hồi một thiết bị sẽ đăng xuất thiết bị đó ngay ở yêu cầu kế tiếp.`
+              : 'Thiết bị đang đăng nhập bằng tài khoản của bạn.'}
+          </p>
+        </div>
+        {sessions && sessions.length > 1 && (
+          <Button
+            type="button"
+            variant="destructive-outline"
+            className="shrink-0"
+            disabled={busy !== null}
+            onClick={() => void revokeOthers()}
+          >
+            {busy === 'others'
+              ? 'Đang thu hồi…'
+              : 'Đăng xuất phiên khác'}
+          </Button>
+        )}
+      </div>
       {error && (
-        <p role="alert" className="mt-[var(--space-2)] text-[var(--status-error)]">
-          {error}
-        </p>
+        <p role="alert" className="text-[var(--status-error)]">{error}</p>
       )}
       {notice && (
-        <p role="status" className="mt-[var(--space-2)] text-[var(--text-secondary)]">
-          {notice}
-        </p>
+        <p role="status" className={profileBodyTextCls}>{notice}</p>
       )}
       {!sessions && !error && (
-        <p role="status" className="mt-[var(--space-2)] text-[var(--text-secondary)]">
+        <p role="status" className={profileBodyTextCls}>
           Đang tải thiết bị…
         </p>
       )}
       {sessions && (
-        <ul className="mt-[var(--space-3)] flex flex-col gap-[var(--space-2)]">
+        <ul className="divide-y divide-[var(--border-default)] overflow-hidden rounded-[var(--radius-sm)] border border-[var(--border-default)]">
           {sessions.map((session) => (
             <li
               key={session.sessionId}
-              className="flex flex-wrap items-center justify-between gap-[var(--space-2)] rounded-[var(--radius-md)] border border-[var(--border-default)] p-[var(--space-3)]"
+              className={cn(
+                'flex flex-wrap items-center justify-between gap-3 px-4 py-3',
+                session.current && 'bg-[var(--bg-selected)]',
+              )}
             >
               <span className="min-w-0">
-                <strong className="block text-[var(--text-primary)]">
-                  {deviceLabel(session)}
-                  {session.current ? ' · Thiết bị này' : ''}
-                </strong>
-                <small className="text-[var(--text-muted)]">
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--text-primary)]">
+                    {deviceLabel(session)}
+                  </span>
+                  {session.current && (
+                    <Badge variant="primary">Hiện tại</Badge>
+                  )}
+                </span>
+                <span className={`mt-0.5 block ${profileBodyTextCls}`}>
                   Dùng gần nhất{' '}
                   {new Date(
                     session.lastActivityAt ?? session.updatedAt,
-                  ).toLocaleString()}
-                  {session.ipAddress ? ` · ${session.ipAddress}` : ''}
+                  ).toLocaleString('vi-VN')}
                   {session.locked ? ' · Đang khóa mềm' : ''}
                   {session.mfaVerifiedAt
                     ? ' · Đã xác thực hai lớp trong phiên'
                     : ''}
-                </small>
+                </span>
               </span>
               <Button
                 type="button"
                 variant="outline"
+                size="sm"
+                className="shrink-0"
                 disabled={busy !== null}
                 onClick={() => void revoke(session)}
               >
@@ -136,25 +163,12 @@ export function ProfileSecurity({ runWithStepUp }: {
                   ? 'Đang thu hồi…'
                   : session.current
                     ? 'Đăng xuất thiết bị này'
-                    : 'Thu hồi'}
+                    : 'Đăng xuất'}
               </Button>
             </li>
           ))}
         </ul>
       )}
-      {sessions && sessions.length > 1 && (
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-[var(--space-3)]"
-          disabled={busy !== null}
-          onClick={() => void revokeOthers()}
-        >
-          {busy === 'others'
-            ? 'Đang thu hồi…'
-            : 'Thu hồi tất cả thiết bị khác'}
-        </Button>
-      )}
-    </section>
+    </div>
   );
 }

@@ -1,9 +1,12 @@
 /**
- * Profile > Đổi mật khẩu (Settings S4). Only rendered with a
- * real backend capability: credential accounts get the form,
+ * Profile > Mật khẩu (visual S4): divider row with a height-36
+ * action (mobile: tappable row, chevron 20) expanding the real
+ * change form. Only credential accounts get the form;
  * Google-only accounts get an explanation and no dead control.
- * The server always revokes other sessions and rotates this
- * one; Owner/Admin re-confirm step-up afterwards via refresh.
+ * No "last changed" date — the backend does not expose one.
+ * Minimum length is the backend's 8 characters, not the
+ * export's 12. The server revokes other sessions and rotates
+ * this one; Owner/Admin re-confirm step-up via refresh.
  */
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
@@ -11,9 +14,8 @@ import { FormField } from '@/components/ui/form-field';
 import { PasswordInput } from '@/components/ui/input';
 import type { IdentityApi, SettingsProfile } from '@/lib/identity-api';
 import { profileErrorCode } from '@/lib/settings-profile-api';
-
-const bodyCls =
-  'text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]';
+import { profileBodyTextCls } from './profile-classes';
+import { ProfileSecurityRow } from './ProfileSecurityRow';
 
 export function ProfilePasswordForm({
   api, profile, runWithStepUp, onChanged,
@@ -23,6 +25,7 @@ export function ProfilePasswordForm({
   runWithStepUp: <T>(fn: () => Promise<T>) => Promise<T>;
   onChanged: () => Promise<void>;
 }) {
+  const [open, setOpen] = useState(false);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -32,14 +35,14 @@ export function ProfilePasswordForm({
 
   if (!profile.hasPassword) {
     return (
-      <section aria-label="Mật khẩu" className="mt-[var(--space-6)] border-t border-[var(--border-default)] pt-[var(--space-4)]">
-        <h2 className="font-semibold text-[var(--text-primary)]">Mật khẩu</h2>
-        <p className={`mt-[var(--space-1)] ${bodyCls}`}>
-          Tài khoản này đăng nhập bằng Google và chưa có mật khẩu
-          riêng, nên không có mật khẩu để đổi. Bảo vệ tài khoản
-          bằng xác thực hai lớp bên dưới.
-        </p>
-      </section>
+      <ProfileSecurityRow
+        title="Mật khẩu"
+        description={
+          'Tài khoản này đăng nhập bằng Google và chưa có mật khẩu ' +
+          'riêng, nên không có mật khẩu để đổi. Bảo vệ tài khoản ' +
+          'bằng xác thực hai lớp bên dưới.'
+        }
+      />
     );
   }
 
@@ -82,16 +85,16 @@ export function ProfilePasswordForm({
   }
 
   return (
-    <section aria-label="Mật khẩu" className="mt-[var(--space-6)] border-t border-[var(--border-default)] pt-[var(--space-4)]">
-      <h2 className="font-semibold text-[var(--text-primary)]">
-        Đổi mật khẩu
-      </h2>
-      <p className={`mt-[var(--space-1)] ${bodyCls}`}>
-        Đổi mật khẩu sẽ đăng xuất mọi thiết bị khác ngay lập tức.
-      </p>
+    <ProfileSecurityRow
+      title="Mật khẩu"
+      description="Đổi mật khẩu sẽ đăng xuất mọi thiết bị khác ngay lập tức. Mật khẩu mới cần ít nhất 8 ký tự."
+      actionLabel="Đổi mật khẩu"
+      expanded={open}
+      onToggle={() => setOpen((v) => !v)}
+    >
       <form
         onSubmit={(e) => void submit(e)}
-        className="mt-[var(--space-3)] flex flex-col gap-[var(--space-3)]"
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2"
       >
         <FormField label="Mật khẩu hiện tại" required>
           {(field) => (
@@ -126,20 +129,25 @@ export function ProfilePasswordForm({
             />
           )}
         </FormField>
+        <div className="flex items-end">
+          <Button
+            type="submit"
+            disabled={busy || !current || !next || !confirm}
+          >
+            {busy ? 'Đang đổi…' : 'Xác nhận đổi mật khẩu'}
+          </Button>
+        </div>
         {error && (
-          <p role="alert" className="text-[var(--status-error)]">{error}</p>
+          <p role="alert" className="text-[var(--status-error)] sm:col-span-2">
+            {error}
+          </p>
         )}
         {notice && (
-          <p role="status" className={bodyCls}>{notice}</p>
+          <p role="status" className={`${profileBodyTextCls} sm:col-span-2`}>
+            {notice}
+          </p>
         )}
-        <Button
-          type="submit"
-          disabled={busy || !current || !next || !confirm}
-          className="self-start"
-        >
-          {busy ? 'Đang đổi…' : 'Đổi mật khẩu'}
-        </Button>
       </form>
-    </section>
+    </ProfileSecurityRow>
   );
 }

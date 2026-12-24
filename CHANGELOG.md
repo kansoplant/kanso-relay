@@ -6,6 +6,30 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (Settings/Profile visual S4 profile)
+
+- Profile (plan mục 5): desktop max-w1280 grid 260 + 1fr
+  gap24 — summary card radius 12 p20 with avatar 64 centred
+  and real role/2FA badges, section nav card radius 12 p8,
+  section cards radius 12 with px20 py16 ruled headers
+  (title 17/22), body p20, two-column form gap16 with
+  height-40 radius-8 subtle inputs. Security is divider rows
+  with height-36 actions expanding the real password / 2FA /
+  backup-code forms; sessions are one divider box (rows
+  px16 py12, current row selected with a "Hiện tại" badge,
+  real active count). Mobile: back + title + round primary
+  save with a >=44px coarse-pointer touch target in the common frame, summary card p16 avatar 56,
+  numbered uppercase group labels, radius-12 cards with
+  height-44 inputs, role in one column, tappable security
+  rows with 20px chevrons, and a save toast that clears the
+  floating bottom menu. Avatar upload, department,
+  password-changed date, backup-code remaining count, session
+  location/full IP and personal preferences have no
+  cookie-session backend and stay hidden — no dead buttons,
+  no fake numbers. Password minimum stays the backend's
+  8 characters (not the export's 12); sign-out is Vietnamese
+  "Đăng xuất".
+
 ### Changed (Settings/Profile visual S3 security + audit)
 
 - Security (plan mục 3): export card order on desktop and

@@ -251,8 +251,8 @@ describe('ProfileSecurity', () => {
       routing: vi.fn(async () => routing()),
     });
     wrap(api, <ProfileSecurity runWithStepUp={(fn) => fn()} />);
-    expect(await screen.findByText(/Thiết bị này/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Thu hồi' }));
+    expect(await screen.findByText('Hiện tại')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng xuất' }));
     await waitFor(() => expect(api.revokeSession)
       .toHaveBeenCalledWith('s2'));
     expect(await screen.findByRole('status'))
