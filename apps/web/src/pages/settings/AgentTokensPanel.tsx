@@ -52,6 +52,8 @@ export function AgentTokensPanel({
   // The panel renders below the list; bring it into view when a
   // different agent is opened so the action is not off-screen.
   useEffect(() => {
+    setRotateTarget(null);
+    setRevokeTarget(null);
     panelRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [agent.id]);
 

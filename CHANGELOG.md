@@ -8,6 +8,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Changed (Settings/Profile visual S2 members + agents)
 
+- Agent token state is isolated per agent: late list/issue/
+  rotate responses for a previously opened agent are dropped,
+  so one-time plaintext never renders under another agent.
+
 - Members (plan mục 1): desktop sub-tab / mobile segmented
   control (Danh sách / Lời mời with real counts), client search
   plus role/status filters, desktop tables in radius-12 cards

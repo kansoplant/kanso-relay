@@ -133,6 +133,7 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
 
           {liveDetail && (
             <AgentTokensPanel
+              key={liveDetail.id}
               api={api}
               agent={liveDetail}
               stepUp={state.stepUp}

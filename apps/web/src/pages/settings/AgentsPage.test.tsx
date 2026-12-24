@@ -290,4 +290,45 @@ describe('AgentsPage', () => {
     expect((await screen.findAllByText('Peter')).length).toBeGreaterThan(0);
     expect(api.stepUp).toHaveBeenCalledWith('123456', 'totp');
   });
+
+  it('late token list for agent A never renders under agent B', async () => {
+    let resolveA!: (v: unknown) => void;
+    const tokenB = { ...TOKEN, id: 'token-b', agentId: 'agent-2', tokenPrefix: 'kr_bb22' };
+    const api = fakeApi({
+      listSettingsAgents: vi.fn(async () => ({ data: [AGENT, AGENT2], total: 2, limit: 50, offset: 0 })),
+      listSettingsAgentTokens: vi.fn((id: string) => id === 'agent-1'
+        ? new Promise((res) => { resolveA = res as never; })
+        : Promise.resolve({ data: [tokenB], total: 1, limit: 50, offset: 0 })) as never,
+    });
+    render(<AgentsPage api={api} />);
+    await screen.findAllByText('Peter');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Chi tiết agent muse-peter' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Chi tiết agent muse-ha' })[0]);
+    expect(await screen.findByText('kr_bb22…')).toBeInTheDocument();
+    resolveA({ data: [TOKEN], total: 1, limit: 50, offset: 0 });
+    await waitFor(() => expect(screen.getByText('kr_bb22…')).toBeInTheDocument());
+    expect(screen.queryByText('kr_ab12…')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Chi tiết mã truy cập của muse-ha' })).toBeInTheDocument();
+  });
+
+  it('late issue for agent A never shows or copies under agent B', async () => {
+    let resolveIssue!: (v: unknown) => void;
+    const api = fakeApi({
+      listSettingsAgents: vi.fn(async () => ({ data: [AGENT, AGENT2], total: 2, limit: 50, offset: 0 })),
+      listSettingsAgentTokens: vi.fn(async (id: string) => ({
+        data: id === 'agent-1' ? [TOKEN] : [], total: id === 'agent-1' ? 1 : 0, limit: 50, offset: 0,
+      })) as never,
+      issueSettingsAgentToken: vi.fn(() => new Promise((res) => { resolveIssue = res as never; })) as never,
+    });
+    render(<AgentsPage api={api} />);
+    await screen.findAllByText('Peter');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Chi tiết agent muse-peter' })[0]);
+    await screen.findByText('kr_ab12…');
+    fireEvent.click(screen.getByRole('button', { name: 'Cấp mã mới' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Chi tiết agent muse-ha' })[0]);
+    expect(await screen.findByText(/chưa có mã nào/)).toBeInTheDocument();
+    resolveIssue({ token: 'kr_secretA', tokenId: 'token-a2', agentId: 'agent-1', tokenPrefix: 'kr_secr', scope: 'messaging', expiresAt: null });
+    await waitFor(() => expect(screen.queryByText('kr_secretA')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Sao chép mã' })).not.toBeInTheDocument();
+  });
 });
