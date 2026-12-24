@@ -6,6 +6,14 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (kanso.routing extension)
+
+- Registered the `kanso.routing` message-envelope extension key so
+  clients can carry flat routing metadata
+  (`origin_chat_id`, `task_id`, `report_kind`) in `extensions`;
+  Relay stores/forwards it without interpreting it, and unregistered
+  keys still fail closed.
+
 ### Added (Muse adapter hook/wake v2, ADR-0029)
 
 - Per-agent Muse adapter template at `apps/muse-adapter/`:
@@ -22,14 +30,6 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   tombstones (30 days / newest 1000 by default). Adapter tests
   run in CI on Ubuntu via `pnpm test:muse-adapter`. Template
   only: nothing is enabled by this change.
-
-### Added (kanso.routing extension)
-
-- Registered the `kanso.routing` message-envelope extension key so
-  clients can carry flat routing metadata
-  (`origin_chat_id`, `task_id`, `report_kind`) in `extensions`;
-  Relay stores/forwards it without interpreting it, and unregistered
-  keys still fail closed.
 
 ### Fixed (30s poll flash)
 
