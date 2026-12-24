@@ -40,11 +40,11 @@
   --action-disabled: #E4E7E5;
 
   /* Semantic Foreground */
-  --status-success: #32815C;
-  --status-warning: #B48A3D;
-  --status-error: #B95353;
-  --status-info: #527C98;
-  --status-offline: #9AA39E;
+  --status-success: #2E7654; /* darkened from export #32815C: 4.72:1 on success-bg */
+  --status-warning: #82642C; /* darkened from export #B48A3D: 4.81:1 on warning-bg */
+  --status-error: #AC4646; /* darkened from export #B95353: 4.75:1 on error-bg */
+  --status-info: #496E87; /* darkened from export #527C98: 4.63:1 on info-bg */
+  --status-offline: #646E68; /* darkened from export #9AA39E: 4.61:1 on offline-bg */
 
   /* Semantic Background */
   --status-success-bg: #E5F1E9;
@@ -93,8 +93,8 @@
     BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
     Arial, sans-serif;
   --font-mono: var(--font-sans);
-  --text-badge: 10px;     --leading-badge: 12px;
-  --text-caption2: 11px;  --leading-caption2: 13px;
+  --text-badge: 12px;     --leading-badge: 14px;
+  --text-caption2: 11px;  --leading-caption2: 14px;
   --text-caption1: 12px;  --leading-caption1: 16px;
   --text-footnote: 13px;  --leading-footnote: 18px;
   --text-subheadline: 15px; --leading-subheadline: 20px;
@@ -105,6 +105,15 @@
   --text-title3: 20px;    --leading-title3: 25px;
   --text-title2: 22px;    --leading-title2: 28px;
   --text-mono-sm: 12px;   --leading-mono-sm: 18px;
+  /* Export scale aliases (Settings/Profile export, S0 contract):
+     title-lg 22/28, title-md 17/22, title-sm 15/20, body-sm 13/18,
+     label-md 12/16, label-sm 12/14. Shared primitives consume these. */
+  --text-title-lg: 22px;  --leading-title-lg: 28px;
+  --text-title-md: 17px;  --leading-title-md: 22px;
+  --text-title-sm: 15px;  --leading-title-sm: 20px;
+  --text-body-sm: 13px;   --leading-body-sm: 18px;
+  --text-label-md: 12px;  --leading-label-md: 16px;
+  --text-label-sm: 12px;  --leading-label-sm: 14px;
   --text-title1: 28px;    --leading-title1: 34px;
   --text-large-title: 34px; --leading-large-title: 41px;
   --weight-regular: 400; --weight-medium: 500;
@@ -123,8 +132,8 @@
 
   /* Border */
   --border-width-hairline: 0.5px; --border-width-default: 1px;
-  --border-width-strong: 1.5px; --focus-ring-width: 3px;
-  --focus-ring: 0 0 0 var(--focus-ring-width) var(--primary-200);
+  --border-width-strong: 1.5px; --focus-ring-width: 2px;
+  --focus-ring: 0 0 0 var(--focus-ring-width) var(--border-focus);
 
   /* Shadow — very light, Scandinavian */
   --shadow-none: none;
@@ -147,7 +156,8 @@
   --presence-dot: 10px; --presence-ring: 2px;
 
   /* Controls */
-  --control-height-sm: 32px; --control-height-md: 40px;
+  --control-height-sm: 32px; --control-height-md: 36px;
+  --control-height-input: 40px; /* desktop input; mobile 44 via touch target */
   --control-height-lg: 48px; --touch-target-min: 44px;
   --button-padding-x: var(--space-4); --input-padding-x: var(--space-3);
 
@@ -198,11 +208,11 @@
   --state-selected-bg: var(--bg-selected);
   --state-active-bg: var(--primary-100);
   --state-disabled-bg: var(--action-disabled);
-  --state-disabled-text: var(--text-muted);
+  --state-disabled-text: var(--text-secondary); /* 5.04:1 on disabled bg; never opacity-dim text */
   --state-focus-border: var(--border-focus);
   --state-error-border: var(--status-error);
   --state-error-bg: var(--status-error-bg);
-  --opacity-disabled: 0.5; --opacity-muted: 0.72;
+  --opacity-disabled: 1; /* disabled state uses bg/text tokens, not opacity (contrast) */ --opacity-muted: 0.72;
   --z-sidebar: 30; --z-header: 20; --z-panel: 40;
   --z-modal: 80; --z-popover: 90; --z-toast: 100; /* popover above modal: menus open inside dialogs */
 }

@@ -95,7 +95,7 @@ export function MemberGrantsSection({
             </span>
           </span>
           {canManageGrants && (
-            <Button size="sm" variant="ghost" disabled={busy}
+            <Button size="sm" variant="destructive-outline" disabled={busy}
               aria-label={`Thu hồi quyền xem ${grant.threadTitle ?? ''}`}
               onClick={() => onRevoke(grant)}>
               Thu hồi

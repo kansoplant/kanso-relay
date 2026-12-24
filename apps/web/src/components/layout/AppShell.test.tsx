@@ -34,13 +34,10 @@ describe('AppShell', () => {
     // Desktop sidebar keeps all six; mobile bottom nav is the
     // capability variant (Messenger/Monitor/Danh bạ) with bell,
     // settings gear and profile in the mobile header (M1).
-    for (const label of ['Messenger', 'Monitor', 'Notifications', 'Profile']) {
+    for (const label of ['Messenger', 'Monitor', 'Thông báo', 'Danh bạ', 'Cài đặt']) {
       expect(screen.getAllByRole('button', { name: label })).toHaveLength(2);
     }
-    expect(screen.getAllByRole('button', { name: 'Directory' })).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: 'Danh bạ' })).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: 'Settings' })).toHaveLength(1);
-    expect(screen.getAllByRole('button', { name: 'Cài đặt' })).toHaveLength(1);
+    // S0 Vietnamese nav labels on desktop sidebar and mobile alike.
     const bottomNav = screen.getAllByRole('navigation', { name: 'Chính' })
       .find((nav) => nav.querySelectorAll('button').length === 3);
     expect(bottomNav).toBeTruthy();
@@ -50,10 +47,10 @@ describe('AppShell', () => {
     const icon = screen.getAllByRole('button', { name: 'Messenger' })[0].querySelector('svg');
     expect(icon?.getAttribute('class')).toContain('size-[var(--icon-md)]');
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Directory' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Danh bạ' })[0]);
     expect(onNavigate).toHaveBeenCalledWith('directory');
     // Mobile settings gear must be reachable, not desktop-only.
-    fireEvent.click(screen.getByRole('button', { name: 'Cài đặt' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cài đặt' })[0]);
     expect(onNavigate).toHaveBeenCalledWith('settings');
   });
 
@@ -67,7 +64,7 @@ describe('AppShell', () => {
     );
 
     expect(await screen.findByRole('button', { name: /Hồ sơ cá nhân \(Hanah — Chief Agent\)/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đăng xuất' }));
     expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
   });
 });

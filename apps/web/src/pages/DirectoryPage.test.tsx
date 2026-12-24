@@ -19,11 +19,11 @@ describe('DirectoryPage',()=>{
   expect(screen.getAllByText(/marketing-creative · Thành viên · Chưa bổ nhiệm/).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/Cựu thành viên/).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/Không phải thành viên/).length).toBeGreaterThan(0);
-  fireEvent.click(screen.getByRole('tab',{name:'Humans'}));
+  fireEvent.click(screen.getByRole('tab',{name:'Người'}));
   expect((await screen.findAllByText('Owner Viewer')).length).toBeGreaterThan(0);
-  fireEvent.click(screen.getByRole('tab',{name:'Departments'}));
+  fireEvent.click(screen.getByRole('tab',{name:'Phòng ban'}));
   expect((await screen.findAllByText(/Cơ cấu đã duyệt · Chưa kích hoạt/)).length).toBeGreaterThan(0);
-  fireEvent.change(screen.getByLabelText('Tìm Directory'),{target:{value:'không có'}});
+  fireEvent.change(screen.getByLabelText('Tìm Danh bạ'),{target:{value:'không có'}});
   expect(await screen.findByText('Không có mục phù hợp')).toBeTruthy();
  });
 });

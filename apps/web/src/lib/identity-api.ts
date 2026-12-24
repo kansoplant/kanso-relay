@@ -325,15 +325,17 @@ export function stripInviteTokenFromHistory(): void {
   }
 }
 
+/** Vietnamese role labels (S0 contract); Monitor/Messenger stay as
+ * navigation destination names, not role labels. */
 export const ROLE_LABELS: Record<MemberRole, string> = {
-  owner: 'Owner',
-  admin: 'Admin',
-  participant: 'Participant',
-  monitor: 'Monitor',
+  owner: 'Chủ sở hữu',
+  admin: 'Quản trị',
+  participant: 'Thành viên',
+  monitor: 'Chỉ xem',
 };
 
 export const ROLE_DESCRIPTIONS: Record<InviteRole, string> = {
   participant: 'Tham gia hội thoại được cấp quyền.',
   monitor: 'Chỉ xem các hội thoại được cấp quyền giám sát.',
-  admin: 'Quản trị thành viên và cài đặt. Chỉ Owner mới mời được vai trò này.',
+  admin: 'Quản trị thành viên và cài đặt. Chỉ Chủ sở hữu mới mời được vai trò này.',
 };

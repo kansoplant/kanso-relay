@@ -192,7 +192,7 @@ export function AgentDetailDialog({
                       </Button>
                     )}
                     <Button
-                      size="sm" variant="ghost"
+                      size="sm" variant="destructive-outline"
                       disabled={state.busyId !== null}
                       aria-label={`Thu hồi mã ${token.tokenPrefix}`}
                       onClick={() => setRevokeTarget(token)}

@@ -91,7 +91,7 @@ function SecurityPageInner({ api }: { api: IdentityApi }) {
         </h2>
         <p className={`mt-[var(--space-1)] ${bodyCls}`}>
           Danh sách cho phép nhắn tin, chính sách phiên và trạng thái mã
-          dự phòng. Chỉ Owner mới thấy và dùng được mục này.
+          dự phòng. Chỉ Chủ sở hữu mới thấy và dùng được mục này.
         </p>
       </header>
 

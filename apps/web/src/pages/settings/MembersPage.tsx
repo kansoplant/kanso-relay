@@ -137,7 +137,7 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
                     </Badge>
                     {member.status && member.status !== 'active' && (
                       <Badge variant="warning">
-                        {member.status === 'locked' ? 'Đã khoá' : member.status}
+                        {member.status === 'locked' ? 'Bị khóa' : member.status}
                       </Badge>
                     )}
                     <Button size="sm" variant="outline"
@@ -196,7 +196,7 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
                       </Button>
                       {invite.status === 'pending' && (
                         <Button
-                          size="sm" variant="ghost"
+                          size="sm" variant="destructive-outline"
                           disabled={state.busyId === invite.id}
                           onClick={() => setRevokeTarget(invite)}
                           aria-label={`Thu hồi lời mời tới ${invite.email}`}

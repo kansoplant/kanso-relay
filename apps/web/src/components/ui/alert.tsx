@@ -2,7 +2,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import type { HTMLAttributes } from 'react';
 import { cn } from '@/lib/utils';
 
-const alertVariants = cva('rounded-lg border px-4 py-3 text-sm', {
+const alertVariants = cva('rounded-[var(--radius-md)] border px-4 py-3 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)]', {
   defaultVariants: { variant: 'default' },
   variants: {
     variant: {
@@ -24,5 +24,5 @@ export function AlertTitle({ className, ...props }: HTMLAttributes<HTMLHeadingEl
 }
 
 export function AlertDescription({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
-  return <p className={cn('mt-1 text-sm opacity-90 [&_p]:leading-relaxed', className)} {...props} />;
+  return <p className={cn('mt-1 [&_p]:leading-relaxed', className)} {...props} />;
 }

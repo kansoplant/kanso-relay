@@ -180,18 +180,26 @@ describe('R3 kv_ bell', () => {
           onLogout={() => undefined} />
       </AuthProvider>);
     const bells = await screen.findAllByRole('button',
-      { name: 'Notifications, 2 thông báo chưa đọc' });
+      { name: 'Thông báo, 2 thông báo chưa đọc' });
     // One header bell serves mobile and desktop; it is neither a
     // desktop sidebar item nor a mobile bottom-nav tab.
     expect(bells.length).toBe(1);
     expect(bells[0].closest('header')).not.toBeNull();
-    expect(screen.queryByRole('button', { name: 'Notifications' }))
+    expect(screen.queryByRole('button', { name: 'Thông báo' }))
       .not.toBeInTheDocument();
     const bottomNav = screen.getByRole('navigation', { name: 'Chính' });
     expect(bottomNav.querySelectorAll('button').length).toBe(3);
     expect(Array.from(bottomNav.querySelectorAll('button'))
-      .some((b) => b.getAttribute('aria-label')?.startsWith('Notifications')))
+      .some((b) => b.getAttribute('aria-label')?.startsWith('Thông báo')))
       .toBe(false);
+    expect(screen.getByRole('button', { name: 'Đăng xuất' }))
+      .toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign out' }))
+      .not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',
+      { name: 'Hồ sơ cá nhân' }));
+    expect(await screen.findByText(/· Chỉ xem$/)).toBeInTheDocument();
+    expect(screen.queryByText(/Viewer \/ Monitor/)).not.toBeInTheDocument();
     fireEvent.click(bells[0]);
     await waitFor(() =>
       expect(window.location.pathname).toBe('/notifications'));

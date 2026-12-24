@@ -6,6 +6,26 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (Settings/Profile visual S0 shared contract)
+
+- Shared UI contract now follows the Settings/Profile export across
+  the whole app: export type scale (12/14–22/28) and radius scale
+  (6/8/12/16), buttons 36/32px radius 8 without shadow (secondary on
+  subtle, destructive text actions bordered in error colour),
+  inputs radius 8 on subtle at 13/18 (44px mobile, 40px desktop,
+  >=44px on coarse pointers), cards radius 12, badges radius 6
+  12/14 without border, settings menu items 32px desktop, table
+  header on subtle with 16/12 cell padding, and a 2px focus ring.
+- Status text colours darkened so every badge/disabled/secondary
+  text pair reaches >=4.5:1 contrast; disabled state uses bg/text
+  tokens instead of opacity-dimmed text.
+- Vietnamese labels: Chủ sở hữu/Quản trị/Thành viên/Chỉ xem,
+  Đăng xuất, Hồ sơ cá nhân, Tên định danh, Bị khóa, Đang xử lý…;
+  the one-time token banner is Vietnamese on warning tokens.
+- Capability-hidden table and contract recorded in
+  `docs/visual/shared-contract-s0.md`; no fake numbers, dead
+  buttons or unbacked fields added.
+
 ### Fixed (Muse adapter routed replies, ADR-0030)
 
 - The Muse adapter hook now owns the reply transport envelope:

@@ -74,11 +74,11 @@ export function InviteDialog({
       return;
     }
     if (role === 'admin' && !canInviteAdmin) {
-      setError('Chỉ Owner mới mời được vai trò Admin.');
+      setError('Chỉ Chủ sở hữu mới mời được vai trò Quản trị.');
       return;
     }
     if (monitorBlocked) {
-      setError('Chỉ Owner mới mời được Monitor kèm quyền xem hội thoại.');
+      setError('Chỉ Chủ sở hữu mới mời được vai trò Chỉ xem kèm quyền xem hội thoại.');
       return;
     }
     if (role === 'monitor' && selected.size === 0) {
@@ -138,7 +138,7 @@ export function InviteDialog({
                   </span>
                   <span className="block text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
                     {ROLE_DESCRIPTIONS[value]}
-                    {disabled ? ' Chỉ Owner mời được kèm quyền xem.' : ''}
+                    {disabled ? ' Chỉ Chủ sở hữu mời được kèm quyền xem.' : ''}
                   </span>
                 </span>
               </label>
@@ -146,7 +146,7 @@ export function InviteDialog({
           })}
           {!canInviteAdmin && (
             <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
-              Vai trò Admin và quyền xem từng hội thoại chỉ Owner mới cấp được.
+              Vai trò Quản trị và quyền xem từng hội thoại chỉ Chủ sở hữu mới cấp được.
             </p>
           )}
         </fieldset>

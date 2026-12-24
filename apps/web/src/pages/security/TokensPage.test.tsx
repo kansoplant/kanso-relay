@@ -25,12 +25,12 @@ describe('TokensPage', () => {
     await screen.findByText('kr_9f2c');
     fireEvent.click(screen.getByRole('button', { name: 'Issue token' }));
     expect(
-      await screen.findByText(/Save this token now/),
+      await screen.findByText(/Lưu mã này ngay/),
     ).toBeInTheDocument();
     expect(screen.getByText('MOCK-ONE-TIME-TOKEN')).toBeInTheDocument();
     // Dismissing removes the plaintext from the page entirely.
     fireEvent.click(
-      screen.getByRole('button', { name: /I saved it — hide token/ }),
+      screen.getByRole('button', { name: /Đã lưu — ẩn mã/ }),
     );
     expect(screen.queryByText('MOCK-ONE-TIME-TOKEN')).not.toBeInTheDocument();
   });
@@ -62,7 +62,7 @@ describe('TokensPage', () => {
       screen.getByRole('button', { name: 'Rotate token' }),
     );
     expect(
-      await screen.findByText(/The previous token has been revoked/),
+      await screen.findByText(/Mã cũ đã bị thu hồi/),
     ).toBeInTheDocument();
     expect(screen.getByText('MOCK-ONE-TIME-TOKEN')).toBeInTheDocument();
     expect(

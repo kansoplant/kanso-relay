@@ -48,10 +48,10 @@ function SettingsNav({
                 disabled={item.disabled}
                 onClick={() => onSelect(item.id)}
                 className={cn(
-                  'flex min-h-[var(--touch-target-min)] w-full items-center gap-[var(--space-2)] rounded-[var(--radius-md)] px-[var(--space-3)] text-left',
-                  'text-[length:var(--text-footnote)] leading-[var(--leading-footnote)]',
+                  'coarse-touch-target flex min-h-[var(--touch-target-min)] md:min-h-8 w-full items-center gap-[var(--space-3)] rounded-[var(--radius-sm)] px-[var(--space-3)] py-[var(--space-2)] text-left',
+                  'text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium',
                   'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
-                  'disabled:cursor-not-allowed disabled:opacity-50',
+                  'disabled:cursor-not-allowed disabled:bg-[var(--state-disabled-bg)] disabled:text-[var(--state-disabled-text)]',
                   active
                     ? 'bg-[var(--bg-selected)] font-medium text-[var(--primary-900)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
@@ -60,7 +60,7 @@ function SettingsNav({
                 {item.icon}
                 <span className="min-w-0 flex-1 truncate">{item.label}</span>
                 {item.badge !== undefined && (
-                  <span className="rounded-[var(--radius-pill)] bg-[var(--bg-subtle)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)]">
+                  <span className="rounded-[var(--radius-xs)] bg-[var(--bg-subtle)] px-[var(--space-2)] py-0.5 text-[length:var(--text-label-sm)] leading-[var(--leading-label-sm)] font-medium text-[var(--text-secondary)]">
                     {item.badgeLabel ? (
                       <>
                         <span className="sr-only">{item.badgeLabel}</span>

@@ -40,7 +40,7 @@ function FormField({ label, hint, error, required, id, className, children }: Fo
     <div className={cn('flex min-w-0 flex-col gap-[var(--space-1)]', className)}>
       <label
         htmlFor={controlId}
-        className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-primary)]"
+        className="text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--text-primary)]"
       >
         {label}
         {required && (

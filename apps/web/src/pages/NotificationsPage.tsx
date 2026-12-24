@@ -41,10 +41,10 @@ export function NotificationsPage({ onOpen, onUnreadChange }: {
   return <section className="mx-auto h-full min-h-0 w-full max-w-3xl overflow-y-auto p-[var(--space-4)] sm:p-[var(--space-6)]">
     <header className="flex items-start justify-between gap-[var(--space-3)]">
       <div><p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] tracking-widest text-[var(--text-muted)]">KANSO RELAY</p>
-      <h1 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold text-[var(--text-primary)]">Notifications</h1>
+      <h1 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold text-[var(--text-primary)]">Thông báo</h1>
       <p className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">{unread} chưa đọc · Chỉ sự kiện Relay trong ứng dụng</p></div>
       <button type="button" onClick={() => void readAll()} disabled={!unread}
-        className="min-h-11 rounded-[var(--radius-md)] bg-[var(--bg-selected)] px-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-semibold text-[var(--primary-900)] disabled:opacity-50">Đánh dấu đã đọc</button>
+        className="min-h-11 rounded-[var(--radius-sm)] bg-[var(--bg-selected)] px-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-semibold text-[var(--primary-900)] disabled:bg-[var(--state-disabled-bg)] disabled:text-[var(--state-disabled-text)]">Đánh dấu đã đọc</button>
     </header>
     <div className="mt-[var(--space-3)]"><FilterTabs tabs={TABS} value={filter} onChange={setFilter} label="Lọc thông báo" /></div>
     {notice && <p role="status" className="mt-[var(--space-3)] rounded-[var(--radius-md)] bg-[var(--bg-subtle)] p-[var(--space-3)] text-[var(--text-secondary)]">{notice}</p>}

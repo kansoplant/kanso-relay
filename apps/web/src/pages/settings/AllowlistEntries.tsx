@@ -26,7 +26,7 @@ export function PairCheckNotice({
         ? 'Chưa kiểm tra được cặp agent này. '
         : 'Đang kiểm tra cặp agent này…'}
       {status === 'error' && (
-        <Button type="button" size="sm" variant="ghost" onClick={onRetry}>
+        <Button type="button" size="sm" variant="outline" onClick={onRetry}>
           Kiểm tra lại
         </Button>
       )}
@@ -75,7 +75,7 @@ export function AllowlistEntries({
               <Badge variant="warning">Dòng cuối — xoá sẽ mở rộng</Badge>
             )}
             <Button
-              size="sm" variant="ghost" disabled={busy}
+              size="sm" variant="destructive-outline" disabled={busy}
               aria-label={`Xoá quyền ${entry.senderHandle} nhắn ${entry.recipientHandle}`}
               onClick={() => onRemove(entry)}
             >

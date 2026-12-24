@@ -44,7 +44,7 @@ export function ConfirmDialog({
           Cancel
         </Button>
         <Button variant="destructive" onClick={handleConfirm} disabled={busy}>
-          {busy ? 'Working…' : confirmLabel}
+          {busy ? 'Đang xử lý…' : confirmLabel}
         </Button>
       </div>
     </AccessibleDialog>

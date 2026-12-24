@@ -186,7 +186,7 @@ describe('desktop visual D1-D4', () => {
     expect(screen.getByRole('button', { name: 'Monitor' }).className)
       .toContain('w-[68px]');
     expect(screen.getByText('Hồ sơ')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Log out' }))
+    expect(screen.getByRole('button', { name: 'Đăng xuất' }))
       .toBeInTheDocument();
   });
 });

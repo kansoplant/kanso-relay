@@ -81,7 +81,7 @@ export function ConversationListPane(props: {
           : 'Chưa có hội thoại nào được chia sẻ để giám sát.'}
         hint={mode === 'messages'
           ? 'Khi bạn được thêm vào một hội thoại, hội thoại sẽ hiện ở đây.'
-          : 'Khi Owner chia sẻ một hội thoại để bạn giám sát, hội thoại sẽ hiện ở đây.'} />
+          : 'Khi Chủ sở hữu chia sẻ một hội thoại để bạn giám sát, hội thoại sẽ hiện ở đây.'} />
     )}
     {loaded && threadCount > 0
       && visibleThreads.length === 0 && (

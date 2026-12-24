@@ -2,8 +2,14 @@ import * as React from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
+/**
+ * Shared input contract (S0 export): radius 8, subtle background,
+ * body-sm 13/18, px12; height 44 on mobile, 40 from md, and >=44
+ * on coarse pointers at any width. Focus moves to surface with a
+ * 2px ring. Disabled keeps >=4.5:1 text (no opacity dimming).
+ */
 export const inputClassName =
-  'min-h-[var(--touch-target-min)] w-full min-w-0 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] font-normal text-[var(--text-primary)] outline-none focus:border-[var(--border-focus)] focus:ring-2 focus:ring-[var(--primary-200)] disabled:opacity-50';
+  'coarse-touch-target min-h-[var(--touch-target-min)] md:min-h-[var(--control-height-input)] w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-[var(--space-3)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] font-normal text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)] focus:border-[var(--border-focus)] focus:bg-[var(--bg-surface)] focus:ring-2 focus:ring-[var(--border-focus)] disabled:cursor-not-allowed disabled:bg-[var(--state-disabled-bg)] disabled:text-[var(--state-disabled-text)]';
 
 export type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
 

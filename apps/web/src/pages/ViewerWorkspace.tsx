@@ -111,8 +111,8 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
         </span>
         <button type="button" onClick={() => setRoute('notifications')}
           aria-label={notificationUnread
-            ? `Notifications, ${notificationUnread} thông báo chưa đọc`
-            : 'Notifications'}
+            ? `Thông báo, ${notificationUnread} thông báo chưa đọc`
+            : 'Thông báo'}
           aria-current={route === 'notifications' ? 'page' : undefined}
           className={cn('relative grid min-h-11 min-w-11 place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
             route === 'notifications'
@@ -126,7 +126,7 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
           ) : null}
         </button>
         <button type="button" onClick={() => setRoute('profile')}
-          aria-label="Profile"
+          aria-label="Hồ sơ cá nhân"
           aria-current={route === 'profile' ? 'page' : undefined}
           className={cn('grid min-h-11 min-w-11 place-items-center rounded-full hover:bg-[var(--bg-hover)] md:hidden',
             route === 'profile' && 'bg-[var(--bg-selected)]')}>
@@ -139,7 +139,7 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
           .map((item) => ({ route: item.route, label: item.label }))}
         profileName={personLabel({ handle, displayName })}
         onProfile={() => setRoute('profile')}
-        onLogout={onLogout} logoutLabel="Sign out" />
+        onLogout={onLogout} logoutLabel="Đăng xuất" />
       {!conversationRoute ? (
         <section className="min-h-0 overflow-y-auto p-6">
           {route !== 'notifications' && (
@@ -156,7 +156,7 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
                 }
               }} />
           ) : route === 'profile' ? (
-            <ProfilePage handle={handle} role="Viewer / Monitor" />
+            <ProfilePage handle={handle} role="Chỉ xem" />
           ) : route === 'directory' ? (
             <div className="mx-auto max-w-xl">
               <p className="mb-[var(--space-3)] text-[var(--text-secondary)]">

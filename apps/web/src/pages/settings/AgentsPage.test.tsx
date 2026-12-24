@@ -73,7 +73,7 @@ describe('AgentsPage', () => {
     render(<AgentsPage api={api} />);
     await screen.findByText('Peter');
     fireEvent.click(screen.getByRole('button', { name: 'Tạo agent' }));
-    fireEvent.change(screen.getByLabelText(/Handle/), {
+    fireEvent.change(screen.getByLabelText(/Tên định danh/), {
       target: { value: 'muse-new' },
     });
     fireEvent.change(screen.getByLabelText(/Tên hiển thị/), {
@@ -91,10 +91,10 @@ describe('AgentsPage', () => {
     render(<AgentsPage api={api} />);
     await screen.findByText('Peter');
     fireEvent.click(screen.getByRole('button', { name: 'Tạo agent' }));
-    const input = screen.getByLabelText(/Handle/);
+    const input = screen.getByLabelText(/Tên định danh/);
     fireEvent.change(input, { target: { value: 'Bad Handle!' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tạo agent mới' }));
-    expect(await screen.findByText(/Handle chỉ gồm/)).toBeInTheDocument();
+    expect(await screen.findByText(/Tên định danh chỉ gồm/)).toBeInTheDocument();
     expect(input).toHaveValue('Bad Handle!');
     expect(api.createSettingsAgent).not.toHaveBeenCalled();
   });

@@ -31,7 +31,7 @@ export function ForgotPasswordPage() {
       // 404 = mail disabled server-side; anything else generic.
       setError(
         err instanceof ApiError && err.status === 404
-          ? 'Đặt lại mật khẩu qua email đang tắt. Hãy liên hệ Owner.'
+          ? 'Đặt lại mật khẩu qua email đang tắt. Hãy liên hệ Chủ sở hữu.'
           : err instanceof ApiError && err.status === 429
             ? 'Quá nhiều lần thử. Hãy chờ một phút rồi thử lại.'
             : 'Không gửi được yêu cầu. Thử lại sau.',

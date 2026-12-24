@@ -116,9 +116,8 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
             }}
             className={cn(
               inputClassName,
-              // Shared default stays the global input form (44px,
-              // surface, radius-md); chat export styling is passed
-              // by the conversation pane via className (R3).
+              // S0: shared default is the export input form
+              // (subtle, radius 8) on every surface.
               'placeholder:text-[var(--text-secondary)]',
               'pl-[calc(var(--space-3)+var(--icon-sm)+var(--space-2))]',
               showClear && 'pr-[calc(var(--touch-target-min)+var(--space-1))]',

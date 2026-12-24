@@ -37,11 +37,11 @@
   --action-secondary: #E4EEE7;
   --action-secondary-hover: #C9DED2;
   --action-disabled: #E4E7E5;
-  --status-success: #32815C;
-  --status-warning: #B48A3D;
-  --status-error: #B95353;
-  --status-info: #527C98;
-  --status-offline: #9AA39E;
+  --status-success: #2E7654;
+  --status-warning: #82642C;
+  --status-error: #AC4646;
+  --status-info: #496E87;
+  --status-offline: #646E68;
   --status-success-bg: #E5F1E9;
   --status-warning-bg: #F6EFDF;
   --status-error-bg: #F7E8E8;
@@ -75,11 +75,11 @@
   --secondary-foreground: 36 51 45;
 
   /* Status — always paired with a text label, never colour alone */
-  --success: 50 129 92;
+  --success: 46 118 84;
   --success-bg: 229 241 233;
-  --warning: 180 138 61;
+  --warning: 130 100 44;
   --warning-bg: 246 239 223;
-  --destructive: 185 83 83;
+  --destructive: 172 70 70;
   --destructive-bg: 247 232 232;
 
   --radius: var(--radius-md);

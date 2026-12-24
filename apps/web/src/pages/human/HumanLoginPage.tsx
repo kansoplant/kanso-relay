@@ -159,7 +159,7 @@ export function HumanLoginPage({
         </a>
       ) : (
         <p className={`text-center ${authNoteCls}`}>
-          Quên mật khẩu? Liên hệ Owner để được đặt lại.
+          Quên mật khẩu? Liên hệ Chủ sở hữu để được đặt lại.
         </p>
       )}
       <p className={`text-center ${authNoteCls}`}>

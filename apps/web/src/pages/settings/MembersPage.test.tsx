@@ -58,10 +58,10 @@ describe('MembersPage (Settings > Members)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Mời thành viên' });
     const email = within(dialog).getByLabelText('Email người được mời');
     expect(email).toHaveFocus();
-    expect(within(dialog).getByLabelText(/Admin/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Quản trị/)).toBeInTheDocument();
 
     fireEvent.change(email, { target: { value: 'New@Example.com' } });
-    fireEvent.click(within(dialog).getByLabelText(/Admin/));
+    fireEvent.click(within(dialog).getByLabelText(/Quản trị/));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gửi lời mời' }));
     await waitFor(() => expect(api.createInvite).toHaveBeenCalledWith({ email: 'new@example.com', role: 'admin', threadIds: [], grantExpiresAt: undefined }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -76,10 +76,10 @@ describe('MembersPage (Settings > Members)', () => {
     render(<MembersPage api={api} />);
     fireEvent.click(await screen.findByRole('button', { name: /Mời thành viên/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Mời thành viên' });
-    expect(within(dialog).queryByLabelText(/^Admin/)).not.toBeInTheDocument();
-    expect(within(dialog).getByText(/chỉ Owner mới cấp được/)).toBeInTheDocument();
-    expect(within(dialog).getByLabelText(/Participant/)).toBeInTheDocument();
-    expect(within(dialog).getByLabelText(/Monitor/)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/^Quản trị/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/chỉ Chủ sở hữu mới cấp được/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Thành viên/)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Chỉ xem/)).toBeInTheDocument();
   });
 
   it('validates email, Escape closes, Tab stays inside the dialog', async () => {

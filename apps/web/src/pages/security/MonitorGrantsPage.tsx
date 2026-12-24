@@ -67,7 +67,7 @@ export function MonitorGrantsPage({ client }: MonitorGrantsPageProps) {
     <section className="space-y-[var(--space-4)]">
       <header>
         <h2 className="text-[length:var(--text-title3)] leading-[var(--leading-title3)] font-semibold text-[var(--text-primary)]">Quyền giám sát Monitor</h2>
-        <p className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">Chỉ Owner cấp/thu hồi token xem và quyền từng hội thoại. Admin chưa được ủy quyền.</p>
+        <p className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">Chỉ Chủ sở hữu cấp/thu hồi mã xem và quyền từng hội thoại. Quản trị chưa được ủy quyền.</p>
       </header>
       {error && <p role="alert" className="rounded-[var(--radius-md)] border border-[var(--status-error)] bg-[var(--status-error-bg)] p-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--status-error)]">{error}</p>}
       {oneTime && <OneTimeTokenBanner token={oneTime.token} tokenPrefix={oneTime.tokenPrefix} scope="viewer" onDismiss={() => setOneTime(null)} />}

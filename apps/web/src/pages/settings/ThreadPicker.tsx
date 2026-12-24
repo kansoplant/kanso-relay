@@ -54,7 +54,7 @@ export function ThreadPicker({
           Đã chọn {selected.size}/{max}
         </span>
         {selected.size > 0 && (
-          <Button type="button" size="sm" variant="ghost"
+          <Button type="button" size="sm" variant="outline"
             onClick={() => onChange(new Map())}>
             Xoá chọn
           </Button>

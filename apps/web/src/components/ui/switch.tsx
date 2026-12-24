@@ -34,7 +34,7 @@ const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
       className={cn(
         'inline-flex min-h-[var(--touch-target-min)] items-center gap-[var(--space-3)] rounded-[var(--radius-md)] text-left',
         'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
-        'disabled:cursor-not-allowed disabled:opacity-50',
+        'disabled:cursor-not-allowed disabled:text-[var(--state-disabled-text)]',
         className,
       )}
       {...props}
@@ -44,7 +44,9 @@ const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
         className={cn(
           'relative h-[var(--space-6)] w-[var(--space-10)] shrink-0 rounded-[var(--radius-pill)]',
           'transition-colors duration-[var(--motion-fast)]',
-          checked ? 'bg-[var(--action-primary)]' : 'bg-[var(--border-strong)]',
+          disabled
+            ? 'bg-[var(--state-disabled-bg)]'
+            : checked ? 'bg-[var(--action-primary)]' : 'bg-[var(--border-strong)]',
         )}
       >
         <span

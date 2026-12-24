@@ -24,5 +24,5 @@ describe('MonitorGrantsPage',()=>{
   expect((screen.getByRole('button',{name:'Cấp quyền hội thoại'}) as HTMLButtonElement).disabled).toBe(true);
   expect(c.grantViewerThread).not.toHaveBeenCalled();
  });
- it('states Admin delegation is off',async()=>{render(<MonitorGrantsPage client={client() as never}/>);expect(await screen.findByText(/Admin chưa được ủy quyền/)).toBeTruthy();});
+ it('states Admin delegation is off',async()=>{render(<MonitorGrantsPage client={client() as never}/>);expect(await screen.findByText(/Quản trị chưa được ủy quyền/)).toBeTruthy();});
 });
