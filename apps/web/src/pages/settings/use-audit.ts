@@ -25,21 +25,44 @@ export const EMPTY_AUDIT_ADVANCED: AuditAdvancedState = {
 };
 
 /**
- * The applied server query. Exactly one time mode is active:
- * a preset (Hôm nay/7/30 ngày, half-open local range derived
- * at fetch time) or the advanced fields. The main action
- * select is an exact-match server filter in both modes unless
- * the advanced action field overrides it.
+ * Applied server query: one time mode (preset Hôm nay/7/30
+ * ngày, or advanced fields); the main action select is an
+ * exact-match filter unless advanced action overrides it.
+ * `range` is a UTC snapshot taken when the filter is applied
+ * — never re-derived per page, or load-more past local
+ * midnight would shift from/to while the offset stays and
+ * skip/duplicate rows (Codex P2, PR #86). Every page and
+ * step-up retry sends the identical snapshot.
  */
 interface AppliedQuery {
   preset: AuditPreset | null;
   action: string;
   advanced: AuditAdvancedState;
+  range: { from?: string; to?: string };
 }
 
-const DEFAULT_QUERY: AppliedQuery = {
-  preset: '7d', action: '', advanced: EMPTY_AUDIT_ADVANCED,
-};
+function snapshotRange(
+  preset: AuditPreset | null, advanced: AuditAdvancedState,
+): { from?: string; to?: string } {
+  // Preset: half-open local range → UTC, `to` exclusive.
+  // Advanced: local datetimes → ISO UTC, `to` exclusive.
+  if (preset) return auditPresetRange(preset);
+  const range: { from?: string; to?: string } = {};
+  if (advanced.from) range.from = new Date(advanced.from).toISOString();
+  if (advanced.to) range.to = new Date(advanced.to).toISOString();
+  return range;
+}
+
+function makeQuery(
+  preset: AuditPreset | null, action: string,
+  advanced: AuditAdvancedState,
+): AppliedQuery {
+  return { preset, action, advanced, range: snapshotRange(preset, advanced) };
+}
+
+function defaultQuery(): AppliedQuery {
+  return makeQuery('7d', '', EMPTY_AUDIT_ADVANCED);
+}
 
 function toServerQuery(
   applied: AppliedQuery, offset: number,
@@ -51,18 +74,8 @@ function toServerQuery(
   for (const key of ['actor', 'targetType', 'targetId'] as const) {
     if (advanced[key].trim()) query[key] = advanced[key].trim();
   }
-  if (applied.preset) {
-    // Half-open [local day start, next local day start) → UTC;
-    // the server treats `to` as exclusive (created_at < to).
-    const range = auditPresetRange(applied.preset);
-    query.from = range.from;
-    query.to = range.to;
-  } else {
-    // Advanced datetimes are local time; the API takes ISO UTC
-    // and `to` stays an exclusive bound.
-    if (advanced.from) query.from = new Date(advanced.from).toISOString();
-    if (advanced.to) query.to = new Date(advanced.to).toISOString();
-  }
+  if (applied.range.from) query.from = applied.range.from;
+  if (applied.range.to) query.to = applied.range.to;
   return query;
 }
 
@@ -77,12 +90,13 @@ function toServerQuery(
 export function useAudit(api: IdentityApi) {
   const [rows, setRows] = useState<SettingsAuditEntry[]>([]);
   const [total, setTotal] = useState(0);
+  const [initialQuery] = useState<AppliedQuery>(defaultQuery);
   const [preset, setPreset] = useState<AuditPreset | null>(
-    DEFAULT_QUERY.preset);
+    initialQuery.preset);
   const [action, setAction] = useState('');
   const [advanced, setAdvanced] = useState<AuditAdvancedState>(
     EMPTY_AUDIT_ADVANCED);
-  const [applied, setApplied] = useState<AppliedQuery>(DEFAULT_QUERY);
+  const [applied, setApplied] = useState<AppliedQuery>(initialQuery);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -109,6 +123,12 @@ export function useAudit(api: IdentityApi) {
       setLoading(false);
       return;
     }
+    // A (re)applied filter restarts pagination from scratch:
+    // rows from the previous range must never mix with pages
+    // of the new snapshot.
+    offsetRef.current = 0;
+    setRows([]);
+    setTotal(0);
     setLoading(true);
     setError(null);
     try {
@@ -123,16 +143,14 @@ export function useAudit(api: IdentityApi) {
     }
   }, [api, fetchPage]);
 
-  useEffect(() => { void load(DEFAULT_QUERY); }, [load]);
+  useEffect(() => { void load(initialQuery); }, [initialQuery, load]);
 
   /** Main filter change: applies immediately (preset/action). */
   const applyMain = useCallback(async (
     nextPreset: AuditPreset, nextAction: string,
   ) => {
-    const next: AppliedQuery = {
-      preset: nextPreset, action: nextAction,
-      advanced: EMPTY_AUDIT_ADVANCED,
-    };
+    const next = makeQuery(
+      nextPreset, nextAction, EMPTY_AUDIT_ADVANCED);
     setPreset(nextPreset);
     setAction(nextAction);
     setAdvanced(EMPTY_AUDIT_ADVANCED);
@@ -142,18 +160,19 @@ export function useAudit(api: IdentityApi) {
 
   /** Advanced panel submit: replaces the preset time mode. */
   const applyAdvanced = useCallback(async () => {
-    const next: AppliedQuery = { preset: null, action, advanced };
+    const next = makeQuery(null, action, advanced);
     setPreset(null);
     setApplied(next);
     await load(next);
   }, [action, advanced, load]);
 
   const clearFilters = useCallback(async () => {
-    setPreset(DEFAULT_QUERY.preset);
+    const next = defaultQuery();
+    setPreset(next.preset);
     setAction('');
     setAdvanced(EMPTY_AUDIT_ADVANCED);
-    setApplied(DEFAULT_QUERY);
-    await load(DEFAULT_QUERY);
+    setApplied(next);
+    await load(next);
   }, [load]);
 
   const loadMore = useCallback(async () => {

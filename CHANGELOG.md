@@ -28,6 +28,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   radius-12 card with footer, mobile compact cards,
   Vietnamese action labels (unknown codes render raw),
   tabular local time, no outcome column or fake counts.
+  The applied UTC range is snapshotted once per filter, so
+  load-more past local midnight cannot shift the window
+  under a kept offset.
 - **Breaking (audit query semantics):** the Settings audit
   `to` bound is now EXCLUSIVE — the range is half-open
   `[from, to)` (`created_at >= from AND created_at < to`) in

@@ -115,6 +115,44 @@ describe('AuditPage', () => {
       }));
   });
 
+  it('load-more past local midnight keeps the applied range snapshot',
+    async () => {
+      // Regression (Codex P2, PR #86): the preset range used
+      // to be re-derived per page, so loading more after
+      // 00:01 shifted from/to by a day while the offset
+      // stayed, skipping or duplicating rows.
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        vi.setSystemTime(new Date(2026, 11, 24, 23, 59));
+        const row2 = { ...ROW, id: 'audit-2', targetId: 'entry-2' };
+        const list = vi.fn(async (filters: { offset: number }) => ({
+          data: filters.offset === 0 ? [ROW] : [row2],
+          total: 2, limit: 50, offset: filters.offset,
+        }));
+        const api = fakeApi({
+          listSettingsAudit: list as IdentityApi['listSettingsAudit'],
+        });
+        render(<AuditPage api={api} />);
+        await screen.findAllByText('Thêm dòng danh sách cho phép');
+        const first = list.mock.calls[0][0] as unknown as
+          { from: string; to: string; offset: number };
+        expect(first.offset).toBe(0);
+        vi.setSystemTime(new Date(2026, 11, 25, 0, 1));
+        fireEvent.click(
+          screen.getAllByRole('button', { name: /Tải thêm/ })[0]);
+        await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+        const second = list.mock.calls[1][0] as unknown as
+          { from: string; to: string; offset: number };
+        expect(second.offset).toBe(1);
+        expect(second.from).toBe(first.from);
+        expect(second.to).toBe(first.to);
+        expect(await screen.findAllByText(/allowlist · entry-2/))
+          .not.toHaveLength(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
   it('client search filters loaded rows without an API call', async () => {
     const api = fakeApi();
     render(<AuditPage api={api} />);
