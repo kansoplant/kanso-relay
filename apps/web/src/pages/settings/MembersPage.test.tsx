@@ -4,11 +4,12 @@ import { MembersPage } from './MembersPage';
 import type { IdentityApi, Invite, Member } from '@/lib/identity-api';
 
 const MEMBERS: Member[] = [
-  { id: 'u1', name: 'Owner One', email: 'owner@example.com', role: 'owner', joinedAt: '2026-12-01T00:00:00Z', isSelf: true },
-  { id: 'u2', name: 'Participant Two', email: 'two@example.com', role: 'participant', joinedAt: '2026-12-02T00:00:00Z', isSelf: false },
+  { id: 'u1', name: 'Owner One', email: 'owner@example.com', role: 'owner', status: 'active', joinedAt: '2026-12-01T00:00:00Z', isSelf: true },
+  { id: 'u2', name: 'Participant Two', email: 'two@example.com', role: 'participant', status: 'locked', joinedAt: '2026-12-02T00:00:00Z', isSelf: false },
+  { id: 'u3', name: 'Hà Trần', email: 'ha@example.com', role: 'monitor', joinedAt: '2026-12-03T00:00:00Z', isSelf: false },
 ];
 const INVITES: Invite[] = [
-  { id: 'i1', email: 'pending@example.com', role: 'monitor', status: 'pending', expiresAt: '2999-01-01T00:00:00Z', createdAt: null },
+  { id: 'i1', email: 'pending@example.com', role: 'monitor', status: 'pending', expiresAt: '2999-01-01T00:00:00Z', createdAt: '2026-12-20T00:00:00Z', grantThreadIds: ['t1', 't2'] },
   { id: 'i2', email: 'old@example.com', role: 'participant', status: 'expired', expiresAt: '2020-01-01T00:00:00Z', createdAt: null },
   { id: 'i3', email: 'done@example.com', role: 'participant', status: 'accepted', expiresAt: null, createdAt: null },
 ];
@@ -38,30 +39,48 @@ function fakeApi(overrides: Partial<IdentityApi> = {}): IdentityApi {
   };
 }
 
-describe('MembersPage (Settings > Members)', () => {
-  it('shows members with detail control and pending invites only', async () => {
-    render(<MembersPage api={fakeApi()} />);
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
-    expect(screen.getByText('Participant Two')).toBeInTheDocument();
-    expect(screen.getByText('pending@example.com')).toBeInTheDocument();
-    expect(screen.getByText('old@example.com')).toBeInTheDocument();
+describe('MembersPage (Settings > Members, visual S2)', () => {
+  it('sub-tab with real counts; table + cards; status badge always shown', async () => {
+    const { container } = render(<MembersPage api={fakeApi()} />);
+    expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
+    const listTab = screen.getByRole('tab', { name: /Danh sách/ });
+    const inviteTab = screen.getByRole('tab', { name: /Lời mời/ });
+    expect(listTab).toHaveTextContent('3');
+    expect(inviteTab).toHaveTextContent('2');
+    expect(listTab).toHaveAttribute('aria-selected', 'true');
+    // Desktop table in a radius-12 card, no fake columns.
+    expect(container.querySelector('table')).not.toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'Thành viên' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /Phòng ban/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /Đăng nhập gần nhất/ })).not.toBeInTheDocument();
+    expect(screen.getAllByText('Đang hoạt động').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Bị khóa').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Chi tiết thành viên Participant Two' }).length)
+      .toBeGreaterThan(0);
+    // Invites live in their own panel.
+    expect(screen.queryByText('pending@example.com')).not.toBeInTheDocument();
+    fireEvent.click(inviteTab);
+    expect((await screen.findAllByText('pending@example.com')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('2 hội thoại').length).toBeGreaterThan(0);
     expect(screen.queryByText('done@example.com')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Chi tiết thành viên Participant Two' })).toBeInTheDocument();
   });
 
-  it('owner can invite an admin; dialog traps focus and returns it', async () => {
+  it('owner can invite an admin via role select; 512 dialog traps and returns focus', async () => {
     const api = fakeApi();
     render(<MembersPage api={api} />);
     const opener = await screen.findByRole('button', { name: /Mời thành viên/ });
     opener.focus();
     fireEvent.click(opener);
     const dialog = await screen.findByRole('dialog', { name: 'Mời thành viên' });
+    expect(dialog.className).toContain('max-w-[512px]');
+    expect(dialog.className).toContain('rounded-[var(--radius-md)]');
     const email = within(dialog).getByLabelText('Email người được mời');
     expect(email).toHaveFocus();
-    expect(within(dialog).getByLabelText(/Quản trị/)).toBeInTheDocument();
+    const role = within(dialog).getByLabelText('Vai trò') as HTMLSelectElement;
+    expect(role.querySelector('option[value="admin"]')).not.toBeNull();
 
     fireEvent.change(email, { target: { value: 'New@Example.com' } });
-    fireEvent.click(within(dialog).getByLabelText(/Quản trị/));
+    fireEvent.change(role, { target: { value: 'admin' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Gửi lời mời' }));
     await waitFor(() => expect(api.createInvite).toHaveBeenCalledWith({ email: 'new@example.com', role: 'admin', threadIds: [], grantExpiresAt: undefined }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -76,10 +95,10 @@ describe('MembersPage (Settings > Members)', () => {
     render(<MembersPage api={api} />);
     fireEvent.click(await screen.findByRole('button', { name: /Mời thành viên/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Mời thành viên' });
-    expect(within(dialog).queryByLabelText(/^Quản trị/)).not.toBeInTheDocument();
+    const role = within(dialog).getByLabelText('Vai trò') as HTMLSelectElement;
+    expect(role.querySelector('option[value="admin"]')).toBeNull();
+    expect(role.querySelector('option[value="monitor"]')).toBeDisabled();
     expect(within(dialog).getByText(/chỉ Chủ sở hữu mới cấp được/)).toBeInTheDocument();
-    expect(within(dialog).getByLabelText(/Thành viên/)).toBeInTheDocument();
-    expect(within(dialog).getByLabelText(/Chỉ xem/)).toBeInTheDocument();
   });
 
   it('validates email, Escape closes, Tab stays inside the dialog', async () => {
@@ -96,7 +115,6 @@ describe('MembersPage (Settings > Members)', () => {
     const submit = within(dialog).getByRole('button', { name: 'Gửi lời mời' });
     submit.focus();
     fireEvent.keyDown(document, { key: 'Tab' });
-    // Focus wraps to the first control instead of leaving the dialog.
     expect(dialog.contains(document.activeElement)).toBe(true);
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -105,22 +123,28 @@ describe('MembersPage (Settings > Members)', () => {
   it('resends and revokes pending invites with confirmation', async () => {
     const api = fakeApi();
     render(<MembersPage api={api} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Gửi lại lời mời tới pending@example.com' }));
+    await screen.findAllByText('Owner One');
+    fireEvent.click(screen.getByRole('tab', { name: /Lời mời/ }));
+    fireEvent.click((await screen.findAllByRole('button',
+      { name: 'Gửi lại lời mời tới pending@example.com' }))[0]);
     await waitFor(() => expect(api.resendInvite).toHaveBeenCalledWith('i1'));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Thu hồi lời mời tới pending@example.com' }));
+    fireEvent.click(screen.getAllByRole('button',
+      { name: 'Thu hồi lời mời tới pending@example.com' })[0]);
     const dialog = await screen.findByRole('dialog', { name: 'Thu hồi lời mời?' });
+    expect(dialog.className).toContain('max-w-[448px]');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Thu hồi lời mời' }));
     await waitFor(() => expect(api.revokeInvite).toHaveBeenCalledWith('i1'));
   });
 
-  it('expired invites can be resent but not revoked; cards wrap without tables', async () => {
-    const { container } = render(<MembersPage api={fakeApi()} />);
-    expect(await screen.findByRole('button', { name: 'Gửi lại lời mời tới old@example.com' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Thu hồi lời mời tới old@example.com' })).not.toBeInTheDocument();
-    expect(container.querySelector('table')).toBeNull();
-    expect(container.querySelector('.flex-wrap')).not.toBeNull();
-    expect(container.querySelector('.break-all')).not.toBeNull();
+  it('expired invites can be resent but not revoked', async () => {
+    render(<MembersPage api={fakeApi()} />);
+    await screen.findAllByText('Owner One');
+    fireEvent.click(screen.getByRole('tab', { name: /Lời mời/ }));
+    expect((await screen.findAllByRole('button',
+      { name: 'Gửi lại lời mời tới old@example.com' })).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button',
+      { name: 'Thu hồi lời mời tới old@example.com' })).not.toBeInTheDocument();
   });
 
   it('shows a retryable error when loading fails', async () => {
@@ -129,20 +153,36 @@ describe('MembersPage (Settings > Members)', () => {
     expect(await screen.findByText('Không tải được thành viên')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
-  it('search filters members and invites by name/email', async () => {
+
+  it('search is diacritic-insensitive; role/status filters are client-side', async () => {
     render(<MembersPage api={fakeApi()} />);
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
-    const search = screen.getByLabelText('Tìm thành viên hoặc lời mời');
-    fireEvent.change(search, { target: { value: 'two@example' } });
+    await screen.findAllByText('Owner One');
+    const search = screen.getByLabelText('Tìm thành viên');
+    fireEvent.change(search, { target: { value: 'ha tran' } });
+    expect(screen.getAllByText('Hà Trần').length).toBeGreaterThan(0);
     expect(screen.queryByText('Owner One')).not.toBeInTheDocument();
-    expect(screen.getByText('Participant Two')).toBeInTheDocument();
-    expect(screen.queryByText('pending@example.com')).not.toBeInTheDocument();
-    fireEvent.change(search, { target: { value: 'pending@' } });
-    expect(screen.getByText('pending@example.com')).toBeInTheDocument();
-    expect(screen.queryByText('Participant Two')).not.toBeInTheDocument();
-    fireEvent.change(search, { target: { value: 'zzz-no-match' } });
-    expect(screen.getByText('Không tìm thấy thành viên nào khớp'))
-      .toBeInTheDocument();
-    await waitFor(() => expect(search).toHaveValue('zzz-no-match'));
+    fireEvent.change(search, { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Lọc theo vai trò'),
+      { target: { value: 'participant' } });
+    expect(screen.getAllByText('Participant Two').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Hà Trần')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Lọc theo trạng thái'),
+      { target: { value: 'active' } });
+    expect(screen.getAllByText(/Không tìm thấy thành viên nào khớp/).length)
+      .toBeGreaterThan(0);
+    fireEvent.change(screen.getByLabelText('Lọc theo trạng thái'),
+      { target: { value: 'locked' } });
+    expect(screen.getAllByText('Participant Two').length).toBeGreaterThan(0);
+  });
+
+  it('arrow keys move between sub-tabs', async () => {
+    render(<MembersPage api={fakeApi()} />);
+    await screen.findAllByText('Owner One');
+    const listTab = screen.getByRole('tab', { name: /Danh sách/ });
+    listTab.focus();
+    fireEvent.keyDown(listTab, { key: 'ArrowRight' });
+    expect(screen.getByRole('tab', { name: /Lời mời/ }))
+      .toHaveAttribute('aria-selected', 'true');
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: /Lời mời/ }));
   });
 });

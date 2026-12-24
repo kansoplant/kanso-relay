@@ -233,7 +233,7 @@ export function AddObserverDialog({
         </label>
         {error && <p role="alert" className="text-[var(--status-error)]">{error}</p>}
         <div className="flex flex-wrap justify-end gap-[var(--space-2)]">
-          <Button variant="outline" disabled={busy} onClick={onClose}>Huỷ</Button>
+          <Button variant="outline" disabled={busy} onClick={onClose}>Hủy</Button>
           <Button disabled={busy || !selectedId} onClick={() => void submit()}>
             {busy ? 'Đang cấp…' : 'Cấp quyền xem'}
           </Button>

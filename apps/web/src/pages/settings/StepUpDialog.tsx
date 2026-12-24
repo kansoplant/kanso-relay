@@ -46,8 +46,10 @@ export function StepUpDialog({ open, onClose, onSubmit }: {
           {method === 'totp' ? 'Dùng mã dự phòng' : 'Dùng mã ứng dụng xác thực'}
         </button>
         <div className="flex flex-wrap justify-end gap-[var(--space-2)]">
-          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-            Huỷ
+          {/* Cancel stays enabled mid-submit: the coordinator
+              invalidates the in-flight attempt (Gate B). */}
+          <Button type="button" variant="outline" onClick={onClose}>
+            Hủy
           </Button>
           <Button type="submit" disabled={busy || code.trim().length < 6}>
             {busy ? 'Đang xác nhận…' : 'Xác nhận'}

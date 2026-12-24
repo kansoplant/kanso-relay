@@ -9,19 +9,16 @@ import {
   GRANT_EXPIRY_OPTIONS, ThreadPicker, grantExpiryIso,
 } from './ThreadPicker';
 import type { StepUpCoordinator } from './use-step-up-coordinator';
+import { formatDate } from './visual-helpers';
 
 const metaCls = 'text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]';
+const labelCls = 'text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--text-primary)]';
 
-function formatDate(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString('vi-VN');
-}
 
 export interface MemberGrantsSectionProps {
   api: IdentityApi;
   /**
-   * Effective step-up coordinator from MemberDetailDialog (the
+   * Effective step-up coordinator from MemberDetailDrawer (the
    * shared Members one, or the dialog's own standalone one);
    * forwarded to the thread picker.
    */
@@ -36,7 +33,7 @@ export interface MemberGrantsSectionProps {
   setError: (message: string | null) => void;
 }
 
-/** Per-thread view grants of one member + grant form (Slice 3). */
+/** Per-thread view grants + grant form: divider box list (visual S2). */
 export function MemberGrantsSection({
   api, stepUp, member, grants, loading, busy, canManageGrants,
   onRevoke, run, setError,
@@ -66,7 +63,7 @@ export function MemberGrantsSection({
   return (
 <section aria-label="Quyền xem hội thoại" className="flex flex-col gap-[var(--space-2)]">
   <div className="flex flex-wrap items-center justify-between gap-[var(--space-2)]">
-    <h3 className="font-semibold text-[var(--text-primary)]">
+    <h3 className="text-[length:var(--text-title-sm)] leading-[var(--leading-title-sm)] font-semibold text-[var(--text-primary)]">
       Quyền xem hội thoại ({activeGrants.length})
     </h3>
     {canManageGrants && !locked && member.role !== 'owner' && (
@@ -81,12 +78,12 @@ export function MemberGrantsSection({
   ) : activeGrants.length === 0 ? (
     <p className={metaCls}>Chưa được cấp quyền xem hội thoại nào.</p>
   ) : (
-    <ul className="flex flex-col gap-[var(--space-2)]">
+    <ul className="divide-y divide-[var(--border-default)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
       {activeGrants.map((grant) => (
         <li key={grant.id}
-          className="flex min-h-11 flex-wrap items-center gap-[var(--space-2)] rounded-[var(--radius-md)] border border-[var(--border-default)] p-[var(--space-3)]">
+          className="flex min-h-11 flex-wrap items-center gap-[var(--space-2)] p-[var(--space-3)]">
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium text-[var(--text-primary)]">
+            <span className="block truncate text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] font-medium text-[var(--text-primary)]">
               {grant.threadTitle ?? grant.threadId}
             </span>
             <span className={metaCls}>
@@ -106,16 +103,16 @@ export function MemberGrantsSection({
     </ul>
   )}
   {grantOpen && canManageGrants && (
-    <div className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-md)] border border-[var(--border-default)] p-[var(--space-3)]">
+    <div className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-[var(--space-3)]">
       <ThreadPicker api={api} stepUp={stepUp} selected={selected} onChange={setSelected}
         disabledIds={new Set(activeGrants.map((g) => g.threadId))} />
-      <label className="flex flex-col gap-[var(--space-1)] font-medium text-[var(--text-primary)]">
-        Lý do cấp quyền
+      <label className="flex flex-col gap-[var(--space-1)]">
+        <span className={labelCls}>Lý do cấp quyền</span>
         <Input value={reason} onChange={(e) => setReason(e.target.value)}
           placeholder="Ví dụ: Quan sát vận hành nhóm" aria-label="Lý do cấp quyền" />
       </label>
-      <label className="flex flex-col gap-[var(--space-1)] font-medium text-[var(--text-primary)]">
-        Hạn quyền xem
+      <label className="flex flex-col gap-[var(--space-1)]">
+        <span className={labelCls}>Hạn quyền xem</span>
         <Select value={expiryDays} onChange={(e) => setExpiryDays(e.target.value)}
           aria-label="Hạn quyền xem">
           {GRANT_EXPIRY_OPTIONS.map((option) => (
@@ -125,7 +122,7 @@ export function MemberGrantsSection({
       </label>
       <div className="flex flex-wrap justify-end gap-[var(--space-2)]">
         <Button variant="outline" disabled={busy}
-          onClick={() => setGrantOpen(false)}>Huỷ</Button>
+          onClick={() => setGrantOpen(false)}>Hủy</Button>
         <Button disabled={busy || selected.size === 0}
           onClick={() => void submitGrant()}>
           {busy ? 'Đang cấp…' : 'Cấp quyền'}

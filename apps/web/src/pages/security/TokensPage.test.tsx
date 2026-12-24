@@ -25,7 +25,7 @@ describe('TokensPage', () => {
     await screen.findByText('kr_9f2c');
     fireEvent.click(screen.getByRole('button', { name: 'Issue token' }));
     expect(
-      await screen.findByText(/Lưu mã này ngay/),
+      await screen.findByText(/chỉ hiển thị một lần/),
     ).toBeInTheDocument();
     expect(screen.getByText('MOCK-ONE-TIME-TOKEN')).toBeInTheDocument();
     // Dismissing removes the plaintext from the page entirely.

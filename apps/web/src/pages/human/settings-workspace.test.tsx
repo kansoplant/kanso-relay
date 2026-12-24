@@ -92,7 +92,7 @@ describe('Settings S1 workspace navigation', () => {
       <HumanAuthProvider api={fakeApi(routing())}>
         <HumanWorkspace />
       </HumanAuthProvider>);
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
     expect(window.location.pathname).toBe('/settings/members');
   });
 
@@ -102,7 +102,7 @@ describe('Settings S1 workspace navigation', () => {
       <HumanAuthProvider api={fakeApi(routing())}>
         <HumanWorkspace />
       </HumanAuthProvider>);
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
     expect(window.location.pathname).toBe('/settings/members');
   });
 
@@ -112,7 +112,7 @@ describe('Settings S1 workspace navigation', () => {
       <HumanAuthProvider api={fakeApi(routing())}>
         <HumanWorkspace />
       </HumanAuthProvider>);
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
     expect(window.location.pathname).toBe('/settings/members');
   });
 
@@ -140,7 +140,7 @@ describe('Settings S1 workspace navigation', () => {
     expect(await screen.findByRole('heading', { name: 'Messenger' }))
       .toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Cài đặt' })[0]);
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
     expect(window.location.pathname).toBe('/settings/members');
 
     await act(async () => { window.history.back(); });
@@ -149,7 +149,7 @@ describe('Settings S1 workspace navigation', () => {
     expect(window.location.pathname).toBe('/messenger');
 
     await act(async () => { window.history.forward(); });
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
     expect(window.location.pathname).toBe('/settings/members');
   });
 
@@ -187,7 +187,7 @@ describe('Settings S1 workspace navigation', () => {
 
     const menus = screen.getAllByRole('button', { name: 'Thành viên' });
     fireEvent.click(menus[menus.length - 1]);
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
     expect(window.location.pathname).toBe('/settings/members');
 
     fireEvent.click(screen.getByRole('button', { name: 'Quay lại danh sách Cài đặt' }));

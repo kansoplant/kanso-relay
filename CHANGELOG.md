@@ -6,6 +6,45 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (Settings/Profile visual S2 members + agents)
+
+- Members (plan mục 1): desktop sub-tab / mobile segmented
+  control (Danh sách / Lời mời with real counts), client search
+  plus role/status filters, desktop tables in radius-12 cards
+  (avatar 36 rotating colour, status badge radius 6 with dot,
+  Quản lý) and mobile cards radius 12 p12; invite table shows
+  the real grant count (thread names have no backend), empty
+  states inside the card, phòng ban / đăng nhập gần nhất hidden.
+  Invite dialog is modal max-w512 radius 12 with ruled
+  header/footer, role select, conversation canvas box with
+  search + checkboxes (ThreadPicker logic and grant expiry
+  kept). Member detail is a right drawer max-w448 full-height
+  (bottom sheet on phones): avatar 48, two-column info grid,
+  role select + Lưu, grants divider box, full-width error-bg
+  session-revoke / lock actions; API, permissions and step-up
+  unchanged.
+- Agents (plan mục 2): search max-w448 labelled "Tìm trong danh
+  sách đã tải" filters only the loaded list, diacritic/case
+  insensitive on name + handle, no new API or N+1, clearing
+  restores the list, loaded-vs-total scope stated when
+  paginated. Desktop table / mobile two-tier cards radius 12;
+  mô tả/phòng ban/số mã/hoạt động/tên mã hidden (no backend),
+  token prefix kept, no masked-code copy or direct token
+  actions on cards. Token detail is a card below the list
+  (p20 radius 12, ruled header, divider token list, Hiệu lực /
+  Đã thu hồi badges, rotate/revoke through the existing
+  per-agent token API); new-token banner is primary-container
+  radius 8 p16 with copy, shared with legacy token pages.
+  Revoke/rotate confirms are modal 448 radius 12, title 17/22,
+  error button, Vietnamese Hủy. Create-agent dialog matches
+  the 512 invite dialog presentation.
+- Shared dialog contract: AccessibleDialog gains form (512)
+  and drawer variants with ruled header; ConfirmDialog is
+  448/radius-12 with Vietnamese labels. ES-21/ES-22: pages
+  split into table/card/panel/drawer sub-components under the
+  250-line component ceiling, filtering/search normalisation
+  in pure helpers, data/step-up logic stays in existing hooks.
+
 ### Changed (Settings/Profile visual S1 app shell)
 
 - One shared app frame for all three shells (human cookie-session,

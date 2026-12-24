@@ -43,7 +43,7 @@ describe('SettingsFrame', () => {
     }
     expect(screen.queryByRole('button', { name: 'Thương hiệu' }))
       .not.toBeInTheDocument();
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
     fireEvent.click(menu);
     expect(onSelect).toHaveBeenCalledWith('members');
   });
@@ -77,7 +77,7 @@ describe('SettingsFrame', () => {
       .not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Nhật ký kiểm toán' }))
       .toBeInTheDocument();
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
     unmount();
     render(
       <SettingsFrame role="owner" api={fakeApi()} section="agents"
@@ -118,7 +118,7 @@ describe('SettingsFrame', () => {
       <SettingsFrame role="owner" api={fakeApi()} section="members"
         onSelectSection={vi.fn()} onBackToMenu={vi.fn()} />,
     );
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
     const wide = container.querySelector('.max-w-\\[1040px\\]');
     expect(wide).not.toBeNull();
     expect(wide?.className).not.toContain('mx-auto');
@@ -132,6 +132,6 @@ describe('SettingsFrame', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Quay lại danh sách Cài đặt' }));
     expect(onBack).toHaveBeenCalledOnce();
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
   });
 });

@@ -109,7 +109,7 @@ describe('Gate B coordinator', () => {
     await waitFor(() => expect(confirmSensitive).toHaveBeenCalledTimes(1));
     // Cancel while the proof request is still in flight, then let
     // it succeed late: the parked action must not retry.
-    fireEvent.click(screen.getByRole('button', { name: /Hủy|Đóng/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
     expect(await screen.findByText('đã hủy')).toBeInTheDocument();
     await act(async () => { release(); });
     expect(action).toHaveBeenCalledTimes(1);
@@ -125,7 +125,7 @@ describe('Gate B coordinator', () => {
       action={action} />);
     fireEvent.click(screen.getByRole('button', { name: 'Xem Nhật ký' }));
     await screen.findByRole('dialog');
-    fireEvent.click(screen.getByRole('button', { name: /Hủy|Đóng/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
     expect(await screen.findByText('đã hủy')).toBeInTheDocument();
     expect(action).toHaveBeenCalledTimes(1);
   });

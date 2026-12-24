@@ -124,8 +124,8 @@ describe('Members step-up coordinator', () => {
     render(<MembersPage api={api} />);
 
     await submitStepUpCode();
-    expect(await screen.findByText('Owner One')).toBeInTheDocument();
-    expect(screen.getByText('Monitor Two')).toBeInTheDocument();
+    expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Monitor Two').length).toBeGreaterThan(0);
     expect(api.stepUp).toHaveBeenCalledTimes(1);
     expect(api.stepUp).toHaveBeenCalledWith('123456', 'totp');
     expect(listMembers).toHaveBeenCalledTimes(2);
@@ -144,8 +144,8 @@ describe('Members step-up coordinator', () => {
     const api = fakeApi({ listMemberGrants });
     render(<MembersPage api={api} />);
 
-    fireEvent.click(await screen.findByRole('button',
-      { name: 'Chi tiết thành viên Monitor Two' }));
+    fireEvent.click((await screen.findAllByRole('button',
+      { name: 'Chi tiết thành viên Monitor Two' }))[0]);
     await submitStepUpCode();
     expect(await screen.findByText('Hanah, Peter')).toBeInTheDocument();
     expect(api.stepUp).toHaveBeenCalledTimes(1);
@@ -180,7 +180,7 @@ describe('Members step-up coordinator', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Xác nhận lại danh tính' });
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Huỷ' }));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Hủy' }));
     });
     expect(await screen.findByText('Không tải được thành viên')).toBeInTheDocument();
     expect(api.stepUp).not.toHaveBeenCalled();
@@ -211,8 +211,8 @@ describe('Members step-up coordinator', () => {
     });
     render(<MembersPage api={api} />);
 
-    fireEvent.click(await screen.findByRole('button',
-      { name: 'Chi tiết thành viên Monitor Two' }));
+    fireEvent.click((await screen.findAllByRole('button',
+      { name: 'Chi tiết thành viên Monitor Two' }))[0]);
     fireEvent.click(await screen.findByRole('button',
       { name: 'Cấp quyền xem' }));
     expect(await screen.findByLabelText('Chọn hội thoại Thread 0'))

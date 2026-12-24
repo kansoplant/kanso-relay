@@ -9,7 +9,7 @@ import type {
 import { InviteDialog, type InviteDialogProps } from './InviteDialog';
 import { StepUpDialog } from './StepUpDialog';
 import { useStepUpCoordinator } from './use-step-up-coordinator';
-import { MemberDetailDialog } from './MemberDetailDialog';
+import { MemberDetailDrawer } from './MemberDetailDrawer';
 import { ThreadPicker } from './ThreadPicker';
 
 const THREADS: ThreadOption[] = [
@@ -130,7 +130,8 @@ describe('Slice 3 invite dialog', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Mời thành viên' });
     fireEvent.change(within(dialog).getByLabelText('Email người được mời'),
       { target: { value: 'mon@example.com' } });
-    fireEvent.click(within(dialog).getByLabelText(/Chỉ xem/));
+    fireEvent.change(within(dialog).getByLabelText('Vai trò'),
+      { target: { value: 'monitor' } });
     expect(within(dialog).getByRole('button', { name: 'Gửi lời mời' }))
       .toBeDisabled();
     fireEvent.click(await within(dialog)
@@ -146,9 +147,11 @@ describe('Slice 3 invite dialog', () => {
       api={baseApi()} onClose={() => undefined}
       onInvite={vi.fn(async () => true)} />);
     const dialog = await screen.findByRole('dialog', { name: 'Mời thành viên' });
-    expect(within(dialog).getByLabelText(/Chỉ xem/)).toBeDisabled();
-    expect(within(dialog).getByText(/Chỉ Chủ sở hữu mời được kèm quyền xem/))
-      .toBeInTheDocument();
+    const roleSelect = within(dialog).getByLabelText('Vai trò') as HTMLSelectElement;
+    expect(roleSelect.querySelector('option[value="monitor"]')).toBeDisabled();
+    expect(roleSelect.querySelector('option[value="admin"]')).toBeNull();
+    expect(roleSelect.querySelector('option[value="monitor"]')?.textContent)
+      .toMatch(/chỉ Chủ sở hữu mời được kèm quyền xem/);
     expect(within(dialog).queryByLabelText('Tìm hội thoại')).not.toBeInTheDocument();
   });
 });
@@ -172,14 +175,22 @@ describe('Slice 3 member detail', () => {
       listMemberGrants: vi.fn(async () => [GRANT]),
       revokeGrant,
     });
-    render(<MemberDetailDialog api={api} member={MONITOR} currentRole="owner"
+    render(<MemberDetailDrawer api={api} member={MONITOR} currentRole="owner"
       canManageGrants onClose={() => undefined}
       onChanged={vi.fn(async () => undefined)} />);
+    const drawer = await screen.findByRole('dialog',
+      { name: 'Chi tiết thành viên' });
+    expect(drawer.className).toContain('max-w-[448px]');
+    expect(within(drawer).getByLabelText('Vai trò mới')).toHaveValue('monitor');
+    expect(within(drawer).getByRole('button', { name: 'Lưu' })).toBeDisabled();
+    expect(within(drawer).getByRole('button',
+      { name: 'Thu hồi mọi phiên đăng nhập' }).className)
+      .toContain('bg-[var(--status-error-bg)]');
     fireEvent.click(await screen.findByRole('button',
       { name: 'Thu hồi quyền xem Hanah, Peter' }));
     const confirm = await screen.findByRole('dialog',
       { name: 'Thu hồi quyền xem cuối cùng?' });
-    expect(within(confirm).getByText(/duy nhất Monitor này xem được/))
+    expect(within(confirm).getByText(/duy nhất vai trò Chỉ xem này xem được/))
       .toBeInTheDocument();
     fireEvent.click(within(confirm).getByRole('button', { name: 'Thu hồi quyền' }));
     await waitFor(() => expect(revokeGrant).toHaveBeenCalledWith(
@@ -188,11 +199,11 @@ describe('Slice 3 member detail', () => {
 
   it('role/lock/session controls hidden for participant caller', async () => {
     const api = baseApi({ listMemberGrants: vi.fn(async () => [GRANT]) });
-    render(<MemberDetailDialog api={api} member={MONITOR}
+    render(<MemberDetailDrawer api={api} member={MONITOR}
       currentRole="participant" canManageGrants={false}
       onClose={() => undefined} onChanged={vi.fn(async () => undefined)} />);
     expect(await screen.findByText('Hanah, Peter')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Khoá tài khoản' }))
+    expect(screen.queryByRole('button', { name: 'Khóa tài khoản' }))
       .not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cấp quyền xem' }))
       .not.toBeInTheDocument();

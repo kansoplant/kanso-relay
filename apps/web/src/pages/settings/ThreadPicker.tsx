@@ -28,6 +28,8 @@ export interface ThreadPickerProps {
  * Conversation picker for view grants: server search/filter/
  * pagination, selected summary chips, 44px touch rows, keyboard
  * complete (native checkboxes). Selection survives paging/search.
+ * Presentation (visual S2): canvas box radius 8 p12 holding the
+ * search, kind filter and checkbox list on a surface sub-box.
  */
 export function ThreadPicker({
   api, stepUp, selected, onChange, max = 50, disabledIds, required,
@@ -46,9 +48,10 @@ export function ThreadPicker({
 
   return (
     <fieldset className="flex min-w-0 flex-col gap-[var(--space-2)]">
-      <legend className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-primary)]">
+      <legend className="mb-[var(--space-1)] text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--text-primary)]">
         Hội thoại được xem{required ? ' (bắt buộc chọn ít nhất một)' : ''}
       </legend>
+      <div className="flex min-w-0 flex-col gap-[var(--space-3)] rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-canvas)] p-[var(--space-3)]">
       <div className="flex flex-wrap items-center gap-[var(--space-2)]">
         <span role="status" className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
           Đã chọn {selected.size}/{max}
@@ -85,7 +88,7 @@ export function ThreadPicker({
           { value: 'group', label: 'Nhóm' },
         ]}
         onChange={picker.setKind} />
-      <div className="max-h-64 min-w-0 overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-default)]">
+      <div className="max-h-64 min-w-0 overflow-y-auto rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
         {picker.loading && picker.threads.length === 0 ? (
           <p role="status" className="p-[var(--space-3)] text-[var(--text-secondary)]">
             Đang tải hội thoại…
@@ -120,7 +123,7 @@ export function ThreadPicker({
                       ? <GroupAvatar members={thread.members.map((m) => m.displayName ?? m.handle)} memberCount={thread.memberCount} />
                       : <Avatar name={thread.title} size="sm" />}
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-[var(--text-primary)]">
+                      <span className="block truncate text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] font-medium text-[var(--text-primary)]">
                         {thread.title}
                       </span>
                       <span className="block text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
@@ -142,6 +145,7 @@ export function ThreadPicker({
           {picker.loading ? 'Đang tải…' : `Tải thêm (${picker.threads.length}/${picker.total})`}
         </Button>
       )}
+      </div>
     </fieldset>
   );
 }
