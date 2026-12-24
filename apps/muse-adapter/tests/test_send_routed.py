@@ -10,15 +10,18 @@ import send_routed  # noqa: E402
 ORIGIN = "00000000-0000-4000-8000-000000000002"
 
 
-def success_result():
-    return {"content": [{"type": "text", "text": json.dumps({
+def success_result(status="queued"):
+    payload = {
         "messageId": "00000000-0000-4000-8000-000000000010",
         "threadId": "00000000-0000-4000-8000-000000000011",
-        "status": "queued", "duplicate": False,
-        "contentFormat": "canonical_v1", "contentSchemaVersion": 1,
+        "duplicate": False, "contentFormat": "canonical_v1",
+        "contentSchemaVersion": 1,
         "createdAt": "2026-12-24T00:00:00.000Z",
-        "expiresAt": "2026-12-31T00:00:00.000Z"})}],
-        "isError": False}
+        "expiresAt": "2026-12-31T00:00:00.000Z"}
+    if status is not Ellipsis:
+        payload["status"] = status
+    return {"content": [{"type": "text", "text": json.dumps(payload)}],
+            "isError": False}
 
 
 def error_result(message):
@@ -53,6 +56,20 @@ class SendRoutedTest(unittest.TestCase):
         )
         self.assertFalse(outcome["fallback"])
         self.assertEqual(len(calls), 1)
+
+    def test_only_live_message_statuses_are_success(self):
+        for status in ("queued", "delivered", "acked"):
+            with self.subTest(status=status):
+                self.assertTrue(send_routed.is_success_result(
+                    success_result(status)))
+        # Replay after a crash can return the original message in a
+        # terminal state; that is not a live reply and must fail
+        # closed, as must unknown, missing or non-string statuses.
+        for status in ("expired", "dead_letter", "sent", "", None, 1,
+                       Ellipsis):
+            with self.subTest(status=status):
+                self.assertFalse(send_routed.is_success_result(
+                    success_result(status)))
 
     def test_extension_rejection_falls_back_to_marker(self):
         calls = []
@@ -188,6 +205,12 @@ class SendRoutedTest(unittest.TestCase):
         # Exact success shape on exit 0 passes through.
         self.assertEqual(
             run_case(0, json.dumps(success_result())), success_result())
+        # A terminal replay status on exit 0 is converted to the
+        # bounded local error, never passed through as success.
+        for status in ("expired", "dead_letter"):
+            result = run_case(0, json.dumps(success_result(status)))
+            self.assertEqual(result["error"], "mcp_client_invalid_result")
+            self.assertFalse(send_routed.is_success_result(result))
 
     def test_other_errors_never_resend(self):
         calls = []

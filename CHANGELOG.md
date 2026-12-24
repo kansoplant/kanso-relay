@@ -25,6 +25,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   and the MCP subprocess must exit 0 with a strictly valid
   `send_message` CallToolResult success shape — a failed exit,
   broken JSON, wrong shape or `isError` never completes/ACKs.
+  Only live `queued`/`delivered`/`acked` reply statuses count as
+  success; an idempotent replay returning `expired`/`dead_letter`
+  (or an unknown/missing status) fails closed without completion
+  or ACK.
   Enabling is verified against the runtime scheduler
   (`install.py --verify-enabled`: poll-schedule registration
   matching the definition plus a fresh hook log line); enable

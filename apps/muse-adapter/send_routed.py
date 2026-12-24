@@ -157,7 +157,9 @@ def is_success_result(result):
 
     The Relay MCP contract returns one text block containing the
     SendMessageResponse JSON and omits isError (or sets it false).
-    Anything else is not proof that the reply was accepted.
+    Only a live queued/delivered/acked message is proof that the
+    reply was accepted; expired/dead_letter, unknown and missing
+    statuses fail closed so completion and ACK never proceed.
     """
     if not isinstance(result, dict) or (
         "isError" in result and result["isError"] is not False
@@ -172,8 +174,7 @@ def is_success_result(result):
     except (ValueError, AttributeError, TypeError):
         return False
     return (
-        payload.get("status") in (
-            "queued", "delivered", "acked", "expired", "dead_letter")
+        payload.get("status") in ("queued", "delivered", "acked")
         and isinstance(payload.get("duplicate"), bool)
         and payload.get("contentFormat") in ("legacy_text", "canonical_v1")
         and (payload.get("contentSchemaVersion") is None

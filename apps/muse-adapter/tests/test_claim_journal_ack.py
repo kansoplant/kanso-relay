@@ -34,15 +34,18 @@ def reply_route_fn(message):
 FOREIGN_ORIGIN = "00000000-0000-4000-8000-000000000099"
 
 
-def success_result():
-    return {"content": [{"type": "text", "text": json.dumps({
+def success_result(status="queued"):
+    payload = {
         "messageId": "00000000-0000-4000-8000-000000000010",
         "threadId": "00000000-0000-4000-8000-000000000011",
-        "status": "queued", "duplicate": False,
-        "contentFormat": "canonical_v1", "contentSchemaVersion": 1,
+        "duplicate": False, "contentFormat": "canonical_v1",
+        "contentSchemaVersion": 1,
         "createdAt": "2026-12-24T00:00:00.000Z",
-        "expiresAt": "2026-12-31T00:00:00.000Z"})}],
-        "isError": False}
+        "expiresAt": "2026-12-31T00:00:00.000Z"}
+    if status is not Ellipsis:
+        payload["status"] = status
+    return {"content": [{"type": "text", "text": json.dumps(payload)}],
+            "isError": False}
 
 
 def assigned(mid="m1", sender="muse-hanah"):
@@ -402,6 +405,45 @@ class ClaimCompleteTest(unittest.TestCase):
             self.assertNotIn(
                 '"event":"completed"',
                 (self.state / "journal.jsonl").read_text())
+
+    def test_reply_status_gate_controls_complete_and_ack(self):
+        # Crash replay with the same effect key can return the
+        # original reply as expired/dead_letter. That reply is no
+        # longer live, so complete must not journal completion or
+        # ACK the inbound message. Unknown/missing statuses fail
+        # closed too; only queued/delivered/acked complete + ACK.
+        for status in ("expired", "dead_letter", "sent", Ellipsis):
+            with self.subTest(status=status), \
+                    tempfile.TemporaryDirectory() as tmp:
+                self.state = pathlib.Path(tmp)
+                relay = FakeRelay([assigned()])
+                self.claim(relay)
+                with self.assertRaises(RuntimeError):
+                    adapter.complete_message(
+                        relay, self.state, "m1", "replied",
+                        reply_text="done",
+                        send_reply_fn=lambda *a, s=status: {
+                            "fallback": False,
+                            "result": success_result(s)})
+                self.assertEqual(relay.acked, [])
+                self.assertNotIn(
+                    '"event":"completed"',
+                    (self.state / "journal.jsonl").read_text())
+        for status in ("queued", "delivered", "acked"):
+            with self.subTest(status=status), \
+                    tempfile.TemporaryDirectory() as tmp:
+                self.state = pathlib.Path(tmp)
+                relay = FakeRelay([assigned()])
+                self.claim(relay)
+                adapter.complete_message(
+                    relay, self.state, "m1", "replied",
+                    reply_text="done",
+                    send_reply_fn=lambda *a, s=status: {
+                        "fallback": False, "result": success_result(s)})
+                self.assertEqual(relay.acked, ["m1"])
+                self.assertIn(
+                    '"event":"completed"',
+                    (self.state / "journal.jsonl").read_text())
 
     def test_complete_cli_has_no_routing_envelope_args(self):
         import contextlib
