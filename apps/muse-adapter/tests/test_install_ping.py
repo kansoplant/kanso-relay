@@ -67,6 +67,21 @@ class InstallTest(unittest.TestCase):
         self.assertFalse(paths["env_file"].exists())
         self.assertTrue(journal.exists())  # dedupe record kept
 
+    def test_hook_prompt_and_mcp_client_config(self):
+        paths, files, problem = install.build_plan(
+            self.home, "muse-peter", ADAPTER, self.token,
+            "https://relay.example.com", MAIN,
+            mcp_client=self.home / "mcp_client.py")
+        self.assertIsNone(problem)
+        by_path = {str(path): text for path, text, _ in files}
+        self.assertIn("KANSO_RELAY_MCP_CLIENT=",
+                      by_path[str(paths["env_file"])])
+        prompt = json.loads(by_path[str(paths["definition"])])["prompt"]
+        self.assertIn("chat.send_message", prompt)
+        self.assertIn("--reply-text", prompt)
+        self.assertIn("Do not call send_routed.py for replies", prompt)
+        self.assertNotIn("--origin-chat-id", prompt)
+
     def test_shared_token_refused(self):
         paths, files, _ = self.plan()
         install.apply_plan(paths, files)

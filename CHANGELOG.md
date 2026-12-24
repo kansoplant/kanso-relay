@@ -6,6 +6,18 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (Muse adapter routed replies, ADR-0030)
+
+- The Muse adapter hook now owns the reply transport envelope:
+  claim journals `_reply_route` for strict `kanso.routing` from a
+  trusted sender, and the worker supplies only reply content and
+  semantic report kind to `complete`. The hook preserves
+  recipient/`origin_chat_id`/`task_id` in canonical extensions,
+  applies the effect idempotency key and explicit-rejection
+  fallback, then records completion and ACKs. Agents no longer
+  choose chats or copy routing IDs for replies. Template only:
+  nothing is merged, deployed or enabled by this entry alone.
+
 ### Fixed (CI E2E Gate B test helper)
 
 - PostgreSQL identity E2E suites now model the ADR-0028 Gate B

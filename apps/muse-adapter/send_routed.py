@@ -18,6 +18,12 @@ once as legacy text with an origin_chat_id marker that route.py also
 understands, reported as fallback=true. Any other error is reported
 without resending, so an ambiguous failure never duplicates a send.
 --dry-run prints the payload and sends nothing.
+
+Reply envelope ownership: a worker replying to assigned work does
+not call this CLI with routing parameters. It supplies only reply
+content and report kind to `claim_journal_ack.py complete`; the
+hook-owned complete flow reads `_reply_route` from its journal and
+calls `send_reply()` here, preserving recipient, origin and task.
 """
 import argparse
 import json
@@ -45,6 +51,10 @@ EXTENSION_REJECTION = re.compile(
 HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 TASK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 MAX_TEXT_CHARS = 20000
+REPLY_ROUTE_KEYS = {
+    "to", "origin_chat_id", "task_id", "report_kind",
+    "inbound_report_kind",
+}
 
 
 def validate_idempotency_key(key):
@@ -133,6 +143,39 @@ def send(call, to, origin_chat_id, task_id, report_kind, text,
         )
         return {"fallback": True, "result": fallback}
     return {"fallback": False, "result": result}
+
+
+def validate_reply_route(reply_route, report_kind=None):
+    """Validate a journal-owned reply route; return send fields.
+
+    The agent may choose only the semantic report kind. Recipient,
+    origin and task come from the hook journal and are never taken
+    from agent-supplied complete arguments.
+    """
+    if not isinstance(reply_route, dict) or set(reply_route) != REPLY_ROUTE_KEYS:
+        raise ValueError("reply_route_invalid")
+    kind = report_kind or reply_route.get("report_kind")
+    if reply_route.get("inbound_report_kind") not in REPORT_KINDS:
+        raise ValueError("reply_route_invalid")
+    validate_send(
+        reply_route.get("to"), reply_route.get("origin_chat_id"),
+        reply_route.get("task_id"), kind, "reply",
+    )
+    return (
+        reply_route["to"], reply_route["origin_chat_id"],
+        reply_route["task_id"], kind,
+    )
+
+
+def send_reply(call, reply_route, text, report_kind=None,
+               idempotency_key=None):
+    """Send one hook-owned reply preserving the original envelope."""
+    to, origin, task, kind = validate_reply_route(
+        reply_route, report_kind)
+    return send(
+        call, to, origin, task, kind, text,
+        idempotency_key=idempotency_key,
+    )
 
 
 def make_call(mcp_client, token_file):

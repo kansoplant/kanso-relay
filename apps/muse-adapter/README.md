@@ -2,7 +2,10 @@
 
 A per-agent Muse-side adapter for KANSO Relay. Detect-only hook,
 claim-journal-process-ACK worker, auto lease renewal, and chat
-routing via the `kanso.routing` envelope extension. Nothing here
+routing via the `kanso.routing` envelope extension. The hook owns
+the transport envelope: agents supply work, reply content and a
+semantic report kind, never recipient/origin/task routing fields.
+Nothing here
 is agent-specific: URL, per-agent token file, state directory and
 main chat all come from configuration. No `package.json`; this is
 a template directory, not a pnpm workspace.
@@ -82,12 +85,14 @@ Crash windows, all covered by stub tests:
   (empty by default), or trusted confirmation metadata with
   strict text. "OK, please deploy the fix" is work, never
   silenced or ACKed as no-effect.
-- **`send_routed.py`** — strict input validation; sends via the
-  agent MCP client with `kanso.routing` extensions. Pass
-  `--idempotency-key <_effect_idempotency_key>` so crash replays
-  dedupe. Falls back to the legacy marker (same idempotency key)
-  only on the server's explicit unknown-extension-key rejection;
-  any other error is reported without resending.
+- **`reply_flow.py` / `send_routed.py`** — hook-internal reply
+  envelope flow plus strict routed sending via the agent MCP
+  client. Workers do not call `send_routed.py` for replies and
+  never pass origin/task/recipient. `send_routed.py` remains the
+  originating-side helper for assigning routed work. Fallback to
+  the legacy marker (same idempotency key) happens only on the
+  server's explicit unknown-extension-key rejection; any other
+  error is reported without resending.
 - **`install.py`** — per-agent installer (below).
 - **`ping_plan.py`** — bounded real-ping plan, dry-run only.
 - **`adapter_state.py` / `config.py`** — journal/metrics/busy
@@ -110,7 +115,7 @@ Environment wins over the env file (parsed as whitelisted
 | `KANSO_ADAPTER_STATE_DIR` | `~/.kanso-relay/muse-adapter` | hook state, busy, journal, metrics, registry |
 | `KANSO_MAIN_CHAT_ID` | — | urgent / owner-decision chat |
 | `KANSO_ROUTING_REGISTRY` | `$STATE_DIR/registry.json` | routing registry |
-| `KANSO_RELAY_MCP_CLIENT` | — | MCP client CLI for `send_routed.py` |
+| `KANSO_RELAY_MCP_CLIENT` | — | MCP client CLI for hook-owned replies / routed sends |
 | `KANSO_HOOK_COALESCE_SECS` | `180` | same-set wake cooldown |
 | `KANSO_HOOK_BUSY_TTL_SECS` | `600` | busy heartbeat freshness |
 | `KANSO_HOOK_QUEUE_LIMIT` | `100` | pending page size |
@@ -145,7 +150,7 @@ python3 "$ADAPTER/install.py" --agent muse-peter \
 python3 "$ADAPTER/install.py" --agent muse-peter \
   --token-file ~/.config/kanso-relay/token-muse-peter \
   --url https://relay.example.com --main-chat-id <uuid> \
-  --apply --verify-token
+  --mcp-client ~/path/to/mcp_client.py --apply --verify-token
 ```
 
 Dry-run writes nothing, reads no token content, makes no network
@@ -203,14 +208,18 @@ Stubbed Relay/MCP; no server, network or token.
 
 ```bash
 cd apps/muse-adapter
-python3 -m unittest discover -s tests -v   # 56 tests
+python3 -m unittest discover -s tests -v   # 66 tests
 bash tests/hook.test.sh                    # 16 checks
 ```
 
 Also wired into CI: `pnpm test:muse-adapter` in the Ubuntu job
 (POSIX adapter; the Windows job stays deploy-CLI only).
 
-Covered: ACK-only-after-durable-complete, strict trusted
+Covered: hook-owned reply envelope preservation through complete
+(agent supplies content/kind only, no routing CLI args), foreign
+origin preserved for a trusted assigner, untrusted/malformed route
+refused, reply failure/missing text never ACKs, fallback/replay
+same effect key, ACK-only-after-durable-complete, strict trusted
 confirmation immediate ACK ("OK, please deploy" never silent),
 UUIDv5 effect keys, journal compaction/retention tombstones,
 untrusted routing never silences/ACKs, every crash window

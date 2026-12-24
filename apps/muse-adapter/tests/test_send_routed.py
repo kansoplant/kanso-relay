@@ -100,6 +100,45 @@ class SendRoutedTest(unittest.TestCase):
                 idempotency_key="adapter-0123456789abcdef")
         self.assertEqual(calls, [])  # rejected before any send
 
+    def test_send_reply_preserves_journal_envelope(self):
+        calls = []
+        reply_route = {
+            "to": "muse-hanah", "origin_chat_id": ORIGIN,
+            "task_id": "job-1", "report_kind": "result",
+            "inbound_report_kind": "result"}
+        outcome = send_routed.send_reply(
+            lambda args: calls.append(args) or {"ok": True},
+            reply_route, "done", report_kind="confirmation",
+            idempotency_key="12345678-1234-5678-1234-567812345678")
+        self.assertFalse(outcome["fallback"])
+        self.assertEqual(calls[0]["to"], "muse-hanah")
+        self.assertEqual(calls[0]["extensions"], {"kanso.routing": {
+            "origin_chat_id": ORIGIN, "task_id": "job-1",
+            "report_kind": "confirmation"}})
+        self.assertEqual(calls[0]["schemaVersion"], 1)
+
+    def test_send_reply_fallback_same_key_and_invalid_route(self):
+        calls = []
+        reply_route = {
+            "to": "muse-hanah", "origin_chat_id": ORIGIN,
+            "task_id": "job-1", "report_kind": "result",
+            "inbound_report_kind": "result"}
+
+        def call(args):
+            calls.append(args)
+            return ({"isError": True, "content": "unknown_extension_key"}
+                    if len(calls) == 1 else {"ok": True})
+
+        outcome = send_routed.send_reply(
+            call, reply_route, "done",
+            idempotency_key="12345678-1234-5678-1234-567812345678")
+        self.assertTrue(outcome["fallback"])
+        self.assertEqual([c["idempotencyKey"] for c in calls],
+                         ["12345678-1234-5678-1234-567812345678"] * 2)
+        with self.assertRaises(ValueError):
+            send_routed.send_reply(
+                lambda a: {"ok": True}, {"to": "muse-hanah"}, "done")
+
     def test_other_errors_never_resend(self):
         calls = []
         outcome = send_routed.send(

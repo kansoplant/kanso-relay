@@ -95,7 +95,8 @@ def token_shared_with_other_agent(home, agent, token_file):
     return False
 
 
-def build_plan(home, agent, adapter_dir, token_file, url, main_chat_id):
+def build_plan(home, agent, adapter_dir, token_file, url, main_chat_id,
+               mcp_client=None):
     paths = paths_for(home, agent)
     problem = check_token(token_file)
     if token_shared_with_other_agent(home, agent, token_file):
@@ -107,8 +108,9 @@ def build_plan(home, agent, adapter_dir, token_file, url, main_chat_id):
         f"KANSO_ADAPTER_STATE_DIR={paths['state_dir']}",
         f"KANSO_MAIN_CHAT_ID={main_chat_id}",
         f"KANSO_ROUTING_REGISTRY={paths['registry']}",
-        "",
-    ])
+    ] + ([f"KANSO_RELAY_MCP_CLIENT="
+          f"{pathlib.Path(mcp_client).expanduser()}"]
+         if mcp_client else []) + [""])
     registry = {
         "main_chat_id": main_chat_id,
         "trusted_senders": [],
@@ -226,6 +228,8 @@ def main(argv=None):
     parser.add_argument("--token-file", required=True)
     parser.add_argument("--url", default="http://localhost:3000")
     parser.add_argument("--main-chat-id", required=True)
+    parser.add_argument("--mcp-client", default=None,
+                        help="MCP client CLI for hook-owned replies")
     parser.add_argument("--adapter-dir",
                         default=str(pathlib.Path(__file__).resolve().parent))
     parser.add_argument("--home", default=str(pathlib.Path.home()))
@@ -239,7 +243,7 @@ def main(argv=None):
         parser.error("agent handle or main-chat-id invalid")
     paths, files, problem = build_plan(
         args.home, args.agent, args.adapter_dir, args.token_file,
-        args.url, args.main_chat_id,
+        args.url, args.main_chat_id, mcp_client=args.mcp_client,
     )
     if args.rollback:
         report = rollback(paths)

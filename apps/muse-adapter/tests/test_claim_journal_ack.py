@@ -25,6 +25,23 @@ def route_fn(message):
     return route_module.route(message, REGISTRY)
 
 
+def reply_route_fn(message):
+    import route as route_module
+
+    return route_module.reply_route(message, REGISTRY)
+
+
+FOREIGN_ORIGIN = "00000000-0000-4000-8000-000000000099"
+
+
+def assigned(mid="m1", sender="muse-hanah"):
+    return message(
+        mid, "do the work", sender=sender,
+        extensions={"kanso.routing": {
+            "origin_chat_id": FOREIGN_ORIGIN, "task_id": "job-1",
+            "report_kind": "result"}})
+
+
 def message(mid, text="hello", sender="muse-b", **extra):
     base = {"id": mid, "sender": {"handle": sender},
             "parts": [{"type": "text", "text": text}]}
@@ -102,7 +119,9 @@ class ClaimCompleteTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def claim(self, relay, **kw):
-        return adapter.claim_batch(relay, self.state, route_fn=route_fn, **kw)
+        return adapter.claim_batch(
+            relay, self.state, route_fn=route_fn,
+            reply_route_fn=reply_route_fn, **kw)
 
     def crash(self, relay):
         """Worker + renewer die: busy PID dead, lease expires."""
@@ -240,6 +259,93 @@ class ClaimCompleteTest(unittest.TestCase):
         self.assertEqual(result["skipped"], "worker_busy")
         self.assertEqual(
             [c[1] for c in relay.calls].count("/queue/claim"), 1)
+
+    def test_complete_reply_hook_owns_envelope(self):
+        relay = FakeRelay([assigned()])
+        claimed = self.claim(relay)["new_messages"][0]
+        self.assertEqual(claimed["_reply_route"]["to"], "muse-hanah")
+        self.assertEqual(
+            claimed["_reply_route"]["origin_chat_id"], FOREIGN_ORIGIN)
+        journal = [json.loads(x) for x in
+                   (self.state / "journal.jsonl").read_text().splitlines()]
+        self.assertEqual(journal[0]["reply_route"]["task_id"], "job-1")
+        sent = []
+
+        def sender(route, text, kind, key):
+            sent.append((route, text, kind, key))
+            self.assertEqual(relay.acked, [])  # ACK only after reply
+            return {"fallback": False, "result": {"ok": True}}
+
+        done = adapter.complete_message(
+            relay, self.state, "m1", "replied",
+            reply_text="finished", report_kind="result",
+            send_reply_fn=sender)
+        self.assertEqual(sent[0][0]["origin_chat_id"], FOREIGN_ORIGIN)
+        self.assertEqual(sent[0][1:], (
+            "finished", "result", claimed["_effect_idempotency_key"]))
+        self.assertEqual(relay.acked, ["m1"])
+        self.assertFalse(done["reply_fallback"])
+        raw = (self.state / "journal.jsonl").read_text()
+        self.assertNotIn("finished", raw.splitlines()[-1])
+
+    def test_routed_reply_failure_or_missing_text_never_acks(self):
+        relay = FakeRelay([assigned()])
+        self.claim(relay)
+        with self.assertRaises(ValueError):
+            adapter.complete_message(relay, self.state, "m1", "replied")
+        keys = []
+
+        def failing(route, text, kind, key):
+            keys.append(key)
+            return {"fallback": False,
+                    "result": {"isError": True, "content": "down"}}
+
+        with self.assertRaises(RuntimeError):
+            adapter.complete_message(
+                relay, self.state, "m1", "replied", reply_text="done",
+                send_reply_fn=failing)
+        self.assertEqual(relay.acked, [])
+        self.assertNotIn(
+            '"event":"completed"',
+            (self.state / "journal.jsonl").read_text())
+
+        def succeeding(route, text, kind, key):
+            keys.append(key)
+            return {"fallback": True, "result": {"ok": True}}
+
+        done = adapter.complete_message(
+            relay, self.state, "m1", "replied", reply_text="done",
+            send_reply_fn=succeeding)
+        self.assertEqual(keys[0], keys[1])  # replay dedupes
+        self.assertTrue(done["reply_fallback"])
+        self.assertEqual(relay.acked, ["m1"])
+
+    def test_untrusted_reply_route_cannot_complete_as_reply(self):
+        relay = FakeRelay([assigned(sender="muse-evil")])
+        claimed = self.claim(relay)["new_messages"][0]
+        self.assertIsNone(claimed["_reply_route"])
+        self.assertEqual(claimed["_reply_route_warning"],
+                         "routing_sender_untrusted")
+        with self.assertRaises(ValueError):
+            adapter.complete_message(
+                relay, self.state, "m1", "replied", reply_text="done",
+                send_reply_fn=lambda *a: {"fallback": False,
+                                           "result": {"ok": True}})
+        self.assertEqual(relay.acked, [])
+
+    def test_complete_cli_has_no_routing_envelope_args(self):
+        import contextlib
+        import io
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit):
+                adapter.main(["complete", "--help"])
+        help_text = out.getvalue()
+        self.assertIn("--reply-text", help_text)
+        self.assertIn("--report-kind", help_text)
+        for forbidden in ("--origin", "--task", "--to", "--chat"):
+            self.assertNotIn(forbidden, help_text)
 
     def test_empty_queue(self):
         relay = FakeRelay([])
