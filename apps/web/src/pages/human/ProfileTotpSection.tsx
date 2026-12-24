@@ -130,7 +130,7 @@ export function ProfileTotpSection({
             'đăng nhập và trước thao tác nhạy cảm.'
           : 'Chưa bật. Bật hai lớp để bảo vệ tài khoản khi mật khẩu bị lộ.'}
         {profile.totpRequired
-          ? ' Vai trò Owner/Admin bắt buộc dùng hai lớp.'
+          ? ' Vai trò Chủ sở hữu/Quản trị bắt buộc dùng hai lớp.'
           : ''}
       </p>
       {error && (

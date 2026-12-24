@@ -44,31 +44,31 @@ export function OneTimeTokenBanner({
   return (
     <div
       role="alert"
-      className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm"
+      className="rounded-[var(--radius-md)] border border-[var(--status-warning)] bg-[var(--status-warning-bg)] p-4 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-primary)]"
     >
-      <p className="font-semibold text-amber-900">
-        Save this token now — you will only see it once.
+      <p className="font-semibold">
+        Lưu mã này ngay — mã chỉ hiện một lần.
       </p>
-      <p className="mt-1 text-amber-800">
+      <p className="mt-1">
         {rotatedFromTokenId
-          ? 'The previous token has been revoked. The new token below is shown once; it will never be displayed again.'
-          : 'This plaintext token is shown once. Store it in a safe place now; the dashboard can only show its prefix afterwards.'}
+          ? 'Mã cũ đã bị thu hồi. Mã mới bên dưới chỉ hiện một lần và sẽ không hiện lại.'
+          : 'Mã này chỉ hiện một lần. Hãy lưu ở nơi an toàn ngay; sau đó giao diện chỉ hiện tiền tố mã.'}
       </p>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <code className="min-w-0 flex-1 break-all rounded border border-amber-200 bg-white px-2 py-2 font-mono text-xs text-neutral-900">
+        <code className="min-w-0 flex-1 break-all rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-2 font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)] text-[var(--text-primary)]">
           {token}
         </code>
         <div className="flex shrink-0 gap-2">
           <Button variant="outline" size="sm" onClick={copy}>
-            {copied ? 'Copied' : 'Copy token'}
+            {copied ? 'Đã sao chép' : 'Sao chép mã'}
           </Button>
           <Button size="sm" onClick={onDismiss}>
-            I saved it — hide token
+            Đã lưu — ẩn mã
           </Button>
         </div>
       </div>
-      <p className="mt-2 text-xs text-amber-700">
-        Prefix {tokenPrefix} · scope {scope}
+      <p className="mt-2 text-[length:var(--text-label-sm)] leading-[var(--leading-label-sm)] text-[var(--text-secondary)]">
+        Tiền tố {tokenPrefix} · phạm vi {scope}
       </p>
     </div>
   );

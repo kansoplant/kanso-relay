@@ -130,7 +130,7 @@ describe('Slice 3 invite dialog', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Mời thành viên' });
     fireEvent.change(within(dialog).getByLabelText('Email người được mời'),
       { target: { value: 'mon@example.com' } });
-    fireEvent.click(within(dialog).getByLabelText(/Monitor/));
+    fireEvent.click(within(dialog).getByLabelText(/Chỉ xem/));
     expect(within(dialog).getByRole('button', { name: 'Gửi lời mời' }))
       .toBeDisabled();
     fireEvent.click(await within(dialog)
@@ -146,8 +146,8 @@ describe('Slice 3 invite dialog', () => {
       api={baseApi()} onClose={() => undefined}
       onInvite={vi.fn(async () => true)} />);
     const dialog = await screen.findByRole('dialog', { name: 'Mời thành viên' });
-    expect(within(dialog).getByLabelText(/Monitor/)).toBeDisabled();
-    expect(within(dialog).getByText(/Chỉ Owner mời được kèm quyền xem/))
+    expect(within(dialog).getByLabelText(/Chỉ xem/)).toBeDisabled();
+    expect(within(dialog).getByText(/Chỉ Chủ sở hữu mời được kèm quyền xem/))
       .toBeInTheDocument();
     expect(within(dialog).queryByLabelText('Tìm hội thoại')).not.toBeInTheDocument();
   });
@@ -228,7 +228,7 @@ describe('Slice 3 monitor header + viewers', () => {
       viewers={[viewer]} canManageViewers loading={false} error={null}
       onChanged={onChanged} onAdd={() => undefined} />);
     expect(screen.getByText(/Người quan sát · Monitor \(1\)/)).toBeInTheDocument();
-    expect(screen.getByText(/Owner xem mọi cuộc agent–agent/)).toBeInTheDocument();
+    expect(screen.getByText(/Chủ sở hữu xem mọi cuộc agent–agent/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',
       { name: 'Thu hồi quyền xem của Monitor Two' }));
     const confirm = await screen.findByRole('dialog', { name: 'Thu hồi quyền xem?' });

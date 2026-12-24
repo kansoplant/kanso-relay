@@ -140,17 +140,17 @@ export function identityErrorMessage(err: unknown): string {
     case 'session_locked_inactivity':
       return 'Phiên đã khóa mềm sau 60 phút không hoạt động. Nhập mã để mở khóa.';
     case 'totp_enrollment_required': return 'Cần thiết lập xác thực hai lớp trước.';
-    case 'grant_forbidden': return 'Chỉ Owner mới cấp hoặc thu hồi quyền xem hội thoại.';
+    case 'grant_forbidden': return 'Chỉ Chủ sở hữu mới cấp hoặc thu hồi quyền xem hội thoại.';
     case 'grant_self_forbidden': return 'Không thể tự cấp quyền xem cho chính mình.';
     case 'grant_already_active': return 'Người này đã có quyền xem hội thoại đó.';
-    case 'monitor_grant_required': return 'Vai trò Monitor cần ít nhất một hội thoại được cấp quyền xem.';
-    case 'last_grant_confirmation_required': return 'Đây là quyền xem cuối cùng của Monitor này.';
-    case 'last_owner': return 'Không thể hạ vai hoặc khoá Owner cuối cùng.';
+    case 'monitor_grant_required': return 'Vai trò Chỉ xem cần ít nhất một hội thoại được cấp quyền xem.';
+    case 'last_grant_confirmation_required': return 'Đây là quyền xem cuối cùng của thành viên Chỉ xem này.';
+    case 'last_owner': return 'Không thể hạ vai hoặc khóa Chủ sở hữu cuối cùng.';
     case 'member_forbidden': return 'Vai trò của bạn không quản lý được thành viên này.';
     case 'member_locked': return 'Thành viên đang bị khoá.';
     case 'invite_already_pending': return 'Đã có lời mời đang chờ cho email này.';
     case 'already_member': return 'Email này đã là thành viên.';
-    case 'settings_agents_forbidden': return 'Chỉ Owner mới quản lý được agent và mã.';
+    case 'settings_agents_forbidden': return 'Chỉ Chủ sở hữu mới quản lý được agent và mã.';
     case 'rate_limited': return 'Thao tác quá nhanh, vui lòng chờ một phút rồi thử lại.';
     default:
       return err instanceof Error ? err.message : 'Đã xảy ra lỗi.';

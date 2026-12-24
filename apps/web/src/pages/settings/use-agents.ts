@@ -26,7 +26,7 @@ export function useAgents(api: IdentityApi) {
 
   const load = useCallback(async () => {
     if (!api.listSettingsAgents) {
-      setError('Chỉ Owner mới quản lý được agent và mã.');
+      setError('Chỉ Chủ sở hữu mới quản lý được agent và mã.');
       setLoading(false);
       return;
     }

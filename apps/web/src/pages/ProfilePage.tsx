@@ -18,7 +18,7 @@ export function ProfilePage({ displayName, handle, role }: { displayName?: strin
   const save = async () => { if (!prefs) return; setSaved(false);
     try { setPrefs(await updateProfilePreferences(api, prefs)); setSaved(true); setError(null); }
     catch (e) { setError(e instanceof Error ? e.message : 'Không lưu được tùy chọn'); } };
-  const name = displayName ?? handle ?? 'Profile';
+  const name = displayName ?? handle ?? 'Hồ sơ';
   return <section className="mx-auto max-w-xl p-[var(--space-6)]">
     <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-6)]">
       <Avatar name={name} size="lg" />

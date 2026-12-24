@@ -20,7 +20,7 @@ export function AppShell({ route, onNavigate, children, notificationUnread = 0, 
     <div className="flex h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       <DesktopSidebar route={route} onRoute={onNavigate}
         items={NAV_ITEMS.map((item) => ({ route: item.route, label: item.label, badge: item.route === 'notifications' ? notificationUnread : undefined }))}
-        profileName={me?.displayName ?? me?.handle ?? 'Admin'}
+        profileName={me?.displayName ?? me?.handle ?? 'Quản trị'}
         onProfile={() => onNavigate('profile')} onLogout={logout} />
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile header: bell + settings gear + profile live
@@ -31,8 +31,8 @@ export function AppShell({ route, onNavigate, children, notificationUnread = 0, 
             <span className="min-w-0 flex-1 truncate font-semibold">KANSO Relay</span>
             <button type="button" onClick={() => onNavigate('notifications')}
               aria-label={notificationUnread
-                ? `Notifications, ${notificationUnread} thông báo chưa đọc`
-                : 'Notifications'}
+                ? `Thông báo, ${notificationUnread} thông báo chưa đọc`
+                : 'Thông báo'}
               aria-current={route === 'notifications' ? 'page' : undefined}
               className={cn('relative grid min-h-11 min-w-11 place-items-center rounded-[var(--radius-md)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
                 route === 'notifications' && 'bg-[var(--bg-selected)] text-[var(--primary-900)]')}>
@@ -51,10 +51,10 @@ export function AppShell({ route, onNavigate, children, notificationUnread = 0, 
               <NavIcon route="settings" />
             </button>
             <button type="button" onClick={() => onNavigate('profile')}
-              aria-label="Profile"
+              aria-label="Hồ sơ cá nhân"
               aria-current={route === 'profile' ? 'page' : undefined}
               className="grid min-h-11 min-w-11 place-items-center rounded-[var(--radius-md)] hover:bg-[var(--bg-hover)]">
-              <Avatar name={me?.displayName ?? me?.handle ?? 'Admin'} size="sm" />
+              <Avatar name={me?.displayName ?? me?.handle ?? 'Quản trị'} size="sm" />
             </button>
           </header>
         )}

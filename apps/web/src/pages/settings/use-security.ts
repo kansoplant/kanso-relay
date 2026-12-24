@@ -54,7 +54,7 @@ export function useSecurity(api: IdentityApi) {
   const load = useCallback(async () => {
     if (!api.listSettingsAllowlist || !api.getSystemSecurity ||
         !api.listSettingsAgents) {
-      setError('Chỉ Owner mới xem được Bảo mật hệ thống.');
+      setError('Chỉ Chủ sở hữu mới xem được Bảo mật hệ thống.');
       setLoading(false);
       return;
     }

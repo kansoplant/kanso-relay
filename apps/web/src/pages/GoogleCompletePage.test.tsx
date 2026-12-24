@@ -35,7 +35,7 @@ describe('GoogleCompletePage', () => {
     const { rerender } = render(<GoogleCompletePage api={api} navigate={navigate} />);
     expect(screen.getByRole('status')).toHaveTextContent(/Đang hoàn tất/);
     expect(await screen.findByText(/Đã chấp nhận lời mời/)).toBeInTheDocument();
-    expect(screen.getByText('Participant')).toBeInTheDocument();
+    expect(screen.getByText('Thành viên')).toBeInTheDocument();
     rerender(<GoogleCompletePage api={api} navigate={navigate} />);
     await waitFor(() => expect(api.completeGoogleAccept).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));

@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils';
 export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
   return (
     <div className="w-full overflow-x-auto">
-      <table className={cn('w-full caption-bottom text-sm', className)} {...props} />
+      <table className={cn('w-full caption-bottom text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)]', className)} {...props} />
     </div>
   );
 }
@@ -22,7 +22,7 @@ export function TableCaption({ className, ...props }: HTMLAttributes<HTMLTableCa
 }
 
 export function TableHeader({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className={cn('[&_tr]:border-b', className)} {...props} />;
+  return <thead className={cn('bg-[var(--bg-subtle)] [&_tr]:border-b', className)} {...props} />;
 }
 
 export function TableBody({ className, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
@@ -52,7 +52,7 @@ export function TableHead({ className, align, scope = 'col', ...props }: TableHe
     <th
       scope={scope}
       className={cn(
-        'h-9 px-3 text-left align-middle text-xs font-medium text-muted-foreground first:pl-0 last:pr-0 [&:has([role=checkbox])]:pr-0',
+        'px-4 py-3 text-left align-middle text-[length:var(--text-label-sm)] leading-[var(--leading-label-sm)] font-medium text-[var(--text-secondary)] [&:has([role=checkbox])]:pr-0',
         align && alignClassName[align],
         className,
       )}
@@ -69,7 +69,7 @@ export function TableCell({ className, align, ...props }: TableCellProps) {
   return (
     <td
       className={cn(
-        'px-3 py-2.5 align-middle first:pl-0 last:pr-0 [&:has([role=checkbox])]:pr-0',
+        'px-4 py-3 align-middle [&:has([role=checkbox])]:pr-0',
         align && alignClassName[align],
         className,
       )}
@@ -165,7 +165,7 @@ export function SortableTableHead({
           disabled={disabled}
           onClick={onSort}
           className={cn(
-            'inline-flex min-h-[var(--touch-target-min)] items-center gap-[var(--space-1)] rounded-[var(--radius-sm)] font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary-200)] disabled:opacity-50',
+            'inline-flex min-h-[var(--touch-target-min)] items-center gap-[var(--space-1)] rounded-[var(--radius-sm)] font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] disabled:text-[var(--state-disabled-text)]',
             align === 'right' && 'flex-row-reverse',
           )}
         >

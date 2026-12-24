@@ -82,7 +82,7 @@ describe('HumanProfilePage', () => {
     expect(await screen.findByRole('heading', { name: 'Anh Trần' }))
       .toBeInTheDocument();
     expect(screen.getByLabelText('Email')).toHaveAttribute('readonly');
-    expect(screen.getByLabelText('Vai trò')).toHaveValue('Owner');
+    expect(screen.getByLabelText('Vai trò')).toHaveValue('Chủ sở hữu');
     expect(screen.getByLabelText('Vai trò')).toHaveAttribute('readonly');
     expect(await screen.findByText(/Thiết bị này/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/Giao diện|Ngôn ngữ|Thông báo/))

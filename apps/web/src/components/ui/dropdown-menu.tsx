@@ -32,7 +32,7 @@ const contentClassName =
   'z-[var(--z-popover)] min-w-48 overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-1)] text-[var(--text-primary)] shadow-[var(--shadow-md)] outline-none';
 
 const itemClassName =
-  'relative flex min-h-[var(--touch-target-min)] cursor-default select-none items-center gap-[var(--space-2)] rounded-[var(--radius-sm)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] outline-none transition-colors focus:bg-[var(--bg-hover)] data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-[var(--icon-sm)] [&_svg]:shrink-0';
+  'relative flex min-h-[var(--touch-target-min)] cursor-default select-none items-center gap-[var(--space-2)] rounded-[var(--radius-sm)] px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] outline-none transition-colors focus:bg-[var(--bg-hover)] data-[disabled]:pointer-events-none data-[disabled]:text-[var(--state-disabled-text)] [&_svg]:pointer-events-none [&_svg]:size-[var(--icon-sm)] [&_svg]:shrink-0';
 
 /**
  * IME guard: while a composition is active (e.g. Vietnamese Telex/VNI

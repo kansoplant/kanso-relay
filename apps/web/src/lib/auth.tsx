@@ -113,7 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const identity = await probe.getMe();
         if (identity.scope !== 'admin' && identity.scope !== 'viewer') {
           setLoginError(
-            'Use an Owner-issued viewer token or an admin token.',
+            'Dùng mã xem do Chủ sở hữu cấp hoặc mã quản trị.',
           );
           return false;
         }

@@ -139,7 +139,7 @@ export function ConnectionsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Handle</TableHead>
+                  <TableHead>Tên định danh</TableHead>
                   <TableHead>Display name</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Created</TableHead>

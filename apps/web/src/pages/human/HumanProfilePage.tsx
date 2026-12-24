@@ -196,7 +196,7 @@ export function HumanProfilePage({ api }: { api: IdentityApi }) {
             onClick={() => void signOut()}
             className="mt-[var(--space-5)] min-h-11 rounded-[var(--radius-md)] px-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
           >
-            Log out
+            Đăng xuất
           </button>
         </div>
       </section>

@@ -59,7 +59,7 @@ export function useAudit(api: IdentityApi) {
 
   const load = useCallback(async (active: AuditFilterState) => {
     if (!api.listSettingsAudit) {
-      setError('Chỉ Owner và Admin mới đọc được Nhật ký kiểm toán.');
+      setError('Chỉ Chủ sở hữu và Quản trị mới đọc được Nhật ký kiểm toán.');
       setLoading(false);
       return;
     }

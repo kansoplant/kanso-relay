@@ -33,7 +33,7 @@ describe('AcceptInvitePage', () => {
     const api = fakeApi();
     render(<AcceptInvitePage token="tok-1" api={api} />);
     expect(await screen.findByText(/KANSO Relay/)).toBeInTheDocument();
-    expect(screen.getByText('Monitor')).toBeInTheDocument();
+    expect(screen.getByText('Chỉ xem')).toBeInTheDocument();
     expect(screen.getByText(/invited@example\.com/)).toBeInTheDocument();
     expect(screen.getByText(/đúng địa chỉ email đã được mời/)).toBeInTheDocument();
     expect(api.previewInvite).toHaveBeenCalledWith('tok-1');

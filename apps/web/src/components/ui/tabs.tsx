@@ -34,7 +34,7 @@ export function Tabs({ items, value, onValueChange, ariaLabel }: TabsProps) {
             aria-selected={selected}
             onClick={() => onValueChange(item.value)}
             className={cn(
-              '-mb-px border-b-2 px-3 pb-2 pt-1 text-sm font-medium transition-colors',
+              'coarse-touch-target -mb-px border-b-2 px-3 pb-2 pt-1 text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]',
               selected
                 ? 'border-primary text-foreground'
                 : 'border-transparent text-muted-foreground hover:text-foreground',
@@ -42,7 +42,7 @@ export function Tabs({ items, value, onValueChange, ariaLabel }: TabsProps) {
           >
             {item.label}
             {item.count !== undefined && (
-              <span className="tnum ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+              <span className="tnum ml-1.5 rounded-[var(--radius-xs)] bg-muted px-2 py-0.5 text-[length:var(--text-label-sm)] leading-[var(--leading-label-sm)] text-muted-foreground">
                 {item.count}
               </span>
             )}

@@ -58,7 +58,7 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
             Agent và mã
           </h2>
           <p className="mt-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">
-            Quản lý agent và mã truy cập của chúng. Chỉ Owner mới thấy và dùng được mục này; mã cấp tại đây chỉ dùng để nhắn tin.
+            Quản lý agent và mã truy cập của chúng. Chỉ Chủ sở hữu mới thấy và dùng được mục này; mã cấp tại đây chỉ dùng để nhắn tin.
           </p>
         </div>
         <Button onClick={() => setCreateOpen(true)}>Tạo agent</Button>
@@ -120,7 +120,7 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
                     </Button>
                     {agent.status === 'active' ? (
                       <Button
-                        size="sm" variant="ghost"
+                        size="sm" variant="outline"
                         disabled={state.busyId !== null}
                         aria-label={`Tạm ngưng agent ${agent.handle}`}
                         onClick={() => setSuspendTarget(agent)}
@@ -129,7 +129,7 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
                       </Button>
                     ) : (
                       <Button
-                        size="sm" variant="ghost"
+                        size="sm" variant="outline"
                         disabled={state.busyId !== null}
                         aria-label={`Kích hoạt lại agent ${agent.handle}`}
                         onClick={() => void state.reactivate(agent)}

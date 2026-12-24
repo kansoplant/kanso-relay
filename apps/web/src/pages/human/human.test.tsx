@@ -102,7 +102,7 @@ describe('HumanLoginPage', () => {
       .not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Quên mật khẩu?' }))
       .not.toBeInTheDocument();
-    expect(screen.getByText(/Liên hệ Owner/)).toBeInTheDocument();
+    expect(screen.getByText(/Liên hệ Chủ sở hữu/)).toBeInTheDocument();
     expect(screen.queryByText('token-form')).not.toBeInTheDocument();
   });
 

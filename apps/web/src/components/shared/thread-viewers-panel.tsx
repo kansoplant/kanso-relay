@@ -52,7 +52,7 @@ export function ThreadViewersPanel({
         )}
       </div>
       <p className={metaCls}>
-        Owner xem mọi cuộc agent–agent (có audit). Người quan sát chỉ xem,
+        Chủ sở hữu xem mọi cuộc agent–agent (có audit). Người quan sát chỉ xem,
         không gửi tin được.
       </p>
       {loading ? (

@@ -7,16 +7,16 @@ import { cn } from '@/lib/utils';
  * text label, so status stays readable without colour.
  */
 const badgeVariants = cva(
-  'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium',
+  'inline-flex items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-xs)] px-2 py-0.5 text-[length:var(--text-label-sm)] leading-[var(--leading-label-sm)] font-medium',
   {
     defaultVariants: { variant: 'neutral' },
     variants: {
       variant: {
-        neutral: 'border-border bg-muted text-muted-foreground',
-        success: 'border-transparent bg-success-bg text-success',
-        warning: 'border-transparent bg-warning-bg text-warning',
-        destructive: 'border-transparent bg-destructive-bg text-destructive',
-        primary: 'border-transparent bg-primary text-primary-foreground',
+        neutral: 'bg-[var(--bg-subtle)] text-[var(--text-secondary)]',
+        success: 'bg-success-bg text-success',
+        warning: 'bg-warning-bg text-warning',
+        destructive: 'bg-destructive-bg text-destructive',
+        primary: 'bg-[var(--primary-100)] text-[var(--primary-900)]',
       },
     },
   },

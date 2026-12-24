@@ -36,7 +36,7 @@ export function CreateAgentDialog({
     const trimmed = handle.trim().toLowerCase();
     if (!HANDLE_RE.test(trimmed)) {
       setError(
-        'Handle chỉ gồm chữ thường, số, dấu - hoặc _, bắt đầu bằng chữ hoặc số, tối đa 64 ký tự.');
+        'Tên định danh chỉ gồm chữ thường, số, dấu - hoặc _, bắt đầu bằng chữ hoặc số, tối đa 64 ký tự.');
       handleRef.current?.focus();
       return;
     }
@@ -65,7 +65,7 @@ export function CreateAgentDialog({
     >
       <form onSubmit={submit} className="flex flex-col gap-[var(--space-4)]">
         <FormField
-          label="Handle"
+          label="Tên định danh"
           required
           hint="Định danh ổn định dùng để nhắn tới agent, ví dụ muse-peter. Không đổi được sau khi tạo."
           error={error ?? undefined}

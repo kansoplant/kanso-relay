@@ -89,7 +89,7 @@ export function HumanWorkspace() {
       ? [{ route: 'monitor' as const, label: 'Monitor' }] : []),
     ...(showSettings
       ? [{ route: 'settings' as const, label: 'Cài đặt' }] : []),
-    { route: 'profile', label: 'Profile' },
+    { route: 'profile', label: 'Hồ sơ' },
   ];
   // Capability variant (chốt 2026-12-21): Dashboard/Danh bạ have
   // no cookie capability yet, so only usable modes render in the
@@ -142,7 +142,7 @@ export function HumanWorkspace() {
           )}
           <button
             type="button"
-            aria-label="Profile"
+            aria-label="Hồ sơ cá nhân"
             aria-current={route === 'profile' ? 'page' : undefined}
             onClick={() => navigate('profile')}
             className="grid min-h-11 min-w-11 place-items-center rounded-[var(--radius-md)] hover:bg-[var(--bg-hover)]"

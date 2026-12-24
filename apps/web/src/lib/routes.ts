@@ -20,10 +20,10 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { route: 'messages', label: 'Messenger', description: 'Hội thoại con người tham gia.' },
   { route: 'monitor', label: 'Monitor', description: 'Giám sát hội thoại agent–agent, chỉ xem.' },
-  { route: 'directory', label: 'Directory', description: 'Danh bạ con người, agent và phòng ban.' },
-  { route: 'notifications', label: 'Notifications', description: 'Thông báo sự kiện Relay trong ứng dụng.' },
-  { route: 'settings', label: 'Settings', description: 'Cài đặt và quản trị theo quyền.' },
-  { route: 'profile', label: 'Profile', description: 'Hồ sơ và tùy chọn cá nhân.' },
+  { route: 'directory', label: 'Danh bạ', description: 'Danh bạ con người, agent và phòng ban.' },
+  { route: 'notifications', label: 'Thông báo', description: 'Thông báo sự kiện Relay trong ứng dụng.' },
+  { route: 'settings', label: 'Cài đặt', description: 'Cài đặt và quản trị theo quyền.' },
+  { route: 'profile', label: 'Hồ sơ', description: 'Hồ sơ và tùy chọn cá nhân.' },
 ];
 
 /**

@@ -111,8 +111,8 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
         </span>
         <button type="button" onClick={() => setRoute('notifications')}
           aria-label={notificationUnread
-            ? `Notifications, ${notificationUnread} thông báo chưa đọc`
-            : 'Notifications'}
+            ? `Thông báo, ${notificationUnread} thông báo chưa đọc`
+            : 'Thông báo'}
           aria-current={route === 'notifications' ? 'page' : undefined}
           className={cn('relative grid min-h-11 min-w-11 place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
             route === 'notifications'
@@ -126,7 +126,7 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
           ) : null}
         </button>
         <button type="button" onClick={() => setRoute('profile')}
-          aria-label="Profile"
+          aria-label="Hồ sơ cá nhân"
           aria-current={route === 'profile' ? 'page' : undefined}
           className={cn('grid min-h-11 min-w-11 place-items-center rounded-full hover:bg-[var(--bg-hover)] md:hidden',
             route === 'profile' && 'bg-[var(--bg-selected)]')}>

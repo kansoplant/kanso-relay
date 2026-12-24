@@ -36,7 +36,7 @@ export function WorkspaceMobileNav({ route, unread, onRoute, items = NAV_ITEMS }
         return (
           <button key={item.route} type="button"
             aria-label={item.route === 'notifications' && unread
-              ? `Notifications, ${unread} thông báo chưa đọc`
+              ? `Thông báo, ${unread} thông báo chưa đọc`
               : label}
             aria-current={active ? 'page' : undefined}
             onClick={() => onRoute(item.route)}
@@ -71,7 +71,7 @@ export function WorkspaceMobileNav({ route, unread, onRoute, items = NAV_ITEMS }
  * control stays as a small labelled button under the identity so
  * no capability is lost to the visual form.
  */
-export function DesktopSidebar({ items, route, onRoute, profileName, onProfile, onLogout, logoutLabel = 'Log out', className }: {
+export function DesktopSidebar({ items, route, onRoute, profileName, onProfile, onLogout, logoutLabel = 'Đăng xuất', className }: {
   items: { route: Route; label: string; badge?: number }[];
   route: Route;
   onRoute: (route: Route) => void;

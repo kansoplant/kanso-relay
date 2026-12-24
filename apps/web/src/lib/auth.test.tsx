@@ -92,7 +92,7 @@ describe('AuthProvider + LoginForm', () => {
     fireEvent.change(screen.getByLabelText('Token đăng nhập'), { target: { value: 'kr_agent-token' } });
     fireEvent.click(screen.getByRole('button', { name: 'Mở Messages' }));
     await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent('Owner-issued viewer token or an admin token'),
+      expect(screen.getByRole('alert')).toHaveTextContent('Dùng mã xem do Chủ sở hữu cấp hoặc mã quản trị.'),
     );
     expect(sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)).toBeNull();
   });

@@ -35,7 +35,7 @@ export function SecurityStatusCards({
             {status.sessionPolicy.rememberDeviceDays} ngày.
           </li>
           <li>
-            TOTP bắt buộc với vai Owner và Admin, xác thực một lần cho
+            TOTP bắt buộc với vai Chủ sở hữu và Quản trị, xác thực một lần cho
             mỗi phiên. Xem chat không cần nhập lại mã.
           </li>
           <li>

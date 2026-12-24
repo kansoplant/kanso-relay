@@ -80,7 +80,7 @@ describe('SecurityPage', () => {
   it('shows chốt session policy and read-only kv_ status, no toggle', async () => {
     render(<SecurityPage api={fakeApi()} />);
     expect(await screen.findByText(/khoảng 30 ngày/)).toBeInTheDocument();
-    expect(screen.getByText(/TOTP bắt buộc với vai Owner và Admin/))
+    expect(screen.getByText(/TOTP bắt buộc với vai Chủ sở hữu và Quản trị/))
       .toBeInTheDocument();
     expect(screen.getByText('Đang tắt (còn khôi phục được)'))
       .toBeInTheDocument();

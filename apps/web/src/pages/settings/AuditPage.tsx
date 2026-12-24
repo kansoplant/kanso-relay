@@ -59,7 +59,7 @@ function AuditPageInner({ api }: { api: IdentityApi }) {
         </h2>
         <p className={`mt-[var(--space-1)] ${bodyCls}`}>
           Thời gian, người/agent thực hiện, hành động và đối tượng.
-          Nhật ký không chứa nội dung tin nhắn. Owner và Admin đọc được.
+          Nhật ký không chứa nội dung tin nhắn. Chủ sở hữu và Quản trị đọc được.
         </p>
       </header>
 

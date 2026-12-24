@@ -83,7 +83,7 @@ export function MemberDetailDialog({
             {ROLE_LABELS[member.role]}
           </Badge>
           <Badge variant={locked ? 'warning' : 'neutral'}>
-            {locked ? 'Đã khoá' : 'Đang hoạt động'}
+            {locked ? 'Bị khóa' : 'Đang hoạt động'}
           </Badge>
         </div>
 
@@ -170,7 +170,7 @@ export function MemberDetailDialog({
               api.setMemberLocked) {
             await state.run(
               () => api.setMemberLocked!(member.id, confirmAction === 'lock'),
-              confirmAction === 'lock' ? 'Đã khoá tài khoản.' : 'Đã mở khoá tài khoản.');
+              confirmAction === 'lock' ? 'Đã khóa tài khoản.' : 'Đã mở khóa tài khoản.');
           } else if (confirmAction === 'sessions' && api.revokeMemberSessions) {
             await state.run(
               () => api.revokeMemberSessions!(member.id).then(() => undefined),

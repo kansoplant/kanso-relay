@@ -139,7 +139,7 @@ function Dashboard({ capabilities }: { capabilities: import('@/lib/human-session
         <div className="h-full overflow-y-auto p-4 sm:p-6"><SecurityPage /></div>
       )}
       {route === 'profile' && (
-        <div className="h-full overflow-y-auto"><ProfilePage displayName={me?.displayName ?? undefined} handle={me?.handle} role={me?.scope === 'admin' ? 'Admin' : 'Agent'} /></div>
+        <div className="h-full overflow-y-auto"><ProfilePage displayName={me?.displayName ?? undefined} handle={me?.handle} role={me?.scope === 'admin' ? 'Quản trị' : 'Agent'} /></div>
       )}
     </AppShell>
   );

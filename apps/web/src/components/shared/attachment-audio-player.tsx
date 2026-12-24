@@ -56,7 +56,7 @@ export function AttachmentAudioPlayer({
     <div className="mt-[var(--attachment-card-media-gap)] flex items-center gap-[var(--attachment-card-header-gap)] rounded-[var(--radius-md)] bg-[var(--bg-subtle)] px-[var(--space-3)] py-[var(--space-2)]">
       <button type="button" onClick={toggle} disabled={loading}
         aria-label={playing ? `Tạm dừng ${filename}` : `Phát ${filename}`}
-        className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full bg-[var(--primary-900)] text-[var(--bg-surface)] transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+        className="grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full bg-[var(--primary-900)] text-[var(--bg-surface)] transition-opacity hover:opacity-90 disabled:bg-[var(--state-disabled-bg)] disabled:text-[var(--state-disabled-text)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
         {loading ? (
           <svg aria-hidden viewBox="0 0 24 24" className="size-5 animate-spin" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M12 3a9 9 0 1 0 9 9" strokeLinecap="round" />

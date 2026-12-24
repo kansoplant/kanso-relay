@@ -45,9 +45,9 @@ describe('SecurityPage integration (shared mock client)', () => {
     await screen.findByText('kr_9f2c');
 
     fireEvent.click(screen.getByRole('button', { name: 'Issue token' }));
-    expect(await screen.findByText(/Save this token now/)).toBeInTheDocument();
+    expect(await screen.findByText(/Lưu mã này ngay/)).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole('button', { name: /I saved it — hide token/ }),
+      screen.getByRole('button', { name: /Đã lưu — ẩn mã/ }),
     );
     await waitFor(() =>
       expect(screen.queryByText('MOCK-ONE-TIME-TOKEN')).not.toBeInTheDocument(),
@@ -58,9 +58,9 @@ describe('SecurityPage integration (shared mock client)', () => {
     const rotateButtons = screen.getAllByRole('button', { name: 'Rotate' });
     fireEvent.click(rotateButtons[0]);
     fireEvent.click(await screen.findByRole('button', { name: 'Rotate token' }));
-    expect(await screen.findByText(/Save this token now/)).toBeInTheDocument();
+    expect(await screen.findByText(/Lưu mã này ngay/)).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole('button', { name: /I saved it — hide token/ }),
+      screen.getByRole('button', { name: /Đã lưu — ẩn mã/ }),
     );
 
     const revokeButtons = screen.getAllByRole('button', { name: 'Revoke' });

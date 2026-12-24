@@ -103,8 +103,8 @@ export function BlockedAccountPage({ gate }: { gate: string }) {
     <AuthCard title="Chưa vào được KANSO Relay">
       <p role="alert" className={authNoteCls}>
         {gate === 'account_locked'
-          ? 'Tài khoản của bạn đang bị khóa. Hãy liên hệ Owner/Admin.'
-          : 'Tài khoản chưa thuộc tổ chức nào. Hãy liên hệ Owner để được mời.'}
+          ? 'Tài khoản của bạn đang bị khóa. Hãy liên hệ Chủ sở hữu/Quản trị.'
+          : 'Tài khoản chưa thuộc tổ chức nào. Hãy liên hệ Chủ sở hữu để được mời.'}
       </p>
       <Button type="button" variant="outline" onClick={() => void signOut()}>
         Đăng xuất

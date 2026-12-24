@@ -5,6 +5,6 @@ import { cn } from '@/lib/utils';
  *  the `role="status"` wrapper in `PageState` instead. */
 export function Skeleton({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div aria-hidden="true" className={cn('animate-pulse rounded-md bg-muted', className)} {...props} />
+    <div aria-hidden="true" className={cn('animate-pulse rounded-[var(--radius-sm)] bg-muted', className)} {...props} />
   );
 }

@@ -74,9 +74,9 @@ describe('App', () => {
     // kv_ capability nav: canonical /monitor, no dead Settings tab,
     // notifications capability kept.
     expect(window.location.pathname).toBe('/monitor');
-    expect(screen.queryByRole('button', { name: 'Settings' }))
+    expect(screen.queryByRole('button', { name: 'Cài đặt' }))
       .not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Notifications' }).length)
+    expect(screen.getAllByRole('button', { name: 'Thông báo' }).length)
       .toBeGreaterThan(0);
   });
 
@@ -168,7 +168,7 @@ describe('App', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Monitor' })[0]);
     fireEvent.click(screen.getAllByRole('button', { name: 'Messenger' })[0]);
     expect(screen.getAllByText('Chưa có hội thoại nào.').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Directory' })[0]);
-    expect(await screen.findByRole('heading', { name: 'Directory' })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Danh bạ' })[0]);
+    expect(await screen.findByRole('heading', { name: 'Danh bạ' })).toBeInTheDocument();
   });
 });

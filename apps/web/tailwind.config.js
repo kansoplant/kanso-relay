@@ -6,10 +6,22 @@ export default {
   theme: {
     extend: {
       boxShadow: { xs: 'var(--shadow-xs)', sm: 'var(--shadow-sm)', md: 'var(--shadow-md)', lg: 'var(--shadow-lg)' },
+      // Export radius scale (S0): xs 6 / sm 8 / md 12 / lg 16.
       borderRadius: {
-        lg: 'var(--radius)',
-        md: 'calc(var(--radius) - 2px)',
-        sm: 'calc(var(--radius) - 4px)',
+        xs: 'var(--radius-xs)',
+        sm: 'var(--radius-sm)',
+        md: 'var(--radius-md)',
+        lg: 'var(--radius-lg)',
+        xl: 'var(--radius-xl)',
+      },
+      // Export type scale (S0): label-sm 12/14, body-sm 13/18,
+      // body-md 15/21, title-md 17/22, title-lg 22/28.
+      fontSize: {
+        xs: ['12px', { lineHeight: '14px' }],
+        sm: ['13px', { lineHeight: '18px' }],
+        base: ['15px', { lineHeight: '21px' }],
+        lg: ['17px', { lineHeight: '22px' }],
+        xl: ['22px', { lineHeight: '28px' }],
       },
       colors: {
         background: 'rgb(var(--background) / <alpha-value>)',
