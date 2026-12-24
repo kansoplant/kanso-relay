@@ -91,6 +91,9 @@ jobs:
           bash apps/hook/hook.test.sh
           bash apps/hook/outbox.test.sh
 
+      - name: Muse adapter tests (Ubuntu, POSIX)
+        run: pnpm test:muse-adapter
+
       # Build before E2E: the M3 A10 recovery test spawns the built
       # API (apps/api/dist/main.js) as a real process.
       - name: Build shared + API + web
