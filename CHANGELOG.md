@@ -15,7 +15,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   recipient/`origin_chat_id`/`task_id` in canonical extensions,
   applies the effect idempotency key and explicit-rejection
   fallback, then records completion and ACKs. Agents no longer
-  choose chats or copy routing IDs for replies. Template only:
+  choose chats or copy routing IDs for replies. The template now
+  ships the standard `mcp_client.py` (token-file mode-600,
+  fail-closed, canonical extensions forwarded verbatim) and
+  config/installer default `KANSO_RELAY_MCP_CLIENT` to its
+  absolute template path, closing the missing-client fallback to
+  legacy text. Template only:
   nothing is merged, deployed or enabled by this entry alone.
 
 ### Fixed (CI E2E Gate B test helper)

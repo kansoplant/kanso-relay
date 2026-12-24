@@ -101,6 +101,13 @@ def build_plan(home, agent, adapter_dir, token_file, url, main_chat_id,
     problem = check_token(token_file)
     if token_shared_with_other_agent(home, agent, token_file):
         problem = problem or "token_file_shared_with_other_agent"
+    # Default: the standard client shipped in this template, as an
+    # absolute path, so hook-owned replies work without each agent
+    # locating a client. --mcp-client overrides it explicitly.
+    client = (
+        pathlib.Path(mcp_client).expanduser() if mcp_client
+        else pathlib.Path(adapter_dir).expanduser() / "mcp_client.py"
+    )
     env_text = "\n".join([
         f"KANSO_ADAPTER_AGENT={agent}",
         f"KANSO_RELAY_URL={url}",
@@ -108,9 +115,8 @@ def build_plan(home, agent, adapter_dir, token_file, url, main_chat_id,
         f"KANSO_ADAPTER_STATE_DIR={paths['state_dir']}",
         f"KANSO_MAIN_CHAT_ID={main_chat_id}",
         f"KANSO_ROUTING_REGISTRY={paths['registry']}",
-    ] + ([f"KANSO_RELAY_MCP_CLIENT="
-          f"{pathlib.Path(mcp_client).expanduser()}"]
-         if mcp_client else []) + [""])
+        f"KANSO_RELAY_MCP_CLIENT={client}",
+        ""])
     registry = {
         "main_chat_id": main_chat_id,
         "trusted_senders": [],
@@ -229,7 +235,7 @@ def main(argv=None):
     parser.add_argument("--url", default="http://localhost:3000")
     parser.add_argument("--main-chat-id", required=True)
     parser.add_argument("--mcp-client", default=None,
-                        help="MCP client CLI for hook-owned replies")
+                        help="MCP client CLI (default: mcp_client.py in --adapter-dir)")
     parser.add_argument("--adapter-dir",
                         default=str(pathlib.Path(__file__).resolve().parent))
     parser.add_argument("--home", default=str(pathlib.Path.home()))

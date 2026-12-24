@@ -86,13 +86,23 @@ Crash windows, all covered by stub tests:
   strict text. "OK, please deploy the fix" is work, never
   silenced or ACKed as no-effect.
 - **`reply_flow.py` / `send_routed.py`** — hook-internal reply
-  envelope flow plus strict routed sending via the agent MCP
-  client. Workers do not call `send_routed.py` for replies and
-  never pass origin/task/recipient. `send_routed.py` remains the
+  envelope flow plus strict routed sending via the MCP client.
+  Workers do not call `send_routed.py` for replies and never pass
+  origin/task/recipient. `send_routed.py` remains the
   originating-side helper for assigning routed work. Fallback to
   the legacy marker (same idempotency key) happens only on the
   server's explicit unknown-extension-key rejection; any other
   error is reported without resending.
+- **`mcp_client.py`** — the standard Relay MCP client shipped in
+  this template, so no agent has to locate or supply its own.
+  Interface: `--token-file <file> call-tool --name send_message
+  --args '<json>'` (plus `list-tools`). Endpoint is
+  `$KANSO_RELAY_URL/mcp`; arguments forward verbatim, so canonical
+  `schemaVersion`/`parts`/`extensions` reach the server
+  unchanged. The token is read only from a regular owned
+  mode-600 token file and never reaches argv, stdout, stderr or
+  logs; redirects are refused and failures are fail-closed
+  bounded codes with no replay.
 - **`install.py`** — per-agent installer (below).
 - **`ping_plan.py`** — bounded real-ping plan, dry-run only.
 - **`adapter_state.py` / `config.py`** — journal/metrics/busy
@@ -115,7 +125,7 @@ Environment wins over the env file (parsed as whitelisted
 | `KANSO_ADAPTER_STATE_DIR` | `~/.kanso-relay/muse-adapter` | hook state, busy, journal, metrics, registry |
 | `KANSO_MAIN_CHAT_ID` | — | urgent / owner-decision chat |
 | `KANSO_ROUTING_REGISTRY` | `$STATE_DIR/registry.json` | routing registry |
-| `KANSO_RELAY_MCP_CLIENT` | — | MCP client CLI for hook-owned replies / routed sends |
+| `KANSO_RELAY_MCP_CLIENT` | `mcp_client.py` beside `config.py` (absolute) | MCP client CLI for hook-owned replies / routed sends; installer writes the absolute template path |
 | `KANSO_HOOK_COALESCE_SECS` | `180` | same-set wake cooldown |
 | `KANSO_HOOK_BUSY_TTL_SECS` | `600` | busy heartbeat freshness |
 | `KANSO_HOOK_QUEUE_LIMIT` | `100` | pending page size |
@@ -150,11 +160,14 @@ python3 "$ADAPTER/install.py" --agent muse-peter \
 python3 "$ADAPTER/install.py" --agent muse-peter \
   --token-file ~/.config/kanso-relay/token-muse-peter \
   --url https://relay.example.com --main-chat-id <uuid> \
-  --mcp-client ~/path/to/mcp_client.py --apply --verify-token
+  --apply --verify-token
 ```
 
-Dry-run writes nothing, reads no token content, makes no network
-call — no claim, no wake. Apply refuses a token file that is not
+The installer writes `KANSO_RELAY_MCP_CLIENT` as the absolute
+path of the template `mcp_client.py` under `--adapter-dir`
+(`--mcp-client` overrides it), so hook-owned replies work out of
+the box. Dry-run writes nothing, reads no token content, makes
+no network call — no claim, no wake. Apply refuses a token file that is not
 a regular owned mode-600 file, or one already referenced by
 another agent; `--verify-token` does one `GET /me` (no claim/wake)
 and checks the handle matches the agent. Files land per agent:
@@ -208,7 +221,7 @@ Stubbed Relay/MCP; no server, network or token.
 
 ```bash
 cd apps/muse-adapter
-python3 -m unittest discover -s tests -v   # 66 tests
+python3 -m unittest discover -s tests -v
 bash tests/hook.test.sh                    # 16 checks
 ```
 
@@ -225,6 +238,9 @@ UUIDv5 effect keys, journal compaction/retention tombstones,
 untrusted routing never silences/ACKs, every crash window
 above, renewer done/progress-stale/failure/budget, strict
 `kanso.routing` validation and trust, metrics without content,
-installer dry-run/mode-600/shared-token/apply/rollback-verified,
+installer dry-run/mode-600/shared-token/apply/rollback-verified
+and default absolute MCP-client path, MCP client CLI/canonical-
+extensions forwarding/token-never-printed/fail-closed token and
+args,
 ping-plan bounds, hook empty/busy-live-PID/dead-PID-recovery/
 stale-heartbeat/coalesce/unreachable/insecure-token/dry-run.

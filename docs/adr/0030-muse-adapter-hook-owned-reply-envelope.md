@@ -73,10 +73,11 @@ receiver's local registry breaks legitimate side-chat routing.
   complete with the same effect key, so downstream dedupe bounds
   duplicates exactly as ADR-0029 requires. A crash before the
   send redelivers with no reply sent and no ACK.
-- Reply-capable installs must configure
-  `KANSO_RELAY_MCP_CLIENT` (installer `--mcp-client`); without it
-  routed complete fails closed without ACK rather than falling
-  back to an agent-sent legacy reply.
+- The template ships the standard `mcp_client.py`; config and
+  the installer default `KANSO_RELAY_MCP_CLIENT` to its absolute
+  template path (`--mcp-client` overrides). A missing/invalid
+  client or token file fails closed without ACK rather than
+  falling back to an agent-sent legacy reply.
 - Trust configuration becomes explicit per direction: an agent
   that accepts assignments trusts the assigner in
   `trusted_senders`; an agent that receives results trusts the

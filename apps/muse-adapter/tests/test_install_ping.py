@@ -82,6 +82,14 @@ class InstallTest(unittest.TestCase):
         self.assertIn("Do not call send_routed.py for replies", prompt)
         self.assertNotIn("--origin-chat-id", prompt)
 
+    def test_default_mcp_client_is_absolute_template_path(self):
+        paths, files, problem = self.plan()
+        self.assertIsNone(problem)
+        by_path = {str(path): text for path, text, _ in files}
+        self.assertIn(
+            f"KANSO_RELAY_MCP_CLIENT={ADAPTER / 'mcp_client.py'}",
+            by_path[str(paths["env_file"])])
+
     def test_shared_token_refused(self):
         paths, files, _ = self.plan()
         install.apply_plan(paths, files)
