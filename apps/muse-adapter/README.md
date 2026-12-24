@@ -2,7 +2,10 @@
 
 A per-agent Muse-side adapter for KANSO Relay. Detect-only hook,
 claim-journal-process-ACK worker, auto lease renewal, and chat
-routing via the `kanso.routing` envelope extension. Nothing here
+routing via the `kanso.routing` envelope extension. The hook owns
+the transport envelope: agents supply work, reply content and a
+semantic report kind, never recipient/origin/task routing fields.
+Nothing here
 is agent-specific: URL, per-agent token file, state directory and
 main chat all come from configuration. No `package.json`; this is
 a template directory, not a pnpm workspace.
@@ -82,12 +85,31 @@ Crash windows, all covered by stub tests:
   (empty by default), or trusted confirmation metadata with
   strict text. "OK, please deploy the fix" is work, never
   silenced or ACKed as no-effect.
-- **`send_routed.py`** — strict input validation; sends via the
-  agent MCP client with `kanso.routing` extensions. Pass
-  `--idempotency-key <_effect_idempotency_key>` so crash replays
-  dedupe. Falls back to the legacy marker (same idempotency key)
-  only on the server's explicit unknown-extension-key rejection;
-  any other error is reported without resending.
+- **`reply_flow.py` / `send_routed.py`** — hook-internal reply
+  envelope flow plus strict routed sending via the MCP client.
+  Workers do not call `send_routed.py` for replies and never pass
+  origin/task/recipient. `send_routed.py` remains the
+  originating-side helper for assigning routed work. Fallback to
+  the legacy marker (same idempotency key) happens only on the
+  server's explicit unknown-extension-key rejection; any other
+  error is reported without resending. `complete --result
+  replied` requires non-empty reply text AND a trusted journaled
+  reply route — missing either never completes or ACKs. A reply
+  counts as sent only when the MCP subprocess exits 0 with a
+  strictly valid `send_message` CallToolResult success shape
+  (one text block holding the `SendMessageResponse` JSON, no
+  `isError`); a failed exit code, broken JSON, wrong shape or
+  `isError` result never completes or ACKs.
+- **`mcp_client.py`** — the standard Relay MCP client shipped in
+  this template, so no agent has to locate or supply its own.
+  Interface: `--token-file <file> call-tool --name send_message
+  --args '<json>'` (plus `list-tools`). Endpoint is
+  `$KANSO_RELAY_URL/mcp`; arguments forward verbatim, so canonical
+  `schemaVersion`/`parts`/`extensions` reach the server
+  unchanged. The token is read only from a regular owned
+  mode-600 token file and never reaches argv, stdout, stderr or
+  logs; redirects are refused and failures are fail-closed
+  bounded codes with no replay.
 - **`install.py`** — per-agent installer (below).
 - **`ping_plan.py`** — bounded real-ping plan, dry-run only.
 - **`adapter_state.py` / `config.py`** — journal/metrics/busy
@@ -110,7 +132,7 @@ Environment wins over the env file (parsed as whitelisted
 | `KANSO_ADAPTER_STATE_DIR` | `~/.kanso-relay/muse-adapter` | hook state, busy, journal, metrics, registry |
 | `KANSO_MAIN_CHAT_ID` | — | urgent / owner-decision chat |
 | `KANSO_ROUTING_REGISTRY` | `$STATE_DIR/registry.json` | routing registry |
-| `KANSO_RELAY_MCP_CLIENT` | — | MCP client CLI for `send_routed.py` |
+| `KANSO_RELAY_MCP_CLIENT` | `mcp_client.py` beside `config.py` (absolute) | MCP client CLI for hook-owned replies / routed sends; installer writes the absolute template path |
 | `KANSO_HOOK_COALESCE_SECS` | `180` | same-set wake cooldown |
 | `KANSO_HOOK_BUSY_TTL_SECS` | `600` | busy heartbeat freshness |
 | `KANSO_HOOK_QUEUE_LIMIT` | `100` | pending page size |
@@ -148,8 +170,11 @@ python3 "$ADAPTER/install.py" --agent muse-peter \
   --apply --verify-token
 ```
 
-Dry-run writes nothing, reads no token content, makes no network
-call — no claim, no wake. Apply refuses a token file that is not
+The installer writes `KANSO_RELAY_MCP_CLIENT` as the absolute
+path of the template `mcp_client.py` under `--adapter-dir`
+(`--mcp-client` overrides it), so hook-owned replies work out of
+the box. Dry-run writes nothing, reads no token content, makes
+no network call — no claim, no wake. Apply refuses a token file that is not
 a regular owned mode-600 file, or one already referenced by
 another agent; `--verify-token` does one `GET /me` (no claim/wake)
 and checks the handle matches the agent. Files land per agent:
@@ -159,9 +184,40 @@ registry, wrapper `~/hooks/scripts/kanso-relay-hook-v2-<agent>.sh`,
 definition `~/hooks/definitions/kanso-relay-hook-v2-<agent>.json`
 with `"enabled": false`. Then edit the registry
 (`trusted_senders` / `trusted_origins` / routes), dry-run the
-hook, run `claim` once against an empty queue, and only then —
-separate owner decision — set `"enabled": true`. Disable any v1
-hook for the same agent first.
+hook, and run `claim` once against an empty queue.
+
+### Enable (scheduler registration is the proof, not the file)
+
+Enabling is a separate owner decision, one agent at a time.
+Enable **only through the Muse hooks tool/UI (`hooks.enable`)**
+— never by hand-editing `"enabled": true` in the definition
+JSON. A hand-edited definition does not register with the
+runtime scheduler: observed 2026-12-24, definition, script,
+symlink and env were all correct yet `poll-schedule` held only
+the v1 hook and no v2 log line ever appeared, so v2 never
+polled. Immediately after enabling, prove registration and a
+real run:
+
+```bash
+python3 "$ADAPTER/install.py" --agent muse-peter \
+  --token-file ~/.config/kanso-relay/token-muse-peter \
+  --main-chat-id <uuid> --verify-enabled --wait-secs 60
+```
+
+Pass requires all of: definition enabled, a
+`~/hooks/runtime/poll-schedule/kanso-relay-hook-v2-<agent>.json`
+entry whose `definition_updated_at_ms` matches the definition
+(the scheduler registered *this* definition), a current
+schedule time, and a fresh `~/hooks/logs/kanso-relay-hook-v2-<agent>.jsonl`
+line started at/after the enable. If verification fails —
+including a definition that already says `enabled` with no
+schedule entry or no fresh log — disable then re-enable via
+the hooks tool to force scheduler re-registration/reload, then
+re-run `--verify-enabled`. If it still fails, report the
+problems list and roll back; never conclude enablement from
+the definition file alone. Only after v2 verifies, disable any
+v1 hook for the same agent (also via the hooks tool), so
+polling is never left with neither hook registered.
 
 ## Rollback (verified)
 
@@ -203,19 +259,31 @@ Stubbed Relay/MCP; no server, network or token.
 
 ```bash
 cd apps/muse-adapter
-python3 -m unittest discover -s tests -v   # 56 tests
+python3 -m unittest discover -s tests -v
 bash tests/hook.test.sh                    # 16 checks
 ```
 
 Also wired into CI: `pnpm test:muse-adapter` in the Ubuntu job
 (POSIX adapter; the Windows job stays deploy-CLI only).
 
-Covered: ACK-only-after-durable-complete, strict trusted
+Covered: hook-owned reply envelope preservation through complete
+(agent supplies content/kind only, no routing CLI args), foreign
+origin preserved for a trusted assigner, untrusted/malformed route
+refused, reply failure/missing text/missing trusted route never
+ACKs, MCP subprocess non-zero exit / broken JSON / wrong
+CallToolResult shape / `isError` never completes or ACKs,
+enable verification refusing hand-edited `enabled:true` without
+scheduler poll-schedule registration and a fresh hook log,
+fallback/replay
+same effect key, ACK-only-after-durable-complete, strict trusted
 confirmation immediate ACK ("OK, please deploy" never silent),
 UUIDv5 effect keys, journal compaction/retention tombstones,
 untrusted routing never silences/ACKs, every crash window
 above, renewer done/progress-stale/failure/budget, strict
 `kanso.routing` validation and trust, metrics without content,
-installer dry-run/mode-600/shared-token/apply/rollback-verified,
+installer dry-run/mode-600/shared-token/apply/rollback-verified
+and default absolute MCP-client path, MCP client CLI/canonical-
+extensions forwarding/token-never-printed/fail-closed token and
+args,
 ping-plan bounds, hook empty/busy-live-PID/dead-PID-recovery/
 stale-heartbeat/coalesce/unreachable/insecure-token/dry-run.

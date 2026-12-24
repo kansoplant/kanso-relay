@@ -190,6 +190,31 @@ class RouteTest(unittest.TestCase):
         self.assertNotEqual(decision["chat_id"], UNKNOWN)
         self.assertEqual(decision["routing_warning"], "marker_untrusted")
 
+    def test_reply_route_preserves_foreign_origin_for_trusted_sender(self):
+        # Tony-side: origin is Hanah's chat, unknown in Tony registry.
+        route, warning = route_module.reply_route(
+            msg("do work", extensions=ext(origin=UNKNOWN, task="job-1")),
+            REGISTRY)
+        self.assertIsNone(warning)
+        self.assertEqual(route, {
+            "to": "muse-b", "origin_chat_id": UNKNOWN,
+            "task_id": "job-1", "report_kind": "result",
+            "inbound_report_kind": "result"})
+
+    def test_reply_route_untrusted_or_malformed_is_none(self):
+        for bad_msg in (
+            msg("work", sender="muse-evil", extensions=ext()),
+            msg("work", extensions=ext(task="bad task!")),
+            msg("work", extensions=ext(extra="x")),
+            msg("work", extensions={"kanso.routing": "x"}),
+        ):
+            route, warning = route_module.reply_route(bad_msg, REGISTRY)
+            self.assertIsNone(route, bad_msg)
+            self.assertTrue(warning, bad_msg)
+        self.assertEqual(
+            route_module.reply_route(msg("plain"), REGISTRY),
+            (None, None))
+
     def test_missing_registry_is_tolerated(self):
         with mock.patch.dict(os.environ, {"KANSO_MAIN_CHAT_ID": MAIN}):
             registry = route_module.load_registry(

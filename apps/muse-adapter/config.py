@@ -97,8 +97,13 @@ def registry_path():
 
 
 def mcp_client():
+    """Configured MCP client, else the standard client shipped
+    beside this file in the template (absolute path, so agents
+    never have to locate it themselves)."""
     configured = get("KANSO_RELAY_MCP_CLIENT")
-    return pathlib.Path(configured).expanduser() if configured else None
+    if configured:
+        return pathlib.Path(configured).expanduser()
+    return pathlib.Path(__file__).resolve().parent / "mcp_client.py"
 
 
 def agent_handle():

@@ -117,8 +117,8 @@ def read_journal(state):
     """Fold journal events into per-message state.
 
     Returns {message_id: {message, batch_id, entry_id, completed,
-    result, route}}. Unparseable lines are skipped and counted in
-    the returned state's sibling key via journal_stats().
+    result, route, reply_route}}. Unparseable lines are skipped
+    and counted in the returned state's sibling key via journal_stats().
     """
     journal = pathlib.Path(state) / "journal.jsonl"
     folded = {}
@@ -141,6 +141,7 @@ def read_journal(state):
                 batch_id=event.get("batch_id"),
                 entry_id=event.get("entry_id"),
                 route=event.get("route"),
+                reply_route=event.get("reply_route"),
                 claimed_ts_ms=event.get("ts_ms"),
             )
         elif kind in ("completed", "no_effect"):

@@ -18,6 +18,12 @@ once as legacy text with an origin_chat_id marker that route.py also
 understands, reported as fallback=true. Any other error is reported
 without resending, so an ambiguous failure never duplicates a send.
 --dry-run prints the payload and sends nothing.
+
+Reply envelope ownership: a worker replying to assigned work does
+not call this CLI with routing parameters. It supplies only reply
+content and report kind to `claim_journal_ack.py complete`; the
+hook-owned complete flow reads `_reply_route` from its journal and
+calls `send_reply()` here, preserving recipient, origin and task.
 """
 import argparse
 import json
@@ -45,6 +51,10 @@ EXTENSION_REJECTION = re.compile(
 HANDLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 TASK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 MAX_TEXT_CHARS = 20000
+REPLY_ROUTE_KEYS = {
+    "to", "origin_chat_id", "task_id", "report_kind",
+    "inbound_report_kind",
+}
 
 
 def validate_idempotency_key(key):
@@ -104,10 +114,84 @@ def build_fallback_payload(to, origin_chat_id, task_id, report_kind, text,
     }
 
 
-def is_extension_rejection(result):
-    if not isinstance(result, dict) or not result.get("isError"):
+def _call_tool_text(result):
+    """Text of a one-block CallToolResult, or None if malformed."""
+    if not isinstance(result, dict):
+        return None
+    content = result.get("content")
+    if not isinstance(content, list) or len(content) != 1:
+        return None
+    block = content[0]
+    if not isinstance(block, dict) or block.get("type") != "text" \
+            or not isinstance(block.get("text"), str):
+        return None
+    return block["text"]
+
+
+def _result_payload(result):
+    text = _call_tool_text(result)
+    if text is None:
+        return None
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def is_error_result(result):
+    """Valid MCP error result, or the client's bounded local error."""
+    if not isinstance(result, dict) or result.get("isError") is not True:
         return False
-    return bool(EXTENSION_REJECTION.search(json.dumps(result)))
+    if isinstance(result.get("error"), str) and result["error"]:
+        return set(result) <= {"isError", "error", "exit_code"}
+    payload = _result_payload(result)
+    return bool(payload) \
+        and isinstance(payload.get("code"), str) and payload["code"] \
+        and isinstance(payload.get("message"), str) \
+        and bool(payload["message"])
+
+
+def is_success_result(result):
+    """Strict send_message CallToolResult success shape.
+
+    The Relay MCP contract returns one text block containing the
+    SendMessageResponse JSON and omits isError (or sets it false).
+    Only a live queued/delivered/acked message is proof that the
+    reply was accepted; expired/dead_letter, unknown and missing
+    statuses fail closed so completion and ACK never proceed.
+    """
+    if not isinstance(result, dict) or (
+        "isError" in result and result["isError"] is not False
+    ):
+        return False
+    payload = _result_payload(result)
+    if not payload:
+        return False
+    try:
+        uuid.UUID(str(payload.get("messageId")))
+        uuid.UUID(str(payload.get("threadId")))
+    except (ValueError, AttributeError, TypeError):
+        return False
+    return (
+        payload.get("status") in ("queued", "delivered", "acked")
+        and isinstance(payload.get("duplicate"), bool)
+        and payload.get("contentFormat") in ("legacy_text", "canonical_v1")
+        and (payload.get("contentSchemaVersion") is None
+             or (isinstance(payload.get("contentSchemaVersion"), int)
+                 and not isinstance(
+                     payload.get("contentSchemaVersion"), bool)))
+        and isinstance(payload.get("createdAt"), str)
+        and bool(payload["createdAt"])
+        and isinstance(payload.get("expiresAt"), str)
+        and bool(payload["expiresAt"])
+    )
+
+
+def is_extension_rejection(result):
+    if not is_error_result(result):
+        return False
+    return bool(EXTENSION_REJECTION.search(_call_tool_text(result) or ""))
 
 
 def send(call, to, origin_chat_id, task_id, report_kind, text,
@@ -135,6 +219,39 @@ def send(call, to, origin_chat_id, task_id, report_kind, text,
     return {"fallback": False, "result": result}
 
 
+def validate_reply_route(reply_route, report_kind=None):
+    """Validate a journal-owned reply route; return send fields.
+
+    The agent may choose only the semantic report kind. Recipient,
+    origin and task come from the hook journal and are never taken
+    from agent-supplied complete arguments.
+    """
+    if not isinstance(reply_route, dict) or set(reply_route) != REPLY_ROUTE_KEYS:
+        raise ValueError("reply_route_invalid")
+    kind = report_kind or reply_route.get("report_kind")
+    if reply_route.get("inbound_report_kind") not in REPORT_KINDS:
+        raise ValueError("reply_route_invalid")
+    validate_send(
+        reply_route.get("to"), reply_route.get("origin_chat_id"),
+        reply_route.get("task_id"), kind, "reply",
+    )
+    return (
+        reply_route["to"], reply_route["origin_chat_id"],
+        reply_route["task_id"], kind,
+    )
+
+
+def send_reply(call, reply_route, text, report_kind=None,
+               idempotency_key=None):
+    """Send one hook-owned reply preserving the original envelope."""
+    to, origin, task, kind = validate_reply_route(
+        reply_route, report_kind)
+    return send(
+        call, to, origin, task, kind, text,
+        idempotency_key=idempotency_key,
+    )
+
+
 def make_call(mcp_client, token_file):
     def call(args):
         run = subprocess.run(
@@ -154,10 +271,24 @@ def make_call(mcp_client, token_file):
             check=False,
         )
         try:
-            return json.loads(run.stdout)
+            result = json.loads(run.stdout)
         except ValueError:
             return {"isError": True, "error": "mcp_client_unparseable",
                     "exit_code": run.returncode}
+        if run.returncode != 0:
+            # A valid isError result is preserved so the explicit
+            # extension-rejection fallback can still run; a
+            # success-looking payload on a failed process is not
+            # proof of acceptance.
+            if is_error_result(result):
+                return result
+            return {"isError": True, "error": "mcp_client_failed",
+                    "exit_code": run.returncode}
+        if not is_success_result(result):
+            return {"isError": True,
+                    "error": "mcp_client_invalid_result",
+                    "exit_code": run.returncode}
+        return result
 
     return call
 
@@ -217,8 +348,7 @@ def main(argv=None):
         idempotency_key=args.idempotency_key,
     )
     print(json.dumps(outcome, ensure_ascii=False))
-    result = outcome["result"]
-    return 1 if isinstance(result, dict) and result.get("isError") else 0
+    return 0 if is_success_result(outcome["result"]) else 1
 
 
 if __name__ == "__main__":

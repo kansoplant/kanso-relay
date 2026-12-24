@@ -42,6 +42,15 @@ confirmation for silent/ACK purposes.
 Registry (KANSO_ROUTING_REGISTRY, see registry.example.json) is
 local owner configuration; entries are still shape-validated and
 invalid ones ignored. A missing registry is tolerated.
+
+Reply routing is separate from local delivery. When a trusted
+sender assigns work carrying valid `kanso.routing`, `reply_route()`
+preserves the sender as recipient plus `origin_chat_id` and
+`task_id` for the reply, without requiring that origin to be a
+known local chat: it is the sender's chat, and the sender's own
+adapter validates it again when the result returns. This never
+grants access or authority; an untrusted sender or malformed
+metadata produces no reply route.
 """
 import json
 import re
@@ -148,8 +157,8 @@ def is_strict_confirmation(msg, text):
     return CONFIRM.match(text) is not None
 
 
-def validate_routing(ext, sender, registry):
-    """Return (clean_dict, None) or (None, bounded_warning_code)."""
+def _validate_routing_shape(ext, sender):
+    """Strict shape only; no local-registry or trust decision."""
     if not isinstance(ext, dict):
         return None, "routing_not_object"
     if set(ext) != ROUTING_KEYS:
@@ -165,14 +174,64 @@ def validate_routing(ext, sender, registry):
         return None, "routing_kind_invalid"
     if not HANDLE_RE.match(sender or ""):
         return None, "routing_sender_invalid"
-    if origin not in known_chat_ids(registry):
-        return None, "routing_origin_unknown"
-    if not _sender_trusted(sender, origin, registry):
-        return None, "routing_sender_untrusted"
     return {
         "origin_chat_id": origin,
         "task_id": ext["task_id"],
         "report_kind": ext["report_kind"],
+    }, None
+
+
+def validate_routing(ext, sender, registry):
+    """Return (clean_dict, None) or (None, bounded_warning_code).
+
+    Local delivery additionally requires a known origin chat and a
+    sender trusted for that origin.
+    """
+    clean, warning = _validate_routing_shape(ext, sender)
+    if not clean:
+        return None, warning
+    if clean["origin_chat_id"] not in known_chat_ids(registry):
+        return None, "routing_origin_unknown"
+    if not _sender_trusted(sender, clean["origin_chat_id"], registry):
+        return None, "routing_sender_untrusted"
+    return clean, None
+
+
+def reply_route(msg, registry=None):
+    """Metadata a worker must preserve when replying to this message.
+
+    Returns (route_dict, None), (None, warning), or (None, None)
+    when the message carries no routing extension. The origin is
+    deliberately NOT required to be known locally: it belongs to
+    the sender, the reply recipient is that same sender, and the
+    sender's adapter re-validates the origin on return. Trust is
+    still required: the sender must be in `trusted_senders`, or
+    match a configured `trusted_origins` entry exactly.
+    """
+    reg = registry if registry is not None else load_registry()
+    sender = _sender(msg)
+    extensions = msg.get("extensions")
+    ext = (
+        extensions.get("kanso.routing")
+        if isinstance(extensions, dict) else None
+    )
+    if ext is None:
+        return None, None
+    clean, warning = _validate_routing_shape(ext, sender)
+    if not clean:
+        return None, warning
+    if not _sender_trusted(sender, clean["origin_chat_id"], reg):
+        return None, "routing_sender_untrusted"
+    return {
+        "to": sender,
+        "origin_chat_id": clean["origin_chat_id"],
+        "task_id": clean["task_id"],
+        # A substantive reply is a result by default. The worker
+        # may explicitly choose confirmation only for a bare
+        # no-report confirmation, or urgent/owner_decision when
+        # the reply itself escalates.
+        "report_kind": "result",
+        "inbound_report_kind": clean["report_kind"],
     }, None
 
 

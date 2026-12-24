@@ -25,6 +25,37 @@ def route_fn(message):
     return route_module.route(message, REGISTRY)
 
 
+def reply_route_fn(message):
+    import route as route_module
+
+    return route_module.reply_route(message, REGISTRY)
+
+
+FOREIGN_ORIGIN = "00000000-0000-4000-8000-000000000099"
+
+
+def success_result(status="queued"):
+    payload = {
+        "messageId": "00000000-0000-4000-8000-000000000010",
+        "threadId": "00000000-0000-4000-8000-000000000011",
+        "duplicate": False, "contentFormat": "canonical_v1",
+        "contentSchemaVersion": 1,
+        "createdAt": "2026-12-24T00:00:00.000Z",
+        "expiresAt": "2026-12-31T00:00:00.000Z"}
+    if status is not Ellipsis:
+        payload["status"] = status
+    return {"content": [{"type": "text", "text": json.dumps(payload)}],
+            "isError": False}
+
+
+def assigned(mid="m1", sender="muse-hanah"):
+    return message(
+        mid, "do the work", sender=sender,
+        extensions={"kanso.routing": {
+            "origin_chat_id": FOREIGN_ORIGIN, "task_id": "job-1",
+            "report_kind": "result"}})
+
+
 def message(mid, text="hello", sender="muse-b", **extra):
     base = {"id": mid, "sender": {"handle": sender},
             "parts": [{"type": "text", "text": text}]}
@@ -102,7 +133,9 @@ class ClaimCompleteTest(unittest.TestCase):
         self.tmp.cleanup()
 
     def claim(self, relay, **kw):
-        return adapter.claim_batch(relay, self.state, route_fn=route_fn, **kw)
+        return adapter.claim_batch(
+            relay, self.state, route_fn=route_fn,
+            reply_route_fn=reply_route_fn, **kw)
 
     def crash(self, relay):
         """Worker + renewer die: busy PID dead, lease expires."""
@@ -240,6 +273,191 @@ class ClaimCompleteTest(unittest.TestCase):
         self.assertEqual(result["skipped"], "worker_busy")
         self.assertEqual(
             [c[1] for c in relay.calls].count("/queue/claim"), 1)
+
+    def test_complete_reply_hook_owns_envelope(self):
+        relay = FakeRelay([assigned()])
+        claimed = self.claim(relay)["new_messages"][0]
+        self.assertEqual(claimed["_reply_route"]["to"], "muse-hanah")
+        self.assertEqual(
+            claimed["_reply_route"]["origin_chat_id"], FOREIGN_ORIGIN)
+        journal = [json.loads(x) for x in
+                   (self.state / "journal.jsonl").read_text().splitlines()]
+        self.assertEqual(journal[0]["reply_route"]["task_id"], "job-1")
+        sent = []
+
+        def sender(route, text, kind, key):
+            sent.append((route, text, kind, key))
+            self.assertEqual(relay.acked, [])  # ACK only after reply
+            return {"fallback": False, "result": success_result()}
+
+        done = adapter.complete_message(
+            relay, self.state, "m1", "replied",
+            reply_text="finished", report_kind="result",
+            send_reply_fn=sender)
+        self.assertEqual(sent[0][0]["origin_chat_id"], FOREIGN_ORIGIN)
+        self.assertEqual(sent[0][1:], (
+            "finished", "result", claimed["_effect_idempotency_key"]))
+        self.assertEqual(relay.acked, ["m1"])
+        self.assertFalse(done["reply_fallback"])
+        raw = (self.state / "journal.jsonl").read_text()
+        self.assertNotIn("finished", raw.splitlines()[-1])
+
+    def test_routed_reply_failure_or_missing_text_never_acks(self):
+        relay = FakeRelay([assigned()])
+        self.claim(relay)
+        with self.assertRaises(ValueError):
+            adapter.complete_message(relay, self.state, "m1", "replied")
+        keys = []
+
+        def failing(route, text, kind, key):
+            keys.append(key)
+            return {"fallback": False, "result": {
+                "content": [{"type": "text", "text": json.dumps(
+                    {"code": "DOWN", "message": "down"})}],
+                "isError": True}}
+
+        with self.assertRaises(RuntimeError):
+            adapter.complete_message(
+                relay, self.state, "m1", "replied", reply_text="done",
+                send_reply_fn=failing)
+        self.assertEqual(relay.acked, [])
+        self.assertNotIn(
+            '"event":"completed"',
+            (self.state / "journal.jsonl").read_text())
+
+        def succeeding(route, text, kind, key):
+            keys.append(key)
+            return {"fallback": True, "result": success_result()}
+
+        done = adapter.complete_message(
+            relay, self.state, "m1", "replied", reply_text="done",
+            send_reply_fn=succeeding)
+        self.assertEqual(keys[0], keys[1])  # replay dedupes
+        self.assertTrue(done["reply_fallback"])
+        self.assertEqual(relay.acked, ["m1"])
+
+    def test_untrusted_reply_route_cannot_complete_as_reply(self):
+        relay = FakeRelay([assigned(sender="muse-evil")])
+        claimed = self.claim(relay)["new_messages"][0]
+        self.assertIsNone(claimed["_reply_route"])
+        self.assertEqual(claimed["_reply_route_warning"],
+                         "routing_sender_untrusted")
+        with self.assertRaises(ValueError):
+            adapter.complete_message(
+                relay, self.state, "m1", "replied", reply_text="done",
+                send_reply_fn=lambda *a: {"fallback": False,
+                                           "result": success_result()})
+        self.assertEqual(relay.acked, [])
+
+    def test_replied_requires_text_and_trusted_route(self):
+        # No trusted route (unrouted message) and no text: the
+        # P2 hole completed+ACKed without sending anything.
+        relay = FakeRelay([message("m1")])
+        self.claim(relay)
+        for text in (None, "", "   "):
+            with self.assertRaises(ValueError):
+                adapter.complete_message(
+                    relay, self.state, "m1", "replied",
+                    reply_text=text,
+                    send_reply_fn=lambda *a: {
+                        "fallback": False, "result": success_result()})
+        with self.assertRaises(ValueError):  # text but no route
+            adapter.complete_message(
+                relay, self.state, "m1", "replied", reply_text="done",
+                send_reply_fn=lambda *a: {
+                    "fallback": False, "result": success_result()})
+        self.assertEqual(relay.acked, [])
+        self.assertNotIn(
+            '"event":"completed"',
+            (self.state / "journal.jsonl").read_text())
+        # Trusted route but empty/whitespace text also refuses.
+        with tempfile.TemporaryDirectory() as other:
+            self.state = pathlib.Path(other)
+            relay2 = FakeRelay([assigned()])
+            self.claim(relay2)
+            for text in ("", "   "):
+                with self.assertRaises(ValueError):
+                    adapter.complete_message(
+                        relay2, self.state, "m1", "replied",
+                        reply_text=text,
+                        send_reply_fn=lambda *a: {
+                            "fallback": False,
+                            "result": success_result()})
+            self.assertEqual(relay2.acked, [])
+
+    def test_malformed_reply_outcome_never_completes_or_acks(self):
+        relay = FakeRelay([assigned()])
+        self.claim(relay)
+        bad_outcomes = [
+            None, [], {"ok": True},
+            {"fallback": False, "result": {"ok": True}},
+            {"fallback": False, "result": []},
+            {"fallback": "no", "result": success_result()},
+            {"result": success_result()},
+        ]
+        for outcome in bad_outcomes:
+            with self.assertRaises(RuntimeError):
+                adapter.complete_message(
+                    relay, self.state, "m1", "replied",
+                    reply_text="done",
+                    send_reply_fn=lambda *a, o=outcome: o)
+            self.assertEqual(relay.acked, [])
+            self.assertNotIn(
+                '"event":"completed"',
+                (self.state / "journal.jsonl").read_text())
+
+    def test_reply_status_gate_controls_complete_and_ack(self):
+        # Crash replay with the same effect key can return the
+        # original reply as expired/dead_letter. That reply is no
+        # longer live, so complete must not journal completion or
+        # ACK the inbound message. Unknown/missing statuses fail
+        # closed too; only queued/delivered/acked complete + ACK.
+        for status in ("expired", "dead_letter", "sent", Ellipsis):
+            with self.subTest(status=status), \
+                    tempfile.TemporaryDirectory() as tmp:
+                self.state = pathlib.Path(tmp)
+                relay = FakeRelay([assigned()])
+                self.claim(relay)
+                with self.assertRaises(RuntimeError):
+                    adapter.complete_message(
+                        relay, self.state, "m1", "replied",
+                        reply_text="done",
+                        send_reply_fn=lambda *a, s=status: {
+                            "fallback": False,
+                            "result": success_result(s)})
+                self.assertEqual(relay.acked, [])
+                self.assertNotIn(
+                    '"event":"completed"',
+                    (self.state / "journal.jsonl").read_text())
+        for status in ("queued", "delivered", "acked"):
+            with self.subTest(status=status), \
+                    tempfile.TemporaryDirectory() as tmp:
+                self.state = pathlib.Path(tmp)
+                relay = FakeRelay([assigned()])
+                self.claim(relay)
+                adapter.complete_message(
+                    relay, self.state, "m1", "replied",
+                    reply_text="done",
+                    send_reply_fn=lambda *a, s=status: {
+                        "fallback": False, "result": success_result(s)})
+                self.assertEqual(relay.acked, ["m1"])
+                self.assertIn(
+                    '"event":"completed"',
+                    (self.state / "journal.jsonl").read_text())
+
+    def test_complete_cli_has_no_routing_envelope_args(self):
+        import contextlib
+        import io
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            with self.assertRaises(SystemExit):
+                adapter.main(["complete", "--help"])
+        help_text = out.getvalue()
+        self.assertIn("--reply-text", help_text)
+        self.assertIn("--report-kind", help_text)
+        for forbidden in ("--origin", "--task", "--to", "--chat"):
+            self.assertNotIn(forbidden, help_text)
 
     def test_empty_queue(self):
         relay = FakeRelay([])

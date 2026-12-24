@@ -6,6 +6,37 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (Muse adapter routed replies, ADR-0030)
+
+- The Muse adapter hook now owns the reply transport envelope:
+  claim journals `_reply_route` for strict `kanso.routing` from a
+  trusted sender, and the worker supplies only reply content and
+  semantic report kind to `complete`. The hook preserves
+  recipient/`origin_chat_id`/`task_id` in canonical extensions,
+  applies the effect idempotency key and explicit-rejection
+  fallback, then records completion and ACKs. Agents no longer
+  choose chats or copy routing IDs for replies. The template now
+  ships the standard `mcp_client.py` (token-file mode-600,
+  fail-closed, canonical extensions forwarded verbatim) and
+  config/installer default `KANSO_RELAY_MCP_CLIENT` to its
+  absolute template path, closing the missing-client fallback to
+  legacy text. Reply completion is fail-closed: `replied`
+  requires non-empty reply text and a trusted journaled route,
+  and the MCP subprocess must exit 0 with a strictly valid
+  `send_message` CallToolResult success shape — a failed exit,
+  broken JSON, wrong shape or `isError` never completes/ACKs.
+  Only live `queued`/`delivered`/`acked` reply statuses count as
+  success; an idempotent replay returning `expired`/`dead_letter`
+  (or an unknown/missing status) fails closed without completion
+  or ACK.
+  Enabling is verified against the runtime scheduler
+  (`install.py --verify-enabled`: poll-schedule registration
+  matching the definition plus a fresh hook log line); enable
+  only via the Muse hooks tool, never by hand-editing
+  `enabled:true`, which does not register with the scheduler.
+  Template only:
+  nothing is merged, deployed or enabled by this entry alone.
+
 ### Fixed (CI E2E Gate B test helper)
 
 - PostgreSQL identity E2E suites now model the ADR-0028 Gate B

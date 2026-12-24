@@ -1,35 +1,19 @@
 #!/usr/bin/env python3
 """Claim -> journal -> process (lease auto-renewed) -> ACK.
 
-Owner rule: ACK only after durable processing. This script never
-ACKs a message whose effect is not yet recorded durably:
-
-  claim     POST /queue/claim, journal every message (fsync),
-            start the lease renewer, return messages to process.
-            ACKs immediately ONLY (a) confirmation / no-effect
-            messages and (b) duplicates already completed in the
-            journal (crash after complete, before ACK).
-  complete  After the worker's effect is durable, fsync a
-            `completed` journal event, THEN ACK that entry.
-            Effects must use the per-message idempotency key from
-            the claim output, so a crash between effect and
-            complete replays into the same downstream key:
-            at-least-once delivery, bounded duplicates (at most
-            one re-attempt per crash window), no lost effect.
-  heartbeat Refresh worker progress (renewer progress TTL).
-  status    Bounded counts only; no content.
-  compact   Bound journal retention now (no network/token):
-            incomplete keep full content, completed become
-            content-free tombstones bounded by age/count.
-
-Crash windows: before journal -> lease redelivers, no effect yet;
-after journal -> resumed from journal on redelivery; after effect
-before complete -> idempotency key dedupes the replay; after
-complete before ACK -> redelivery ACKs immediately, no re-effect.
-
-State (KANSO_ADAPTER_STATE_DIR): journal.jsonl (sensitive, mode
-700 dir), metrics.jsonl (counts/timings/result/bounded IDs only),
-busy.json (atomic marker: renewer PID + heartbeats), worker.lock.
+ACK only after durable processing. Claim journals every message
+(fsync), starts the renewer, and ACKs immediately only strict
+confirmation/no-effect messages and already-completed duplicates.
+Complete fsyncs `completed`, then ACKs; crash replay reuses the
+per-message UUID effect key (at-least-once, bounded duplicates).
+For a reply the worker supplies only `--reply-text` and
+`--report-kind`: this hook-owned flow reads the journaled
+`_reply_route`, preserves recipient/origin/task, sends canonical
+extensions (legacy only on explicit extension rejection), then
+records completion and ACKs. Agents never choose envelope fields.
+Heartbeat/status/compact are bounded local operations. State:
+journal.jsonl (sensitive), metrics.jsonl (bounded IDs only),
+busy.json, worker.lock under KANSO_ADAPTER_STATE_DIR.
 """
 import argparse
 import fcntl
@@ -43,6 +27,8 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import adapter_state as st  # noqa: E402
 import config  # noqa: E402
+import reply_flow  # noqa: E402
+from route import reply_route as _reply_route  # noqa: E402
 from route import route as _route  # noqa: E402
 
 RESULT_KINDS = ("effect", "delivered", "replied", "no_effect")
@@ -96,7 +82,9 @@ def _is_no_effect(decision):
     )
 
 
-def claim_batch(req, state, route_fn=_route, spawn=None, now_ms=st.now_ms):
+def claim_batch(req, state, route_fn=_route,
+                reply_route_fn=_reply_route, spawn=None,
+                now_ms=st.now_ms):
     """One claim/journal cycle. ACKs only no-effect/completed."""
     state = pathlib.Path(state)
     state.mkdir(parents=True, exist_ok=True)
@@ -166,11 +154,13 @@ def claim_batch(req, state, route_fn=_route, spawn=None, now_ms=st.now_ms):
                 ack_now.append(entry_id)
                 continue
             decision = route_fn(message)
+            reply, reply_warning = reply_route_fn(message)
             resumed = bool(prior.get("message"))
             st.append_fsync(state / "journal.jsonl", {
                 "event": "claimed", "ts_ms": now_ms(),
                 "message_id": mid, "batch_id": batch_id,
                 "entry_id": entry_id, "route": decision,
+                "reply_route": reply,
                 "message": message,
             })
             if _is_no_effect(decision):
@@ -185,6 +175,9 @@ def claim_batch(req, state, route_fn=_route, spawn=None, now_ms=st.now_ms):
             counts["resumed" if resumed else "new"] += 1
             routed = dict(message)
             routed["_route"] = decision
+            routed["_reply_route"] = reply
+            if reply_warning:
+                routed["_reply_route_warning"] = reply_warning
             routed["_effect_idempotency_key"] = st.effect_key(mid)
             routed["_resumed"] = resumed
             to_process.append(routed)
@@ -227,11 +220,18 @@ def claim_batch(req, state, route_fn=_route, spawn=None, now_ms=st.now_ms):
     }
 
 
+
 def complete_message(req, state, message_id, result_kind="effect",
-                     now_ms=st.now_ms):
-    """Record durable completion (fsync), then ACK that one entry."""
+                     reply_text=None, report_kind="result",
+                     send_reply_fn=None, now_ms=st.now_ms):
+    """Record durable completion (fsync), then ACK that entry.
+
+    Reply content/kind come from the agent; envelope fields,
+    idempotency and fallback are hook-owned from the journal.
+    """
     if result_kind not in RESULT_KINDS:
         raise ValueError(f"result_kind must be one of {RESULT_KINDS}")
+    reply_flow.validate_reply_args(result_kind, reply_text, report_kind)
     state = pathlib.Path(state)
     t0 = now_ms()
     slot = st.read_journal(state).get(message_id)
@@ -250,11 +250,20 @@ def complete_message(req, state, message_id, result_kind="effect",
                 "missing": missing, "already_completed": True}
     if not slot.get("message"):
         raise KeyError("message not journaled; claim first")
-    st.append_fsync(state / "journal.jsonl", {
+    reply_outcome = reply_flow.perform_reply(
+        slot, message_id, result_kind, reply_text, report_kind,
+        send_reply_fn=send_reply_fn)
+    completed = {
         "event": "completed", "ts_ms": now_ms(),
         "message_id": message_id, "batch_id": slot.get("batch_id"),
         "entry_id": slot.get("entry_id"), "result": result_kind,
-    })
+    }
+    if reply_outcome is not None:
+        completed["reply"] = {
+            "report_kind": report_kind,
+            "fallback": bool(reply_outcome.get("fallback")),
+        }
+    st.append_fsync(state / "journal.jsonl", completed)
     t_journal = now_ms()
     try:
         acked, missing = _ack(
@@ -286,9 +295,14 @@ def complete_message(req, state, message_id, result_kind="effect",
         timings={"journal": t_journal - t0, "ack": now_ms() - t_journal},
         batch_id=slot.get("batch_id"), message_ids=[message_id],
     )
-    return {"message_id": message_id, "acked": acked, "missing": missing,
-            "remaining_in_batch": len(remaining),
-            "next_action": "claim_again" if not remaining else "process"}
+    outcome = {"message_id": message_id, "acked": acked,
+               "missing": missing,
+               "remaining_in_batch": len(remaining),
+               "next_action": "claim_again" if not remaining else "process"}
+    if reply_outcome is not None:
+        outcome["reply_fallback"] = bool(reply_outcome.get("fallback"))
+        outcome["report_kind"] = report_kind
+    return outcome
 
 
 def pending_count(req):
@@ -318,6 +332,11 @@ def main(argv=None):
     done = sub.add_parser("complete")
     done.add_argument("--message-id", required=True)
     done.add_argument("--result", default="effect", choices=RESULT_KINDS)
+    done.add_argument("--reply-text", default=None,
+                      help="reply content; hook supplies the envelope")
+    done.add_argument("--report-kind", default="result",
+                      choices=reply_flow.REPORT_KINDS,
+                      help="semantic reply kind only")
     sub.add_parser("heartbeat")
     sub.add_parser("status")
     sub.add_parser("compact")
@@ -352,7 +371,9 @@ def main(argv=None):
         req = make_req()
         if command == "complete":
             result = _locked(state, lambda: complete_message(
-                req, state, args.message_id, args.result))
+                req, state, args.message_id, args.result,
+                reply_text=args.reply_text,
+                report_kind=args.report_kind))
             if "skipped" not in result:
                 result["pending_after"] = pending_count(req)
         else:
