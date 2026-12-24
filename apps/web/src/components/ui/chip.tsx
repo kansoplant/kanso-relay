@@ -28,7 +28,7 @@ const ToggleChip = React.forwardRef<HTMLButtonElement, ToggleChipProps>(
       className={cn(
         chipClassName,
         'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
-        'disabled:cursor-not-allowed disabled:text-[var(--state-disabled-text)]',
+        'disabled:cursor-not-allowed disabled:bg-[var(--state-disabled-bg)] disabled:text-[var(--state-disabled-text)]',
         pressed
           ? 'border-transparent bg-[var(--bg-selected)] text-[var(--primary-900)]'
           : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
@@ -61,7 +61,7 @@ function RemovableChip({ children, removeLabel, onRemove, disabled, className }:
       className={cn(
         chipClassName,
         'border-transparent bg-[var(--bg-selected)] pr-[var(--space-1)] text-[var(--primary-900)]',
-        disabled && 'text-[var(--state-disabled-text)]',
+        disabled && 'bg-[var(--state-disabled-bg)] text-[var(--state-disabled-text)]',
         className,
       )}
     >

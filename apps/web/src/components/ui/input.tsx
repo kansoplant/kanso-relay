@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
  * 2px ring. Disabled keeps >=4.5:1 text (no opacity dimming).
  */
 export const inputClassName =
-  'coarse-touch-target min-h-[var(--touch-target-min)] md:min-h-[var(--control-height-input)] w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-[var(--space-3)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] font-normal text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)] focus:border-[var(--border-focus)] focus:bg-[var(--bg-surface)] focus:ring-2 focus:ring-[var(--border-focus)] disabled:cursor-not-allowed disabled:text-[var(--state-disabled-text)]';
+  'coarse-touch-target min-h-[var(--touch-target-min)] md:min-h-[var(--control-height-input)] w-full min-w-0 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-[var(--space-3)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] font-normal text-[var(--text-primary)] outline-none placeholder:text-[var(--text-secondary)] focus:border-[var(--border-focus)] focus:bg-[var(--bg-surface)] focus:ring-2 focus:ring-[var(--border-focus)] disabled:cursor-not-allowed disabled:bg-[var(--state-disabled-bg)] disabled:text-[var(--state-disabled-text)]';
 
 export type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
 

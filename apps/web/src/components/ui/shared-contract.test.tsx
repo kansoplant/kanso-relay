@@ -12,6 +12,7 @@ import { Card } from './card';
 import { Input } from './input';
 import { SettingsNav } from './settings-nav';
 import { Switch } from './switch';
+import { RemovableChip, ToggleChip } from './chip';
 import { TableCard } from './table-cards';
 import { ROLE_LABELS } from '@/lib/identity-api';
 import tokensCss from '../../styles/tokens.css?raw';
@@ -105,6 +106,39 @@ describe('S0 shared contract', () => {
     const track = screen.getByRole('switch', { name: 'Tắt' }).firstElementChild;
     expect(track?.className).toContain('bg-[var(--state-disabled-bg)]');
     expect(track?.className).not.toContain('bg-[var(--action-primary)]');
+  });
+
+
+  it('disabled input/chips/settings-nav swap bg and text, never opacity', () => {
+    render(
+      <>
+        <Input aria-label="Tên tắt" disabled />
+        <ToggleChip pressed onPressedChange={vi.fn()} disabled>Đã chọn</ToggleChip>
+        <RemovableChip removeLabel="Bỏ chọn Nhãn" onRemove={vi.fn()} disabled>
+          Nhãn
+        </RemovableChip>
+        <SettingsNav
+          items={[{ id: 'security', label: 'Bảo mật', disabled: true }]}
+          activeId="members"
+          onSelect={vi.fn()}
+        />
+      </>,
+    );
+    const disabledBg = 'disabled:bg-[var(--state-disabled-bg)]';
+    const disabledText = 'disabled:text-[var(--state-disabled-text)]';
+    for (const el of [
+      screen.getByLabelText('Tên tắt'),
+      screen.getByRole('button', { name: 'Đã chọn' }),
+      screen.getByRole('button', { name: 'Bảo mật' }),
+    ]) {
+      expect(el.className).toContain(disabledBg);
+      expect(el.className).toContain(disabledText);
+      expect(el.className).not.toContain('opacity-50');
+    }
+    const removable = screen.getByText('Nhãn').parentElement;
+    expect(removable?.className).toContain('bg-[var(--state-disabled-bg)]');
+    expect(removable?.className).toContain('text-[var(--state-disabled-text)]');
+    expect(removable?.className).not.toContain('bg-[var(--bg-selected)]');
   });
 
   it('role labels are Vietnamese', () => {

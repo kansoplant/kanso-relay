@@ -51,7 +51,7 @@ function SettingsNav({
                   'coarse-touch-target flex min-h-[var(--touch-target-min)] md:min-h-8 w-full items-center gap-[var(--space-3)] rounded-[var(--radius-sm)] px-[var(--space-3)] py-[var(--space-2)] text-left',
                   'text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium',
                   'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
-                  'disabled:cursor-not-allowed disabled:text-[var(--state-disabled-text)]',
+                  'disabled:cursor-not-allowed disabled:bg-[var(--state-disabled-bg)] disabled:text-[var(--state-disabled-text)]',
                   active
                     ? 'bg-[var(--bg-selected)] font-medium text-[var(--primary-900)]'
                     : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
