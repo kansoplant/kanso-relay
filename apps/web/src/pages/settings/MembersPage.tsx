@@ -71,7 +71,7 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
     ? state.invites.filter((i) => hit(i.email)) : state.invites;
 
   return (
-    <section className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-[var(--space-5)]">
+    <section className="flex w-full max-w-[1040px] min-w-0 flex-col gap-[var(--space-5)]">
       <header className="flex flex-wrap items-start justify-between gap-[var(--space-3)]">
         <div className="min-w-0">
           <h2 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold text-[var(--text-primary)]">

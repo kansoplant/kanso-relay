@@ -31,16 +31,20 @@ describe('AppShell', () => {
     );
 
     expect(await screen.findByText('page content')).toBeInTheDocument();
-    // Desktop sidebar keeps all six; mobile bottom nav is the
-    // capability variant (Messenger/Monitor/Danh bạ) with bell,
-    // settings gear and profile in the mobile header (M1).
+    // Desktop sidebar keeps all six; the mobile bottom menu
+    // always shows Dashboard/Messenger/Monitor/Danh bạ (S1,
+    // Dashboard is the "Sắp có" placeholder in this shell) with
+    // bell, settings gear and profile in the floating header.
     for (const label of ['Messenger', 'Monitor', 'Thông báo', 'Danh bạ', 'Cài đặt']) {
       expect(screen.getAllByRole('button', { name: label })).toHaveLength(2);
     }
     // S0 Vietnamese nav labels on desktop sidebar and mobile alike.
     const bottomNav = screen.getAllByRole('navigation', { name: 'Chính' })
-      .find((nav) => nav.querySelectorAll('button').length === 3);
+      .find((nav) => nav.querySelectorAll('button').length === 4);
     expect(bottomNav).toBeTruthy();
+    expect(screen.getByRole('button', {
+      name: 'Dashboard, sắp có, chưa mở',
+    })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getAllByRole('button', { name: 'Messenger' })[0]).toHaveAttribute('aria-current', 'page');
     // Line icons size from the defined --icon-md token (an undefined
     // token rendered them at zero height in final M8.5 browser QC).

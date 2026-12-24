@@ -19,6 +19,7 @@ import {
   ROLE_LABELS, type IdentityApi, type SettingsProfile,
 } from '@/lib/identity-api';
 import { StepUpDialog } from '../settings/StepUpDialog';
+import { PageHeader } from '@/components/layout/page-header';
 import { useStepUpCoordinator } from '../settings/use-step-up-coordinator';
 import { ProfilePasswordForm } from './ProfilePasswordForm';
 import { ProfileSecurity } from './ProfileSecurity';
@@ -104,7 +105,12 @@ export function HumanProfilePage({ api }: { api: IdentityApi }) {
 
   const name = profile.displayName ?? profile.email;
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="flex h-full flex-col">
+      <PageHeader
+        title="Hồ sơ cá nhân"
+        description="Quản lý thông tin tài khoản và bảo mật đăng nhập của bạn."
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto">
       <section className="mx-auto max-w-xl p-[var(--space-4)] sm:p-[var(--space-6)]">
         <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-6)]">
           <Avatar name={name} size="lg" />
@@ -200,6 +206,7 @@ export function HumanProfilePage({ api }: { api: IdentityApi }) {
           </button>
         </div>
       </section>
+      </div>
       <StepUpDialog
         open={coordinator.open}
         onClose={coordinator.cancel}

@@ -85,7 +85,7 @@ export function SessionLockOverlay({
       role="dialog"
       aria-modal="true"
       aria-label="Phiên đã khóa mềm"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--bg-app)]/80 p-[var(--space-4)] backdrop-blur-md"
+      className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--bg-app)]/80 p-[var(--space-4)] backdrop-blur-md"
       onKeyDown={(event) => {
         if (event.key === 'Escape') event.preventDefault();
       }}

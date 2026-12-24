@@ -84,7 +84,7 @@ function SecurityPageInner({ api }: { api: IdentityApi }) {
   };
 
   return (
-    <section className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-[var(--space-5)]">
+    <section className="flex w-full max-w-[1040px] min-w-0 flex-col gap-[var(--space-5)]">
       <header>
         <h2 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold text-[var(--text-primary)]">
           Bảo mật hệ thống
@@ -139,7 +139,7 @@ function SecurityPageInner({ api }: { api: IdentityApi }) {
                 else void submitAdd();
               }}
             >
-              <div className="grid gap-[var(--space-3)] sm:grid-cols-2">
+              <div className="grid gap-[var(--space-3)] lg:grid-cols-2">
                 <FormField label="Agent gửi" required>
                   {(field) => (
                     <Select

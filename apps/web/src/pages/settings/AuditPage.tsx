@@ -52,7 +52,7 @@ function AuditPageInner({ api }: { api: IdentityApi }) {
     state.setFilters((prev) => ({ ...prev, [key]: value }));
 
   return (
-    <section className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-[var(--space-5)]">
+    <section className="flex w-full max-w-[1040px] min-w-0 flex-col gap-[var(--space-5)]">
       <header>
         <h2 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold text-[var(--text-primary)]">
           Nhật ký kiểm toán

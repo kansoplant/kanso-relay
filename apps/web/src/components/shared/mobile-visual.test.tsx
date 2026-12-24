@@ -12,13 +12,14 @@ import type { ThreadDto } from '@kanso-relay/shared';
 import {
   formatDayLabel, formatThreadTime,
 } from '@/lib/format';
-import { NAV_ITEMS } from '@/lib/routes';
 import type {
   ConversationDataAdapter, WorkspaceCapabilities,
 } from '@/lib/conversation-adapter';
 import { ConversationWorkspace } from './conversation-workspace';
 import { RailSlideover, useRailSlideover } from './right-rail';
-import { WorkspaceMobileNav } from './workspace-nav';
+import {
+  MobileBottomNav, bottomNavDestinations,
+} from '@/components/layout/mobile-bottom-nav';
 import { filterThreadsByQuery } from './workspace-mode-state';
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -211,20 +212,23 @@ describe('M2 slide-over animation state machine', () => {
   });
 });
 
-describe('M1 bottom nav capability variant', () => {
-  it('only usable destinations, Danh bạ label, safe-area, no dead tabs', () => {
-    const items = NAV_ITEMS.filter((i) =>
-      ['messages', 'monitor', 'directory'].includes(i.route));
-    render(<WorkspaceMobileNav route="monitor" unread={0}
-      items={items} onRoute={() => undefined} />);
+describe('S1 bottom menu four destinations', () => {
+  it('Dashboard placeholder, real Messenger/Monitor/Danh bạ, safe-area', () => {
+    render(<MobileBottomNav activeRoute="monitor"
+      destinations={bottomNavDestinations({
+        messages: 'messages', monitor: 'monitor', directory: 'directory',
+      })}
+      onNavigate={() => undefined} />);
     const nav = screen.getByRole('navigation', { name: 'Chính' });
     expect(Array.from(nav.querySelectorAll('button'))
       .map((b) => b.getAttribute('aria-label')))
-      .toEqual(['Messenger', 'Monitor', 'Danh bạ']);
-    expect(nav.className).toContain('pb-[env(safe-area-inset-bottom)]');
+      .toEqual(['Dashboard, sắp có, chưa mở', 'Messenger', 'Monitor',
+        'Danh bạ']);
+    expect(nav.className).toContain(
+      'bottom-[calc(12px+env(safe-area-inset-bottom))]');
     expect(screen.getByRole('button', { name: 'Monitor' }))
       .toHaveAttribute('aria-current', 'page');
-    expect(screen.queryByRole('button', { name: /Dashboard|Setting/ }))
+    expect(screen.queryByRole('button', { name: /Setting/ }))
       .not.toBeInTheDocument();
   });
 });

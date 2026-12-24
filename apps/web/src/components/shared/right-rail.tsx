@@ -114,7 +114,7 @@ export function RailSlideover({ rail, tab, onTabChange, children }: {
     <>
       {active && (
         <div data-rail-backdrop aria-hidden onClick={closeRail}
-          className={cn('fixed inset-0 z-40 bg-[var(--overlay-backdrop)] transition-opacity duration-[var(--motion-normal)] ease-[var(--ease-standard)] motion-reduce:transition-none xl:hidden',
+          className={cn('fixed inset-0 z-[var(--z-dialog)] bg-[var(--overlay-backdrop)] transition-opacity duration-[var(--motion-normal)] ease-[var(--ease-standard)] motion-reduce:transition-none xl:hidden',
             entered ? 'opacity-100' : 'opacity-0')} />
       )}
       <div ref={containerRef} data-rail-panel data-phase={phase}
@@ -123,7 +123,7 @@ export function RailSlideover({ rail, tab, onTabChange, children }: {
         aria-label={modal && active ? 'Chi tiết hội thoại' : undefined}
         onTransitionEnd={rail.onTransitionEnd}
         className={active
-          ? cn('fixed inset-y-0 right-0 z-50 flex min-h-0 w-[min(var(--right-rail-width),var(--right-rail-sheet-max))] flex-col border-l border-[var(--border-default)] bg-[var(--bg-surface)] shadow-[var(--shadow-lg)] transition-transform duration-[var(--motion-normal)] ease-[var(--ease-emphasized)] motion-reduce:transition-none xl:static xl:h-full xl:w-auto xl:translate-x-0 xl:shadow-none xl:transition-none',
+          ? cn('fixed inset-y-0 right-0 z-[calc(var(--z-dialog)+1)] flex min-h-0 w-[min(var(--right-rail-width),var(--right-rail-sheet-max))] flex-col border-l border-[var(--border-default)] bg-[var(--bg-surface)] shadow-[var(--shadow-lg)] transition-transform duration-[var(--motion-normal)] ease-[var(--ease-emphasized)] motion-reduce:transition-none xl:static xl:h-full xl:w-auto xl:translate-x-0 xl:shadow-none xl:transition-none',
             entered ? 'translate-x-0' : 'translate-x-full',
             phase === 'exiting' && 'pointer-events-none')
           : 'hidden min-h-0 flex-col border-l border-[var(--border-default)] xl:flex xl:h-full'}>

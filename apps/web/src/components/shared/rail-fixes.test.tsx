@@ -181,14 +181,16 @@ describe('R3 kv_ bell', () => {
       </AuthProvider>);
     const bells = await screen.findAllByRole('button',
       { name: 'Thông báo, 2 thông báo chưa đọc' });
-    // One header bell serves mobile and desktop; it is neither a
-    // desktop sidebar item nor a mobile bottom-nav tab.
-    expect(bells.length).toBe(1);
-    expect(bells[0].closest('header')).not.toBeNull();
+    // S1 frame: floating mobile header bell + desktop bell bar;
+    // neither is a sidebar item nor a bottom-menu tab.
+    expect(bells.length).toBe(2);
+    for (const bell of bells) {
+      expect(bell.closest('header')).not.toBeNull();
+    }
     expect(screen.queryByRole('button', { name: 'Thông báo' }))
       .not.toBeInTheDocument();
     const bottomNav = screen.getByRole('navigation', { name: 'Chính' });
-    expect(bottomNav.querySelectorAll('button').length).toBe(3);
+    expect(bottomNav.querySelectorAll('button').length).toBe(4);
     expect(Array.from(bottomNav.querySelectorAll('button'))
       .some((b) => b.getAttribute('aria-label')?.startsWith('Thông báo')))
       .toBe(false);

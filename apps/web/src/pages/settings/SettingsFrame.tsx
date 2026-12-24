@@ -1,8 +1,9 @@
 /**
- * Organisation Settings frame (M9 Settings S1): internal menu
- * column on desktop, menu-list screen + content screen with a
- * back button on mobile. The menu is the shared presentational
- * SettingsNav; URL state lives in the navigation adapter
+ * Organisation Settings frame (visual S1): desktop page header +
+ * 240px menu column (32px items, mono route footer) + content
+ * max-w1040 left-aligned; mobile profile card + grouped card
+ * rows with description/chevron, then the content screen with a
+ * back button. URL state lives in the navigation adapter
  * (settings-navigation.ts + use-workspace-navigation.ts). Only
  * permitted, already-built sections render — no dead menus, and
  * Thương hiệu stays hidden until its capability turns on.
@@ -10,6 +11,9 @@
 import type { ReactNode } from 'react';
 import type { HumanRole } from '@kanso-relay/shared';
 import { SettingsNav } from '@/components/ui/settings-nav';
+import { Avatar } from '@/components/shared/avatar';
+import { Badge } from '@/components/ui/badge';
+import { PageHeader } from '@/components/layout/page-header';
 import type { IdentityApi } from '@/lib/identity-api';
 import { AgentsPage } from './AgentsPage';
 import { AuditPage } from './AuditPage';
@@ -48,6 +52,22 @@ const SECTION_ICONS: Record<SettingsSectionId, ReactNode> = {
   ),
 };
 
+/** Mobile grouped-card descriptions: real capability text only,
+ *  never the export's simulated counts (plan mục 5). */
+const SECTION_DESCRIPTIONS: Record<SettingsSectionId, string> = {
+  members: 'Thành viên, lời mời và quyền xem hội thoại',
+  agents: 'Cấp và thu hồi mã truy cập cho agent',
+  brand: 'Nhận diện và giao diện tổ chức',
+  security: 'Allowlist agent và mã xem dự phòng',
+  audit: 'Lịch sử thao tác quản trị',
+};
+
+const chevron = (
+  <svg aria-hidden viewBox="0 0 24 24" className="size-4 shrink-0 text-[var(--text-muted)]" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+    <path d="m9 6 6 6-6 6" />
+  </svg>
+);
+
 export interface SettingsFrameProps {
   role: HumanRole;
   api: IdentityApi;
@@ -56,10 +76,19 @@ export interface SettingsFrameProps {
   capabilities?: SettingsCapabilities;
   onSelectSection: (section: SettingsSectionId) => void;
   onBackToMenu: () => void;
+  /** Mobile profile card (plan mục 5); real session identity. */
+  profileName?: string;
+  profileEmail?: string;
+  profileRoleLabel?: string;
+  onOpenProfile?: () => void;
+  /** Mobile back from the Settings menu to the workspace. */
+  onExitSettings?: () => void;
 }
 
 export function SettingsFrame({
   role, api, section, capabilities, onSelectSection, onBackToMenu,
+  profileName, profileEmail, profileRoleLabel, onOpenProfile,
+  onExitSettings,
 }: SettingsFrameProps) {
   const sections = visibleSettingsSections(role, capabilities);
   const items = sections.map((def) => ({
@@ -69,44 +98,119 @@ export function SettingsFrame({
   const select = (id: string) => onSelectSection(id as SettingsSectionId);
 
   return (
-    <div className="flex h-full min-h-0">
-      <aside className="hidden w-60 shrink-0 flex-col gap-[var(--space-4)] border-r border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-4)] md:flex">
-        <h1 className="text-[length:var(--text-title3)] leading-[var(--leading-title3)] font-semibold text-[var(--text-primary)]">
-          Cài đặt
-        </h1>
+    <div className="flex h-full min-h-0 flex-col">
+      <PageHeader
+        title="Cài đặt tổ chức"
+        description="Quản trị thành viên, agent, bảo mật hệ thống và nhật ký kiểm toán."
+      />
+      <div className="flex min-h-0 flex-1">
+      <aside className="hidden w-60 shrink-0 flex-col gap-1 border-r border-[var(--border-default)] bg-[var(--bg-surface)] p-4 md:flex">
         <SettingsNav
           items={items}
           activeId={active}
           onSelect={select}
           ariaLabel="Cài đặt tổ chức"
         />
+        <p className="mt-auto border-t border-[var(--border-default)] pt-3 font-[family-name:var(--font-mono)] text-[12px] leading-[18px] text-[var(--text-muted)]">
+          /settings/{active}
+        </p>
       </aside>
-      <div className="min-w-0 flex-1 overflow-y-auto">
+      <div className="min-w-0 flex-1 overflow-y-auto [scroll-padding-bottom:calc(var(--mobile-menu-height)+12px+env(safe-area-inset-bottom)+16px)] md:[scroll-padding-bottom:0px]">
         {section === null ? (
-          <section className="mx-auto w-full max-w-xl p-[var(--space-4)] md:hidden">
-            <h1 className="mb-[var(--space-4)] text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold text-[var(--text-primary)]">
-              Quản trị tổ chức
-            </h1>
-            <SettingsNav
-              items={items}
-              activeId=""
-              onSelect={select}
-              ariaLabel="Cài đặt tổ chức"
-            />
+          <section className="w-full p-4 md:hidden">
+            <div className="mb-4 flex items-center gap-2">
+              {onExitSettings && (
+                <button
+                  type="button"
+                  aria-label="Quay lại"
+                  onClick={onExitSettings}
+                  className="grid size-11 shrink-0 place-items-center rounded-full border border-[var(--border-default)] bg-[var(--bg-surface-translucent)] text-[var(--text-secondary)] backdrop-blur-[16px] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                >
+                  <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="m14 6-6 6 6 6" />
+                  </svg>
+                </button>
+              )}
+              <h1 className="text-[22px] leading-[28px] font-semibold text-[var(--text-primary)]">
+                Cài đặt tổ chức
+              </h1>
+            </div>
+            {profileName && (
+              <button
+                type="button"
+                onClick={onOpenProfile}
+                disabled={!onOpenProfile}
+                aria-label="Hồ sơ cá nhân"
+                className="mb-5 flex w-full items-center gap-3 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-left focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] disabled:cursor-default"
+              >
+                <Avatar name={profileName} size="md" className="size-11" />
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="text-[15px] leading-[20px] font-semibold text-[var(--text-primary)]">
+                      {profileName}
+                    </span>
+                    {profileRoleLabel && (
+                      <Badge variant="primary">{profileRoleLabel}</Badge>
+                    )}
+                  </span>
+                  {profileEmail && (
+                    <span className="block truncate text-[13px] leading-[18px] text-[var(--text-secondary)]">
+                      {profileEmail}
+                    </span>
+                  )}
+                </span>
+                {chevron}
+              </button>
+            )}
+            <h2 className="mb-2 text-[12px] leading-[14px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+              Tổ chức &amp; quản trị
+            </h2>
+            <nav aria-label="Cài đặt tổ chức">
+              <ul className="divide-y divide-[var(--border-default)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
+                {sections.map((def) => (
+                  <li key={def.id}>
+                    <button
+                      type="button"
+                      aria-label={def.label}
+                      aria-describedby={`settings-desc-${def.id}`}
+                      onClick={() => select(def.id)}
+                      className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                    >
+                      <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
+                        {SECTION_ICONS[def.id]}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[12px] leading-[16px] font-medium text-[var(--text-primary)]">
+                          {def.label}
+                        </span>
+                        <span
+                          id={`settings-desc-${def.id}`}
+                          className="block text-[13px] leading-[18px] text-[var(--text-secondary)]"
+                        >
+                          {SECTION_DESCRIPTIONS[def.id]}
+                        </span>
+                      </span>
+                      {chevron}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </nav>
           </section>
         ) : (
-          <div className="p-[var(--space-4)] sm:p-[var(--space-6)]">
+          <div className="p-4 md:p-6">
             <button
               type="button"
               aria-label="Quay lại danh sách Cài đặt"
               onClick={onBackToMenu}
-              className="mb-[var(--space-3)] flex min-h-11 items-center gap-[var(--space-1)] rounded-[var(--radius-md)] px-[var(--space-2)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:hidden"
+              className="mb-3 flex min-h-11 items-center gap-1 rounded-[var(--radius-md)] px-2 text-[13px] leading-[18px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:hidden"
             >
-              <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-sm)]" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+              <svg aria-hidden viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m14 6-6 6 6 6" />
               </svg>
               Cài đặt
             </button>
+            <div className="w-full max-w-[1040px]">
             {section === 'members' && (
               <MembersPage api={api} currentRole={role} />
             )}
@@ -120,8 +224,10 @@ export function SettingsFrame({
               (role === 'owner' || role === 'admin') && (
                 <AuditPage api={api} />
               )}
+            </div>
           </div>
         )}
+      </div>
       </div>
     </div>
   );

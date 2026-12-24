@@ -31,7 +31,7 @@ describe('SettingsFrame', () => {
       <SettingsFrame role="owner" api={fakeApi()} section="members"
         onSelectSection={onSelect} onBackToMenu={vi.fn()} />,
     );
-    expect(screen.getByRole('heading', { name: 'Cài đặt' }))
+    expect(screen.getByRole('heading', { name: 'Cài đặt tổ chức' }))
       .toBeInTheDocument();
     const menu = screen.getByRole('button', { name: 'Thành viên' });
     expect(menu).toHaveAttribute('aria-current', 'page');
@@ -54,8 +54,13 @@ describe('SettingsFrame', () => {
       <SettingsFrame role="admin" api={fakeApi()} section={null}
         onSelectSection={onSelect} onBackToMenu={vi.fn()} />,
     );
-    expect(screen.getByRole('heading', { name: 'Quản trị tổ chức' }))
+    expect(screen.getAllByRole('heading', { name: 'Cài đặt tổ chức' })
+      .length).toBeGreaterThan(0);
+    // Mobile grouped card: group label + description + chevron row.
+    expect(screen.getByRole('heading', { name: 'Tổ chức & quản trị' }))
       .toBeInTheDocument();
+    expect(screen.getByText(
+      'Thành viên, lời mời và quyền xem hội thoại')).toBeInTheDocument();
     const buttons = screen.getAllByRole('button', { name: 'Thành viên' });
     fireEvent.click(buttons[buttons.length - 1]);
     expect(onSelect).toHaveBeenCalledWith('members');
@@ -82,6 +87,41 @@ describe('SettingsFrame', () => {
       .toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Agent và mã' }))
       .toHaveAttribute('aria-current', 'page');
+  });
+
+  it('mobile profile card + desktop menu column geometry', () => {
+    const onOpenProfile = vi.fn();
+    const { container } = render(
+      <SettingsFrame role="owner" api={fakeApi()} section={null}
+        onSelectSection={vi.fn()} onBackToMenu={vi.fn()}
+        profileName="Owner One" profileEmail="owner@example.com"
+        profileRoleLabel="Chủ sở hữu" onOpenProfile={onOpenProfile} />,
+    );
+    const card = screen.getByRole('button', { name: 'Hồ sơ cá nhân' });
+    expect(card.textContent).toContain('Owner One');
+    expect(card.textContent).toContain('Chủ sở hữu');
+    expect(card.textContent).toContain('owner@example.com');
+    expect(card.className).toContain('rounded-[var(--radius-md)]');
+    expect(card.className).toContain('p-4');
+    fireEvent.click(card);
+    expect(onOpenProfile).toHaveBeenCalledOnce();
+    // Desktop: 240px column, mono route footer, no fake counts.
+    const aside = container.querySelector('aside');
+    expect(aside?.className).toContain('w-60');
+    expect(aside?.className).toContain('p-4');
+    expect(aside?.textContent).toContain('/settings/members');
+    expect(container.textContent).not.toContain('Dữ liệu mô phỏng');
+  });
+
+  it('content is max-w1040 left-aligned', async () => {
+    const { container } = render(
+      <SettingsFrame role="owner" api={fakeApi()} section="members"
+        onSelectSection={vi.fn()} onBackToMenu={vi.fn()} />,
+    );
+    expect(await screen.findByText('Owner One')).toBeInTheDocument();
+    const wide = container.querySelector('.max-w-\\[1040px\\]');
+    expect(wide).not.toBeNull();
+    expect(wide?.className).not.toContain('mx-auto');
   });
 
   it('content screen back button returns to the menu', async () => {
