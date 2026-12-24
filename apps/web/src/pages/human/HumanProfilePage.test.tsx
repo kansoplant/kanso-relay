@@ -1,8 +1,10 @@
 /**
- * Hồ sơ cá nhân (Settings S4): display name editable, email/role
- * read-only, password form only with credential capability,
- * backup codes shown once, TOTP disable consequence for
- * privileged roles, no fake preference controls.
+ * Hồ sơ cá nhân (visual S4): display name editable with toast,
+ * email/role read-only, security divider rows expanding the
+ * real forms, password form only with credential capability,
+ * backup codes shown once, TOTP disable consequence, session
+ * divider box, and no fake controls (avatar upload, department,
+ * preferences, remaining-code count, 12-character claim).
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -68,12 +70,19 @@ function fakeIdentityApi(
   } as unknown as IdentityApi;
 }
 
-function renderPage(api: IdentityApi) {
+function renderPage(api: IdentityApi, onBack?: () => void) {
   return render(
     <HumanAuthProvider api={fakeHumanApi()}>
-      <HumanProfilePage api={api} />
+      <HumanProfilePage api={api} onBack={onBack} />
     </HumanAuthProvider>,
   );
+}
+
+async function expandRow(name: string) {
+  const row = await screen.findByRole('button', { name });
+  expect(row).toHaveAttribute('aria-expanded', 'false');
+  fireEvent.click(row);
+  expect(row).toHaveAttribute('aria-expanded', 'true');
 }
 
 describe('HumanProfilePage', () => {
@@ -82,9 +91,12 @@ describe('HumanProfilePage', () => {
     expect(await screen.findByRole('heading', { name: 'Anh Trần' }))
       .toBeInTheDocument();
     expect(screen.getByLabelText('Email')).toHaveAttribute('readonly');
-    expect(screen.getByLabelText('Vai trò')).toHaveValue('Chủ sở hữu');
-    expect(screen.getByLabelText('Vai trò')).toHaveAttribute('readonly');
-    expect(await screen.findByText(/Thiết bị này/)).toBeInTheDocument();
+    expect(screen.getAllByText('Chủ sở hữu').length).toBeGreaterThan(0);
+    expect(screen.getByText('Cố định')).toBeInTheDocument();
+    expect(screen.getByText('2FA đang bật')).toBeInTheDocument();
+    expect(await screen.findByText('Hiện tại')).toBeInTheDocument();
+    expect(screen.getByText(/1 phiên đang hoạt động/))
+      .toBeInTheDocument();
     expect(screen.queryByLabelText(/Giao diện|Ngôn ngữ|Thông báo/))
       .not.toBeInTheDocument();
   });
@@ -94,20 +106,26 @@ describe('HumanProfilePage', () => {
     renderPage(api);
     const input = await screen.findByLabelText('Tên hiển thị');
     fireEvent.change(input, { target: { value: 'Trần Lập' } });
-    fireEvent.click(screen.getByRole('button', {
-      name: 'Lưu tên hiển thị',
-    }));
+    const saveButtons = screen.getAllByRole('button', {
+      name: 'Lưu thay đổi',
+    });
+    fireEvent.click(saveButtons[saveButtons.length - 1]);
     await waitFor(() => {
       expect(api.updateSettingsDisplayName)
         .toHaveBeenCalledWith('Trần Lập');
     });
-    expect(await screen.findByText('Đã lưu tên hiển thị.'))
-      .toBeInTheDocument();
+    const toast = await screen.findByText(
+      'Đã lưu thay đổi hồ sơ cá nhân.');
+    expect(toast).toHaveAttribute('role', 'status');
+    // Toast clears the floating bottom menu on mobile.
+    expect(toast.className).toContain('--mobile-menu-height');
+    expect(toast.className).toContain('z-[var(--z-toast)]');
   });
 
   it('changes password and warns other devices are signed out', async () => {
     const api = fakeIdentityApi();
     renderPage(api);
+    await expandRow('Đổi mật khẩu');
     fireEvent.change(await screen.findByLabelText('Mật khẩu hiện tại'), {
       target: { value: 'OwnerPass123!' },
     });
@@ -117,7 +135,9 @@ describe('HumanProfilePage', () => {
     fireEvent.change(screen.getByLabelText('Nhập lại mật khẩu mới'), {
       target: { value: 'OwnerNew123!' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Đổi mật khẩu' }));
+    fireEvent.click(screen.getByRole('button', {
+      name: 'Xác nhận đổi mật khẩu',
+    }));
     await waitFor(() => {
       expect(api.changeSettingsPassword).toHaveBeenCalledWith({
         currentPassword: 'OwnerPass123!',
@@ -134,8 +154,9 @@ describe('HumanProfilePage', () => {
     }));
     expect(await screen.findByText(/đăng nhập bằng Google/))
       .toBeInTheDocument();
-    expect(screen.queryByLabelText('Mật khẩu hiện tại'))
+    expect(screen.queryByRole('button', { name: 'Đổi mật khẩu' }))
       .not.toBeInTheDocument();
+    await expandRow('Quản lý 2FA');
     expect(screen.queryByLabelText('Mật khẩu tài khoản'))
       .not.toBeInTheDocument();
   });
@@ -143,6 +164,7 @@ describe('HumanProfilePage', () => {
   it('regenerates backup codes, shown once behind saved confirm', async () => {
     const api = fakeIdentityApi();
     renderPage(api);
+    await expandRow('Quản lý 2FA');
     fireEvent.change(await screen.findByLabelText('Mật khẩu tài khoản'), {
       target: { value: 'OwnerPass123!' },
     });
@@ -164,6 +186,7 @@ describe('HumanProfilePage', () => {
   it('privileged TOTP change confirm states re-enrollment', async () => {
     const api = fakeIdentityApi();
     renderPage(api);
+    await expandRow('Quản lý 2FA');
     fireEvent.change(await screen.findByLabelText('Mật khẩu tài khoản'), {
       target: { value: 'OwnerPass123!' },
     });
@@ -192,5 +215,30 @@ describe('HumanProfilePage', () => {
       .toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' }))
       .toBeInTheDocument();
+  });
+  it('visual S4: numbered groups, no fake fields, VN sign out', async () => {
+    const onBack = vi.fn();
+    renderPage(fakeIdentityApi(), onBack);
+    expect(await screen.findByText('1. Thông tin hồ sơ'))
+      .toBeInTheDocument();
+    expect(screen.getByText('2. Bảo mật đăng nhập')).toBeInTheDocument();
+    expect(screen.queryByText(/Phòng ban|Tùy chọn cá nhân/))
+      .not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Đổi ảnh|Xóa ảnh/ }))
+      .not.toBeInTheDocument();
+    expect(screen.queryByText(/12 ký tự|Còn \d+\/\d+|ngày trước/))
+      .not.toBeInTheDocument();
+    expect(screen.getByText(/ít nhất 8 ký tự/)).toBeInTheDocument();
+    // Mobile round-40 save starts disabled (nothing dirty).
+    const roundSave = screen.getAllByRole('button', {
+      name: 'Lưu thay đổi',
+    })[0];
+    expect(roundSave.className).toContain('size-10');
+    expect(roundSave).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Đăng xuất' }))
+      .toBeInTheDocument();
+    expect(screen.queryByText('Log out')).not.toBeInTheDocument();
   });
 });

@@ -174,7 +174,11 @@ export function HumanWorkspace() {
                 routing.canMessages ? 'messages' : 'monitor')}
             />
           ) : route === 'profile' ? (
-            <HumanProfilePage api={identityApi} />
+            <HumanProfilePage
+              api={identityApi}
+              onBack={() => navigate(
+                routing.canMessages ? 'messages' : 'monitor')}
+            />
           ) : (
             <ConversationWorkspace adapter={adapter} mode={mode}
               selectedThreadId={navigation.threadId}

@@ -1,15 +1,18 @@
 /**
- * Profile > Xác thực hai lớp (Settings S4): status, backup-code
- * regeneration (shown exactly once, old codes die immediately),
- * disable with consequence confirm (Owner/Admin then land in
- * re-enrollment — TOTP stays mandatory for privileged roles),
- * and enrollment for accounts without TOTP yet (đổi thiết bị =
- * tắt thiết bị cũ rồi thiết lập thiết bị mới). Credential
- * accounts must present their password; Google-only accounts
- * rely on the fresh step-up proof the server enforces.
+ * Profile > Xác thực hai lớp (visual S4): divider row with a
+ * real Đang bật/Chưa bật badge (mobile tappable, chevron 20)
+ * expanding status actions — backup-code regeneration (shown
+ * exactly once, old codes die immediately; no remaining-count
+ * badge, the backend does not expose it), disable with
+ * consequence confirm (Owner/Admin then land in re-enrollment
+ * — TOTP stays mandatory for privileged roles), and enrollment
+ * for accounts without TOTP yet. Credential accounts must
+ * present their password; Google-only accounts rely on the
+ * fresh step-up proof the server enforces.
  */
 import { useState, type FormEvent } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { PasswordInput } from '@/components/ui/input';
@@ -18,6 +21,7 @@ import { ProfileBackupCodes } from './ProfileBackupCodes';
 import type { IdentityApi, SettingsProfile } from '@/lib/identity-api';
 import type { TotpEnrollment } from '@/lib/human-session-api';
 import { profileErrorCode } from '@/lib/settings-profile-api';
+import { ProfileSecurityRow } from './ProfileSecurityRow';
 
 const bodyCls =
   'text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]';
@@ -32,6 +36,7 @@ export function ProfileTotpSection({
   enableTotp: (password?: string) => Promise<TotpEnrollment>;
   confirmTotp: (code: string) => Promise<void>;
 }) {
+  const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -119,33 +124,33 @@ export function ProfileTotpSection({
     }
   }
 
+  const description = (profile.totpVerified
+    ? 'Ứng dụng xác thực (TOTP) đang bảo vệ tài khoản khi đăng ' +
+      'nhập và thao tác nhạy cảm. Mã dự phòng dùng một lần để ' +
+      'khôi phục khi mất thiết bị xác thực.'
+    : 'Chưa bật. Bật hai lớp để bảo vệ tài khoản khi mật khẩu bị lộ.')
+    + (profile.totpRequired
+      ? ' Vai trò Chủ sở hữu/Quản trị bắt buộc dùng hai lớp.'
+      : '');
+
   return (
-    <section aria-label="Xác thực hai lớp" className="mt-[var(--space-6)] border-t border-[var(--border-default)] pt-[var(--space-4)]">
-      <h2 className="font-semibold text-[var(--text-primary)]">
-        Xác thực hai lớp (TOTP)
-      </h2>
-      <p className={`mt-[var(--space-1)] ${bodyCls}`}>
-        {profile.totpVerified
-          ? 'Đang bật. Mã từ ứng dụng xác thực được yêu cầu khi ' +
-            'đăng nhập và trước thao tác nhạy cảm.'
-          : 'Chưa bật. Bật hai lớp để bảo vệ tài khoản khi mật khẩu bị lộ.'}
-        {profile.totpRequired
-          ? ' Vai trò Chủ sở hữu/Quản trị bắt buộc dùng hai lớp.'
-          : ''}
-      </p>
-      {error && (
-        <p role="alert" className="mt-[var(--space-2)] text-[var(--status-error)]">
-          {error}
-        </p>
+    <ProfileSecurityRow
+      title="Xác thực hai lớp (2FA)"
+      badge={(
+        <Badge variant={profile.totpVerified ? 'success' : 'warning'}>
+          {profile.totpVerified ? 'Đang bật' : 'Chưa bật'}
+        </Badge>
       )}
-      {notice && (
-        <p role="status" className={`mt-[var(--space-2)] ${bodyCls}`}>
-          {notice}
-        </p>
-      )}
+      description={description}
+      actionLabel="Quản lý 2FA"
+      expanded={open}
+      onToggle={() => setOpen((v) => !v)}
+    >
+      {error && <p role="alert" className="text-[var(--status-error)]">{error}</p>}
+      {notice && <p role="status" className={bodyCls}>{notice}</p>}
 
       {profile.hasPassword && !enrollment && (
-        <div className="mt-[var(--space-3)]">
+        <div className="mt-3 max-w-md">
           <FormField
             label="Mật khẩu tài khoản"
             hint="Cần để cấp lại mã dự phòng, tắt hoặc thiết lập hai lớp."
@@ -201,18 +206,12 @@ export function ProfileTotpSection({
       )}
 
       {enrollment && (
-        <ProfileTotpEnroll
-          enrollment={enrollment}
-          busy={busy === 'confirm'}
-          onConfirm={confirmEnroll}
-        />
+        <ProfileTotpEnroll enrollment={enrollment}
+          busy={busy === 'confirm'} onConfirm={confirmEnroll} />
       )}
-
       {backupCodes && (
-        <ProfileBackupCodes
-          backupCodes={backupCodes}
-          onDone={() => setBackupCodes(null)}
-        />
+        <ProfileBackupCodes backupCodes={backupCodes}
+          onDone={() => setBackupCodes(null)} />
       )}
 
       <ConfirmDialog
@@ -236,6 +235,6 @@ export function ProfileTotpSection({
         onConfirm={disable}
         onCancel={() => setConfirmDisable(false)}
       />
-    </section>
+    </ProfileSecurityRow>
   );
 }
