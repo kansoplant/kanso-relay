@@ -192,6 +192,14 @@ describe('R3 kv_ bell', () => {
     expect(Array.from(bottomNav.querySelectorAll('button'))
       .some((b) => b.getAttribute('aria-label')?.startsWith('Thông báo')))
       .toBe(false);
+    expect(screen.getByRole('button', { name: 'Đăng xuất' }))
+      .toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign out' }))
+      .not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',
+      { name: 'Hồ sơ cá nhân' }));
+    expect(await screen.findByText(/· Chỉ xem$/)).toBeInTheDocument();
+    expect(screen.queryByText(/Viewer \/ Monitor/)).not.toBeInTheDocument();
     fireEvent.click(bells[0]);
     await waitFor(() =>
       expect(window.location.pathname).toBe('/notifications'));

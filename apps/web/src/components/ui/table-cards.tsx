@@ -22,7 +22,7 @@ export function TableCard({ className, ...props }: HTMLAttributes<HTMLLIElement>
   return (
     <li
       className={cn(
-        'rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-4)] shadow-[var(--shadow-xs)]',
+        'rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-4)]',
         className,
       )}
       {...props}

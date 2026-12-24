@@ -139,7 +139,7 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
           .map((item) => ({ route: item.route, label: item.label }))}
         profileName={personLabel({ handle, displayName })}
         onProfile={() => setRoute('profile')}
-        onLogout={onLogout} logoutLabel="Sign out" />
+        onLogout={onLogout} logoutLabel="Đăng xuất" />
       {!conversationRoute ? (
         <section className="min-h-0 overflow-y-auto p-6">
           {route !== 'notifications' && (
@@ -156,7 +156,7 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
                 }
               }} />
           ) : route === 'profile' ? (
-            <ProfilePage handle={handle} role="Viewer / Monitor" />
+            <ProfilePage handle={handle} role="Chỉ xem" />
           ) : route === 'directory' ? (
             <div className="mx-auto max-w-xl">
               <p className="mb-[var(--space-3)] text-[var(--text-secondary)]">

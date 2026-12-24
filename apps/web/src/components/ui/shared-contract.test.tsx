@@ -11,6 +11,8 @@ import { Badge } from './badge';
 import { Card } from './card';
 import { Input } from './input';
 import { SettingsNav } from './settings-nav';
+import { Switch } from './switch';
+import { TableCard } from './table-cards';
 import { ROLE_LABELS } from '@/lib/identity-api';
 import tokensCss from '../../styles/tokens.css?raw';
 
@@ -90,6 +92,19 @@ describe('S0 shared contract', () => {
     expect(item.className).toContain('gap-[var(--space-3)]');
     expect(item.className).toContain('rounded-[var(--radius-sm)]');
     expect(item.className).toContain('coarse-touch-target');
+  });
+
+  it('table card has no shadow; disabled switch track uses disabled bg', () => {
+    render(
+      <>
+        <ul><TableCard>Thẻ</TableCard></ul>
+        <Switch checked disabled onCheckedChange={vi.fn()} aria-label="Tắt" />
+      </>,
+    );
+    expect(screen.getByText('Thẻ').className).not.toContain('shadow');
+    const track = screen.getByRole('switch', { name: 'Tắt' }).firstElementChild;
+    expect(track?.className).toContain('bg-[var(--state-disabled-bg)]');
+    expect(track?.className).not.toContain('bg-[var(--action-primary)]');
   });
 
   it('role labels are Vietnamese', () => {

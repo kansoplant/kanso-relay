@@ -44,7 +44,9 @@ const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
         className={cn(
           'relative h-[var(--space-6)] w-[var(--space-10)] shrink-0 rounded-[var(--radius-pill)]',
           'transition-colors duration-[var(--motion-fast)]',
-          checked ? 'bg-[var(--action-primary)]' : 'bg-[var(--border-strong)]',
+          disabled
+            ? 'bg-[var(--state-disabled-bg)]'
+            : checked ? 'bg-[var(--action-primary)]' : 'bg-[var(--border-strong)]',
         )}
       >
         <span
