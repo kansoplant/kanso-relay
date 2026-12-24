@@ -1,31 +1,30 @@
 import { useMemo, useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { PageEmpty, PageError, PageLoading } from '@/components/page-state';
-import { Badge } from '@/components/ui/badge';
+import { PageError, PageLoading } from '@/components/page-state';
 import { Button } from '@/components/ui/button';
+import { SearchInput } from '@/components/ui/search-input';
 import { useApiOptional } from '@/lib/auth';
 import {
   createIdentityApi, type IdentityApi, type SettingsAgent,
 } from '@/lib/identity-api';
-import { AgentDetailDialog } from './AgentDetailDialog';
+import { AgentTokensPanel } from './AgentTokensPanel';
+import { AgentsTable } from './AgentsTable';
 import { CreateAgentDialog } from './CreateAgentDialog';
 import { StepUpDialog } from './StepUpDialog';
 import { useAgents } from './use-agents';
+import { filterAgents } from './visual-helpers';
 
 export interface AgentsPageProps {
   /** Injected identity client for tests; defaults to the session client. */
   api?: IdentityApi;
 }
 
-const cardCls =
-  'flex min-w-0 flex-wrap items-center gap-[var(--space-3)] rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-4)] shadow-[var(--shadow-xs)]';
-const metaCls =
-  'text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]';
-
 /**
- * Settings > Agent và mã (S2, Owner-only): agent list with
- * create/suspend/reactivate, detail dialog for token issue/
- * rotate/revoke. No token count or search in v1 (no API source).
+ * Settings > Agent và mã (visual S2, plan mục 2, Owner-only):
+ * client search over the loaded list only ("Tìm trong danh sách
+ * đã tải", diacritic/case-insensitive on name + handle, no new
+ * API, no N+1, clearing restores the loaded list), desktop
+ * table / mobile cards, token detail card below the list.
  * The menu is hidden for Admin; the server still enforces
  * Owner-only on every endpoint.
  */
@@ -45,32 +44,36 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
   const [detailAgent, setDetailAgent] = useState<SettingsAgent | null>(null);
   const [suspendTarget, setSuspendTarget] =
     useState<SettingsAgent | null>(null);
+  const [query, setQuery] = useState('');
   const liveDetail = detailAgent
     ? state.agents.find((a) => a.id === detailAgent.id) ?? detailAgent
     : null;
   const hasData = state.agents.length > 0;
+  const agents = filterAgents(state.agents, query);
+  const hasMore = state.agents.length < state.total;
 
   return (
     <section className="flex w-full max-w-[1040px] min-w-0 flex-col gap-[var(--space-5)]">
       <header className="flex flex-wrap items-start justify-between gap-[var(--space-3)]">
         <div className="min-w-0">
-          <h2 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold text-[var(--text-primary)]">
+          <h2 className="text-[length:var(--text-title-md)] leading-[var(--leading-title-md)] font-semibold text-[var(--text-primary)]">
             Agent và mã
           </h2>
-          <p className="mt-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">
-            Quản lý agent và mã truy cập của chúng. Chỉ Chủ sở hữu mới thấy và dùng được mục này; mã cấp tại đây chỉ dùng để nhắn tin.
+          <p className="mt-[var(--space-1)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
+            Tạo agent, tạm ngưng hoạt động, cấp mới hoặc xoay mã truy cập.
+            Chỉ Chủ sở hữu mới thấy và dùng được mục này; mã cấp tại đây chỉ dùng để nhắn tin.
           </p>
         </div>
         <Button onClick={() => setCreateOpen(true)}>Tạo agent</Button>
       </header>
 
       {state.notice && (
-        <p role="status" className="rounded-[var(--radius-md)] bg-[var(--status-success-bg)] p-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--status-success)]">
+        <p role="status" className="rounded-[var(--radius-sm)] bg-[var(--status-success-bg)] p-[var(--space-3)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--status-success)]">
           {state.notice}
         </p>
       )}
       {state.error && hasData && (
-        <p role="alert" className="rounded-[var(--radius-md)] bg-[var(--status-error-bg)] p-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--status-error)]">
+        <p role="alert" className="rounded-[var(--radius-sm)] bg-[var(--status-error-bg)] p-[var(--space-3)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--status-error)]">
           {state.error}
         </p>
       )}
@@ -84,87 +87,66 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
           onRetry={() => void state.load()}
         />
       ) : (
-        <div>
-          <h3 className="mb-[var(--space-2)] text-[length:var(--text-subheadline)] leading-[var(--leading-subheadline)] font-semibold text-[var(--text-primary)]">
-            Agent ({state.total})
-          </h3>
-          {!hasData ? (
-            <PageEmpty title="Chưa có agent nào">
-              <p className={metaCls}>
-                Bấm “Tạo agent” để tạo agent đầu tiên, rồi cấp mã truy cập trong màn chi tiết.
+        <>
+          <div className="w-full max-w-[448px]">
+            <SearchInput
+              label="Tìm trong danh sách đã tải"
+              hideLabel
+              placeholder="Tìm trong danh sách đã tải"
+              value={query}
+              onValueChange={setQuery}
+            />
+            {hasMore && (
+              <p className="mt-[var(--space-1)] text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
+                Đang tìm trong {state.agents.length} agent đã tải, tổng số {state.total}.
+                Bấm “Tải thêm agent” để mở rộng phạm vi tìm.
               </p>
-            </PageEmpty>
-          ) : (
-            <ul className="flex flex-col gap-[var(--space-2)]">
-              {state.agents.map((agent) => (
-                <li key={agent.id} className={cardCls}>
-                  <div className="min-w-0 flex-1 basis-40">
-                    <p className="truncate text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-semibold text-[var(--text-primary)]">
-                      {agent.displayName ?? agent.handle}
-                    </p>
-                    <p className={`${metaCls} break-all`}>{agent.handle}</p>
-                  </div>
-                  <Badge
-                    variant={agent.status === 'active' ? 'success' : 'warning'}
-                    dot
-                  >
-                    {agent.status === 'active' ? 'Đang hoạt động' : 'Đã tạm ngưng'}
-                  </Badge>
-                  <div className="flex flex-wrap gap-[var(--space-2)]">
-                    <Button
-                      size="sm" variant="outline"
-                      aria-label={`Chi tiết agent ${agent.handle}`}
-                      onClick={() => setDetailAgent(agent)}
-                    >
-                      Chi tiết & mã
-                    </Button>
-                    {agent.status === 'active' ? (
-                      <Button
-                        size="sm" variant="outline"
-                        disabled={state.busyId !== null}
-                        aria-label={`Tạm ngưng agent ${agent.handle}`}
-                        onClick={() => setSuspendTarget(agent)}
-                      >
-                        Tạm ngưng
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm" variant="outline"
-                        disabled={state.busyId !== null}
-                        aria-label={`Kích hoạt lại agent ${agent.handle}`}
-                        onClick={() => void state.reactivate(agent)}
-                      >
-                        Kích hoạt lại
-                      </Button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+            )}
+          </div>
+
+          <div>
+            <h3 className="mb-[var(--space-2)] text-[length:var(--text-title-sm)] leading-[var(--leading-title-sm)] font-semibold text-[var(--text-primary)]">
+              Agent ({state.total})
+            </h3>
+            <AgentsTable
+              agents={agents}
+              emptyTitle={!hasData
+                ? 'Chưa có agent nào. Bấm “Tạo agent” để tạo agent đầu tiên, rồi cấp mã truy cập trong màn chi tiết.'
+                : 'Không tìm thấy agent nào khớp trong danh sách đã tải.'}
+              busyId={state.busyId}
+              selectedId={liveDetail?.id ?? null}
+              onDetail={setDetailAgent}
+              onSuspend={setSuspendTarget}
+              onReactivate={(agent) => void state.reactivate(agent)}
+            />
+            {hasMore && (
+              <Button
+                variant="outline"
+                className="mt-[var(--space-3)]"
+                disabled={state.busyId !== null}
+                onClick={() => void state.loadMore()}
+              >
+                Tải thêm agent ({state.agents.length}/{state.total})
+              </Button>
+            )}
+          </div>
+
+          {liveDetail && (
+            <AgentTokensPanel
+              key={liveDetail.id}
+              api={api}
+              agent={liveDetail}
+              stepUp={state.stepUp}
+              onClose={() => setDetailAgent(null)}
+            />
           )}
-          {state.agents.length < state.total && (
-            <Button
-              variant="outline"
-              className="mt-[var(--space-3)]"
-              disabled={state.busyId !== null}
-              onClick={() => void state.loadMore()}
-            >
-              Tải thêm agent ({state.agents.length}/{state.total})
-            </Button>
-          )}
-        </div>
+        </>
       )}
 
       <CreateAgentDialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         onCreate={state.create}
-      />
-      <AgentDetailDialog
-        api={api}
-        agent={liveDetail}
-        stepUp={state.stepUp}
-        onClose={() => setDetailAgent(null)}
       />
       <StepUpDialog
         open={state.stepUp.open}

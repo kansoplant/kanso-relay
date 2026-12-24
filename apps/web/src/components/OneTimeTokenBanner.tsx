@@ -15,6 +15,8 @@ export interface OneTimeTokenBannerProps {
  * exactly once after issue/rotate. It is never persisted (no
  * localStorage/sessionStorage write here) and is removed from React
  * state as soon as the operator confirms they saved it.
+ * Presentation (visual S2): primary-container banner radius 8
+ * p16 with copy, shared by Settings agents and legacy token pages.
  */
 export function OneTimeTokenBanner({
   token,
@@ -44,18 +46,18 @@ export function OneTimeTokenBanner({
   return (
     <div
       role="alert"
-      className="rounded-[var(--radius-md)] border border-[var(--status-warning)] bg-[var(--status-warning-bg)] p-4 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-primary)]"
+      className="rounded-[var(--radius-sm)] bg-[var(--primary-100)] p-[var(--space-4)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--primary-900)]"
     >
       <p className="font-semibold">
-        Lưu mã này ngay — mã chỉ hiện một lần.
+        Mã mới chỉ hiển thị một lần — hãy sao chép và lưu ngay.
       </p>
       <p className="mt-1">
         {rotatedFromTokenId
-          ? 'Mã cũ đã bị thu hồi. Mã mới bên dưới chỉ hiện một lần và sẽ không hiện lại.'
-          : 'Mã này chỉ hiện một lần. Hãy lưu ở nơi an toàn ngay; sau đó giao diện chỉ hiện tiền tố mã.'}
+          ? 'Mã cũ đã bị thu hồi. Mã mới bên dưới sẽ không hiện lại được; mất mã thì phải xoay mã khác.'
+          : 'Sau khi đóng, hệ thống chỉ còn hiện tiền tố mã. Mất mã thì phải cấp hoặc xoay mã khác.'}
       </p>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <code className="min-w-0 flex-1 break-all rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-2 py-2 font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)] text-[var(--text-primary)]">
+        <code className="min-w-0 flex-1 break-all rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] py-[var(--space-2)] font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)] text-[var(--text-primary)]">
           {token}
         </code>
         <div className="flex shrink-0 gap-2">

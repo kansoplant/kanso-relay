@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { AccessibleDialog } from '@/components/AccessibleDialog';
+import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { OneTimeTokenBanner } from '@/components/OneTimeTokenBanner';
 import { PageEmpty, PageError, PageLoading } from '@/components/page-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -9,10 +9,11 @@ import type {
 } from '@/lib/identity-api';
 import { useAgentTokens } from './use-agent-tokens';
 import type { StepUpCoordinator } from './use-step-up-coordinator';
+import { formatDateTime } from './visual-helpers';
 
-export interface AgentDetailDialogProps {
+export interface AgentTokensPanelProps {
   api: IdentityApi;
-  agent: SettingsAgent | null;
+  agent: SettingsAgent;
   stepUp: StepUpCoordinator;
   onClose: () => void;
 }
@@ -20,119 +21,94 @@ export interface AgentDetailDialogProps {
 const metaCls =
   'text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]';
 
-function formatDateTime(iso: string | null): string {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString('vi-VN');
-}
-
 const TOKEN_STATUS: Record<SettingsAgentToken['status'], {
   label: string; variant: 'success' | 'destructive' | 'warning';
 }> = {
-  active: { label: 'Đang hiệu lực', variant: 'success' },
+  active: { label: 'Hiệu lực', variant: 'success' },
   revoked: { label: 'Đã thu hồi', variant: 'destructive' },
   expired: { label: 'Đã hết hạn', variant: 'warning' },
 };
 
 /**
- * Agent detail (S2): token list (prefix/status/dates only — the
- * plaintext is never listed), issue/rotate with a one-time
- * display + copy + warning, revoke with consequence confirm.
+ * Agent token detail (visual S2, plan mục 2): a card below the
+ * agent list (p20 radius 12, ruled header), not a dialog — on
+ * mobile the same panel is where rotate/revoke happen, through
+ * the existing per-agent token API. Token list is a divider box
+ * (rows p12, Hiệu lực/Đã thu hồi badge, prefix only — the
+ * plaintext is never listed, token names have no backend).
+ * New-token banner is primary-container radius 8 p16 with copy.
  * Settings issues messaging tokens only; an existing admin-scope
- * token is labelled, cannot be rotated here (that would issue a
- * new admin token — use the legacy admin path), and can only be
- * revoked from Settings.
+ * token is labelled, cannot be rotated here, revoke only.
  */
-export function AgentDetailDialog({
+export function AgentTokensPanel({
   api, agent, stepUp, onClose,
-}: AgentDetailDialogProps) {
-  const state = useAgentTokens(api, agent?.id ?? null, stepUp);
-  const [rotateTarget, setRotateTarget] =
-    useState<SettingsAgentToken | null>(null);
-  const [revokeTarget, setRevokeTarget] =
-    useState<SettingsAgentToken | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  if (!agent) return null;
+}: AgentTokensPanelProps) {
+  const state = useAgentTokens(api, agent.id, stepUp);
+  const [rotateTarget, setRotateTarget] = useState<SettingsAgentToken | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<SettingsAgentToken | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const issued = state.issued;
 
-  const copy = async () => {
-    if (!issued) return;
-    try {
-      await navigator.clipboard.writeText(issued.token);
-    } catch {
-      const area = document.createElement('textarea');
-      area.value = issued.token;
-      document.body.appendChild(area);
-      area.select();
-      document.execCommand('copy');
-      document.body.removeChild(area);
-    }
-    setCopied(true);
-  };
+  // The panel renders below the list; bring it into view when a
+  // different agent is opened so the action is not off-screen.
+  useEffect(() => {
+    setRotateTarget(null);
+    setRevokeTarget(null);
+    panelRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [agent.id]);
 
   return (
-    <AccessibleDialog
-      open
-      size="lg"
-      title={agent.displayName ?? agent.handle}
-      description={`${agent.handle} · ${agent.status === 'active' ? 'Đang hoạt động' : 'Đã tạm ngưng'}`}
-      onClose={onClose}
+    <section
+      ref={panelRef}
+      aria-label={`Chi tiết mã truy cập của ${agent.handle}`}
+      className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)]"
     >
-      <div className="flex min-w-0 flex-col gap-[var(--space-4)]">
-        {issued && (
-          <div role="alert" className="rounded-[var(--radius-md)] border border-[var(--status-warning)] bg-[var(--status-warning-bg)] p-[var(--space-3)]">
-            <p className="font-semibold text-[var(--text-primary)]">
-              Lưu mã này ngay — mã chỉ hiện đúng một lần.
-            </p>
-            <p className={`${metaCls} mt-[var(--space-1)]`}>
-              {issued.rotatedTokenId
-                ? 'Mã cũ đã bị thu hồi. Mã mới bên dưới sẽ không hiện lại được; mất mã thì phải xoay mã khác.'
-                : 'Sau khi đóng, hệ thống chỉ còn hiện tiền tố mã. Mất mã thì phải cấp hoặc xoay mã khác.'}
-            </p>
-            <div className="mt-[var(--space-2)] flex flex-col gap-[var(--space-2)] sm:flex-row sm:items-center">
-              <code className="min-w-0 flex-1 break-all rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-2)] py-[var(--space-2)] font-mono text-xs text-[var(--text-primary)]">
-                {issued.token}
-              </code>
-              <div className="flex shrink-0 flex-wrap gap-[var(--space-2)]">
-                <Button size="sm" variant="outline" onClick={() => void copy()}>
-                  {copied ? 'Đã sao chép' : 'Sao chép mã'}
-                </Button>
-                <Button size="sm" onClick={() => {
-                  state.dismissIssued();
-                  setCopied(false);
-                }}>
-                  Đã lưu — ẩn mã
-                </Button>
-              </div>
-            </div>
-            <p className={`${metaCls} mt-[var(--space-2)]`}>
-              Tiền tố {issued.tokenPrefix} · phạm vi {issued.scope}
-            </p>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-[var(--space-2)]">
-          <h3 className="text-[length:var(--text-subheadline)] leading-[var(--leading-subheadline)] font-semibold text-[var(--text-primary)]">
-            Mã truy cập ({state.total})
+      <div className="flex flex-wrap items-start justify-between gap-[var(--space-3)] border-b border-[var(--border-default)] p-[var(--space-5)]">
+        <div className="min-w-0">
+          <h3 className="text-[length:var(--text-title-md)] leading-[var(--leading-title-md)] font-semibold text-[var(--text-primary)]">
+            Chi tiết mã truy cập — {agent.displayName ?? agent.handle}
+            {' '}
+            <span className="font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)] font-normal text-[var(--text-secondary)]">
+              {agent.handle}
+            </span>
           </h3>
-          <Button
-            size="sm"
-            disabled={state.busyId !== null}
-            onClick={() => void state.issue()}
-          >
+          <p className={`${metaCls} mt-[var(--space-1)]`}>
+            Giá trị mã không hiển thị lại sau khi tạo; danh sách chỉ hiện tiền tố mã.
+            Mã cấp từ Cài đặt chỉ dùng để nhắn tin, không có quyền quản trị.
+            {agent.status === 'suspended'
+              ? ' Agent đang tạm ngưng: mã chưa xác thực được cho tới khi kích hoạt lại.'
+              : ''}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-[var(--space-2)]">
+          <Button size="sm" disabled={state.busyId !== null}
+            onClick={() => void state.issue()}>
             Cấp mã mới
           </Button>
+          <Button size="sm" variant="outline" onClick={onClose}
+            aria-label="Đóng chi tiết mã">
+            Đóng
+          </Button>
         </div>
-        <p className={metaCls}>
-          Mã cấp từ Cài đặt chỉ dùng để nhắn tin (messaging), không có quyền quản trị.
-          {agent.status === 'suspended'
-            ? ' Agent đang tạm ngưng: mã chưa xác thực được cho tới khi kích hoạt lại.'
-            : ''}
-        </p>
+      </div>
+
+      <div className="flex min-w-0 flex-col gap-[var(--space-4)] p-[var(--space-5)]">
+        {issued && (
+          <OneTimeTokenBanner
+            token={issued.token}
+            tokenPrefix={issued.tokenPrefix}
+            scope={issued.scope}
+            rotatedFromTokenId={issued.rotatedTokenId}
+            onDismiss={state.dismissIssued}
+          />
+        )}
+
+        <h4 className="text-[length:var(--text-title-sm)] leading-[var(--leading-title-sm)] font-semibold text-[var(--text-primary)]">
+          Mã truy cập ({state.total})
+        </h4>
 
         {state.error && state.tokens.length > 0 && (
-          <p role="alert" className="rounded-[var(--radius-md)] bg-[var(--status-error-bg)] p-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--status-error)]">
+          <p role="alert" className="rounded-[var(--radius-sm)] bg-[var(--status-error-bg)] p-[var(--space-3)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--status-error)]">
             {state.error}
           </p>
         )}
@@ -150,21 +126,23 @@ export function AgentDetailDialog({
             <p className={metaCls}>Bấm “Cấp mã mới” để tạo mã đầu tiên.</p>
           </PageEmpty>
         ) : (
-          <ul className="flex flex-col gap-[var(--space-2)]">
+          <ul className="divide-y divide-[var(--border-default)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-default)]">
             {state.tokens.map((token) => (
               <li
                 key={token.id}
-                className="flex min-w-0 flex-wrap items-center gap-[var(--space-3)] rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-3)]"
+                className="flex min-w-0 flex-wrap items-center gap-[var(--space-3)] p-[var(--space-3)]"
               >
                 <div className="min-w-0 flex-1 basis-48">
-                  <p className="break-all font-mono text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-semibold text-[var(--text-primary)]">
+                  <p className="break-all font-mono text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] font-semibold text-[var(--text-primary)]">
                     {token.tokenPrefix}…
                   </p>
-                  <p className={metaCls}>
+                  <p className={`${metaCls} tnum`}>
                     Tạo {formatDateTime(token.createdAt)}
                     {' · '}Dùng gần nhất {formatDateTime(token.lastUsedAt)}
                     {token.expiresAt
                       ? ` · Hết hạn ${formatDateTime(token.expiresAt)}` : ''}
+                    {token.revokedAt
+                      ? ` · Thu hồi ${formatDateTime(token.revokedAt)}` : ''}
                   </p>
                   {token.scope === 'admin' && token.status !== 'revoked' && (
                     <p className={metaCls}>
@@ -173,9 +151,7 @@ export function AgentDetailDialog({
                     </p>
                   )}
                 </div>
-                {token.scope === 'admin' && (
-                  <Badge variant="warning">admin</Badge>
-                )}
+                {token.scope === 'admin' && <Badge variant="warning">admin</Badge>}
                 <Badge variant={TOKEN_STATUS[token.status].variant} dot>
                   {TOKEN_STATUS[token.status].label}
                 </Badge>
@@ -243,6 +219,6 @@ export function AgentDetailDialog({
           setRevokeTarget(null);
         }}
       />
-    </AccessibleDialog>
+    </section>
   );
 }

@@ -9,8 +9,23 @@ export interface AccessibleDialogProps {
   children: ReactNode;
   /** Element to focus first; defaults to the first focusable control. */
   initialFocusRef?: React.RefObject<HTMLElement>;
-  /** Panel width; mobile stays a bottom sheet either way. */
-  size?: 'md' | 'lg';
+  /**
+   * Panel width (Settings visual S2): `md` confirm 448, `form`
+   * 512 (invite/create), `lg` wide 672. Mobile modal stays a
+   * bottom sheet either way.
+   */
+  size?: 'md' | 'form' | 'lg';
+  /**
+   * `drawer`: right-hand full-height panel (max-w448) on sm+,
+   * bottom sheet on phones (member detail, plan mục 1).
+   */
+  variant?: 'modal' | 'drawer';
+  /**
+   * Structured body: the child owns padding/scroll/footer
+   * (header px20 py16 border-b, form p20, footer border-t).
+   * Default wraps children in a padded scroll area.
+   */
+  structured?: boolean;
 }
 
 const FOCUSABLE =
@@ -30,6 +45,8 @@ export function AccessibleDialog({
   children,
   initialFocusRef,
   size = 'md',
+  variant = 'modal',
+  structured = false,
 }: AccessibleDialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<Element | null>(null);
@@ -110,9 +127,16 @@ export function AccessibleDialog({
 
   if (!open) return null;
 
+  const drawer = variant === 'drawer';
+  const widthCls = drawer
+    ? 'max-w-[448px]'
+    : size === 'lg' ? 'max-w-[672px]'
+    : size === 'form' ? 'max-w-[512px]' : 'max-w-[448px]';
   return (
     <div
-      className="fixed inset-0 z-[var(--z-modal)] flex items-end justify-center bg-[var(--overlay-backdrop)] p-[var(--space-4)] sm:items-center"
+      className={drawer
+        ? 'fixed inset-0 z-[var(--z-modal)] flex items-end justify-center bg-[var(--overlay-backdrop)] sm:items-stretch sm:justify-end'
+        : 'fixed inset-0 z-[var(--z-modal)] flex items-end justify-center bg-[var(--overlay-backdrop)] p-[var(--space-4)] sm:items-center'}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -124,20 +148,22 @@ export function AccessibleDialog({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className={`max-h-[calc(100dvh-var(--space-8))] w-full ${size === 'lg' ? 'max-w-2xl' : 'max-w-md'} overflow-y-auto rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-5)] shadow-[var(--shadow-lg)] outline-none`}
+        className={drawer
+          ? `flex max-h-[92dvh] w-full ${widthCls} flex-col overflow-hidden rounded-t-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-[var(--shadow-lg)] outline-none sm:h-full sm:max-h-none sm:rounded-none sm:border-y-0 sm:border-r-0`
+          : `flex max-h-[calc(100dvh-var(--space-8))] w-full ${widthCls} flex-col overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-[var(--shadow-lg)] outline-none`}
       >
-        <div className="flex items-start justify-between gap-[var(--space-3)]">
+        <div className="flex shrink-0 items-start justify-between gap-[var(--space-3)] border-b border-[var(--border-default)] px-[var(--space-5)] py-[var(--space-4)]">
           <div className="min-w-0">
             <h2
               id={titleId}
-              className="text-[length:var(--text-title3)] leading-[var(--leading-title3)] font-semibold text-[var(--text-primary)]"
+              className="text-[length:var(--text-title-md)] leading-[var(--leading-title-md)] font-semibold text-[var(--text-primary)]"
             >
               {title}
             </h2>
             {description && (
               <p
                 id={descriptionId}
-                className="mt-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]"
+                className="mt-[var(--space-1)] break-all text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]"
               >
                 {description}
               </p>
@@ -156,7 +182,11 @@ export function AccessibleDialog({
             </svg>
           </Button>
         </div>
-        <div className="mt-[var(--space-4)]">{children}</div>
+        {structured ? (
+          <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-y-auto p-[var(--space-5)]">{children}</div>
+        )}
       </div>
     </div>
   );

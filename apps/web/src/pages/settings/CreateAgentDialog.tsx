@@ -12,7 +12,9 @@ export interface CreateAgentDialogProps {
 
 const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
-/** Create-agent dialog (S2). Handle is the stable slug identity. */
+/** Create-agent dialog (visual S2): modal max-w512 radius 12,
+ * ruled header/footer like the invite dialog. Handle is the
+ * stable slug identity. */
 export function CreateAgentDialog({
   open, onClose, onCreate,
 }: CreateAgentDialogProps) {
@@ -57,13 +59,14 @@ export function CreateAgentDialog({
 
   return (
     <AccessibleDialog
-      open={open}
+      open={open} size="form" structured
       title="Tạo agent mới"
       description="Agent mới ở trạng thái đang hoạt động. Cấp mã truy cập trong màn chi tiết agent sau khi tạo."
       onClose={() => { if (!busy) onClose(); }}
       initialFocusRef={handleRef}
     >
-      <form onSubmit={submit} className="flex flex-col gap-[var(--space-4)]">
+      <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col gap-[var(--space-4)] overflow-y-auto p-[var(--space-5)]">
         <FormField
           label="Tên định danh"
           required
@@ -92,12 +95,13 @@ export function CreateAgentDialog({
             />
           )}
         </FormField>
-        <div className="flex flex-wrap justify-end gap-[var(--space-2)]">
+        </div>
+        <div className="flex shrink-0 flex-wrap justify-end gap-[var(--space-2)] border-t border-[var(--border-default)] px-[var(--space-5)] py-[var(--space-4)]">
           <Button
             type="button" variant="outline" disabled={busy}
             onClick={onClose}
           >
-            Huỷ
+            Hủy
           </Button>
           <Button type="submit" disabled={busy || handle.trim() === ''}>
             {busy ? 'Đang tạo…' : 'Tạo agent mới'}

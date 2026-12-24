@@ -13,9 +13,11 @@ export interface ConfirmDialogProps {
 }
 
 /**
- * Confirmation dialog for dangerous actions (revoke, rotate, delete).
- * Built on AccessibleDialog: focus trap, Escape/backdrop close, and
- * focus returns to the opener.
+ * Confirmation dialog for dangerous actions (revoke, rotate,
+ * delete): modal max-w448 radius 12, title 17/22, error confirm
+ * button (Settings visual S2, plan mục 2). Built on
+ * AccessibleDialog: focus trap, Escape/backdrop close, and focus
+ * returns to the opener.
  */
 export function ConfirmDialog({
   open,
@@ -38,10 +40,13 @@ export function ConfirmDialog({
   };
 
   return (
-    <AccessibleDialog open={open} title={title} description={description} onClose={onCancel}>
-      <div className="flex flex-wrap justify-end gap-[var(--space-2)]">
+    <AccessibleDialog open={open} title={title} onClose={onCancel} structured>
+      <p className="overflow-y-auto p-[var(--space-5)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
+        {description}
+      </p>
+      <div className="flex shrink-0 flex-wrap justify-end gap-[var(--space-2)] border-t border-[var(--border-default)] px-[var(--space-5)] py-[var(--space-4)]">
         <Button variant="outline" onClick={onCancel} disabled={busy}>
-          Cancel
+          Hủy
         </Button>
         <Button variant="destructive" onClick={handleConfirm} disabled={busy}>
           {busy ? 'Đang xử lý…' : confirmLabel}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Select } from '@/components/ui/select';
 import { AccessibleDialog } from '@/components/AccessibleDialog';
 import { Button } from '@/components/ui/button';
-import { Input, Radio } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
 import {
   ROLE_DESCRIPTIONS, ROLE_LABELS,
   type IdentityApi, type InviteRole, type ThreadOption,
@@ -30,12 +30,18 @@ export interface InviteDialogProps {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const labelCls =
+  'text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--text-primary)]';
+const hintCls =
+  'text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]';
 
 /**
- * Invite-by-email dialog (Slice 2 + Slice 3 picker): email, preset
- * role, optional pre-assigned view grants. Monitor requires at
- * least one thread (Owner chốt); Admin cannot invite Monitor
- * because grants are Owner-only until ADR-0023.
+ * Invite-by-email dialog (visual S2, plan mục 1): modal max-w512
+ * radius 12, header/footer ruled, role as a select, conversation
+ * block on canvas with search + checkboxes (ThreadPicker logic
+ * and grant expiry kept). Monitor requires at least one thread
+ * (Owner chốt); Admin cannot invite Monitor because grants are
+ * Owner-only until ADR-0023.
  */
 export function InviteDialog({
   open, canInviteAdmin, canPreassignGrants = false, api, stepUp,
@@ -82,7 +88,7 @@ export function InviteDialog({
       return;
     }
     if (role === 'monitor' && selected.size === 0) {
-      setError('Monitor cần chọn ít nhất một hội thoại được xem.');
+      setError('Vai trò Chỉ xem cần chọn ít nhất một hội thoại được xem.');
       return;
     }
     setBusy(true);
@@ -99,85 +105,78 @@ export function InviteDialog({
 
   return (
     <AccessibleDialog
-      open={open} size="lg"
+      open={open} size="form" structured
       title="Mời thành viên"
       description="Lời mời gửi tới đúng địa chỉ email này, có hiệu lực 7 ngày và chỉ dùng một lần."
       onClose={close}
       initialFocusRef={emailRef}
     >
-      <form onSubmit={submit} noValidate className="flex flex-col gap-[var(--space-4)]">
-        <label className="flex flex-col gap-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-primary)]">
-          Email
-          <Input
-            ref={emailRef} type="email" value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="ten@congty.com" autoComplete="email"
-            aria-label="Email người được mời"
-            aria-invalid={error ? true : undefined}
-          />
-        </label>
-        <fieldset className="flex flex-col gap-[var(--space-2)]">
-          <legend className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-primary)]">
-            Vai trò
-          </legend>
-          {roles.map((value) => {
-            const disabled = value === 'monitor' && !canPreassignGrants;
-            return (
-              <label key={value}
-                className={`flex min-h-11 items-start gap-[var(--space-3)] rounded-[var(--radius-md)] border p-[var(--space-3)] ${
-                  disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'} ${
-                  role === value
-                    ? 'border-[var(--border-focus)] bg-[var(--bg-selected)]'
-                    : 'border-[var(--border-default)] bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)]'
-                }`}>
-                <Radio name="invite-role" value={value} disabled={disabled}
-                  checked={role === value} onChange={() => setRole(value)} />
-                <span className="min-w-0">
-                  <span className="block text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-semibold text-[var(--text-primary)]">
-                    {ROLE_LABELS[value]}
-                  </span>
-                  <span className="block text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
-                    {ROLE_DESCRIPTIONS[value]}
-                    {disabled ? ' Chỉ Chủ sở hữu mời được kèm quyền xem.' : ''}
-                  </span>
-                </span>
-              </label>
-            );
-          })}
-          {!canInviteAdmin && (
-            <p className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
-              Vai trò Quản trị và quyền xem từng hội thoại chỉ Chủ sở hữu mới cấp được.
+      <form onSubmit={submit} noValidate className="flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col gap-[var(--space-4)] overflow-y-auto p-[var(--space-5)]">
+          <label className="flex flex-col gap-[var(--space-1)]">
+            <span className={labelCls}>Email người được mời</span>
+            <Input
+              ref={emailRef} type="email" value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="ten@congty.com" autoComplete="email"
+              aria-label="Email người được mời"
+              aria-invalid={error ? true : undefined}
+            />
+          </label>
+          <label className="flex flex-col gap-[var(--space-1)]">
+            <span className={labelCls}>Vai trò</span>
+            <Select
+              value={role}
+              onChange={(e) => setRole(e.target.value as InviteRole)}
+              aria-label="Vai trò"
+            >
+              {roles.map((value) => (
+                <option
+                  key={value} value={value}
+                  disabled={value === 'monitor' && !canPreassignGrants}
+                >
+                  {ROLE_LABELS[value]}
+                  {value === 'monitor' && !canPreassignGrants
+                    ? ' (chỉ Chủ sở hữu mời được kèm quyền xem)' : ''}
+                </option>
+              ))}
+            </Select>
+            <span className={hintCls}>{ROLE_DESCRIPTIONS[role]}</span>
+            {!canInviteAdmin && (
+              <span className={hintCls}>
+                Vai trò Quản trị và quyền xem từng hội thoại chỉ Chủ sở hữu mới cấp được.
+              </span>
+            )}
+          </label>
+          {canPreassignGrants && api?.listGrantThreads && role !== 'admin' && (
+            <>
+              <ThreadPicker api={api} stepUp={stepUp} selected={selected} onChange={setSelected}
+                required={role === 'monitor'} />
+              {selected.size > 0 && (
+                <label className="flex flex-col gap-[var(--space-1)]">
+                  <span className={labelCls}>Hạn quyền xem</span>
+                  <Select value={expiryDays}
+                    onChange={(e) => setExpiryDays(e.target.value)}
+                    aria-label="Hạn quyền xem">
+                    {GRANT_EXPIRY_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              )}
+            </>
+          )}
+          {error && (
+            <p role="alert" className="rounded-[var(--radius-sm)] bg-[var(--status-error-bg)] p-[var(--space-3)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--status-error)]">
+              {error}
             </p>
           )}
-        </fieldset>
-        {canPreassignGrants && api?.listGrantThreads && role !== 'admin' && (
-          <>
-            <ThreadPicker api={api} stepUp={stepUp} selected={selected} onChange={setSelected}
-              required={role === 'monitor'} />
-            {selected.size > 0 && (
-              <label className="flex flex-col gap-[var(--space-1)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-medium text-[var(--text-primary)]">
-                Hạn quyền xem
-                <Select value={expiryDays}
-                  onChange={(e) => setExpiryDays(e.target.value)}
-                  aria-label="Hạn quyền xem">
-                  {GRANT_EXPIRY_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-            )}
-          </>
-        )}
-        {error && (
-          <p role="alert" className="rounded-[var(--radius-md)] bg-[var(--status-error-bg)] p-[var(--space-3)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--status-error)]">
-            {error}
-          </p>
-        )}
-        <div className="flex flex-wrap justify-end gap-[var(--space-2)]">
+        </div>
+        <div className="flex shrink-0 flex-wrap justify-end gap-[var(--space-2)] border-t border-[var(--border-default)] px-[var(--space-5)] py-[var(--space-4)]">
           <Button type="button" variant="outline" onClick={close} disabled={busy}>
-            Huỷ
+            Hủy
           </Button>
           <Button type="submit"
             disabled={busy || email.trim() === '' || monitorBlocked ||

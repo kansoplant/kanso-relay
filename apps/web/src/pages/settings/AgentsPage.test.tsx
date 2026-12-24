@@ -1,8 +1,9 @@
 /**
- * Settings > Agent và mã (S2): list/create/suspend/reactivate,
- * token detail with one-time issue display, rotate/revoke
- * confirms, error/empty states, step-up retry. No search or
- * token-count UI in v1.
+ * Settings > Agent và mã (visual S2): client search over the
+ * loaded list, list/create/suspend/reactivate, token detail
+ * card below the list with one-time issue display, rotate/
+ * revoke confirms, error/empty states, step-up retry. No
+ * token-count/masked-code UI (no backend).
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
@@ -14,6 +15,11 @@ import { AgentsPage } from './AgentsPage';
 const AGENT: SettingsAgent = {
   id: 'agent-1', handle: 'muse-peter', displayName: 'Peter',
   status: 'active', createdAt: '2026-12-01T00:00:00Z',
+  updatedAt: '2026-12-01T00:00:00Z',
+};
+const AGENT2: SettingsAgent = {
+  id: 'agent-2', handle: 'muse-ha', displayName: 'Hà Nguyễn',
+  status: 'suspended', createdAt: '2026-12-01T00:00:00Z',
   updatedAt: '2026-12-01T00:00:00Z',
 };
 const TOKEN: SettingsAgentToken = {
@@ -59,20 +65,57 @@ function fakeApi(overrides: Partial<IdentityApi> = {}): IdentityApi {
 }
 
 describe('AgentsPage', () => {
-  it('lists agents with handle/status; no search or token count', async () => {
-    render(<AgentsPage api={fakeApi()} />);
-    expect(await screen.findByText('Peter')).toBeInTheDocument();
-    expect(screen.getByText('muse-peter')).toBeInTheDocument();
-    expect(screen.getByText('Đang hoạt động')).toBeInTheDocument();
-    expect(screen.queryByPlaceholderText(/Tìm/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/mã đang hiệu lực/)).not.toBeInTheDocument();
+  it('lists agents in table+cards; loaded-list search, no token count', async () => {
+    const api = fakeApi({
+      listSettingsAgents: vi.fn(async () => ({
+        data: [AGENT, AGENT2], total: 2, limit: 50, offset: 0,
+      })),
+    });
+    render(<AgentsPage api={api} />);
+    expect((await screen.findAllByText('Peter')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('muse-peter').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Đang hoạt động').length).toBeGreaterThan(0);
+    expect(screen.getByRole('columnheader', { name: 'Agent' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /Phòng ban|Mã hiệu lực|Hoạt động gần nhất/ }))
+      .not.toBeInTheDocument();
+    const search = screen.getByPlaceholderText('Tìm trong danh sách đã tải');
+    // Diacritic/case-insensitive on name + handle, client only.
+    fireEvent.change(search, { target: { value: 'HA NGUYEN' } });
+    expect(screen.getAllByText('Hà Nguyễn').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Peter')).not.toBeInTheDocument();
+    expect(api.listSettingsAgents).toHaveBeenCalledTimes(1);
+    fireEvent.change(search, { target: { value: 'MUSE-PETER' } });
+    expect(screen.getAllByText('Peter').length).toBeGreaterThan(0);
+    // Clearing restores the loaded list without a new API call.
+    fireEvent.click(screen.getByRole('button', { name: 'Xoá tìm kiếm' }));
+    expect(screen.getAllByText('Hà Nguyễn').length).toBeGreaterThan(0);
+    expect(api.listSettingsAgents).toHaveBeenCalledTimes(1);
+    // No masked-code copy / direct token actions on cards.
+    expect(screen.queryByRole('button', { name: /Sao chép mã/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Xoay mã/ })).not.toBeInTheDocument();
+  });
+
+  it('search scope names loaded vs total when paginated', async () => {
+    const api = fakeApi({
+      listSettingsAgents: vi.fn(async () => ({
+        data: [AGENT], total: 3, limit: 50, offset: 0,
+      })),
+    });
+    render(<AgentsPage api={api} />);
+    await screen.findAllByText('Peter');
+    expect(screen.getByText(/Đang tìm trong 1 agent đã tải, tổng số 3/))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Tải thêm agent \(1\/3\)/ }))
+      .toBeInTheDocument();
   });
 
   it('creates an agent through the dialog without sending scope', async () => {
     const api = fakeApi();
     render(<AgentsPage api={api} />);
-    await screen.findByText('Peter');
+    await screen.findAllByText('Peter');
     fireEvent.click(screen.getByRole('button', { name: 'Tạo agent' }));
+    expect(screen.getByRole('dialog', { name: 'Tạo agent mới' }).className)
+      .toContain('max-w-[512px]');
     fireEvent.change(screen.getByLabelText(/Tên định danh/), {
       target: { value: 'muse-new' },
     });
@@ -89,7 +132,7 @@ describe('AgentsPage', () => {
   it('rejects an invalid handle client-side, keeping input', async () => {
     const api = fakeApi();
     render(<AgentsPage api={api} />);
-    await screen.findByText('Peter');
+    await screen.findAllByText('Peter');
     fireEvent.click(screen.getByRole('button', { name: 'Tạo agent' }));
     const input = screen.getByLabelText(/Tên định danh/);
     fireEvent.change(input, { target: { value: 'Bad Handle!' } });
@@ -102,10 +145,10 @@ describe('AgentsPage', () => {
   it('suspend asks with consequence, then calls the API', async () => {
     const api = fakeApi();
     render(<AgentsPage api={api} />);
-    await screen.findByText('Peter');
-    fireEvent.click(screen.getByRole('button', {
+    await screen.findAllByText('Peter');
+    fireEvent.click(screen.getAllByRole('button', {
       name: 'Tạm ngưng agent muse-peter',
-    }));
+    })[0]);
     expect(screen.getByText(/bị từ chối xác thực ngay/))
       .toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Tạm ngưng agent' }));
@@ -118,17 +161,20 @@ describe('AgentsPage', () => {
     Object.assign(navigator, { clipboard: { writeText } });
     const api = fakeApi();
     render(<AgentsPage api={api} />);
-    await screen.findByText('Peter');
-    fireEvent.click(screen.getByRole('button', {
+    await screen.findAllByText('Peter');
+    fireEvent.click(screen.getAllByRole('button', {
       name: 'Chi tiết agent muse-peter',
-    }));
+    })[0]);
     expect(await screen.findByText('kr_ab12…')).toBeInTheDocument();
-    expect(screen.getByText('Đang hiệu lực')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('region',
+      { name: 'Chi tiết mã truy cập của muse-peter' })).toBeInTheDocument();
+    expect(screen.getByText('Hiệu lực')).toBeInTheDocument();
     expect(screen.getByText(/Dùng gần nhất/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cấp mã mới' }));
     expect(await screen.findByText('kr_issuedplaintext'))
       .toBeInTheDocument();
-    expect(screen.getByText(/chỉ hiện đúng một lần/)).toBeInTheDocument();
+    expect(screen.getByText(/chỉ hiển thị một lần/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Sao chép mã' }));
     await waitFor(() => expect(writeText)
       .toHaveBeenCalledWith('kr_issuedplaintext'));
@@ -140,10 +186,10 @@ describe('AgentsPage', () => {
   it('rotate and revoke require consequence confirms', async () => {
     const api = fakeApi();
     render(<AgentsPage api={api} />);
-    await screen.findByText('Peter');
-    fireEvent.click(screen.getByRole('button', {
+    await screen.findAllByText('Peter');
+    fireEvent.click(screen.getAllByRole('button', {
       name: 'Chi tiết agent muse-peter',
-    }));
+    })[0]);
     await screen.findByText('kr_ab12…');
     fireEvent.click(screen.getByRole('button', { name: 'Xoay mã kr_ab12' }));
     expect(screen.getByText(/sẽ bị thu hồi ngay/)).toBeInTheDocument();
@@ -171,10 +217,10 @@ describe('AgentsPage', () => {
       })),
     });
     render(<AgentsPage api={api} />);
-    await screen.findByText('Peter');
-    fireEvent.click(screen.getByRole('button', {
+    await screen.findAllByText('Peter');
+    fireEvent.click(screen.getAllByRole('button', {
       name: 'Chi tiết agent muse-peter',
-    }));
+    })[0]);
     expect(await screen.findByText('kr_adm1…')).toBeInTheDocument();
     expect(screen.getByText('admin')).toBeInTheDocument();
     expect(screen.getByText(/không xoay được trong Cài đặt/))
@@ -203,8 +249,8 @@ describe('AgentsPage', () => {
       })),
     });
     const { unmount } = render(<AgentsPage api={empty} />);
-    expect(await screen.findByText('Chưa có agent nào'))
-      .toBeInTheDocument();
+    expect((await screen.findAllByText(/Chưa có agent nào/)).length)
+      .toBeGreaterThan(0);
     unmount();
     let calls = 0;
     const flaky = fakeApi({
@@ -218,7 +264,7 @@ describe('AgentsPage', () => {
     expect(await screen.findByText('Không tải được danh sách agent'))
       .toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Peter')).toBeInTheDocument();
+    expect((await screen.findAllByText('Peter')).length).toBeGreaterThan(0);
   });
 
   it('step-up demand opens the dialog and retries once', async () => {
@@ -241,7 +287,48 @@ describe('AgentsPage', () => {
       target: { value: '123456' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
-    expect(await screen.findByText('Peter')).toBeInTheDocument();
+    expect((await screen.findAllByText('Peter')).length).toBeGreaterThan(0);
     expect(api.stepUp).toHaveBeenCalledWith('123456', 'totp');
+  });
+
+  it('late token list for agent A never renders under agent B', async () => {
+    let resolveA!: (v: unknown) => void;
+    const tokenB = { ...TOKEN, id: 'token-b', agentId: 'agent-2', tokenPrefix: 'kr_bb22' };
+    const api = fakeApi({
+      listSettingsAgents: vi.fn(async () => ({ data: [AGENT, AGENT2], total: 2, limit: 50, offset: 0 })),
+      listSettingsAgentTokens: vi.fn((id: string) => id === 'agent-1'
+        ? new Promise((res) => { resolveA = res as never; })
+        : Promise.resolve({ data: [tokenB], total: 1, limit: 50, offset: 0 })) as never,
+    });
+    render(<AgentsPage api={api} />);
+    await screen.findAllByText('Peter');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Chi tiết agent muse-peter' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Chi tiết agent muse-ha' })[0]);
+    expect(await screen.findByText('kr_bb22…')).toBeInTheDocument();
+    resolveA({ data: [TOKEN], total: 1, limit: 50, offset: 0 });
+    await waitFor(() => expect(screen.getByText('kr_bb22…')).toBeInTheDocument());
+    expect(screen.queryByText('kr_ab12…')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Chi tiết mã truy cập của muse-ha' })).toBeInTheDocument();
+  });
+
+  it('late issue for agent A never shows or copies under agent B', async () => {
+    let resolveIssue!: (v: unknown) => void;
+    const api = fakeApi({
+      listSettingsAgents: vi.fn(async () => ({ data: [AGENT, AGENT2], total: 2, limit: 50, offset: 0 })),
+      listSettingsAgentTokens: vi.fn(async (id: string) => ({
+        data: id === 'agent-1' ? [TOKEN] : [], total: id === 'agent-1' ? 1 : 0, limit: 50, offset: 0,
+      })) as never,
+      issueSettingsAgentToken: vi.fn(() => new Promise((res) => { resolveIssue = res as never; })) as never,
+    });
+    render(<AgentsPage api={api} />);
+    await screen.findAllByText('Peter');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Chi tiết agent muse-peter' })[0]);
+    await screen.findByText('kr_ab12…');
+    fireEvent.click(screen.getByRole('button', { name: 'Cấp mã mới' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Chi tiết agent muse-ha' })[0]);
+    expect(await screen.findByText(/chưa có mã nào/)).toBeInTheDocument();
+    resolveIssue({ token: 'kr_secretA', tokenId: 'token-a2', agentId: 'agent-1', tokenPrefix: 'kr_secr', scope: 'messaging', expiresAt: null });
+    await waitFor(() => expect(screen.queryByText('kr_secretA')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Sao chép mã' })).not.toBeInTheDocument();
   });
 });
