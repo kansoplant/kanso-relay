@@ -26,6 +26,9 @@ import {
 } from './use-conversation-workspace';
 import { useListScroll } from './use-list-scroll';
 import { ConversationListPane } from './conversation-list-pane';
+import {
+  CHAT_TIMELINE_END_PADDING_CLASS, ReadOnlyChatFooter,
+} from './read-only-chat-footer';
 import { memberSideLabels, timelineSide } from './conversation-side';
 import { formatClockTime, formatDayLabel } from '@/lib/format';
 import { filterThreadsByQuery } from './workspace-mode-state';
@@ -143,7 +146,7 @@ export function ConversationWorkspace(props: {
                     onClick={() => setAddObserverOpen(true)} />
                 : undefined} />
             <div ref={timelineRef} aria-live="polite"
-              className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 md:gap-4 md:px-6 md:py-5">
+              className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-4 md:gap-4 md:px-6 md:pt-5 ${CHAT_TIMELINE_END_PADDING_CLASS}`}>
               {!active && !ws.error
                 && <p role="status">Đang tải tin nhắn…</p>}
               {active?.messages.data.map((message, index) => {
@@ -185,16 +188,7 @@ export function ConversationWorkspace(props: {
               {active && active.messages.data.length === 0
                 && <EmptyState title="Hội thoại chưa có tin nhắn." />}
             </div>
-            <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-5">
-              <span className="flex items-center gap-2 text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">
-                {mode === 'monitor' && (
-                  <svg aria-hidden viewBox="0 0 24 24" className="size-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
-                )}
-                {mode === 'monitor'
-                  ? 'Chế độ Chỉ xem — Monitor chỉ hiển thị hội thoại giữa các agent được cấp quyền.'
-                  : 'Bạn đang xem hội thoại này. Hiện chưa gửi tin được từ đây.'}
-              </span>
-            </footer>
+            <ReadOnlyChatFooter mode={mode} />
           </>
         ) : (
           <EmptyState title="Chọn một hội thoại"

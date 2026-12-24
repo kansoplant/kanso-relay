@@ -1,6 +1,9 @@
 /**
- * kv_ viewer-token workspace shell (UI parity Phase 2): nav +
- * token-only surfaces (notifications, metadata search) around the
+ * kv_ viewer-token workspace shell on the shared S1 app frame:
+ * desktop sidebar + bell bar, mobile floating header + floating
+ * bottom menu (Dashboard is the "Sắp có" placeholder here;
+ * Messenger/Monitor/Danh bạ are real, Settings never renders).
+ * Token-only surfaces (notifications, metadata search) around the
  * shared ConversationWorkspace. The token adapter is Bearer-only
  * with observerManagement:false — no identity cookie is ever
  * injected here, even if the browser also holds a human session.
@@ -20,7 +23,11 @@ import {
   NAV_ITEMS, parseRoutePath, routePath, type Route,
 } from '@/lib/routes';
 import { cn } from '@/lib/utils';
-import { DesktopSidebar, WorkspaceMobileNav } from '@/components/shared/workspace-nav';
+import { DesktopSidebar } from '@/components/shared/workspace-nav';
+import {
+  AppShellFrame, CHAT_THREAD_OUTLET_CLASS, MOBILE_HEADER_BUTTON_CLASS,
+} from '@/components/layout/app-shell-frame';
+import { bottomNavDestinations } from '@/components/layout/mobile-bottom-nav';
 import {
   ConversationWorkspace, type OpenThreadRequest,
 } from '@/components/shared/conversation-workspace';
@@ -79,7 +86,6 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
     useState<Record<string, number>>({});
   const [openRequest, setOpenRequest] = useState<OpenThreadRequest | null>(null);
   const conversationRoute = route === 'messages' || route === 'monitor';
-  const inThread = conversationRoute && !!threadId;
 
   useEffect(() => {
     listNotifications(api, 'unread', 200).then((p) => {
@@ -100,48 +106,75 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
   };
 
   return (
-    <main aria-label="KANSO Relay conversations"
-      className={`grid h-dvh grid-cols-1 bg-[var(--bg-canvas)] text-[var(--text-primary)] md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] md:grid-rows-[auto_minmax(0,1fr)] ${inThread ? 'grid-rows-[minmax(0,1fr)]' : 'grid-rows-[auto_minmax(0,1fr)_auto]'}`}>
-      {/* Notifications bell lives in the header on every
-          breakpoint (approved visual), never as a sidebar or
-          bottom-nav menu item. */}
-      <header className={`${inThread ? 'hidden md:flex' : 'flex'} items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] md:col-start-2`}>
-        <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold tracking-widest text-[var(--text-muted)]">
-          KANSO RELAY
-        </span>
-        <button type="button" onClick={() => setRoute('notifications')}
-          aria-label={notificationUnread
-            ? `Thông báo, ${notificationUnread} thông báo chưa đọc`
-            : 'Thông báo'}
-          aria-current={route === 'notifications' ? 'page' : undefined}
-          className={cn('relative grid min-h-11 min-w-11 place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
-            route === 'notifications'
-              && 'bg-[var(--bg-selected)] text-[var(--primary-900)]')}>
-          <NavIcon route="notifications" />
-          {notificationUnread ? (
-            <span aria-hidden
-              className="absolute right-0 top-0 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-semibold text-[var(--text-inverse)]">
-              {notificationUnread}
-            </span>
-          ) : null}
-        </button>
-        <button type="button" onClick={() => setRoute('profile')}
-          aria-label="Hồ sơ cá nhân"
-          aria-current={route === 'profile' ? 'page' : undefined}
-          className={cn('grid min-h-11 min-w-11 place-items-center rounded-full hover:bg-[var(--bg-hover)] md:hidden',
-            route === 'profile' && 'bg-[var(--bg-selected)]')}>
-          <Avatar name={personLabel({ handle, displayName })} size="sm" />
-        </button>
-      </header>
-      <DesktopSidebar route={route} onRoute={setRoute}
-        className="md:row-span-full"
-        items={navItems.filter((item) => item.route !== 'notifications' && item.route !== 'profile')
-          .map((item) => ({ route: item.route, label: item.label }))}
-        profileName={personLabel({ handle, displayName })}
-        onProfile={() => setRoute('profile')}
-        onLogout={onLogout} logoutLabel="Đăng xuất" />
+    <AppShellFrame
+      sidebar={(
+        <DesktopSidebar route={route} onRoute={setRoute}
+          items={navItems.filter((item) => item.route !== 'notifications' && item.route !== 'profile')
+            .map((item) => ({ route: item.route, label: item.label }))}
+          profileName={personLabel({ handle, displayName })}
+          onProfile={() => setRoute('profile')}
+          onLogout={onLogout} logoutLabel="Đăng xuất" />
+      )}
+      headerTitle="KANSO Relay"
+      headerActions={(
+        <>
+          <button type="button" onClick={() => setRoute('notifications')}
+            aria-label={notificationUnread
+              ? `Thông báo, ${notificationUnread} thông báo chưa đọc`
+              : 'Thông báo'}
+            aria-current={route === 'notifications' ? 'page' : undefined}
+            className={cn(MOBILE_HEADER_BUTTON_CLASS,
+              route === 'notifications'
+                && 'bg-[var(--bg-selected)] text-[var(--primary-900)]')}>
+            <NavIcon route="notifications" />
+            {notificationUnread ? (
+              <span aria-hidden className="absolute right-0 top-0 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[12px] leading-[14px] font-semibold text-[var(--text-inverse)]">
+                {notificationUnread}
+              </span>
+            ) : null}
+          </button>
+          <button type="button" onClick={() => setRoute('profile')}
+            aria-label="Hồ sơ cá nhân"
+            aria-current={route === 'profile' ? 'page' : undefined}
+            className={MOBILE_HEADER_BUTTON_CLASS}>
+            <Avatar name={personLabel({ handle, displayName })} size="sm" />
+          </button>
+        </>
+      )}
+      destinations={bottomNavDestinations({
+        messages: 'messages', monitor: 'monitor', directory: 'directory',
+      })}
+      activeRoute={route}
+      outletClassName={conversationRoute && threadId
+        ? CHAT_THREAD_OUTLET_CLASS : undefined}
+      onNavigate={setRoute}
+    >
+      <div className="flex h-full min-h-0 flex-col">
+        {/* Desktop bell bar: the bell lives in a header on every
+            breakpoint, never as a sidebar/bottom-menu item. */}
+        <header className="hidden items-center justify-between gap-2 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 md:flex">
+          <span className="text-[12px] leading-[14px] font-semibold tracking-widest text-[var(--text-muted)]">
+            KANSO RELAY
+          </span>
+          <button type="button" onClick={() => setRoute('notifications')}
+            aria-label={notificationUnread
+              ? `Thông báo, ${notificationUnread} thông báo chưa đọc`
+              : 'Thông báo'}
+            aria-current={route === 'notifications' ? 'page' : undefined}
+            className={cn(MOBILE_HEADER_BUTTON_CLASS,
+              route === 'notifications'
+                && 'bg-[var(--bg-selected)] text-[var(--primary-900)]')}>
+            <NavIcon route="notifications" />
+            {notificationUnread ? (
+              <span aria-hidden className="absolute right-0 top-0 grid min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[12px] leading-[14px] font-semibold text-[var(--text-inverse)]">
+                {notificationUnread}
+              </span>
+            ) : null}
+          </button>
+        </header>
+        <div className="min-h-0 flex-1">
       {!conversationRoute ? (
-        <section className="min-h-0 overflow-y-auto p-6">
+        <section className="h-full min-h-0 overflow-y-auto p-6">
           {route !== 'notifications' && (
             <h1 className="font-semibold">
               {NAV_ITEMS.find((n) => n.route === route)?.label}
@@ -181,15 +214,8 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
           selfName={personLabel({ handle, displayName })}
           selfRole="Viewer" onIdentityLost={onLogout} />
       )}
-      {/* Capability variant: Messenger/Monitor/Danh bạ only;
-          bell + profile live in the header, no Settings tab. */}
-      {!inThread && (
-      <WorkspaceMobileNav route={route} unread={notificationUnread}
-        items={navItems.filter((item) =>
-          item.route === 'messages' || item.route === 'monitor'
-          || item.route === 'directory')}
-        onRoute={setRoute} />
-      )}
-    </main>
+        </div>
+      </div>
+    </AppShellFrame>
   );
 }

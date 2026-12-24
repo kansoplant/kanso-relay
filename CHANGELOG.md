@@ -6,6 +6,30 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (Settings/Profile visual S1 app shell)
+
+- One shared app frame for all three shells (human cookie-session,
+  `kv_` viewer token, legacy dashboard/admin): desktop keeps the
+  sidebar, mobile gets a floating header and a floating pill
+  bottom menu with all four destinations
+  (Dashboard/Messenger/Monitor/Danh bạ, icon + label, selected
+  grey pill, safe-area, plan mục 0 geometry). Destinations without
+  a real route/capability in that shell (Dashboard everywhere,
+  Danh bạ on cookie-session) are always-visible "Sắp có"
+  placeholders: `aria-disabled`, labelled "…, sắp có, chưa mở",
+  activation shows a toast through an `aria-live="polite"` region
+  instead of navigating. No fake numbers or dead buttons.
+- Messenger stays read-only (no composer): the notice is its own
+  pill above the bottom menu on mobile, with the plan timeline
+  end-padding/scroll-padding formula and layer order
+  content < header < footer < menu < toast < dialog.
+- Desktop page header (Settings/Profile), Settings menu column
+  240px with 32px items and mono route footer, Settings content
+  max-w1040 left-aligned with two columns from lg, and the mobile
+  Settings profile card + grouped card rows with real descriptions
+  and chevrons. Shell/route inventory in
+  `docs/visual/app-shell-s1.md`.
+
 ### Changed (Settings/Profile visual S0 shared contract)
 
 - Shared UI contract now follows the Settings/Profile export across

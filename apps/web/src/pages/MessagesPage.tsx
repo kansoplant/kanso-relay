@@ -13,10 +13,9 @@ import {
 } from '@/components/shared';
 import type { MessageDto, ThreadDto, ThreadKind } from '@kanso-relay/shared';
 import { useThreadActivity } from '@/lib/use-thread-activity';
-import {
-  RailSlideover, useRailSlideover,
-} from '@/components/shared/right-rail';
+import { RailSlideover, useRailSlideover } from '@/components/shared/right-rail';
 import { ConversationHeader } from '@/components/shared/conversation-header';
+import { CHAT_TIMELINE_END_PADDING_CLASS, ReadOnlyChatFooter } from '@/components/shared/read-only-chat-footer';
 import {
   formatClockTime, formatDateTimeShort, formatThreadTime,
 } from '@/lib/format';
@@ -220,7 +219,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
               group={selected.kind === 'group'}
               onBack={() => setSelectedId(null)}
               railOpen={rail.railOpen} onOpenRail={openRail} />
-            <div ref={timelineRef} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 md:gap-4 md:px-6 md:py-5">
+            <div ref={timelineRef} className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-4 md:gap-4 md:px-6 md:pt-5 ${CHAT_TIMELINE_END_PADDING_CLASS}`}>
               {messagesState === 'loading' && messages.length === 0 && <p>Loading messages…</p>}
               {messagesState === 'error' && <p role="alert" className="text-[var(--status-error)]">Could not load messages — {messagesError}</p>}
               {messagesState === 'ok' && messages.length === 0 && <EmptyState title="No messages in this thread." />}
@@ -230,6 +229,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
                 </MessageBubble>
               ))}
             </div>
+            <ReadOnlyChatFooter mode="messages" />
           </>
         ) : (
           <EmptyState title="Chọn một hội thoại" hint="Chọn một hội thoại trong danh sách để xem." />

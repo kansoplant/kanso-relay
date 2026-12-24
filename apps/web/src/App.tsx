@@ -4,6 +4,7 @@ import {
   NAV_ITEMS, parseRoutePath, routePath, type Route,
 } from '@/lib/routes';
 import { AppShell } from '@/components/layout/AppShell';
+import { CHAT_THREAD_OUTLET_CLASS } from '@/components/layout/app-shell-frame';
 import { LoginForm } from '@/components/LoginForm';
 import { MessagesPage } from '@/pages/MessagesPage';
 import { DirectoryPage } from '@/pages/DirectoryPage';
@@ -112,7 +113,9 @@ function Dashboard({ capabilities }: { capabilities: import('@/lib/human-session
   }
 
   return (
-    <AppShell route={route} onNavigate={setRoute} notificationUnread={notificationUnread} hideMobileChrome={route === 'messages' && !!threadId}>
+    <AppShell route={route} onNavigate={setRoute} notificationUnread={notificationUnread}
+      outletClassName={route === 'messages' && threadId
+        ? CHAT_THREAD_OUTLET_CLASS : undefined}>
       <div className={route === 'messages' ? 'h-full' : 'hidden'}>
         <MessagesPage mode="messages" currentHandle={me?.handle}
           openThreadRequest={threadRequest}

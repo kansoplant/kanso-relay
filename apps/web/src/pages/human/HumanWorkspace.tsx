@@ -1,26 +1,28 @@
 /**
- * Human workspace shell (M9 Slice 4 + UI parity Phase 2 + Settings
- * S1): cookie-session nav around the shared ConversationWorkspace
- * and the organisation Settings frame. Global-nav parity is
- * deferred until cookie-session capabilities exist: Dashboard and
- * Directory do not render (no dead buttons), only usable
- * destinations show. Desktop sidebar carries Cài đặt for
- * Owner/Admin; mobile puts the gear (and, once a notifications
- * capability exists, the bell) in the header and keeps only
- * Messages/Monitor in the bottom nav. Profile opens from the
- * avatar. URLs are canonical via the navigation adapter
- * (/messenger[/<id>], /monitor[/<id>], /settings/<menu>,
- * /profile); Participant/Monitor never see Settings. Mobile
- * bottom nav is capability-gated: only usable modes render, no
- * empty Dashboard/Danh bạ tabs (V0 contract).
+ * Human workspace shell (cookie-session) on the shared S1 app
+ * frame: desktop sidebar as before; mobile floating header
+ * (settings gear for Owner/Admin, profile avatar; the bell stays
+ * hidden until a cookie notifications capability exists) and the
+ * floating bottom menu with all four destinations. Dashboard and
+ * Danh bạ have no cookie-session route yet, so they render as
+ * "Sắp có" placeholders (Owner chốt 24/12/2026 chốt 6) instead of
+ * being hidden; Messenger/Monitor navigate only with the real
+ * capability, otherwise they are placeholders too. URLs are
+ * canonical via the navigation adapter (/messenger[/<id>],
+ * /monitor[/<id>], /settings/<menu>, /profile);
+ * Participant/Monitor never see Settings.
  */
 import { useEffect, useMemo, useRef } from 'react';
 import type { ViewerMode } from '@kanso-relay/shared';
 import { Avatar } from '@/components/shared';
 import { ConversationWorkspace } from '@/components/shared/conversation-workspace';
 import { NavIcon } from '@/components/shared/nav-icons';
-import { DesktopSidebar, WorkspaceMobileNav } from '@/components/shared/workspace-nav';
-import { NAV_ITEMS } from '@/lib/routes';
+import { DesktopSidebar } from '@/components/shared/workspace-nav';
+import {
+  AppShellFrame, CHAT_THREAD_OUTLET_CLASS, MOBILE_HEADER_BUTTON_CLASS,
+} from '@/components/layout/app-shell-frame';
+import { bottomNavDestinations } from '@/components/layout/mobile-bottom-nav';
+import { cn } from '@/lib/utils';
 import { useHumanAuth } from '@/lib/human-auth';
 import {
   humanAccessFingerprint, ownerObserverManager,
@@ -91,66 +93,72 @@ export function HumanWorkspace() {
       ? [{ route: 'settings' as const, label: 'Cài đặt' }] : []),
     { route: 'profile', label: 'Hồ sơ' },
   ];
-  // Capability variant (chốt 2026-12-21): Dashboard/Danh bạ have
-  // no cookie capability yet, so only usable modes render in the
-  // bottom nav; gear/avatar live in the mobile header.
-  const bottomNav = NAV_ITEMS.filter((item) =>
-    (item.route === 'messages' && routing.canMessages)
-    || (item.route === 'monitor' && routing.canMonitor));
+  // S1 bottom menu: all four destinations always render;
+  // Dashboard/Danh bạ (and a mode without capability) are
+  // "Sắp có" placeholders, never hidden (chốt 6).
+  const destinations = bottomNavDestinations({
+    ...(routing.canMessages ? { messages: 'messages' as const } : {}),
+    ...(routing.canMonitor ? { monitor: 'monitor' as const } : {}),
+  });
   const name = routing.displayName ?? routing.email;
-  // Thread view on mobile is full-screen (khung-chat export):
-  // brand header + bottom nav return on the list screen.
-  const inThread = (route === 'messages' || route === 'monitor')
-    && !!navigation.threadId;
 
   return (
     <>
     <div
       ref={workspaceRef}
       aria-hidden={locked || undefined}
-      className="flex h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)]"
     >
-      <DesktopSidebar route={route as Route}
-        onRoute={(next) => navigate(next as HumanRoute)}
-        items={sidebarNav.filter((item) => item.route !== 'profile')
-          .map((item) => ({ route: item.route as Route, label: item.label }))}
-        profileName={name} onProfile={() => navigate('profile')}
-        onLogout={() => void signOut()} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className={`${inThread ? 'hidden' : 'flex'} min-h-14 items-center gap-[var(--space-2)] border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-4)] pt-[env(safe-area-inset-top)] md:hidden`}>
-          <div aria-hidden className="grid size-9 place-items-center rounded-[var(--radius-lg)] bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]">K</div>
-          <span className="min-w-0 flex-1 truncate font-semibold">KANSO Relay</span>
-          {showNotifications && (
+      <AppShellFrame
+        sidebar={(
+          <DesktopSidebar route={route as Route}
+            onRoute={(next) => navigate(next as HumanRoute)}
+            items={sidebarNav.filter((item) => item.route !== 'profile')
+              .map((item) => ({ route: item.route as Route, label: item.label }))}
+            profileName={name} onProfile={() => navigate('profile')}
+            onLogout={() => void signOut()} />
+        )}
+        headerTitle="KANSO Relay"
+        headerActions={(
+          <>
+            {showNotifications && (
+              <button
+                type="button"
+                aria-label="Thông báo"
+                className={MOBILE_HEADER_BUTTON_CLASS}
+              >
+                <NavIcon route="notifications" />
+              </button>
+            )}
+            {showSettings && (
+              <button
+                type="button"
+                aria-label="Cài đặt"
+                aria-current={route === 'settings' ? 'page' : undefined}
+                onClick={() => navigate('settings')}
+                className={cn(MOBILE_HEADER_BUTTON_CLASS,
+                  route === 'settings'
+                    && 'bg-[var(--bg-selected)] text-[var(--primary-900)]')}
+              >
+                <NavIcon route="settings" />
+              </button>
+            )}
             <button
               type="button"
-              aria-label="Thông báo"
-              className="grid min-h-11 min-w-11 place-items-center rounded-[var(--radius-md)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              aria-label="Hồ sơ cá nhân"
+              aria-current={route === 'profile' ? 'page' : undefined}
+              onClick={() => navigate('profile')}
+              className={MOBILE_HEADER_BUTTON_CLASS}
             >
-              <NavIcon route="notifications" />
+              <Avatar name={name} size="sm" />
             </button>
-          )}
-          {showSettings && (
-            <button
-              type="button"
-              aria-label="Cài đặt"
-              aria-current={route === 'settings' ? 'page' : undefined}
-              onClick={() => navigate('settings')}
-              className={`grid min-h-11 min-w-11 place-items-center rounded-[var(--radius-md)] ${route === 'settings' ? 'bg-[var(--bg-selected)] text-[var(--primary-900)]' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'}`}
-            >
-              <NavIcon route="settings" />
-            </button>
-          )}
-          <button
-            type="button"
-            aria-label="Hồ sơ cá nhân"
-            aria-current={route === 'profile' ? 'page' : undefined}
-            onClick={() => navigate('profile')}
-            className="grid min-h-11 min-w-11 place-items-center rounded-[var(--radius-md)] hover:bg-[var(--bg-hover)]"
-          >
-            <Avatar name={name} size="sm" />
-          </button>
-        </header>
-        <main className="min-h-0 flex-1">
+          </>
+        )}
+        destinations={destinations}
+        outletClassName={(route === 'messages' || route === 'monitor')
+          && navigation.threadId ? CHAT_THREAD_OUTLET_CLASS : undefined}
+        activeRoute={route as Route}
+        onNavigate={(next) => navigate(next as HumanRoute)}
+      >
           {route === 'settings' && routing.role ? (
             <SettingsFrame
               role={routing.role}
@@ -158,6 +166,12 @@ export function HumanWorkspace() {
               section={navigation.section}
               onSelectSection={navigation.navigateSection}
               onBackToMenu={navigation.backToSettingsMenu}
+              profileName={name}
+              profileEmail={routing.email}
+              profileRoleLabel={ROLE_LABELS[routing.role]}
+              onOpenProfile={() => navigate('profile')}
+              onExitSettings={() => navigate(
+                routing.canMessages ? 'messages' : 'monitor')}
             />
           ) : route === 'profile' ? (
             <HumanProfilePage api={identityApi} />
@@ -173,13 +187,7 @@ export function HumanWorkspace() {
               selfRole={routing.role ? ROLE_LABELS[routing.role] : 'Human'}
               onIdentityLost={() => void refresh()} />
           )}
-        </main>
-        {!inThread && (
-        <WorkspaceMobileNav route={route as Route} unread={0}
-          items={bottomNav}
-          onRoute={(next) => navigate(next as HumanRoute)} />
-        )}
-      </div>
+      </AppShellFrame>
     </div>
     {locked && (
       <SessionLockOverlay

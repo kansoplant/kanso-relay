@@ -183,7 +183,7 @@ describe('canonical Monitor/Messenger URLs', () => {
 });
 
 describe('mobile capability nav + list-first', () => {
-  it('no auto-open, only usable bottom tabs, no empty Dashboard/Danh bạ', async () => {
+  it('no auto-open; four bottom tabs, Dashboard/Danh bạ placeholders', async () => {
     stubViewport(true);
     window.history.replaceState(null, '', '/monitor');
     renderWorkspace(fakeApi(routing({
@@ -195,10 +195,13 @@ describe('mobile capability nav + list-first', () => {
     // List-first: no thread auto-opened on mobile.
     expect(screen.queryByText(/Nội dung/)).not.toBeInTheDocument();
     expect(window.location.pathname).toBe('/monitor');
-    for (const name of ['Dashboard', 'Danh bạ', 'Directory', 'Cài đặt']) {
-      expect(screen.queryByRole('button', { name }))
-        .not.toBeInTheDocument();
+    for (const name of ['Dashboard, sắp có, chưa mở',
+      'Danh bạ, sắp có, chưa mở']) {
+      expect(screen.getByRole('button', { name }))
+        .toHaveAttribute('aria-disabled', 'true');
     }
+    expect(screen.queryByRole('button', { name: 'Cài đặt' }))
+      .not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Messenger' }).length)
       .toBeGreaterThan(0);
     expect(screen.getAllByRole('button', { name: 'Monitor' }).length)

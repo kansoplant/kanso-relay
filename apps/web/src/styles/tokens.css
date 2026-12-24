@@ -213,8 +213,14 @@
   --state-error-border: var(--status-error);
   --state-error-bg: var(--status-error-bg);
   --opacity-disabled: 1; /* disabled state uses bg/text tokens, not opacity (contrast) */ --opacity-muted: 0.72;
+  /* Layer order (S1 plan mục 0): content 0 < mobile header 30 <
+     read-only footer 40 < mobile bottom menu 50 < toast 60 <
+     dialog/drawer/session-lock 70+ (modal 80, popover 90 so menus
+     opened inside dialogs stay usable). */
   --z-sidebar: 30; --z-header: 20; --z-panel: 40;
-  --z-modal: 80; --z-popover: 90; --z-toast: 100; /* popover above modal: menus open inside dialogs */
+  --z-mobile-header: 30; --z-readonly-footer: 40;
+  --z-mobile-menu: 50; --z-toast: 60; --z-dialog: 70;
+  --z-modal: 80; --z-popover: 90;
 }
 
 @media (prefers-reduced-motion: reduce) {

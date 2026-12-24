@@ -83,7 +83,7 @@ export function AttachmentViewerModal(props: AttachmentViewerModalProps) {
 
   return (
     <div role="dialog" aria-modal="true" aria-label={part.filename}
-      className="fixed inset-0 z-50 grid place-items-center bg-[var(--overlay-backdrop)] p-[var(--space-4)]"
+      className="fixed inset-0 z-[var(--z-dialog)] grid place-items-center bg-[var(--overlay-backdrop)] p-[var(--space-4)]"
       onClick={props.onClose}>
       <div className="flex max-h-[85dvh] w-full max-w-3xl flex-col rounded-[var(--radius-xl)] bg-[var(--bg-surface)] shadow-[var(--shadow-lg)]"
         onClick={(event) => event.stopPropagation()}>

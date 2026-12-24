@@ -153,17 +153,22 @@ describe('Settings S1 workspace navigation', () => {
     expect(window.location.pathname).toBe('/settings/members');
   });
 
-  it('no dead Dashboard/Directory/bell controls render', async () => {
+  it('Dashboard/Danh bạ are Sắp có placeholders; no bell renders', async () => {
     render(
       <HumanAuthProvider api={fakeApi(routing())}>
         <HumanWorkspace />
       </HumanAuthProvider>);
     expect(await screen.findByRole('heading', { name: 'Messenger' }))
       .toBeInTheDocument();
-    for (const name of ['Dashboard', 'Directory', 'Danh bạ', 'Thông báo']) {
-      expect(screen.queryByRole('button', { name }))
-        .not.toBeInTheDocument();
+    for (const name of ['Dashboard, sắp có, chưa mở',
+      'Danh bạ, sắp có, chưa mở']) {
+      const placeholder = screen.getByRole('button', { name });
+      expect(placeholder).toHaveAttribute('aria-disabled', 'true');
+      expect(placeholder).not.toBeDisabled();
+      expect(placeholder.textContent).toContain('Sắp có');
     }
+    expect(screen.queryByRole('button', { name: 'Thông báo' }))
+      .not.toBeInTheDocument();
   });
 
   it('mobile gear opens menu list, section opens content, back returns', async () => {
@@ -176,8 +181,8 @@ describe('Settings S1 workspace navigation', () => {
       .toBeInTheDocument();
     const gears = screen.getAllByRole('button', { name: 'Cài đặt' });
     fireEvent.click(gears[gears.length - 1]);
-    expect(await screen.findByRole('heading',
-      { name: 'Quản trị tổ chức' })).toBeInTheDocument();
+    expect((await screen.findAllByRole('heading',
+      { name: 'Cài đặt tổ chức' })).length).toBeGreaterThan(0);
     expect(window.location.pathname).toBe('/settings');
 
     const menus = screen.getAllByRole('button', { name: 'Thành viên' });
@@ -186,8 +191,8 @@ describe('Settings S1 workspace navigation', () => {
     expect(window.location.pathname).toBe('/settings/members');
 
     fireEvent.click(screen.getByRole('button', { name: 'Quay lại danh sách Cài đặt' }));
-    expect(await screen.findByRole('heading',
-      { name: 'Quản trị tổ chức' })).toBeInTheDocument();
+    expect((await screen.findAllByRole('heading',
+      { name: 'Cài đặt tổ chức' })).length).toBeGreaterThan(0);
     expect(window.location.pathname).toBe('/settings');
   });
 });

@@ -442,11 +442,16 @@ describe('DropdownMenu (Radix)', () => {
     expect(screen.getByRole('dialog')).toHaveFocus();
   });
 
-  it('stacking: popover layer sits above modal, below toast', async () => {
+  it('stacking: S1 layer order header<footer<menu<toast<dialog', async () => {
     const z = (name: string) =>
       Number(new RegExp(`--z-${name}:\\s*(\\d+)`).exec(tokensCss)?.[1]);
+    expect(z('mobile-header')).toBe(30);
+    expect(z('readonly-footer')).toBe(40);
+    expect(z('mobile-menu')).toBe(50);
+    expect(z('toast')).toBe(60);
+    expect(z('dialog')).toBe(70);
     expect(z('popover')).toBeGreaterThan(z('modal'));
-    expect(z('popover')).toBeLessThan(z('toast'));
+    expect(z('modal')).toBeGreaterThan(z('toast'));
     render(
       <AccessibleDialog open title="Chi tiết agent" onClose={vi.fn()}>
         <Harness />
