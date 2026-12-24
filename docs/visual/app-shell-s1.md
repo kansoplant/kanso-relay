@@ -26,7 +26,12 @@ bằng bánh răng trên header mobile (Owner/Admin), Profile bằng avatar.
 - Menu bottom: viên thuốc nổi, cách mép trái/phải 12px, cách mép
   dưới `12px + safe-area-inset-bottom`, cao tối thiểu 64px (được cao
   thêm ở zoom/phóng chữ 200% để nhãn "Sắp có" không bị cắt), bo
-  32px, nền trắng mờ 85% + backdrop blur 16px, viền 1px, bóng nhẹ;
+  32px, nền trắng mờ 85% (token `--bg-surface-translucent`,
+  color-mix — Tailwind không áp được opacity modifier lên
+  `bg-[var(--bg-surface)]/85`) + backdrop blur 16px, viền 1px,
+  bóng nhẹ; chiều cao thật đo bằng ResizeObserver ghi vào
+  `--mobile-menu-height` (fallback 64px) để mọi offset xếp trên
+  menu đi theo chiều cao thật ở zoom chữ 200%, không cố định 64px;
   bốn mục chia đều, vùng chạm ≥44×56px, icon 22px, chữ 11/14 cách
   icon 2px, mục đang chọn viên nền selected bo 24px, nhãn "Sắp có"
   12/14 màu `--text-secondary` (≥4.5:1 trên nền trắng mờ của theme
@@ -39,13 +44,17 @@ bằng bánh răng trên header mobile (Owner/Admin), Profile bằng avatar.
   giả/badge giả.
 - Header mobile: nổi, đệm trên `8px + safe-area-inset-top`, cách
   mép 12px, vùng header 56px, nút tròn 44×44 nền trắng mờ 85% +
-  blur; outlet đệm đầu ≥ header + safe-area + 8px, đệm cuối ≥ 64 +
-  12 + safe-area + 16px, `scroll-padding-bottom` bằng đệm cuối.
+  blur; outlet đệm đầu ≥ header + safe-area + 8px, đệm cuối ≥
+  `--mobile-menu-height` + 12 + safe-area + 16px,
+  `scroll-padding-bottom` bằng đệm cuối.
 - Chat: không composer (chốt 5); footer read-only là viên riêng
   phía trên menu (cách menu 8px, cao tối thiểu 44px, bo 22px, cách
   mép 12px, nền subtle, chữ 12/16 "Chỉ xem — chưa gửi tin được từ
   giao diện này"); đệm cuối timeline =
-  `12 + safe-area + 64 + 8 + 44 + 16`, kèm `scroll-padding-bottom`
+  `12 + safe-area + var(--mobile-menu-height) + 8 +
+  var(--readonly-footer-height) + 16` (footer cũng đo thật,
+  fallback 44px; toast cách menu theo cùng biến chiều cao menu),
+  kèm `scroll-padding-bottom`
   cùng công thức. Thứ tự lớp: nội dung 0 < header 30 < footer 40 <
   menu 50 < toast 60 < dialog/drawer/khóa phiên 70+.
 

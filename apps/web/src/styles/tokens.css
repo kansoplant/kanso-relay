@@ -15,6 +15,11 @@
   /* Background & Surface */
   --bg-canvas: #F7F8F7;
   --bg-surface: #FFFFFF;
+  /* Floating header/menu pill (S1): surface at 85% + blur.
+     Declared as a token because Tailwind cannot apply an
+     opacity modifier to an arbitrary var() colour
+     (bg-[var(--bg-surface)]/85 generates no utility). */
+  --bg-surface-translucent: color-mix(in srgb, var(--bg-surface) 85%, transparent);
   --bg-sidebar: #F0F3F2;
   --bg-subtle: #EDF0EE;
   --bg-hover: #E9EEEB;
@@ -220,6 +225,10 @@
   --z-sidebar: 30; --z-header: 20; --z-panel: 40;
   --z-mobile-header: 30; --z-readonly-footer: 40;
   --z-mobile-menu: 50; --z-toast: 60; --z-dialog: 70;
+  /* Measured at runtime by ResizeObserver (menu/footer may
+     grow past these minima at 200% text zoom); the values
+     here are only the pre-measure fallbacks. */
+  --mobile-menu-height: 64px; --readonly-footer-height: 44px;
   --z-modal: 80; --z-popover: 90;
 }
 

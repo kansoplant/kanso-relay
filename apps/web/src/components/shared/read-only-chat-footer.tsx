@@ -9,29 +9,40 @@
  * text: not focusable, but readable by screen readers in DOM
  * order after the message list.
  */
+import { useRef } from 'react';
 import { cn } from '@/lib/utils';
+import {
+  useMeasuredHeightVar,
+} from '@/components/layout/use-measured-height-var';
 
 /**
  * Timeline end padding on mobile (plan mục 0 formula):
- * 12 (bottom inset) + safe-area + 64 (menu) + 8 (gap) + 44
- * (footer) + 16 (end breathing room), mirrored into
+ * 12 (bottom inset) + safe-area + measured menu height
+ * (--mobile-menu-height) + 8 (gap) + measured footer height
+ * (--readonly-footer-height) + 16 (end breathing room),
+ * mirrored into
  * scroll-padding-bottom so the last message and keyboard focus
  * are never covered by footer/menu. Desktop keeps py-5.
  */
 export const CHAT_TIMELINE_END_PADDING_CLASS = [
-  'pb-[calc(12px+env(safe-area-inset-bottom)+64px+8px+44px+16px)]',
-  '[scroll-padding-bottom:calc(12px+env(safe-area-inset-bottom)+64px+8px+44px+16px)]',
+  'pb-[calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height)+8px+var(--readonly-footer-height)+16px)]',
+  '[scroll-padding-bottom:calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height)+8px+var(--readonly-footer-height)+16px)]',
   'md:pb-5 md:[scroll-padding-bottom:0px]',
 ].join(' ');
 
 export function ReadOnlyChatFooter({ mode }: {
   mode: 'messages' | 'monitor';
 }) {
+  const footerRef = useRef<HTMLElement | null>(null);
+  // Notice text wraps taller at 200% text zoom; timeline end
+  // padding follows the measured footer height.
+  useMeasuredHeightVar(footerRef, '--readonly-footer-height');
   return (
     <footer
+      ref={footerRef}
       data-readonly-chat-footer
       className={cn(
-        'fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom)+64px+8px)]',
+        'fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height)+8px)]',
         'z-[var(--z-readonly-footer)] flex min-h-11 items-center gap-2',
         'rounded-[22px] border border-[var(--border-default)]',
         'bg-[var(--bg-subtle)] px-4 py-2',

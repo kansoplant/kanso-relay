@@ -5,7 +5,10 @@
  * desktop page header. Class assertions pin the plan mục 0
  * geometry jsdom cannot lay out.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act, fireEvent, render, screen, waitFor,
+} from '@testing-library/react';
+import tokensCss from '../../styles/tokens.css?raw';
 import { describe, expect, it, vi } from 'vitest';
 import { AppShellFrame } from './app-shell-frame';
 import {
@@ -42,6 +45,12 @@ describe('S1 mobile bottom menu', () => {
     expect(nav.className).toContain('min-h-16');
     expect(nav.className).toContain('rounded-[32px]');
     expect(nav.className).toContain('backdrop-blur-[16px]');
+    // Translucent surface via token: Tailwind generates no
+    // utility for bg-[var(--bg-surface)]/85 (re-review blocker).
+    expect(nav.className).toContain('bg-[var(--bg-surface-translucent)]');
+    expect(nav.className).not.toContain('/85');
+    expect(tokensCss).toContain(
+      '--bg-surface-translucent: color-mix(in srgb, var(--bg-surface) 85%, transparent)');
     expect(nav.className).toContain('z-[var(--z-mobile-menu)]');
     expect(nav.className).toContain('md:hidden');
     // Selected pill + icon/label sizes.
@@ -89,12 +98,59 @@ describe('S1 mobile bottom menu', () => {
       .toContain('Mục này sắp có, chưa mở'));
     expect(status).toHaveAttribute('aria-live', 'polite');
     expect(status.className).toContain('z-[var(--z-toast)]');
+    // Toast sits above the measured menu height, not fixed 64px.
+    expect(status.className).toContain(
+      'bottom-[calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height)+8px)]');
+    expect(status.className).not.toContain('64px');
     // Focus is not stolen by the toast.
     expect(document.activeElement).toBe(danhBa);
     expect(onNavigate).not.toHaveBeenCalled();
     // Real destination navigates.
     fireEvent.click(screen.getByRole('button', { name: 'Messenger' }));
     expect(onNavigate).toHaveBeenCalledWith('messages');
+  });
+});
+
+describe('S1 measured menu height (200% text)', () => {
+  it('publishes real height var; offsets follow it', () => {
+    // Menu grows past 64px when labels wrap at 200% text zoom
+    // on a 390px phone; ResizeObserver reports the real height.
+    let notify: (() => void) | null = null;
+    class FakeResizeObserver {
+      constructor(cb: () => void) { notify = cb; }
+      observe() { /* jsdom: no layout */ }
+      disconnect() { /* noop */ }
+    }
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    let height = 64;
+    const rect = vi.spyOn(
+      HTMLElement.prototype, 'getBoundingClientRect',
+    ).mockImplementation(() => ({
+      height, width: 366, top: 0, left: 12, right: 378,
+      bottom: height, x: 12, y: 0, toJSON: () => ({}),
+    } as DOMRect));
+    try {
+      const { unmount } = render(
+        <MobileBottomNav
+          destinations={bottomNavDestinations({ messages: 'messages' })}
+          activeRoute="messages"
+          onNavigate={() => undefined}
+        />,
+      );
+      const root = document.documentElement;
+      expect(root.style.getPropertyValue('--mobile-menu-height'))
+        .toBe('64px');
+      height = 96; // wrapped labels at 200% text
+      act(() => notify?.());
+      expect(root.style.getPropertyValue('--mobile-menu-height'))
+        .toBe('96px');
+      unmount();
+      expect(root.style.getPropertyValue('--mobile-menu-height'))
+        .toBe('');
+    } finally {
+      rect.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -128,7 +184,11 @@ describe('S1 app shell frame', () => {
     expect(outlet?.className).toContain(
       'pt-[calc(8px+env(safe-area-inset-top)+56px+8px)]');
     expect(outlet?.className).toContain(
-      'pb-[calc(64px+12px+env(safe-area-inset-bottom)+16px)]');
+      'pb-[calc(var(--mobile-menu-height)+12px+env(safe-area-inset-bottom)+16px)]');
+    expect(outlet?.className).not.toContain('64px');
+    // Floating header pill uses the translucent token too.
+    expect(header?.querySelector('div')?.className)
+      .toContain('bg-[var(--bg-surface-translucent)]');
     expect(outlet?.className).toContain('scroll-padding-bottom');
     expect(screen.getByRole('button', {
       name: 'Dashboard, sắp có, chưa mở',
@@ -148,7 +208,8 @@ describe('S1 read-only chat footer', () => {
     expect(footer?.className).toContain('fixed');
     expect(footer?.className).toContain('inset-x-3');
     expect(footer?.className).toContain(
-      'bottom-[calc(12px+env(safe-area-inset-bottom)+64px+8px)]');
+      'bottom-[calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height)+8px)]');
+    expect(footer?.className).not.toContain('64px');
     expect(footer?.className).toContain('min-h-11');
     expect(footer?.className).toContain('rounded-[22px]');
     expect(footer?.className).toContain('z-[var(--z-readonly-footer)]');
@@ -156,7 +217,9 @@ describe('S1 read-only chat footer', () => {
     expect(container.querySelector('input, textarea, button'))
       .toBeNull();
     expect(CHAT_TIMELINE_END_PADDING_CLASS).toContain(
-      '12px+env(safe-area-inset-bottom)+64px+8px+44px+16px');
+      '12px+env(safe-area-inset-bottom)+var(--mobile-menu-height)+8px+var(--readonly-footer-height)+16px');
+    expect(CHAT_TIMELINE_END_PADDING_CLASS).not.toContain('64px');
+    expect(CHAT_TIMELINE_END_PADDING_CLASS).not.toContain('44px');
     expect(CHAT_TIMELINE_END_PADDING_CLASS)
       .toContain('scroll-padding-bottom');
   });

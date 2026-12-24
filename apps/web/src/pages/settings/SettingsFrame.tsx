@@ -115,7 +115,7 @@ export function SettingsFrame({
           /settings/{active}
         </p>
       </aside>
-      <div className="min-w-0 flex-1 overflow-y-auto [scroll-padding-bottom:calc(64px+12px+env(safe-area-inset-bottom)+16px)] md:[scroll-padding-bottom:0px]">
+      <div className="min-w-0 flex-1 overflow-y-auto [scroll-padding-bottom:calc(var(--mobile-menu-height)+12px+env(safe-area-inset-bottom)+16px)] md:[scroll-padding-bottom:0px]">
         {section === null ? (
           <section className="w-full p-4 md:hidden">
             <div className="mb-4 flex items-center gap-2">
@@ -124,7 +124,7 @@ export function SettingsFrame({
                   type="button"
                   aria-label="Quay lại"
                   onClick={onExitSettings}
-                  className="grid size-11 shrink-0 place-items-center rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)]/85 text-[var(--text-secondary)] backdrop-blur-[16px] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+                  className="grid size-11 shrink-0 place-items-center rounded-full border border-[var(--border-default)] bg-[var(--bg-surface-translucent)] text-[var(--text-secondary)] backdrop-blur-[16px] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
                 >
                   <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
                     <path d="m14 6-6 6 6 6" />

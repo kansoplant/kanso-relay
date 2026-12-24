@@ -29,6 +29,14 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   Settings profile card + grouped card rows with real descriptions
   and chevrons. Shell/route inventory in
   `docs/visual/app-shell-s1.md`.
+- Floating header/menu translucent surface is the
+  `--bg-surface-translucent` color-mix token (Tailwind generates
+  no utility for an opacity modifier on an arbitrary var()
+  colour), and the bottom menu / read-only footer publish their
+  measured heights (`--mobile-menu-height` /
+  `--readonly-footer-height`, ResizeObserver) so toast, footer
+  offset and outlet/timeline end padding follow the real height
+  at 200% text zoom instead of a fixed 64px/44px.
 
 ### Changed (Settings/Profile visual S0 shared contract)
 

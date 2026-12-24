@@ -14,8 +14,11 @@
  * route lands, the placeholder becomes real navigation and the
  * menu frame does not change.
  *
- * Geometry (plan mục 0): height 64px (min-height, so the menu may
- * grow at 200% text zoom instead of clipping the "Sắp có" label),
+ * Geometry (plan mục 0): min-height 64px, so the menu may
+ * grow at 200% text zoom instead of clipping the "Sắp có" label;
+ * the measured height is published as --mobile-menu-height and
+ * every stacked offset (toast, read-only footer, outlet and
+ * timeline end padding) follows it instead of a fixed 64px,
  * 12px from left/right, 12px + safe-area-inset-bottom from the
  * bottom, radius 32px, white 85% + backdrop blur 16px, 1px border,
  * light shadow; four equal items, touch target >=44x56px, icon
@@ -30,6 +33,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import type { Route } from '@/lib/routes';
+import { useMeasuredHeightVar } from './use-measured-height-var';
 
 export type BottomNavId = 'dashboard' | 'messages' | 'monitor' | 'directory';
 
@@ -94,6 +98,10 @@ export function MobileBottomNav({ destinations, activeRoute, onNavigate }: {
   activeRoute: Route | null;
   onNavigate: (route: Route) => void;
 }) {
+  const navRef = useRef<HTMLElement | null>(null);
+  // Real height (grows at 200% text) drives toast/footer/
+  // outlet offsets via --mobile-menu-height.
+  useMeasuredHeightVar(navRef, '--mobile-menu-height');
   const [toast, setToast] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
@@ -111,9 +119,10 @@ export function MobileBottomNav({ destinations, activeRoute, onNavigate }: {
   return (
     <>
       <nav
+        ref={navRef}
         aria-label="Chính"
         data-mobile-bottom-nav
-        className="fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] z-[var(--z-mobile-menu)] flex min-h-16 items-stretch gap-1 rounded-[32px] border border-[var(--border-default)] bg-[var(--bg-surface)]/85 p-1 shadow-[var(--shadow-md)] backdrop-blur-[16px] md:hidden"
+        className="fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom))] z-[var(--z-mobile-menu)] flex min-h-16 items-stretch gap-1 rounded-[32px] border border-[var(--border-default)] bg-[var(--bg-surface-translucent)] p-1 shadow-[var(--shadow-md)] backdrop-blur-[16px] md:hidden"
       >
         {destinations.map((item) => {
           const placeholder = !item.route;
@@ -172,7 +181,7 @@ export function MobileBottomNav({ destinations, activeRoute, onNavigate }: {
         aria-live="polite"
         data-placeholder-toast
         className={cn(
-          'pointer-events-none fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom)+64px+8px)] z-[var(--z-toast)] flex justify-center md:hidden',
+          'pointer-events-none fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height)+8px)] z-[var(--z-toast)] flex justify-center md:hidden',
           !toast && 'sr-only',
         )}
       >

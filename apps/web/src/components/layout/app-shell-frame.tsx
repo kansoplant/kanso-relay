@@ -12,7 +12,8 @@
  * round/pill 44px controls on white 85% + blur; outlet content
  * scrolls under the blurred layers with head padding
  * >= header + safe-area + 8px and end padding
- * >= 64 (menu) + 12 + safe-area + 16px, mirrored into
+ * >= measured menu height (--mobile-menu-height, 64px
+ * minimum, grows at 200% text) + 12 + safe-area + 16px, mirrored into
  * scroll-padding-bottom so keyboard focus is never covered.
  * Chat screens add the read-only footer pill above the menu
  * (conversation-workspace), whose own timeline padding adds the
@@ -30,8 +31,8 @@ import {
 /** Outlet head/end padding on mobile (plan mục 0 formulas). */
 export const MOBILE_OUTLET_CLASS = [
   'pt-[calc(8px+env(safe-area-inset-top)+56px+8px)]',
-  'pb-[calc(64px+12px+env(safe-area-inset-bottom)+16px)]',
-  '[scroll-padding-bottom:calc(64px+12px+env(safe-area-inset-bottom)+16px)]',
+  'pb-[calc(var(--mobile-menu-height)+12px+env(safe-area-inset-bottom)+16px)]',
+  '[scroll-padding-bottom:calc(var(--mobile-menu-height)+12px+env(safe-area-inset-bottom)+16px)]',
   'md:pt-0 md:pb-0 md:[scroll-padding-bottom:0px]',
 ].join(' ');
 
@@ -44,7 +45,7 @@ export const CHAT_THREAD_OUTLET_CLASS =
 /** Round 44px floating-header control (bell/gear/avatar slot). */
 export const HEADER_ROUND_BUTTON_CLASS = [
   'relative grid size-11 shrink-0 place-items-center rounded-full',
-  'border border-[var(--border-default)] bg-[var(--bg-surface)]/85',
+  'border border-[var(--border-default)] bg-[var(--bg-surface-translucent)]',
   'text-[var(--text-secondary)] shadow-[var(--shadow-sm)]',
   'backdrop-blur-[16px] hover:bg-[var(--bg-hover)]',
   'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
@@ -60,7 +61,7 @@ export function MobileAppHeader({ title, actions }: {
       data-mobile-app-header
       className="fixed inset-x-3 top-[calc(8px+env(safe-area-inset-top))] z-[var(--z-mobile-header)] flex h-14 items-center gap-2 md:hidden"
     >
-      <div className="flex h-11 min-w-0 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)]/85 py-1 pl-1 pr-4 shadow-[var(--shadow-sm)] backdrop-blur-[16px]">
+      <div className="flex h-11 min-w-0 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface-translucent)] py-1 pl-1 pr-4 shadow-[var(--shadow-sm)] backdrop-blur-[16px]">
         <span
           aria-hidden
           className="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]"
