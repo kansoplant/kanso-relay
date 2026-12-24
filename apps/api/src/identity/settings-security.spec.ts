@@ -348,8 +348,14 @@ describe('audit list filters and pagination', () => {
     expect((await service.listAudit(admin, {
       action: 'token.issue', targetType: 'token', targetId: 'tok-1',
     })).total).toBe(1);
+    // Half-open [from, to) (visual S3): a row exactly at `to`
+    // is excluded, a row exactly at `from` is included.
     expect((await service.listAudit(admin, {
       from: t0.toISOString(), to: t0.toISOString(),
+    })).total).toBe(0);
+    expect((await service.listAudit(admin, {
+      from: t0.toISOString(),
+      to: new Date(t0.getTime() + 1).toISOString(),
     })).total).toBe(1);
     await expectError(service.listAudit(owner, { keyword: 'x' }), 422);
     await expectError(service.listAudit(owner, { from: 'not-a-date' }), 422);

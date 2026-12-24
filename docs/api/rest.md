@@ -1076,6 +1076,13 @@ không thu hẹp.
   `createdAt + id`. Chỉ lọc exact-match theo actor/action/target/
   thời gian; không keyword, không display identity, không cột
   outcome, không metadata/nội dung trong v1 (tham số lạ là `422`).
+  Khoảng thời gian là **nửa mở `[from, to)`**: `from` gồm mốc
+  (`created_at >= from`), `to` **loại trừ** mốc
+  (`created_at < to`) ở cả PostgreSQL store lẫn memory store
+  (đổi nghĩa công khai của `to` từ inclusive sang exclusive ở
+  visual S3). Client lọc theo ngày gửi đầu ngày local kế tiếp
+  đổi sang UTC làm `to` (không dùng `23:59:59.999`); bản ghi
+  đúng tại `to` thuộc ngày kế tiếp, không thuộc khoảng đang lọc.
   **Xem Nhật ký là thao tác nhạy cảm Gate B** (`audit-logs.view`):
   mỗi lần tải/lọc/phân trang cần xác nhận mã tại chỗ một lần;
   chưa xác nhận là `403 sensitive_confirmation_required`, không

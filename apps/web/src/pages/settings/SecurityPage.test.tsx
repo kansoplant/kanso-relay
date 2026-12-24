@@ -91,6 +91,22 @@ describe('SecurityPage', () => {
     expect(screen.queryByText(/còn lại|đếm ngược/)).not.toBeInTheDocument();
   });
 
+  it('orders allowlist, kv_ fallback, then session policy; no SSO/IP/HMAC', async () => {
+    render(<SecurityPage api={fakeApi()} />);
+    const allowlist = await screen.findByText(/Danh sách cho phép nhắn tin/);
+    const fallback = screen.getByText('Mã dự phòng Monitor (kv_)');
+    const policy = screen.getByText(/Chính sách phiên/);
+    const before = (a: HTMLElement, b: HTMLElement) =>
+      Boolean(a.compareDocumentPosition(b) &
+        Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(allowlist, fallback)).toBe(true);
+    expect(before(fallback, policy)).toBe(true);
+    // Mobile export groups without a backend stay hidden
+    // (Owner chốt 24/12/2026): real functions only.
+    expect(screen.queryByText(/SSO|SAML|HMAC|IP cho phép/))
+      .not.toBeInTheDocument();
+  });
+
   it('explains default-open and badges the last row', async () => {
     render(<SecurityPage api={fakeApi()} />);
     expect(await screen.findByText('muse-sender → muse-recipient'))

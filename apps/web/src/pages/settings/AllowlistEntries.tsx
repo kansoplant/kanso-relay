@@ -1,12 +1,9 @@
-import { PageEmpty } from '@/components/page-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { SettingsAllowlistEntry } from '@/lib/identity-api';
 
-const cardCls =
-  'rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-4)] shadow-[var(--shadow-xs)]';
 const bodyCls =
-  'text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]';
+  'text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]';
 
 /**
  * Duplicate-pair check notice for the add form: the verdict
@@ -35,9 +32,11 @@ export function PairCheckNotice({
 }
 
 /**
- * Allowlist entry list (S3a): each row is one directional
- * sender → recipient permission. A sender's last row is badged
- * because removing it widens access back to default-open.
+ * Allowlist entry list (visual S3, plan mục 3): one divider
+ * box like the export (rows px16 py12, mono handles), each
+ * row one directional sender → recipient permission. A
+ * sender's last row is badged with the consequence spelled
+ * out — removing it widens access back to default-open.
  */
 export function AllowlistEntries({
   entries, total, busy, onRemove, onLoadMore,
@@ -50,25 +49,26 @@ export function AllowlistEntries({
 }) {
   if (entries.length === 0) {
     return (
-      <div className="mt-[var(--space-3)]">
-        <PageEmpty title="Chưa có dòng cho phép nào">
-          <p className={bodyCls}>
-            Mọi agent đang nhắn được nhau theo mặc định mở. Chỉ thêm
-            dòng khi muốn giới hạn một agent gửi cụ thể.
-          </p>
-        </PageEmpty>
+      <div className="mt-[var(--space-3)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-4)] py-[var(--space-6)] text-center">
+        <p className="text-[length:var(--text-title-sm)] leading-[var(--leading-title-sm)] font-semibold text-[var(--text-primary)]">
+          Chưa có dòng cho phép nào
+        </p>
+        <p className={`mt-[var(--space-1)] ${bodyCls}`}>
+          Mọi agent đang nhắn được nhau theo mặc định mở. Chỉ thêm
+          dòng khi muốn giới hạn một agent gửi cụ thể.
+        </p>
       </div>
     );
   }
   return (
     <>
-      <ul className="mt-[var(--space-3)] flex flex-col gap-[var(--space-2)]">
+      <ul className="mt-[var(--space-3)] divide-y divide-[var(--border-default)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
         {entries.map((entry) => (
           <li
             key={entry.id}
-            className={`${cardCls} flex min-w-0 flex-wrap items-center gap-[var(--space-3)]`}
+            className="flex min-w-0 flex-wrap items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)]"
           >
-            <p className="min-w-0 flex-1 basis-48 break-all text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-semibold text-[var(--text-primary)]">
+            <p className="min-w-0 flex-1 basis-48 break-all font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)] font-semibold text-[var(--text-primary)]">
               {entry.senderHandle} → {entry.recipientHandle}
             </p>
             {entry.isLastForSender && (
