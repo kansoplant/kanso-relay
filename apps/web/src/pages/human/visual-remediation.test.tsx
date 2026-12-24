@@ -4,7 +4,9 @@
  * thread safe-state, capability-gated mobile nav, keyboard tabs,
  * slide-over Escape/focus, transport-only Activity labels.
  */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act, configure, fireEvent, render, screen, waitFor,
+} from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ThreadDto } from '@kanso-relay/shared';
 import { HumanAuthProvider } from '@/lib/human-auth';
@@ -15,6 +17,17 @@ import { HumanSessionApi } from '@/lib/human-session-api';
 import { ApiError } from '@/lib/api';
 import { ACTIVITY_LABEL } from '@/components/shared/conversation-rail';
 import { HumanWorkspace } from './HumanWorkspace';
+
+// This file renders the full HumanWorkspace, so its first paint is
+// the heaviest in the suite: under CI parallel load the deep-link
+// findByText exceeded the shared 5s asyncUtilTimeout (5095ms,
+// PR #85) while passing in ~0.3s locally. Give findBy/waitFor in
+// this file 10s, and the tests 30s so several sequential waits
+// cannot be killed by the shared 15s testTimeout mid-wait.
+// Assertions are unchanged; a real failure still fails, just later.
+const ASYNC_TIMEOUT_MS = 10_000;
+configure({ asyncUtilTimeout: ASYNC_TIMEOUT_MS });
+vi.setConfig({ testTimeout: 30_000 });
 
 vi.mock('@/lib/identity-api', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/identity-api')>();
@@ -166,7 +179,7 @@ describe('canonical Monitor/Messenger URLs', () => {
       canMonitor: false, monitorScope: 'none',
     })));
     expect(await screen.findByRole('heading', { name: 'Messenger' },
-      { timeout: 5000 })).toBeInTheDocument();
+      { timeout: ASYNC_TIMEOUT_MS })).toBeInTheDocument();
     // Desktop auto-opens the first Messenger thread (replace);
     // the forbidden Monitor thread never appears in the URL.
     expect(window.location.pathname).toMatch(/^\/messenger(\/t1)?$/);
@@ -176,7 +189,7 @@ describe('canonical Monitor/Messenger URLs', () => {
     window.history.replaceState(null, '', '/');
     renderWorkspace(fakeApi(routing()));
     expect(await screen.findByRole('heading', { name: 'Monitor' },
-      { timeout: 5000 })).toBeInTheDocument();
+      { timeout: ASYNC_TIMEOUT_MS })).toBeInTheDocument();
     await waitFor(() =>
       expect(window.location.pathname).toMatch(/^\/monitor(\/t1)?$/));
   });
