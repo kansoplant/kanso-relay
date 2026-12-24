@@ -14,6 +14,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import adapter_state as st  # noqa: E402
 import config  # noqa: E402
+import send_routed  # noqa: E402
 
 REPORT_KINDS = ("result", "confirmation", "urgent", "owner_decision")
 
@@ -26,8 +27,6 @@ def validate_reply_args(result_kind, reply_text, report_kind):
 
 
 def _default_sender():
-    import send_routed
-
     mcp_client = config.mcp_client()
     if not mcp_client:
         raise RuntimeError("reply_sender_not_configured")
@@ -46,19 +45,20 @@ def perform_reply(slot, message_id, result_kind, reply_text,
     replay complete with the same effect idempotency key.
     """
     reply_route = slot.get("reply_route")
-    if result_kind == "replied" and reply_route and not reply_text:
-        raise ValueError("routed reply requires --reply-text")
-    if reply_text is None:
+    if result_kind != "replied":
         return None
+    if not isinstance(reply_text, str) or not reply_text.strip():
+        raise ValueError("replied requires non-empty --reply-text")
     if not reply_route:
         raise ValueError("no trusted reply route journaled")
+    # The journaled route must still be the exact trusted shape;
+    # a malformed route can never complete as a reply.
+    send_routed.validate_reply_route(reply_route, report_kind)
     sender = send_reply_fn or _default_sender()
     outcome = sender(
         reply_route, reply_text, report_kind, st.effect_key(message_id))
-    result = (outcome or {}).get("result") \
-        if isinstance(outcome, dict) else None
-    if not isinstance(outcome, dict) or (
-        isinstance(result, dict) and result.get("isError")
-    ):
+    if not isinstance(outcome, dict) \
+            or not isinstance(outcome.get("fallback"), bool) \
+            or not send_routed.is_success_result(outcome.get("result")):
         raise RuntimeError("routed_reply_failed")
     return outcome

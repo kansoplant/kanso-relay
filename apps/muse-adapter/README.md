@@ -92,7 +92,14 @@ Crash windows, all covered by stub tests:
   originating-side helper for assigning routed work. Fallback to
   the legacy marker (same idempotency key) happens only on the
   server's explicit unknown-extension-key rejection; any other
-  error is reported without resending.
+  error is reported without resending. `complete --result
+  replied` requires non-empty reply text AND a trusted journaled
+  reply route — missing either never completes or ACKs. A reply
+  counts as sent only when the MCP subprocess exits 0 with a
+  strictly valid `send_message` CallToolResult success shape
+  (one text block holding the `SendMessageResponse` JSON, no
+  `isError`); a failed exit code, broken JSON, wrong shape or
+  `isError` result never completes or ACKs.
 - **`mcp_client.py`** — the standard Relay MCP client shipped in
   this template, so no agent has to locate or supply its own.
   Interface: `--token-file <file> call-tool --name send_message
@@ -177,9 +184,40 @@ registry, wrapper `~/hooks/scripts/kanso-relay-hook-v2-<agent>.sh`,
 definition `~/hooks/definitions/kanso-relay-hook-v2-<agent>.json`
 with `"enabled": false`. Then edit the registry
 (`trusted_senders` / `trusted_origins` / routes), dry-run the
-hook, run `claim` once against an empty queue, and only then —
-separate owner decision — set `"enabled": true`. Disable any v1
-hook for the same agent first.
+hook, and run `claim` once against an empty queue.
+
+### Enable (scheduler registration is the proof, not the file)
+
+Enabling is a separate owner decision, one agent at a time.
+Enable **only through the Muse hooks tool/UI (`hooks.enable`)**
+— never by hand-editing `"enabled": true` in the definition
+JSON. A hand-edited definition does not register with the
+runtime scheduler: observed 2026-12-24, definition, script,
+symlink and env were all correct yet `poll-schedule` held only
+the v1 hook and no v2 log line ever appeared, so v2 never
+polled. Immediately after enabling, prove registration and a
+real run:
+
+```bash
+python3 "$ADAPTER/install.py" --agent muse-peter \
+  --token-file ~/.config/kanso-relay/token-muse-peter \
+  --main-chat-id <uuid> --verify-enabled --wait-secs 60
+```
+
+Pass requires all of: definition enabled, a
+`~/hooks/runtime/poll-schedule/kanso-relay-hook-v2-<agent>.json`
+entry whose `definition_updated_at_ms` matches the definition
+(the scheduler registered *this* definition), a current
+schedule time, and a fresh `~/hooks/logs/kanso-relay-hook-v2-<agent>.jsonl`
+line started at/after the enable. If verification fails —
+including a definition that already says `enabled` with no
+schedule entry or no fresh log — disable then re-enable via
+the hooks tool to force scheduler re-registration/reload, then
+re-run `--verify-enabled`. If it still fails, report the
+problems list and roll back; never conclude enablement from
+the definition file alone. Only after v2 verifies, disable any
+v1 hook for the same agent (also via the hooks tool), so
+polling is never left with neither hook registered.
 
 ## Rollback (verified)
 
@@ -231,7 +269,12 @@ Also wired into CI: `pnpm test:muse-adapter` in the Ubuntu job
 Covered: hook-owned reply envelope preservation through complete
 (agent supplies content/kind only, no routing CLI args), foreign
 origin preserved for a trusted assigner, untrusted/malformed route
-refused, reply failure/missing text never ACKs, fallback/replay
+refused, reply failure/missing text/missing trusted route never
+ACKs, MCP subprocess non-zero exit / broken JSON / wrong
+CallToolResult shape / `isError` never completes or ACKs,
+enable verification refusing hand-edited `enabled:true` without
+scheduler poll-schedule registration and a fresh hook log,
+fallback/replay
 same effect key, ACK-only-after-durable-complete, strict trusted
 confirmation immediate ACK ("OK, please deploy" never silent),
 UUIDv5 effect keys, journal compaction/retention tombstones,

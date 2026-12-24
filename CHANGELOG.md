@@ -20,7 +20,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   fail-closed, canonical extensions forwarded verbatim) and
   config/installer default `KANSO_RELAY_MCP_CLIENT` to its
   absolute template path, closing the missing-client fallback to
-  legacy text. Template only:
+  legacy text. Reply completion is fail-closed: `replied`
+  requires non-empty reply text and a trusted journaled route,
+  and the MCP subprocess must exit 0 with a strictly valid
+  `send_message` CallToolResult success shape — a failed exit,
+  broken JSON, wrong shape or `isError` never completes/ACKs.
+  Enabling is verified against the runtime scheduler
+  (`install.py --verify-enabled`: poll-schedule registration
+  matching the definition plus a fresh hook log line); enable
+  only via the Muse hooks tool, never by hand-editing
+  `enabled:true`, which does not register with the scheduler.
+  Template only:
   nothing is merged, deployed or enabled by this entry alone.
 
 ### Fixed (CI E2E Gate B test helper)

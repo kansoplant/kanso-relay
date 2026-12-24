@@ -96,6 +96,49 @@ class InstallTest(unittest.TestCase):
         _, _, problem = self.plan(agent="muse-ethan")
         self.assertEqual(problem, "token_file_shared_with_other_agent")
 
+    def test_verify_enabled_requires_scheduler_and_log(self):
+        paths, files, problem = self.plan()
+        self.assertIsNone(problem)
+        install.apply_plan(paths, files)
+        now = 1_800_000_000_000
+        # Hand-edited enabled:true with no scheduler registration
+        # (the 2026-12-24 Ethan case) must NOT verify.
+        definition = json.loads(paths["definition"].read_text())
+        definition.update({"enabled": True, "updated_at_ms": now - 1000,
+                           "poll_interval_secs": 15})
+        paths["definition"].write_text(json.dumps(definition))
+        report = install.verify_enabled(paths, now_ms=lambda: now)
+        self.assertFalse(report["verified"])
+        self.assertIn("poll_schedule_not_registered",
+                      report["problems"])
+        self.assertIn("hook_log_missing", report["problems"])
+        self.assertIn("hooks.enable", report["required_action"])
+        # Registered schedule for a stale definition also fails.
+        paths["poll_schedule"].parent.mkdir(parents=True)
+        paths["poll_schedule"].write_text(json.dumps({
+            "scheduled_at_ms": now,
+            "definition_updated_at_ms": now - 999_000}))
+        paths["hook_log"].parent.mkdir(parents=True)
+        paths["hook_log"].write_text(json.dumps(
+            {"started_at_ms": now - 500}) + "\n")
+        report = install.verify_enabled(paths, now_ms=lambda: now)
+        self.assertFalse(report["verified"])
+        self.assertIn("poll_schedule_stale_definition",
+                      report["problems"])
+        # Matching schedule + fresh log after enable passes.
+        paths["poll_schedule"].write_text(json.dumps({
+            "scheduled_at_ms": now,
+            "definition_updated_at_ms": now - 1000}))
+        report = install.verify_enabled(paths, now_ms=lambda: now)
+        self.assertTrue(report["verified"], report)
+        self.assertTrue(report["poll_schedule_registered"])
+        # A log line from before the enable does not pass.
+        paths["hook_log"].write_text(json.dumps(
+            {"started_at_ms": now - 5000}) + "\n")
+        report = install.verify_enabled(paths, now_ms=lambda: now)
+        self.assertFalse(report["verified"])
+        self.assertIn("hook_log_before_enable", report["problems"])
+
     def test_verify_token_handle_only(self):
         class Resp:
             def __enter__(self):

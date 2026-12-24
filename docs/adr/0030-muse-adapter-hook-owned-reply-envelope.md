@@ -49,10 +49,15 @@ receiver's local registry breaks legitimate side-chat routing.
    with the per-message UUID effect idempotency key, falls back
    to the legacy marker only on the server's explicit
    unknown-extension-key rejection (same key), fsyncs the
-   `completed` event, and only then ACKs. Missing reply text for
-   a routed reply, no trusted route, missing sender configuration
-   or a failed send records no completion and ACKs nothing;
-   lease redelivery replays the same complete and key.
+   `completed` event, and only then ACKs. `replied` requires
+   non-empty reply text and a trusted journaled route; missing
+   either, missing sender configuration, or a failed send
+   records no completion and ACKs nothing. A send counts as
+   successful only when the MCP subprocess exits 0 with a
+   strictly valid `send_message` CallToolResult success shape;
+   a failed exit code, broken JSON, wrong shape or `isError`
+   result is a failed send. Lease redelivery replays the same
+   complete and key.
 4. **Local delivery stays strict.** `_route` delivery to a local
    chat still requires a known origin and trusted sender;
    `result` is delivered via `chat.send_message` and never
@@ -82,6 +87,13 @@ receiver's local registry breaks legitimate side-chat routing.
   that accepts assignments trusts the assigner in
   `trusted_senders`; an agent that receives results trusts the
   reporter and knows its own origin chats locally.
+- Enablement is proven by the runtime scheduler, not the
+  definition file: enable only via the Muse hooks tool (a
+  hand-edited `enabled:true` does not register — observed
+  2026-12-24), then `install.py --verify-enabled` must show a
+  poll-schedule entry matching the definition and a fresh hook
+  log line before the hook is considered enabled or any v1
+  hook is disabled.
 
 ## Alternatives considered
 
