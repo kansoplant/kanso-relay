@@ -17,8 +17,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   with height-36 actions expanding the real password / 2FA /
   backup-code forms; sessions are one divider box (rows
   px16 py12, current row selected with a "Hiện tại" badge,
-  real active count). Mobile: back + title + round-40 primary
-  save in the common frame, summary card p16 avatar 56,
+  real active count). Mobile: back + title + round primary
+  save with a >=44px coarse-pointer touch target in the common frame, summary card p16 avatar 56,
   numbered uppercase group labels, radius-12 cards with
   height-44 inputs, role in one column, tappable security
   rows with 20px chevrons, and a save toast that clears the

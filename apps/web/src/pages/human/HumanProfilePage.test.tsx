@@ -229,11 +229,18 @@ describe('HumanProfilePage', () => {
     expect(screen.queryByText(/12 ký tự|Còn \d+\/\d+|ngày trước/))
       .not.toBeInTheDocument();
     expect(screen.getByText(/ít nhất 8 ký tự/)).toBeInTheDocument();
-    // Mobile round-40 save starts disabled (nothing dirty).
+    // Mobile round save: 40px visual, >=44px coarse target
+    // (S0 contract); starts disabled (nothing dirty).
     const roundSave = screen.getAllByRole('button', {
       name: 'Lưu thay đổi',
     })[0];
     expect(roundSave.className).toContain('size-10');
+    expect(roundSave.className).toContain('coarse-touch-target');
+    for (const item of screen.getAllByRole('button', {
+      name: /Thông tin hồ sơ|Bảo mật đăng nhập/,
+    })) {
+      expect(item.className).toContain('coarse-touch-target');
+    }
     expect(roundSave).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
     expect(onBack).toHaveBeenCalledTimes(1);

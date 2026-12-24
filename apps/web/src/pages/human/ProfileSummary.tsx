@@ -78,7 +78,7 @@ export function ProfileSummary({ profile, activeSection, onSelect }: {
             aria-current={activeSection === item.id ? 'true' : undefined}
             onClick={() => onSelect(item.id)}
             className={cn(
-              'flex items-center gap-3 rounded-[var(--radius-sm)] px-3 py-2 text-left',
+              'coarse-touch-target flex min-h-8 items-center gap-3 rounded-[var(--radius-sm)] px-3 py-2 text-left',
               'text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium',
               'focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
               activeSection === item.id

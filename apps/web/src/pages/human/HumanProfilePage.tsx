@@ -3,8 +3,8 @@
  * docs/visual/screens/profile/{desktop,mobile}/export):
  * desktop max-w1280 grid 260 + 1fr gap24 with summary/nav
  * left and section cards right; mobile summary card, numbered
- * group labels, grouped cards, back + title + round-40 primary
- * save in the common frame, toast above the floating bottom
+ * group labels, grouped cards, back + title + round primary
+ * save (>=44px coarse touch target) in the common frame, toast above the floating bottom
  * menu. Only controls with a real backend render: avatar
  * upload, department, password-changed date, backup-code
  * remaining count, session location and personal preferences
@@ -77,7 +77,7 @@ export function HumanProfilePage({ api, onBack }: {
       <div className="min-h-0 flex-1 overflow-y-auto [scroll-padding-bottom:calc(var(--mobile-menu-height)+12px+env(safe-area-inset-bottom)+16px)] md:[scroll-padding-bottom:0px]">
         <main className="mx-auto grid w-full max-w-[1280px] grid-cols-1 items-start gap-5 p-4 md:gap-6 md:p-6 lg:grid-cols-[260px_minmax(0,1fr)]">
           {/* Mobile header in the common frame (export): back +
-              title + round-40 primary save for the real form. */}
+              title + round primary save for the real form. */}
           <div className="flex items-center justify-between gap-2 md:hidden">
             <div className="flex min-w-0 items-center gap-2">
               {onBack && (
@@ -101,7 +101,7 @@ export function HumanProfilePage({ api, onBack }: {
               form={PROFILE_INFO_FORM_ID}
               aria-label="Lưu thay đổi"
               disabled={!canSave}
-              className="grid size-10 shrink-0 place-items-center rounded-full bg-[var(--action-primary)] text-[var(--text-inverse)] hover:bg-[var(--action-primary-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] disabled:bg-[var(--state-disabled-bg)] disabled:text-[var(--state-disabled-text)]"
+              className="coarse-touch-target grid size-10 shrink-0 place-items-center rounded-full bg-[var(--action-primary)] text-[var(--text-inverse)] hover:bg-[var(--action-primary-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] disabled:bg-[var(--state-disabled-bg)] disabled:text-[var(--state-disabled-text)]"
             >
               <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m5 13 4 4L19 7" />
