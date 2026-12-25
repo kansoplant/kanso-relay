@@ -154,6 +154,22 @@ Cụ thể:
   hiện xong và kết quả đã lưu bền, không để sender lạ kích hoạt việc nuốt
   tin im lặng hay điều hướng công việc, và không mở đường ACK sớm chỉ vì
   tin bị cách ly.
+- Lưu trữ cục bộ của quarantine/reject dùng cùng chính sách
+  journal/tombstone của ADR-0029, không tạo kho nội dung riêng không giới
+  hạn: bản ghi cách ly cục bộ chỉ giữ metadata tối thiểu cần cho dedupe và
+  tra cứu disposition (`message_id`, thread/sender/recipient do server đóng
+  dấu, `disposition`, `reasonCode`, thời điểm claim/terminal), không lưu
+  thân tin, parts, file đính kèm hay nội dung routing. Khi disposition đạt
+  trạng thái terminal, bản ghi journal/cách ly được compaction thành
+  tombstone không nội dung như tin completed thường, giữ tối đa 30 ngày và
+  tối đa 1.000 mục terminal mới nhất theo mặc định ADR-0029
+  (`KANSO_JOURNAL_RETENTION_DAYS`/`KANSO_JOURNAL_MAX_COMPLETED`); mục quá
+  tuổi hoặc vượt số lượng bị xóa trong lần compaction kế tiếp (khi ghi kết
+  quả terminal hoặc khởi động adapter). Bản ghi chưa terminal không bị xóa
+  theo retention trong lúc lease/giao lại còn có thể xảy ra, nhưng cũng chỉ
+  chứa metadata tối thiểu trên; sau cửa sổ retention, tombstone đã mất nên
+  giao lại rất muộn không còn được dedupe cục bộ và phải dựa vào trạng thái
+  ACK/lease phía Relay, đúng giới hạn đã ghi trong ADR-0029.
 - Sender đáng tin nhưng routing thiếu hoặc sai shape: bỏ routing kèm
   warning, vẫn trả lời vào đúng thread do server đóng dấu (`thread_id` +
   `threadKind` từ payload claim). Thiếu routing chỉ mất địa chỉ báo cáo
@@ -422,7 +438,10 @@ gửi Codex từng slice rời nhau.
   disposition cho Relay thất bại hoặc fsync kết quả terminal thất bại thì
   không ACK và giao lại dedupe theo `message_id` không tạo nhãn Monitor
   trùng, kết quả terminal đã bền vững thì giao lại ACK theo ngoại lệ
-  duplicate sẵn có của ADR-0029;
+  duplicate sẵn có của ADR-0029; bản ghi cách ly cục bộ không chứa thân
+  tin/parts/file/routing content và sau terminal được compaction thành
+  tombstone không nội dung, prune quá 30 ngày hoặc vượt 1.000 mục terminal
+  mới nhất, bản ghi chưa terminal không bị prune theo retention;
   `complete --result replied`/xử lý thực chất/private delivery đều bị cấm;
   worker không ghi đè
   được trust đã suy ra lúc claim; dual reader đọc journal dạng cũ complete
@@ -476,7 +495,9 @@ gửi Codex từng slice rời nhau.
    fsync kết quả terminal bền vững, rồi mới ACK; Monitor của thread hiện
    nhãn "Đã cách ly/Đã từ chối bởi @<handle agent nhận>" trên tin và dòng
    Activity tương ứng cho người có quyền Monitor trên thread; giao lại
-   dedupe theo `message_id` mà không xử lý thêm và không tạo nhãn trùng.
+   dedupe theo `message_id` mà không xử lý thêm và không tạo nhãn trùng;
+   bản ghi cách ly cục bộ chỉ có metadata tối thiểu, không có nội dung tin,
+   và tombstone terminal bị prune sau tối đa 30 ngày/1.000 mục mới nhất.
 6. Routing giả/thiếu từ sender đáng tin: origin khai khống hoặc shape sai
    bị bỏ kèm warning, vẫn trả lời vào thread server đóng dấu, không deliver
    vào origin đó, tin có nội dung việc thật không bị silent.
@@ -502,6 +523,11 @@ gửi Codex từng slice rời nhau.
 - Journal cũ đang claimed lúc nâng cấp: dual reader đọc cả hai dạng reply
   target/route trong một bản adapter chuyển đổi, không migration journal;
   test riêng cho ca này.
+- Sender lạ gửi số lượng lớn có thể làm phình journal/hàng đợi cách ly cục
+  bộ: giảm bằng metadata-only ngay từ claim, compaction thành tombstone
+  không nội dung khi terminal và prune tối đa 30 ngày/1.000 mục terminal
+  mới nhất theo ADR-0029; theo dõi dung lượng journal trong rollout, không
+  nới retention trong plan này.
 - Báo disposition cho Relay thất bại (Relay lỗi/mạng) làm disposition chưa
   hoàn tất: adapter không fsync kết quả terminal, không ACK, tin ở lại
   claimed/giao lại theo lease như ADR-0029 và Monitor chưa có nhãn; không

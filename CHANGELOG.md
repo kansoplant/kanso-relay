@@ -29,8 +29,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   group replies without routing reach a private route only when
   trusted and actionable), plus ADR-0031, `thread:<id>` reply
   target, `threadKind` DTOs, journal dual reader, `replyToMessageId`
-  and fail-whole allowlist decisions. No code, merge or deploy in
-  this change.
+  and fail-whole allowlist decisions; local quarantine records are
+  metadata-only and compact to content-free tombstones bounded by
+  ADR-0029 retention (at most 30 days and the newest 1,000 terminal
+  entries). No code, merge or deploy in this change.
 
 ### Added (agent job title column)
 
