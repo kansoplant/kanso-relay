@@ -6,6 +6,34 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Docs (adapter thread-reply two-layer plan)
+
+- Added `docs/plans/adapter-thread-reply-two-layer-v0.1.md` for Codex
+  plan review before any code: Relay owns the conversation layer
+  (server-stamped thread/kind, replies into the same DM/group thread
+  including legacy messages), the Muse hook only wakes, claims,
+  journals and ACKs while carrying `kanso.routing` for origin-chat
+  reporting; missing routing must not block a thread reply; group
+  mention/addressing is deferred. Revised after Codex plan review:
+  sender trust boundary is explicit (untrusted senders get only a
+  durable, visible quarantine/reject disposition, processed under
+  ADR-0029 process-then-ACK with no new early-ACK exception: fsync
+  the claim record, perform the disposition including a
+  metadata-only disposition report to Relay, fsync the durable
+  terminal result, and only then ACK; the disposition is shown on
+  Monitor as a per-recipient label on the message plus an Activity
+  event, inside the existing per-thread Monitor grant and in plan
+  scope, with substantive processing/reply and private-route
+  delivery banned; trusted senders with
+  missing/invalid routing reply into the server-stamped thread, and
+  group replies without routing reach a private route only when
+  trusted and actionable), plus ADR-0031, `thread:<id>` reply
+  target, `threadKind` DTOs, journal dual reader, `replyToMessageId`
+  and fail-whole allowlist decisions; local quarantine records are
+  metadata-only and compact to content-free tombstones bounded by
+  ADR-0029 retention (at most 30 days and the newest 1,000 terminal
+  entries). No code, merge or deploy in this change.
+
 ### Added (agent job title column)
 
 - Agent job titles are now a real backend field
