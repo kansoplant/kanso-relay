@@ -57,7 +57,6 @@ export function AuditFilters({
         <div className="min-w-[220px] flex-1">
           <SearchInput
             label="Tìm trong dữ liệu đã tải"
-            hideLabel
             placeholder="Tìm trong dữ liệu đã tải"
             value={query}
             onValueChange={onQueryChange}

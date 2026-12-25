@@ -105,11 +105,11 @@ describe('SettingsFrame', () => {
     expect(card.className).toContain('p-4');
     fireEvent.click(card);
     expect(onOpenProfile).toHaveBeenCalledOnce();
-    // Desktop: 240px column, mono route footer, no fake counts.
+    // Desktop: 240px column, no raw route footer, no fake counts.
     const aside = container.querySelector('aside');
     expect(aside?.className).toContain('w-60');
     expect(aside?.className).toContain('p-4');
-    expect(aside?.textContent).toContain('/settings/members');
+    expect(aside?.textContent).not.toContain('/settings/');
     expect(container.textContent).not.toContain('Dữ liệu mô phỏng');
   });
 

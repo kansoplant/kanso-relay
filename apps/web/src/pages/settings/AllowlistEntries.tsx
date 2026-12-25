@@ -68,7 +68,7 @@ export function AllowlistEntries({
             key={entry.id}
             className="flex min-w-0 flex-wrap items-center gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-3)]"
           >
-            <p className="min-w-0 flex-1 basis-48 break-all font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)] font-semibold text-[var(--text-primary)]">
+            <p className="min-w-0 flex-1 basis-48 break-normal [word-break:keep-all] font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)] font-semibold text-[var(--text-primary)]">
               {entry.senderHandle} → {entry.recipientHandle}
             </p>
             {entry.isLastForSender && (

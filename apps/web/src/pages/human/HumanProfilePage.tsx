@@ -75,7 +75,7 @@ export function HumanProfilePage({ api, onBack }: {
         description="Quản lý thông tin tài khoản và bảo mật đăng nhập của bạn."
       />
       <div className="min-h-0 flex-1 overflow-y-auto [scroll-padding-bottom:calc(var(--mobile-menu-height)+12px+env(safe-area-inset-bottom)+16px)] md:[scroll-padding-bottom:0px]">
-        <main className="mx-auto grid w-full max-w-[1280px] grid-cols-1 items-start gap-5 p-4 md:gap-6 md:p-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <main className="mx-auto grid w-full max-w-[1280px] grid-cols-1 items-start gap-5 p-4 pb-[calc(var(--mobile-menu-height)+12px+env(safe-area-inset-bottom)+24px)] md:gap-6 md:p-6 lg:grid-cols-[260px_minmax(0,1fr)]">
           {/* Mobile header in the common frame (export): back +
               title + round primary save for the real form. */}
           <div className="flex items-center justify-between gap-2 md:hidden">
@@ -100,6 +100,7 @@ export function HumanProfilePage({ api, onBack }: {
               type="submit"
               form={PROFILE_INFO_FORM_ID}
               aria-label="Lưu thay đổi"
+              title="Lưu thay đổi"
               disabled={!canSave}
               className="coarse-touch-target grid size-10 shrink-0 place-items-center rounded-full bg-[var(--action-primary)] text-[var(--text-inverse)] hover:bg-[var(--action-primary-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] disabled:bg-[var(--state-disabled-bg)] disabled:text-[var(--state-disabled-text)]"
             >

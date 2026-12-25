@@ -163,7 +163,7 @@ export function AccessibleDialog({
             {description && (
               <p
                 id={descriptionId}
-                className="mt-[var(--space-1)] break-all text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]"
+                className="mt-[var(--space-1)] break-words text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]"
               >
                 {description}
               </p>

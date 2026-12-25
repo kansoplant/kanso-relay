@@ -1,6 +1,6 @@
 /**
  * Organisation Settings frame (visual S1): desktop page header +
- * 240px menu column (32px items, mono route footer) + content
+ * 240px menu column (32px items) + content
  * max-w1040 left-aligned; mobile profile card + grouped card
  * rows with description/chevron, then the content screen with a
  * back button. URL state lives in the navigation adapter
@@ -111,13 +111,10 @@ export function SettingsFrame({
           onSelect={select}
           ariaLabel="Cài đặt tổ chức"
         />
-        <p className="mt-auto border-t border-[var(--border-default)] pt-3 font-[family-name:var(--font-mono)] text-[12px] leading-[18px] text-[var(--text-muted)]">
-          /settings/{active}
-        </p>
       </aside>
       <div className="min-w-0 flex-1 overflow-y-auto [scroll-padding-bottom:calc(var(--mobile-menu-height)+12px+env(safe-area-inset-bottom)+16px)] md:[scroll-padding-bottom:0px]">
         {section === null ? (
-          <section className="w-full p-4 md:hidden">
+          <section className="w-full p-4 pb-[calc(var(--mobile-menu-height)+12px+env(safe-area-inset-bottom)+24px)] md:hidden">
             <div className="mb-4 flex items-center gap-2">
               {onExitSettings && (
                 <button
@@ -198,7 +195,7 @@ export function SettingsFrame({
             </nav>
           </section>
         ) : (
-          <div className="p-4 md:p-6">
+          <div className="p-4 pb-[calc(var(--mobile-menu-height)+12px+env(safe-area-inset-bottom)+24px)] md:p-6">
             <button
               type="button"
               aria-label="Quay lại danh sách Cài đặt"

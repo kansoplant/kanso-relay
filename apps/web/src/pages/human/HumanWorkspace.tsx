@@ -114,7 +114,7 @@ export function HumanWorkspace() {
             onRoute={(next) => navigate(next as HumanRoute)}
             items={sidebarNav.filter((item) => item.route !== 'profile')
               .map((item) => ({ route: item.route as Route, label: item.label }))}
-            profileName={name} onProfile={() => navigate('profile')}
+            profileName={name} profileActive={route === 'profile'} onProfile={() => navigate('profile')}
             onLogout={() => void signOut()} />
         )}
         headerTitle="KANSO Relay"
@@ -133,6 +133,7 @@ export function HumanWorkspace() {
               <button
                 type="button"
                 aria-label="Cài đặt"
+                title="Cài đặt"
                 aria-current={route === 'settings' ? 'page' : undefined}
                 onClick={() => navigate('settings')}
                 className={cn(MOBILE_HEADER_BUTTON_CLASS,
@@ -145,6 +146,7 @@ export function HumanWorkspace() {
             <button
               type="button"
               aria-label="Hồ sơ cá nhân"
+              title="Hồ sơ cá nhân"
               aria-current={route === 'profile' ? 'page' : undefined}
               onClick={() => navigate('profile')}
               className={MOBILE_HEADER_BUTTON_CLASS}

@@ -74,6 +74,7 @@ const ACTION_LABELS: Record<string, string> = {
   'member.sessions.revoke': 'Thu hồi phiên thành viên',
   'session.revoke': 'Thu hồi phiên đăng nhập',
   'auth.failed': 'Đăng nhập thất bại',
+  'message.send': 'Gửi tin nhắn',
   'message.inspect': 'Kiểm tra tin nhắn (metadata)',
   'message.purge': 'Xoá tin nhắn theo hạn lưu',
   'retention.run': 'Chạy dọn dữ liệu hết hạn',
@@ -120,7 +121,7 @@ export function auditActionLabel(action: string): string {
 /** Options for the main "loại hành động" select (exact codes). */
 export const AUDIT_ACTION_OPTIONS: Array<{ value: string; label: string }> =
   Object.entries(ACTION_LABELS)
-    .map(([value, label]) => ({ value, label }))
+    .map(([value, label]) => ({ value, label: `${label} (${value})` }))
     .sort((a, b) => a.label.localeCompare(b.label, 'vi'));
 
 /**
@@ -129,6 +130,17 @@ export const AUDIT_ACTION_OPTIONS: Array<{ value: string; label: string }> =
  * The raw actor stays visible as the secondary line so an
  * exact-match filter value can still be copied from the row.
  */
+/** Friendly actor name: no raw human UUID as the headline. */
+export function auditActorLabel(actor: string): string {
+  if (actor.startsWith('human:')) {
+    const id = actor.slice('human:'.length);
+    return id ? `Người dùng · ${id.slice(0, 8)}` : 'Người dùng';
+  }
+  if (actor === 'system') return 'Hệ thống';
+  if (actor === 'admin') return 'Quản trị hệ thống';
+  return actor;
+}
+
 export function auditActorKind(actor: string): 'Người' | 'Agent' | 'Hệ thống' {
   if (actor.startsWith('human:')) return 'Người';
   if (actor === 'system' || actor === 'admin') return 'Hệ thống';

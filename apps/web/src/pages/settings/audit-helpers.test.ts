@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import type { SettingsAuditEntry } from '@/lib/identity-api';
 import {
-  auditActionLabel, auditActorKind, auditPresetRange,
+  AUDIT_ACTION_OPTIONS, auditActionLabel, auditActorKind,
+  auditActorLabel, auditPresetRange,
   filterAuditRows, formatAuditTime,
 } from './audit-helpers';
 
@@ -49,12 +50,18 @@ describe('audit labels', () => {
       .toBe('Thêm dòng danh sách cho phép');
     expect(auditActionLabel('future.unknown_action'))
       .toBe('future.unknown_action');
+    expect(auditActionLabel('message.send')).toBe('Gửi tin nhắn');
+    const labels = AUDIT_ACTION_OPTIONS.map((o) => o.label);
+    expect(new Set(labels).size).toBe(labels.length);
   });
 
   it('classifies actor kind without hiding the raw actor', () => {
     expect(auditActorKind('human:user-1')).toBe('Người');
     expect(auditActorKind('muse-hanah')).toBe('Agent');
     expect(auditActorKind('system')).toBe('Hệ thống');
+    expect(auditActorLabel('human:12345678-aaaa-bbbb'))
+      .toBe('Người dùng · 12345678');
+    expect(auditActorLabel('muse-hanah')).toBe('muse-hanah');
   });
 
   it('formats compact tabular local time', () => {

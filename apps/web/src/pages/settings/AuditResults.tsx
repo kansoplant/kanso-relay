@@ -5,7 +5,7 @@ import {
 } from '@/components/ui/table';
 import type { SettingsAuditEntry } from '@/lib/identity-api';
 import {
-  auditActionLabel, auditActorKind, formatAuditTime,
+  auditActionLabel, auditActorKind, auditActorLabel, formatAuditTime,
 } from './audit-helpers';
 
 const bodyCls =
@@ -61,10 +61,13 @@ export function AuditResults({
                 </TableCell>
                 <TableCell>
                   <span className="block text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-semibold text-[var(--text-primary)]">
-                    {row.actor}
+                    {auditActorLabel(row.actor)}
                   </span>
                   <span className={bodyCls}>
                     ({auditActorKind(row.actor)})
+                  </span>
+                  <span className={`${monoCls} block break-all text-[var(--text-muted)]`} title={row.actor}>
+                    {row.actor}
                   </span>
                 </TableCell>
                 <TableCell>
@@ -115,7 +118,7 @@ export function AuditResults({
           >
             <p className="flex min-w-0 flex-wrap items-baseline justify-between gap-[var(--space-2)]">
               <span className="min-w-0 break-all text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-semibold text-[var(--text-primary)]">
-                {row.actor}
+                {auditActorLabel(row.actor)}
               </span>
               <span className={`${bodyCls} whitespace-nowrap tabular-nums`}>
                 {formatAuditTime(row.createdAt)}
