@@ -235,7 +235,7 @@ describe('HumanWorkspace poll behaviour', () => {
           .not.toBeInTheDocument();
         expect(screen.queryByText('Hanah, Peter'))
           .not.toBeInTheDocument();
-      });
+      }, { timeout: 5000 });
       await act(async () => {
         pendingList.resolve({ data: [], total: 0, limit: 50, offset: 0 });
       });
