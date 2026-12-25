@@ -1,4 +1,6 @@
-import { useId, useState, type ReactNode } from 'react';
+import {
+  useEffect, useId, useRef, useState, type ReactNode,
+} from 'react';
 import { cn } from '@/lib/utils';
 
 export interface TooltipProps {
@@ -14,33 +16,86 @@ export interface TooltipProps {
  * Shared note tooltip (Owner 2026-12-25): secondary notes (a
  * grant reason beside a thread, …) stay out of the row until
  * asked for, instead of widening/cramping the column. Opens on
- * hover and keyboard focus, toggles on tap/click for touch, and
- * Escape closes only the tooltip — never the dialog under it.
- * The trigger is a real button, so the note is reachable
- * without a pointer; `aria-describedby` links it while open.
+ * hover and keyboard focus, toggles on tap/click/Enter, and
+ * closes on outside press or Escape — Escape closes only the
+ * tooltip, never the dialog under it. The trigger is a real
+ * button, so the note is reachable without a pointer;
+ * `aria-describedby` links it while open.
+ *
+ * Activation toggles the state visible when the gesture
+ * started, not the state its own focus/hover side effects
+ * created: a tap on a closed tooltip focuses (opening it) and
+ * then clicks, and must end open; Enter or a click on a
+ * tooltip already open from focus/hover must end closed, and
+ * stays closed until focus/hover leaves and returns.
  */
 export function Tooltip({ label, content, className }: TooltipProps) {
   const [open, setOpen] = useState(false);
   const tooltipId = useId();
+  const rootRef = useRef<HTMLSpanElement>(null);
+  // Open state when the current activation gesture began;
+  // null when the click arrives without a gesture we saw.
+  const gestureOpenRef = useRef<boolean | null>(null);
+  // Hover synthesized after a tap (or already present during
+  // a click) must not reopen a tooltip activation just
+  // closed; it re-arms when the pointer leaves.
+  const hoverSuppressedRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [open]);
+
   return (
     <span
+      ref={rootRef}
       className={cn('relative inline-flex shrink-0', className)}
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
+      onMouseEnter={() => {
+        if (!hoverSuppressedRef.current) setOpen(true);
+      }}
+      onMouseLeave={() => {
+        hoverSuppressedRef.current = false;
+        setOpen(false);
+      }}
     >
       <button
         type="button"
         aria-label={label}
         aria-expanded={open}
         aria-describedby={open ? tooltipId : undefined}
-        onClick={() => setOpen((value) => !value)}
+        onPointerDown={() => {
+          gestureOpenRef.current = open;
+          hoverSuppressedRef.current = true;
+        }}
+        onClick={() => {
+          const gestureOpen = gestureOpenRef.current;
+          gestureOpenRef.current = null;
+          setOpen(gestureOpen === null
+            ? (value) => !value
+            : !gestureOpen);
+        }}
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onKeyDown={(event) => {
-          if (event.key === 'Escape' && open) {
-            event.preventDefault();
-            event.stopPropagation();
-            setOpen(false);
+          if (event.key === 'Enter' || event.key === ' ') {
+            gestureOpenRef.current = open;
           }
         }}
         className="grid size-9 place-items-center rounded-[var(--radius-sm)] text-[var(--icon-color)] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"

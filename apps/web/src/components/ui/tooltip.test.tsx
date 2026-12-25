@@ -1,10 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Tooltip } from './tooltip';
 
 /**
  * Shared note tooltip: hidden until hover/focus/tap, linked by
  * aria-describedby while open, Escape closes only the tooltip.
+ * Activation toggles the state visible when the gesture
+ * started, so focus-then-activate closes and tap-to-open
+ * (pointerdown, focus, click) stays open.
  */
 describe('Tooltip', () => {
   it('shows the note on focus and tap, hides on Escape', () => {
@@ -35,5 +38,65 @@ describe('Tooltip', () => {
     expect(screen.getByRole('tooltip')).toBeInTheDocument();
     fireEvent.mouseLeave(trigger);
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('closes on click and on Enter after focus opened it', () => {
+    render(<Tooltip label="Ghi chú" content="Nội dung ghi chú" />);
+    const trigger = screen.getByRole('button', { name: 'Ghi chú' });
+
+    fireEvent.focus(trigger);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    fireEvent.pointerDown(trigger, { pointerType: 'mouse' });
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    // Still focused: Enter reopens, Enter again closes.
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    fireEvent.click(trigger);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('tap opens and stays open, next tap closes', () => {
+    render(<Tooltip label="Ghi chú" content="Nội dung ghi chú" />);
+    const trigger = screen.getByRole('button', { name: 'Ghi chú' });
+
+    // Real tap order: pointerdown, focus (opens), click.
+    fireEvent.pointerDown(trigger, { pointerType: 'touch' });
+    fireEvent.focus(trigger);
+    fireEvent.click(trigger);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+    fireEvent.pointerDown(trigger, { pointerType: 'touch' });
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    // Synthesized sticky hover after the tap must not reopen it.
+    fireEvent.mouseEnter(trigger);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('closes on outside press; Escape does not reach the dialog', () => {
+    const onDialogKeyDown = vi.fn();
+    render(
+      <div onKeyDown={onDialogKeyDown}>
+        <Tooltip label="Ghi chú" content="Nội dung ghi chú" />
+        <button type="button">Ngoài</button>
+      </div>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Ghi chú' });
+
+    fireEvent.mouseEnter(trigger);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Ngoài' }));
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    fireEvent.focus(trigger);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    fireEvent.keyDown(trigger, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(onDialogKeyDown).not.toHaveBeenCalled();
   });
 });
