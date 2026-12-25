@@ -16,9 +16,15 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   reporting; missing routing must not block a thread reply; group
   mention/addressing is deferred. Revised after Codex plan review:
   sender trust boundary is explicit (untrusted senders get only a
-  durable, visible quarantine/reject disposition in the journal, ACK
-  after fsync to resolve the lease, with substantive processing/reply
-  and private-route delivery banned; trusted senders with
+  durable, visible quarantine/reject disposition, processed under
+  ADR-0029 process-then-ACK with no new early-ACK exception: fsync
+  the claim record, perform the disposition including a
+  metadata-only disposition report to Relay, fsync the durable
+  terminal result, and only then ACK; the disposition is shown on
+  Monitor as a per-recipient label on the message plus an Activity
+  event, inside the existing per-thread Monitor grant and in plan
+  scope, with substantive processing/reply and private-route
+  delivery banned; trusted senders with
   missing/invalid routing reply into the server-stamped thread, and
   group replies without routing reach a private route only when
   trusted and actionable), plus ADR-0031, `thread:<id>` reply

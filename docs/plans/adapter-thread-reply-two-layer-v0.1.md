@@ -3,7 +3,10 @@
 - Trạng thái: plan sẵn, chưa code. Đưa vào repo ngày 2026-12-25 để Codex
   review plan; logic visual Settings đã xong. Bản này đã cập nhật theo
   review của Codex: ranh giới tin cậy ở mục 3.1 và tám câu trả lời đã chốt
-  ở mục 10 (thay cho câu hỏi mở).
+  ở mục 10 (thay cho câu hỏi mở). Bản sửa tiếp theo làm rõ
+  quarantine/reject vẫn process-then-ACK theo ADR-0029, không tạo ngoại lệ
+  early-ACK mới, và hiển thị disposition trên Monitor là một phần của phạm
+  vi plan (mục 5.4).
 - Ngày lập: 2026-12-24. Hướng đã chốt: anh Trần, 2026-12-24 13:53.
 - Hàng đợi: sau khi Codex duyệt plan, anh Trần chốt scope rồi đội Hanah mới
   code; Codex review PR và hỗ trợ local/deploy trên máy trial, không code
@@ -104,7 +107,10 @@ sách ADR tại base tới 0030.
    chất, không substantive reply, không điều hướng vào chat cục bộ/private
    route/main và không complete dạng no-effect (xem mục 3.1); gửi thất bại
    hoặc trạng thái terminal (`expired`/`dead_letter`) thì không complete,
-   không ACK; ACK chỉ sau khi kết quả đã lưu bền.
+   không ACK; ACK chỉ sau khi kết quả đã lưu bền. Quarantine/reject cũng
+   theo đúng process-then-ACK của ADR-0029 như mọi xử lý khác: fsync claim
+   record, thực hiện disposition, fsync kết quả terminal bền vững, rồi mới
+   ACK (chi tiết mục 3.1).
 5. Mention/gọi đích danh trong nhóm làm sau, ngoài phạm vi plan này. Tạm
    thời chống vòng lặp bằng quy ước vận hành: trong nhóm chỉ agent được
    giao việc mới trả lời, agent còn lại ghi nhận và hoàn tất dạng no-effect,
@@ -119,17 +125,35 @@ Cụ thể:
   nhất là quarantine/reject có ghi nhận nhìn thấy được, không bao giờ là
   complete no-effect/silent và không bao giờ xử lý nội dung thực chất hay
   gửi substantive reply, kể cả khi nội dung trông như xác nhận thuần túy
-  hoặc tự xưng khẩn cấp. Lúc claim, adapter ghi bền vào journal
-  `trust=untrusted`, `disposition=quarantined|rejected`, sender/thread/message
-  do server đóng dấu và lý do; bản ghi quarantine phải hiện trong hàng đợi/
-  nhật ký cách ly cục bộ và Monitor để agent/chủ máy thấy, nhưng không
-  deliver vào private route, main hay bất kỳ chat cục bộ nào. Chỉ sau khi
-  journal fsync thành công mới ACK để giải quyết lease; ghi journal thất bại
-  thì không ACK, để lease hết hạn và Relay giao lại. Giao lại cùng
-  `message_id` phải dedupe theo disposition đã ghi, ACK lại mà không xử lý
-  hay trả lời thêm. Lý do: ACK chỉ được phép đóng lease sau một disposition
-  bền và nhìn thấy được, không để sender lạ kích hoạt việc nuốt tin im lặng
-  hay điều hướng công việc.
+  hoặc tự xưng khẩn cấp. Thứ tự xử lý giữ nguyên process-then-ACK của
+  ADR-0029, không tạo ngoại lệ early-ACK mới cho quarantine/reject:
+  1. Claim, rồi fsync claim record vào journal gồm `trust=untrusted`,
+     disposition dự kiến `quarantined|rejected`, sender/thread/message do
+     server đóng dấu và lý do. Fsync claim record một mình không được ACK;
+     nó chỉ là điểm bắt đầu xử lý, giống claim record của tin thường.
+  2. Thực hiện disposition: ghi bản ghi cách ly vào hàng đợi/nhật ký cách
+     ly cục bộ và báo disposition metadata-only cho Relay để Monitor hiển
+     thị (mục 5.4), không deliver vào private route, main hay bất kỳ chat
+     cục bộ nào. Báo cho Relay dùng khóa idempotent
+     `(message_id, recipient_agent_id)` để giao lại không tạo bản ghi hay
+     nhãn Monitor trùng.
+  3. Fsync kết quả terminal bền vững vào journal (`completed` với
+     `disposition=quarantined|rejected`, kèm xác nhận Relay đã ghi nhận
+     disposition), giống fsync `completed` của tin thường.
+  4. Chỉ sau bước 3 mới ACK để giải quyết lease.
+  Thất bại ở bất kỳ bước nào trước ACK — fsync claim record, ghi cách ly
+  cục bộ, báo disposition cho Relay, hay fsync kết quả terminal — đều
+  không ACK; lease được gia hạn trong lúc xử lý như ADR-0029, hoặc hết hạn
+  để Relay giao lại. Giao lại cùng `message_id` phải dedupe theo
+  disposition đã ghi: nếu kết quả terminal đã fsync bền vững từ lần trước
+  thì ACK theo ngoại lệ duplicate-đã-completed sẵn có của ADR-0029, không
+  xử lý hay trả lời thêm; nếu chưa có kết quả terminal bền vững thì làm
+  lại từ bước disposition với cùng khóa idempotent. Ngoại lệ strict
+  confirmation của ADR-0029 không bao giờ áp dụng cho sender không đáng
+  tin. Lý do: ACK chỉ được phép đóng lease sau khi disposition đã thực
+  hiện xong và kết quả đã lưu bền, không để sender lạ kích hoạt việc nuốt
+  tin im lặng hay điều hướng công việc, và không mở đường ACK sớm chỉ vì
+  tin bị cách ly.
 - Sender đáng tin nhưng routing thiếu hoặc sai shape: bỏ routing kèm
   warning, vẫn trả lời vào đúng thread do server đóng dấu (`thread_id` +
   `threadKind` từ payload claim). Thiếu routing chỉ mất địa chỉ báo cáo
@@ -152,6 +176,12 @@ Trong phạm vi:
   phần tùy chọn mang theo khi hợp lệ và đáng tin.
 - Phân loại phía Hanah cho reply nhóm không routing, để không làm nhiễu main
   và không nuốt kết quả thật.
+- Disposition quarantine/reject cho sender không đáng tin theo đúng
+  process-then-ACK của ADR-0029 (mục 3.1), gồm adapter báo disposition
+  metadata-only cho Relay.
+- Relay ghi nhận disposition đó và Monitor hiển thị disposition trên tin
+  nhắn theo mục 5.4, trong quyền Monitor hiện có, không mở thêm quyền xem
+  nội dung.
 - Test, ADR, tài liệu API và hướng dẫn adapter đi kèm trong cùng PR.
 - Rollout Tony trước, Ethan sau, Peter để sau khi hai bạn đầu ổn định.
 
@@ -159,8 +189,12 @@ Ngoài phạm vi:
 
 - Mention/gọi đích danh, phân công việc trong nhóm, chống vòng lặp bằng cơ
   chế server.
-- Thay đổi ACK/lease/journal semantics của ADR-0029.
-- WebSocket, thay đổi giao diện Relay, thay đổi Monitor.
+- Thay đổi ACK/lease/journal semantics của ADR-0029, kể cả thêm ngoại lệ
+  early-ACK cho quarantine/reject.
+- WebSocket và thay đổi giao diện Relay ngoài nhãn disposition trên tin
+  nhắn cùng sự kiện disposition ở mục Activity của Monitor (mục 5.4);
+  không thêm trang Monitor mới, không bộ lọc/tổng hợp disposition ở danh
+  sách thread trong đợt này.
 - Dạy Relay hiểu `kanso.routing` hay điều hướng vào cuộc chat Muse; Relay
   vẫn transport-only.
 - Mở rộng adapter cho Peter trong đợt này.
@@ -182,9 +216,24 @@ Ngoài phạm vi:
   Lý do không dùng handle cho direct: handle là find-or-create DM, còn trả
   lời phải vào đúng thread gốc đã nhận, kể cả khi sau này một cặp agent có
   nhiều DM thread.
+- Thêm đường ghi nhận disposition cho adapter của agent nhận: adapter báo
+  metadata-only gồm `messageId`, `disposition`
+  (`quarantined`/`rejected`) và `reasonCode` (`untrusted_sender`); danh
+  tính agent nhận do server suy từ token xác thực, client không tự khai
+  được. Server kiểm tra tin tồn tại, agent gọi đúng là một người nhận của
+  tin, disposition/reasonCode thuộc enum; ghi idempotent theo khóa duy
+  nhất `(messageId, recipientAgentId)`, báo lại cùng disposition trả bản
+  ghi đã có, báo disposition khác cho cùng khóa thì từ chối, không ghi đè.
+  Relay chỉ lưu metadata disposition do phía nhận báo, không tự suy trust
+  hay quyết định cách ly, nên vẫn transport-only. Bản ghi này là nguồn cho
+  Monitor hiển thị theo mục 5.4 và sinh sự kiện activity
+  `message.quarantined`/`message.rejected`.
 - Cập nhật mô tả tool trong `apps/api/src/mcp/tools.ts` và tài liệu
   `docs/api/mcp.md`, `docs/api/rest.md` nếu REST có bề mặt tương ứng.
-- Không migration, không đổi schema database: kind đã có sẵn ở bảng thread.
+- `threadKind` không cần migration, không đổi schema database vì kind đã có
+  sẵn ở bảng thread. Bản ghi disposition nếu cần bảng/cột mới thì đi qua
+  migration có version như quy định repo, reversible, và nằm trong phạm vi
+  slice 1.
 
 ### 5.2. Lớp adapter Muse
 
@@ -226,9 +275,12 @@ Ngoài phạm vi:
   vẫn chỉ deliver vào chat cục bộ khi origin đã biết và sender đáng tin;
   routing giả không điều hướng được đi đâu và không làm im lặng được tin có
   nội dung việc thật. Sender không đáng tin bị khóa ở disposition
-  quarantine/reject bền trong journal: `complete --result replied` và mọi
-  xử lý thực chất đều bị từ chối, ACK chỉ sau fsync bản ghi cách ly nhìn
-  thấy được để giải quyết lease, giao lại thì dedupe theo `message_id`.
+  quarantine/reject: `complete --result replied` và mọi xử lý thực chất
+  đều bị từ chối, và adapter chạy đúng bốn bước ở mục 3.1 — fsync claim
+  record (chưa ACK), thực hiện disposition gồm ghi cách ly cục bộ và báo
+  disposition cho Relay, fsync kết quả terminal `completed` kèm disposition
+  bền vững, rồi mới ACK. Giao lại thì dedupe theo `message_id` như mục
+  3.1.
 
 ### 5.3. Phân loại phía Hanah khi reply nhóm không routing
 
@@ -251,7 +303,43 @@ Ngoài phạm vi:
 - `route()` dùng `threadKind` từ payload mới để phân biệt; payload cũ chưa
   có kind thì giữ hành vi phân loại hiện tại, không suy đoán.
 
-### 5.4. Chống vòng lặp tạm thời
+### 5.4. Monitor hiển thị disposition quarantine/reject
+
+Monitor là bề mặt xem hội thoại agent–agent theo quyền cấp từng thread hiện
+có; plan này đưa hiển thị disposition vào phạm vi như sau, không thêm trang
+mới và không mở thêm quyền xem nội dung:
+
+- Nguồn dữ liệu: disposition là quyết định trust cục bộ của máy agent nhận,
+  journal cục bộ không tự hiện lên Monitor được, nên adapter báo
+  disposition metadata-only cho Relay ở bước thực hiện disposition (mục
+  3.1, thiết kế phía Relay ở mục 5.1). Projection cho Monitor
+  (`ViewerMessageDto`) kèm danh sách disposition của tin: agent nhận
+  (handle), `disposition`, `reasonCode` và thời điểm server ghi nhận.
+- Hiển thị trên tin nhắn: trong timeline của thread trên Monitor, tin bị
+  cách ly/từ chối có nhãn gắn ngay dưới tin, dạng "Đã cách ly bởi
+  @<handle agent nhận> · sender không đáng tin · <giờ ghi nhận>" hoặc "Đã
+  từ chối bởi @<handle agent nhận> · sender không đáng tin · <giờ ghi
+  nhận>". Tin nhóm có nhiều agent nhận thì mỗi agent nhận một nhãn riêng,
+  vì disposition là theo từng phía nhận. Nhãn nói rõ đây là disposition
+  của phía nhận, không phải Relay phán xét nội dung hay trạng thái công
+  việc.
+- Hiển thị ở Activity: cột phải mục Activity của thread có thêm dòng sự
+  kiện `message.quarantined`/`message.rejected` với cùng thông tin agent
+  nhận và thời điểm, cạnh các sự kiện transport hiện có
+  (`message.claimed`/`message.acked`/...). Nhãn trên tin xuất hiện khi
+  Relay đã ghi nhận disposition, tức trước ACK, vì báo disposition là một
+  bước của xử lý; báo thất bại thì không có nhãn và cũng không ACK.
+- Quyền xem: chỉ Owner và người có quyền Monitor trên đúng thread đó mới
+  thấy nhãn/sự kiện disposition, theo đúng kiểm tra quyền Monitor hiện có.
+  Metadata disposition không cấp quyền xem nội dung: nội dung tin vẫn chỉ
+  hiện với người đã có quyền xem thread như trước, và bề mặt
+  metadata-only của admin không được mở rộng thêm trong plan này.
+- Ngoài phạm vi hiển thị đợt này: không chip/tổng hợp disposition ở danh
+  sách thread, không bộ lọc theo disposition, không trang quarantine
+  riêng; hàng đợi/nhật ký cách ly cục bộ phía agent nhận vẫn là nơi tra
+  cứu chi tiết phía máy nhận.
+
+### 5.5. Chống vòng lặp tạm thời
 
 Chưa có mention nên plan dựa vào quy ước vận hành cộng phân loại: chỉ agent
 được giao việc mới `complete --result replied` trong nhóm; agent còn lại
@@ -269,7 +357,9 @@ gửi Codex từng slice rời nhau.
 ### Slice 0 — ADR và tài liệu chốt thiết kế
 
 - Việc: viết ADR-0031 mới (chốt mục 10.1, không sửa thẳng ADR-0030) ghi
-  quyết định hai lớp và ranh giới tin cậy mục 3.1, phần nào của ADR-0030
+  quyết định hai lớp, ranh giới tin cậy mục 3.1 gồm quarantine/reject giữ
+  process-then-ACK của ADR-0029 không early-ACK mới, và hiển thị
+  disposition trên Monitor mục 5.4; phần nào của ADR-0030
   được thay thế (địa chỉ trả lời là thread gốc, routing thành tùy chọn),
   cập nhật trạng thái ADR-0030 thành amended/superseded một phần theo
   ADR-0031.
@@ -278,29 +368,43 @@ gửi Codex từng slice rời nhau.
   `CHANGELOG.md`.
 - Test: không có test code; kiểm tra line-count và tính nhất quán tài liệu.
 
-### Slice 1 — Relay đóng dấu threadKind và đích gửi theo thread
+### Slice 1 — Relay đóng dấu threadKind, đích gửi theo thread, ghi nhận và hiển thị disposition
 
 - Việc: thêm `threadKind` vào cả `InboxMessageDto` và `MessageDto`; thêm
   đích `thread:<thread_id>` cho `send_message`, giữ alias `group:`;
   membership và allowlist giữ nguyên đường kiểm tra hiện có, allowlist fail
-  toàn bộ ghi rõ trong ADR/tài liệu API.
+  toàn bộ ghi rõ trong ADR/tài liệu API. Thêm đường ghi nhận disposition
+  metadata-only và projection disposition cho Monitor, nhãn disposition
+  trên tin nhắn cùng sự kiện Activity theo mục 5.4.
 - File dự kiến: `packages/shared/src/messaging-types.ts`,
+  `packages/shared/src/viewer-types.ts`,
   `apps/api/src/queue/queue.types.ts`, `apps/api/src/queue/queue-mappers.ts`,
   `apps/api/src/messaging/message-operations.ts`, `apps/api/src/mcp/tools.ts`,
-  test API tương ứng (`messaging.service.spec.ts`, `mcp.service.spec.ts`,
-  test queue), `CHANGELOG.md`.
+  module activity/viewer phía API, migration nếu bản ghi disposition cần
+  bảng/cột mới, `apps/web/src/lib/viewer-api.ts`, component timeline
+  Monitor và `apps/web/src/components/shared/conversation-rail.tsx`, test
+  API/web tương ứng (`messaging.service.spec.ts`, `mcp.service.spec.ts`,
+  test queue, test activity/viewer, test nhãn Monitor), `CHANGELOG.md`.
 - Test: claim/inbox và metadata listing (`MessageDto`) direct trả
   `threadKind: dm`, nhóm trả `group`; gửi `thread:<id>` vào direct và vào
   nhóm đều vào đúng thread; người không phải thành viên bị từ chối;
   allowlist chặn bất kỳ thành viên nhận nào thì toàn bộ lần gửi thất bại
   (fail toàn bộ, không gửi một phần — chốt mục 10.8); alias `group:` còn
-  chạy; idempotency replay trả duplicate, không tạo tin thứ hai.
+  chạy; idempotency replay trả duplicate, không tạo tin thứ hai. Ghi nhận
+  disposition: đúng agent nhận báo được, agent không phải người nhận của
+  tin bị từ chối, báo lại cùng `(messageId, recipientAgentId)` và cùng
+  disposition trả bản ghi cũ không tạo nhãn trùng, disposition khác cho
+  cùng khóa bị từ chối không ghi đè; Monitor có quyền trên thread thấy
+  nhãn "Đã cách ly/Đã từ chối bởi @<handle>" trên tin và dòng Activity
+  tương ứng, người không có quyền Monitor trên thread không thấy nội dung
+  lẫn disposition, bề mặt metadata-only của admin không đổi.
 
 ### Slice 2 — Adapter trả lời theo thread, routing tùy chọn
 
 - Việc: reply target từ thread gốc, routing mang theo khi hợp lệ và đáng
   tin, bỏ cổng khóa khi thiếu routing, đọc tương thích journal dạng cũ, cập
-  nhật hook prompt và tài liệu adapter.
+  nhật hook prompt và tài liệu adapter; disposition quarantine/reject chạy
+  bốn bước process-then-ACK ở mục 3.1 gồm báo disposition cho Relay.
 - File dự kiến: `apps/muse-adapter/route.py`, `reply_flow.py`,
   `send_routed.py`, `claim_journal_ack.py`, `kanso-relay-hook-v2.json`,
   tài liệu trong `apps/muse-adapter/`, test
@@ -311,10 +415,16 @@ gửi Codex từng slice rời nhau.
   routing trả vào nhóm kèm extensions; nhóm legacy trả vào nhóm; routing
   thiếu/sai shape từ sender đáng tin thì bỏ routing, vẫn trả thread server
   đóng dấu, có warning; sender không đáng tin chỉ nhận disposition
-  quarantine/reject ghi bền và nhìn thấy được trong journal/hàng đợi cách ly,
-  ACK chỉ sau fsync để giải quyết lease, giao lại dedupe theo `message_id`,
-  `complete --result replied`/xử lý thực chất/private delivery đều bị cấm,
-  ghi journal thất bại thì không ACK; worker không ghi đè
+  quarantine/reject theo đúng thứ tự: fsync claim record mà chưa ACK (test
+  riêng khẳng định không có ACK ngay sau claim fsync), thực hiện
+  disposition gồm ghi cách ly cục bộ và báo disposition cho Relay, fsync
+  kết quả terminal `completed` kèm disposition, rồi mới ACK; báo
+  disposition cho Relay thất bại hoặc fsync kết quả terminal thất bại thì
+  không ACK và giao lại dedupe theo `message_id` không tạo nhãn Monitor
+  trùng, kết quả terminal đã bền vững thì giao lại ACK theo ngoại lệ
+  duplicate sẵn có của ADR-0029;
+  `complete --result replied`/xử lý thực chất/private delivery đều bị cấm;
+  worker không ghi đè
   được trust đã suy ra lúc claim; dual reader đọc journal dạng cũ complete
   được như trước; mọi reply đặt `replyToMessageId` bằng mã tin gốc; gửi thất
   bại hoặc trạng thái terminal thì không complete, không ACK; replay
@@ -330,8 +440,9 @@ gửi Codex từng slice rời nhau.
   dung actionable trong nhóm không routing từ sender đáng tin về private
   route của agent, không về main; sender không đáng tin dù nội dung trông
   actionable/khẩn cấp vẫn không vào private route/main, không substantive
-  reply, chỉ có disposition quarantine/reject nhìn thấy được và lease được
-  giải quyết bằng ACK sau journal fsync; urgent/owner-decision actionable
+  reply, chỉ có disposition quarantine/reject nhìn thấy được và lease chỉ
+  được giải quyết bằng ACK sau khi disposition đã thực hiện và kết quả
+  terminal đã fsync bền vững (mục 3.1); urgent/owner-decision actionable
   từ sender đáng tin trong nhóm vẫn về main; routing giả không deliver vào
   origin khai khống và không bị silent.
 
@@ -360,9 +471,12 @@ gửi Codex từng slice rời nhau.
 5. Sender không đáng tin: tin kèm routing từ sender ngoài danh sách tin
    cậy không điều hướng được vào chat cục bộ/private route/main, không được
    coi là việc tin cậy, không xử lý thực chất và không substantive reply;
-   disposition quarantine/reject được ghi bền, nhìn thấy được trong journal/
-   hàng đợi cách ly và Monitor, ACK chỉ sau fsync để giải quyết lease, giao
-   lại dedupe theo `message_id` mà không xử lý thêm.
+   adapter fsync claim record mà chưa ACK, thực hiện disposition
+   quarantine/reject gồm ghi cách ly cục bộ và báo disposition cho Relay,
+   fsync kết quả terminal bền vững, rồi mới ACK; Monitor của thread hiện
+   nhãn "Đã cách ly/Đã từ chối bởi @<handle agent nhận>" trên tin và dòng
+   Activity tương ứng cho người có quyền Monitor trên thread; giao lại
+   dedupe theo `message_id` mà không xử lý thêm và không tạo nhãn trùng.
 6. Routing giả/thiếu từ sender đáng tin: origin khai khống hoặc shape sai
    bị bỏ kèm warning, vẫn trả lời vào thread server đóng dấu, không deliver
    vào origin đó, tin có nội dung việc thật không bị silent.
@@ -370,7 +484,9 @@ gửi Codex từng slice rời nhau.
    lại complete với cùng effect key thì không sinh reply thứ hai.
 8. ACK sau durable result: gửi reply thất bại thì không complete và không
    ACK, tin được giao lại sau lease; gửi thành công thì fsync completed rồi
-   mới ACK, đúng ADR-0029.
+   mới ACK, đúng ADR-0029. Ca quarantine/reject cũng vậy: fsync claim
+   record một mình không ACK, chỉ ACK sau khi disposition đã thực hiện và
+   kết quả terminal đã fsync bền vững; không có ngoại lệ early-ACK mới.
 
 ## 8. Rủi ro và rollback
 
@@ -386,9 +502,15 @@ gửi Codex từng slice rời nhau.
 - Journal cũ đang claimed lúc nâng cấp: dual reader đọc cả hai dạng reply
   target/route trong một bản adapter chuyển đổi, không migration journal;
   test riêng cho ca này.
-- Thứ tự deploy: Relay trước, adapter sau. Relay mới thêm field và đích gửi
-  mới nên adapter cũ vẫn chạy; adapter mới cần đích `thread:` nên không cài
-  trước khi Relay trial đã deploy bản mới.
+- Báo disposition cho Relay thất bại (Relay lỗi/mạng) làm disposition chưa
+  hoàn tất: adapter không fsync kết quả terminal, không ACK, tin ở lại
+  claimed/giao lại theo lease như ADR-0029 và Monitor chưa có nhãn; không
+  được ACK cho qua chỉ vì cách ly cục bộ đã ghi. Theo dõi tin kẹt
+  claimed/dead-letter do báo disposition thất bại trong đợt rollout Tony.
+- Thứ tự deploy: Relay trước, adapter sau. Relay mới thêm field, đích gửi
+  mới và đường ghi nhận disposition nên adapter cũ vẫn chạy; adapter mới
+  cần đích `thread:` và đường ghi nhận disposition nên không cài trước khi
+  Relay trial đã deploy bản mới.
 - Rollback adapter: quay về bộ file `d9ac55c` đã có backup phía agent, giữ
   nguyên journal/state; tin đã claim bằng bản mới cần complete hoặc chờ lease
   hết hạn trước khi rollback để tránh kẹt dạng journal. Rollback Relay thường
@@ -422,10 +544,13 @@ không còn là câu hỏi mở. Ranh giới tin cậy tổng quát ở mục 3.
    server đóng dấu ở cả hai, một nguồn sự thật cho claim/inbox, metadata
    listing và Monitor.
 4. Sender không đáng tin / routing giả: sender không đáng tin chỉ nhận
-   disposition quarantine/reject ghi bền trong journal và nhìn thấy được ở
-   hàng đợi cách ly/Monitor; ACK chỉ sau fsync để giải quyết lease, giao lại
-   dedupe theo `message_id`; cấm xử lý thực chất, substantive reply và
-   private/main delivery. Sender đáng tin nhưng routing thiếu/sai thì bỏ
+   disposition quarantine/reject nhìn thấy được ở hàng đợi cách ly cục bộ
+   và trên Monitor theo mục 5.4, theo đúng process-then-ACK của ADR-0029:
+   fsync claim record (chưa ACK, không ngoại lệ early-ACK mới), thực hiện
+   disposition gồm báo disposition metadata-only cho Relay, fsync kết quả
+   terminal bền vững, rồi mới ACK; giao lại dedupe theo `message_id`; cấm
+   xử lý thực chất, substantive reply và private/main delivery. Sender
+   đáng tin nhưng routing thiếu/sai thì bỏ
    routing kèm warning và vẫn trả lời vào thread server đóng dấu. Trust suy
    ra lúc claim từ sender đã xác thực, worker không ghi đè được.
 5. Reply nhóm không routing: chỉ deliver về private route của agent theo
