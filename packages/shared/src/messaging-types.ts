@@ -14,6 +14,8 @@ import type { JsonValue, MessagePart } from './message-envelope.types';
 export interface MessageDto {
   id: string;
   threadId: string;
+  /** Server-stamped thread kind (ADR-0031); clients cannot declare it. */
+  threadKind: 'dm' | 'group';
   senderAgentId: string;
   senderHandle: string;
   status: MessageStatus;
@@ -26,6 +28,25 @@ export interface MessageDto {
   createdAt: string;
   ackedAt: string | null;
   expiresAt: string;
+}
+
+export type MessageDisposition = 'quarantined' | 'rejected';
+export type DispositionReasonCode = 'untrusted_sender';
+
+/** Metadata-only disposition reported by a recipient adapter (ADR-0031). */
+export interface MessageDispositionDto {
+  messageId: string;
+  recipientAgentId: string;
+  recipientHandle: string;
+  disposition: MessageDisposition;
+  reasonCode: DispositionReasonCode;
+  recordedAt: string;
+  duplicate: boolean;
+}
+
+export interface ReportDispositionRequest {
+  disposition: MessageDisposition;
+  reasonCode: DispositionReasonCode;
 }
 
 export interface SendMessageRequest {

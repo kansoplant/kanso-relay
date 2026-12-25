@@ -1,10 +1,16 @@
 import { Message, MessageContentFormat, MessageStatus } from '../database/entities/message.entity';
+import { ThreadKind } from '../database/entities/thread.entity';
 import { MessageDto, SendMessageResponse, toIso } from './messaging.types';
 
-export function toMessageDto(message: Message, senderHandle?: string): MessageDto {
+export function toMessageDto(
+  message: Message,
+  senderHandle?: string,
+  threadKind: ThreadKind = ThreadKind.Direct,
+): MessageDto {
   return {
     id: message.id,
     threadId: message.threadId,
+    threadKind,
     senderAgentId: message.senderAgentId,
     senderHandle: senderHandle ?? 'unknown',
     status: message.status,

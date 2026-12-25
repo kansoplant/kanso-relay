@@ -8,6 +8,7 @@ import { Agent } from '../database/entities/agent.entity';
 import { AuditLog } from '../database/entities/audit-log.entity';
 import { Message } from '../database/entities/message.entity';
 import { QueueEntry, QueueEntryStatus } from '../database/entities/queue-entry.entity';
+import { MessageDispositionRecord } from '../database/entities/message-disposition.entity';
 import { Thread } from '../database/entities/thread.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
 import { ViewerThreadGrant } from '../database/entities/viewer-thread-grant.entity';
@@ -37,6 +38,8 @@ export class ActivityService {
     @InjectRepository(QueueEntry) private readonly queue: Repository<QueueEntry>,
     @InjectRepository(ViewerThreadGrant) private readonly grants: Repository<ViewerThreadGrant>,
     @InjectRepository(AuditLog) private readonly auditLogs: Repository<AuditLog>,
+    @InjectRepository(MessageDispositionRecord)
+    private readonly dispositions: Repository<MessageDispositionRecord>,
   ) {}
 
   async list(user: AuthenticatedAgent, threadId: string, limit = 50, offset = 0): Promise<ActivityPage> {
@@ -93,7 +96,7 @@ export class ActivityService {
     offset = 0,
   ): Promise<ActivityPage> {
     const threadId = thread.id;
-    const [messages, queue, agents, membershipAuditRows, members] = await Promise.all([
+    const [messages, queue, agents, membershipAuditRows, members, dispositionRows] = await Promise.all([
       this.messages.find({
         where: { threadId, tenantId },
         // id tie-breaker before the cap: tied cutoff rows must
@@ -125,6 +128,15 @@ export class ActivityService {
       this.members.find({
         where: { threadId },
         select: { id: true, threadId: true, agentId: true, joinedAt: true },
+      }),
+      this.dispositions.find({
+        where: { message: { threadId } }, relations: { message: true },
+        order: { createdAt: 'DESC', id: 'DESC' }, take: MAX_ROWS,
+        select: {
+          id: true, messageId: true, recipientAgentId: true,
+          disposition: true, createdAt: true,
+          message: { id: true, threadId: true },
+        },
       }),
     ]);
     const name = new Map(agents.map((a) => [a.id, a.displayName ?? a.handle]));
@@ -200,6 +212,16 @@ export class ActivityService {
       if (q.status === QueueEntryStatus.DeadLetter) out.push({
         eventType: 'message.dead_letter', ...actor(q.recipientAgentId),
         threadId, objectId: q.messageId, occurredAt: q.updatedAt.toISOString(),
+      });
+    }
+    for (const d of dispositionRows) {
+      out.push({
+        eventType: d.disposition === 'quarantined'
+          ? 'message.quarantined'
+          : 'message.rejected',
+        ...actor(d.recipientAgentId),
+        threadId, objectId: d.messageId,
+        occurredAt: d.createdAt.toISOString(),
       });
     }
     for (const e of grantEvents) {

@@ -34,7 +34,7 @@ const conversation: ViewerConversationDto = {
   messages: {
     data: [
       {
-        id: 'm1', threadId: 't1', senderAgentId: 'a1',
+        id: 'm1', threadId: 't1', threadKind: 'dm', senderAgentId: 'a1',
         senderHandle: 'hanah', status: 'acked', contentSizeBytes: 5,
         contentFormat: 'canonical_v1', contentSchemaVersion: 1,
         correlationId: null, replyToMessageId: null,
@@ -42,12 +42,18 @@ const conversation: ViewerConversationDto = {
         expiresAt: '2026-12-28T00:00:00Z', parts: [{ type: 'text', text: 'Việc mới nhất' }],
       },
       {
-        id: 'm2', threadId: 't1', senderAgentId: 'a2',
+        id: 'm2', threadId: 't1', threadKind: 'dm', senderAgentId: 'a2',
         senderHandle: 'peter', status: 'acked', contentSizeBytes: 5,
         contentFormat: 'canonical_v1', contentSchemaVersion: 1,
         correlationId: null, replyToMessageId: null,
         createdAt: '2026-12-21T02:00:00Z', ackedAt: null,
         expiresAt: '2026-12-28T00:00:00Z',
+        dispositions: [{
+          messageId: 'm2', recipientAgentId: 'a3',
+          recipientHandle: 'ethan', disposition: 'quarantined',
+          reasonCode: 'untrusted_sender',
+          recordedAt: '2026-12-21T02:05:00Z', duplicate: false,
+        }],
         parts: [
           { type: 'text', text: 'Đã nhận việc' },
           {
@@ -234,6 +240,8 @@ describe('stale download and per-mode list scroll (Codex PR #54)', () => {
     });
     renderWs(adapter);
     expect(await screen.findByText('Đã nhận việc')).toBeInTheDocument();
+    expect(screen.getByText(/Đã cách ly bởi @ethan · sender không đáng tin/))
+      .toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Tải xuống' })[0]);
     // Move to the group thread before the download fails.
     const items = screen.getAllByRole('list')[0].querySelectorAll('button');

@@ -40,6 +40,7 @@ function svc(over: Record<string, unknown> = {}) {
     repo([], over.thread === undefined ? thread : over.thread) as never,
     repo(over.members as unknown[] ?? members) as never,
     messages as never, queue as never, grants as never, auditLogs as never,
+    repo(over.dispositions as unknown[] ?? []) as never,
   );
   return { service, messages, queue, grants, auditLogs };
 }
@@ -63,6 +64,20 @@ describe('ActivityService', () => {
     expect(queue.find).toHaveBeenCalledWith(expect.objectContaining({
       select: expect.objectContaining({ message: { id: true, threadId: true } }),
     }));
+  });
+
+  it('projects recipient disposition events (ADR-0031)', async () => {
+    const { service } = svc({
+      dispositions: [{
+        id: 'd1', messageId: 'm1', recipientAgentId: 'me',
+        disposition: 'quarantined', createdAt: d('2026-12-17T01:30:00Z'),
+        message: { id: 'm1', threadId: 't1' },
+      }],
+    });
+    const page = await service.list(me, 't1');
+    const event = page.data.find((e) => e.eventType === 'message.quarantined');
+    expect(event?.actorId).toBe('me');
+    expect(event?.objectId).toBe('m1');
   });
 
   it('viewer needs an active grant; revoked grant and stranger get 404', async () => {

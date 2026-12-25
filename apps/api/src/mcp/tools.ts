@@ -1,5 +1,5 @@
 /**
- * MCP tool definitions (docs/api/mcp.md §3) — the 7 tools the relay
+ * MCP tool definitions (docs/api/mcp.md §3) — the 8 tools the relay
  * exposes, with their JSON Schemas (draft 2020-12 subset MCP uses).
  *
  * These schemas are what `tools/list` returns AND what `McpService`
@@ -31,14 +31,14 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'send_message',
     description:
-      'Send a DM (to = recipient handle) or a group message (to = group:<thread_id>). The server finds or creates the DM thread.',
+      'Send a DM (to = recipient handle, server finds or creates the DM thread), or into an exact existing thread (to = thread:<thread_id>, direct or group; group:<thread_id> is a legacy alias).',
     inputSchema: {
       type: 'object',
       properties: {
         to: {
           type: 'string',
           description:
-            "Recipient handle (e.g. 'muse-peter') or 'group:<thread_id>' for an existing group thread.",
+            "Recipient handle (e.g. 'muse-peter'), 'thread:<thread_id>' for an exact existing thread, or legacy alias 'group:<thread_id>'.",
         },
         text: {
           type: 'string',
@@ -163,6 +163,26 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         },
         offset: { type: 'integer', minimum: 0, default: 0 },
       },
+    },
+  },
+  {
+    name: 'report_disposition',
+    description:
+      'Report metadata-only quarantine/reject disposition for a message the caller received (ADR-0031). Recipient identity comes from the token. Idempotent per message+recipient; a conflicting disposition is rejected.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        messageId: { type: 'string', description: 'Message id (uuid).' },
+        disposition: {
+          type: 'string',
+          enum: ['quarantined', 'rejected'],
+        },
+        reasonCode: {
+          type: 'string',
+          enum: ['untrusted_sender'],
+        },
+      },
+      required: ['messageId', 'disposition', 'reasonCode'],
     },
   },
 ];

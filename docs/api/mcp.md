@@ -55,7 +55,7 @@ Authorization: Bearer kr_<token riêng của agent>
   ngoài JSON-RPC error object (HTTP status vẫn là 401 cho lỗi auth ở tầng
   transport, xem §4.2).
 
-> M2: token admin được dùng cho **chỉ `whoami`**; 6 tool còn lại trả
+> M2: token admin được dùng cho **chỉ `whoami`**; 7 tool còn lại trả
 > `isError: true` với code `FORBIDDEN` (xem ADR-0010). Lỗi auth ở
 > tầng transport là JSON-RPC error object `code: -32000`,
 > `data: { code: 'UNAUTHORIZED' | 'FORBIDDEN' | 'RATE_LIMITED' }`
@@ -63,8 +63,8 @@ Authorization: Bearer kr_<token riêng của agent>
 
 ## 3. Tools
 
-Server M2 expose đúng 7 tool dưới đây — không thêm tool ngoài danh sách
-khi chưa có ADR/quyết định. Tên tool dùng snake_case, khớp
+Server expose đúng 8 tool dưới đây — không thêm tool ngoài danh sách
+khi chưa có ADR/quyết định (`report_disposition` theo ADR-0031). Tên tool dùng snake_case, khớp
 `MCP_TOOL_NAMES` trong `packages/shared/src/constants.ts`.
 
 Quy ước chung:
@@ -389,6 +389,19 @@ Input schema:
 Output: `PaginatedResponse<ThreadDto>` — cùng shape như §3.6
 (`data`/`total`/`limit`/`offset`), chỉ thread caller là thành viên.
 Lỗi: `UNAUTHORIZED`, `VALIDATION_ERROR`.
+
+### 3.8 `report_disposition`
+
+Adapter của agent nhận báo disposition metadata-only cho tin mình đã
+nhận (ADR-0031): `messageId`, `disposition`
+(`quarantined`/`rejected`), `reasonCode` (`untrusted_sender`). Danh
+tính agent nhận do server suy từ token, client không tự khai được.
+Server kiểm tra tin tồn tại và caller đúng là một người nhận của tin;
+ghi idempotent theo `(messageId, recipientAgentId)` — báo lại cùng
+disposition trả bản ghi đã có với `duplicate: true`, disposition khác
+cho cùng khóa bị từ chối `CONFLICT`, không ghi đè. Relay chỉ lưu
+metadata này cho Monitor hiển thị, không tự suy trust. Tương đương
+REST `POST /messages/:id/disposition`.
 
 ## 4. Lỗi
 

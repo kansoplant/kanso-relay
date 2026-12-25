@@ -26,6 +26,7 @@ function message(id: string, senderHandle: string, status: MessageDto['status'])
   return {
     id,
     threadId: 'thread-dm',
+    threadKind: 'dm',
     senderAgentId: `agent-${senderHandle}`,
     senderHandle,
     status,

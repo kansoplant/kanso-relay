@@ -1,5 +1,5 @@
 import type { ThreadDto } from './identity-types';
-import type { MessageDto } from './messaging-types';
+import type { MessageDispositionDto, MessageDto } from './messaging-types';
 import type { MessagePart } from './message-envelope.types';
 import type { PaginatedResponse } from './admin-types';
 
@@ -14,6 +14,8 @@ export interface ViewerMessageDto extends MessageDto {
   senderDisplayName?: string | null;
   /** Sender job title, viewer-scope only; `null` when unset. */
   senderTitle?: string | null;
+  /** Recipient dispositions, Monitor projection only (ADR-0031). */
+  dispositions?: MessageDispositionDto[];
 }
 
 export type ViewerMode = 'messages' | 'monitor';

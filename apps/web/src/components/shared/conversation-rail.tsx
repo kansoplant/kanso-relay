@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ActivityEvent, ActivityEventType, MessagePart, ThreadDto } from '@kanso-relay/shared';
+import type { ActivityEvent, ActivityEventType, MessageDispositionDto, MessagePart, ThreadDto } from '@kanso-relay/shared';
 import { RailFileRow } from './rail-file-row';
 import { RailInfo } from './rail-info';
 import { ActivityRow, EmptyState, type RailTab } from './right-rail';
@@ -66,6 +66,23 @@ const FILTERS = [
 type DocFilter = (typeof FILTERS)[number]['value'];
 const KIND_LABEL = { image: 'Hình', video: 'Video', file: 'File', link: 'Liên kết' } as const;
 
+/** Recipient disposition labels under a Monitor message (ADR-0031). */
+export function DispositionLabels({ dispositions, formatClock }: {
+  dispositions?: MessageDispositionDto[];
+  formatClock: (iso: string) => string;
+}) {
+  return (<>
+    {dispositions?.map((d) => (
+      <p key={`${d.messageId}:${d.recipientAgentId}`}
+        className="mx-auto rounded-full border border-[var(--border-default)] bg-[var(--message-system)] px-3 py-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">
+        {d.disposition === 'quarantined' ? 'Đã cách ly' : 'Đã từ chối'}
+        {' '}bởi @{d.recipientHandle} · sender không đáng tin
+        {' '}· {formatClock(d.recordedAt)}
+      </p>
+    ))}
+  </>);
+}
+
 function formatTime(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
@@ -81,6 +98,8 @@ export const ACTIVITY_LABEL: Record<ActivityEventType, string> = {
   'message.claimed': 'Tin đã được claim để truyền',
   'message.acked': 'Đã xác nhận truyền tin (ACK)',
   'message.dead_letter': 'Tin vào dead-letter',
+  'message.quarantined': 'Tin bị cách ly bởi người nhận',
+  'message.rejected': 'Tin bị từ chối bởi người nhận',
   'asset.uploaded': 'File đã tải lên',
   'asset.attached': 'File đã đính kèm',
   'asset.downloaded': 'File đã được tải xuống',

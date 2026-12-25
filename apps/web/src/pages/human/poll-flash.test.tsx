@@ -58,7 +58,7 @@ function conversationWith(text: string): ViewerConversationDto {
     thread: dm, mode: 'monitor',
     messages: {
       data: [{
-        id: 'm1', threadId: 't1', senderAgentId: 'a1',
+        id: 'm1', threadId: 't1', threadKind: 'dm', senderAgentId: 'a1',
         senderHandle: 'hanah', status: 'acked', contentSizeBytes: 5,
         contentFormat: 'canonical_v1', contentSchemaVersion: 1,
         correlationId: null, replyToMessageId: null,

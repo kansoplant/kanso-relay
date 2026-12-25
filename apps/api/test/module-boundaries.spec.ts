@@ -57,6 +57,7 @@ const OWNERSHIP: Record<string, string> = {
   ThreadMember: 'policy',
   Thread: 'messaging',
   Message: 'messaging',
+  MessageDispositionRecord: 'messaging',
   QueueEntry: 'queue',
   ProcessedEvent: 'queue',
   AuditLog: 'audit',

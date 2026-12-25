@@ -13,7 +13,7 @@ import type {
 } from '@/lib/conversation-adapter';
 import { memberLabelList, senderLabel } from '@/lib/display-name';
 import {
-  Avatar, ConversationRailContent, documentsFromMessages,
+  Avatar, ConversationRailContent, DispositionLabels, documentsFromMessages,
   EmptyState, MessageBubble,
 } from './index';
 import { AttachmentCard } from './attachment-card';
@@ -182,6 +182,8 @@ export function ConversationWorkspace(props: {
                               key={`${state.selected}:${message.id}:${index}`}
                               part={part} onDownload={ws.downloadAsset} />)}
                   </MessageBubble>
+                  <DispositionLabels dispositions={message.dispositions}
+                    formatClock={formatClockTime} />
                   </div>
                 );
               })}

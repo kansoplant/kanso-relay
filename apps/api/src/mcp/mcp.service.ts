@@ -272,6 +272,16 @@ export class McpService {
             }),
           );
         }
+        case 'report_disposition': {
+          return okResult(
+            await this.messaging.reportDisposition(
+              agent.agentId,
+              requireUuid(args, 'messageId'),
+              requireString(args, 'disposition'),
+              requireString(args, 'reasonCode'),
+            ),
+          );
+        }
         default: {
           const shown =
             typeof toolName === 'string' && toolName.length <= 64

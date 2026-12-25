@@ -4,7 +4,7 @@ import { RestMcpContext } from './rest-mcp-context';
 const MCP_ACCEPT = 'application/json, text/event-stream';
 
 export function registerMcpCases(ctx: RestMcpContext): void {
-  it('MCP: no token is 401; initialize negotiates; tools/list has 7 tools', async () => {
+  it('MCP: no token is 401; initialize negotiates; tools/list has 8 tools', async () => {
     const noAuth = await ctx.mcp('', {
       jsonrpc: '2.0',
       id: 1,
@@ -64,6 +64,7 @@ export function registerMcpCases(ctx: RestMcpContext): void {
       'inbox',
       'list_peers',
       'list_threads',
+      'report_disposition',
       'send_message',
       'whoami',
     ]);
@@ -145,6 +146,64 @@ export function registerMcpCases(ctx: RestMcpContext): void {
       threadId: ctx.dmThreadId,
     });
     expect(thread.data).toMatchObject({ id: ctx.dmThreadId, kind: 'dm' });
+  });
+
+  it('MCP: thread: destination, threadKind and disposition (ADR-0031)', async () => {
+    const sent = await ctx.mcpTool(ctx.peterToken, 30, 'send_message', {
+      to: `thread:${ctx.dmThreadId}`,
+      text: 'Reply into the exact DM thread.',
+      idempotencyKey: randomUUID(),
+    });
+    expect(sent.isError).toBeUndefined();
+    const { messageId, threadId } = sent.data as {
+      messageId: string; threadId: string;
+    };
+    expect(threadId).toBe(ctx.dmThreadId);
+
+    const inbox = await ctx.mcpTool(ctx.ethanToken, 31, 'inbox', {
+      limit: 10,
+    });
+    const messages = (inbox.data as {
+      messages: { id: string; threadKind: string }[];
+    }).messages;
+    expect(messages.find((m) => m.id === messageId)?.threadKind).toBe('dm');
+
+    const reported = await ctx.mcpTool(
+      ctx.ethanToken, 32, 'report_disposition', {
+        messageId,
+        disposition: 'quarantined',
+        reasonCode: 'untrusted_sender',
+      },
+    );
+    expect(reported.isError).toBeUndefined();
+    expect(reported.data).toMatchObject({
+      messageId, disposition: 'quarantined', duplicate: false,
+    });
+    const again = await ctx.mcpTool(
+      ctx.ethanToken, 33, 'report_disposition', {
+        messageId,
+        disposition: 'quarantined',
+        reasonCode: 'untrusted_sender',
+      },
+    );
+    expect(again.data).toMatchObject({ duplicate: true });
+    const conflict = await ctx.mcpTool(
+      ctx.ethanToken, 34, 'report_disposition', {
+        messageId,
+        disposition: 'rejected',
+        reasonCode: 'untrusted_sender',
+      },
+    );
+    expect(conflict.isError).toBe(true);
+    const senderReport = await ctx.mcpTool(
+      ctx.peterToken, 35, 'report_disposition', {
+        messageId,
+        disposition: 'quarantined',
+        reasonCode: 'untrusted_sender',
+      },
+    );
+    expect(senderReport.isError).toBe(true);
+    expect(senderReport.data).toMatchObject({ code: 'FORBIDDEN' });
   });
 
   it('MCP: business errors are isError with Relay codes; unknown tool is -32601', async () => {
