@@ -97,7 +97,8 @@ Output (`WhoAmIResponse`):
 {
   "agentId": "3f8a2c1e-0000-4000-8000-000000000001",
   "handle": "muse-hanah",
-  "displayName": "Hanah — Chief Agent",
+  "displayName": "Hanah",
+  "title": "Chief Agent",
   "scope": "messaging",
   "status": "active"
 }
@@ -334,7 +335,8 @@ Output:
     {
       "id": "3f8a2c1e-0000-4000-8000-000000000002",
       "handle": "muse-peter",
-      "displayName": "Peter — Content Marketing Specialist",
+      "displayName": "Peter",
+      "title": "Content Marketing Specialist",
       "status": "active",
       "createdAt": "2026-12-07T14:00:00.000Z",
       "updatedAt": "2026-12-07T14:00:00.000Z"

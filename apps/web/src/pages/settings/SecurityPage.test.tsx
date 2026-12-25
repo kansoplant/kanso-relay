@@ -13,12 +13,12 @@ import { SecurityPage } from './SecurityPage';
 
 const AGENTS: SettingsAgent[] = [
   {
-    id: 'agent-1', handle: 'muse-sender', displayName: null,
+    id: 'agent-1', handle: 'muse-sender', displayName: null, title: null,
     status: 'active', createdAt: '2026-12-01T00:00:00Z',
     updatedAt: '2026-12-01T00:00:00Z',
   },
   {
-    id: 'agent-2', handle: 'muse-recipient', displayName: null,
+    id: 'agent-2', handle: 'muse-recipient', displayName: null, title: null,
     status: 'active', createdAt: '2026-12-01T00:00:00Z',
     updatedAt: '2026-12-01T00:00:00Z',
   },
@@ -167,7 +167,7 @@ describe('SecurityPage', () => {
     const many: SettingsAgent[] = Array.from(
       { length: 101 }, (_, i) => ({
         id: `agent-${i + 1}`, handle: `muse-agent-${i + 1}`,
-        displayName: null, status: 'active' as const,
+        displayName: null, title: null, status: 'active' as const,
         createdAt: '2026-12-01T00:00:00Z',
         updatedAt: '2026-12-01T00:00:00Z',
       }));
@@ -209,7 +209,7 @@ describe('SecurityPage allowlist beyond the first page', () => {
   const bulkAgents: SettingsAgent[] = [
     'filler', 'target', 'recipient', 'fresh', 'other',
   ].map((name) => ({
-    id: `agent-${name}`, handle: `muse-${name}`, displayName: null,
+    id: `agent-${name}`, handle: `muse-${name}`, displayName: null, title: null,
     status: 'active' as const, createdAt: '2026-12-01T00:00:00Z',
     updatedAt: '2026-12-01T00:00:00Z',
   }));

@@ -9,15 +9,14 @@
  * stay distinguishable. Admin metadata-only views never receive
  * display names and keep showing handles as-is.
  *
- * There is no `title` column yet, so a job title is still stored
- * inside `displayName` as "Name — Title" (e.g. "Peter — Content").
- * The UI splits it back out: headers and chat labels show the
- * short name only, the title renders as a subline/tooltip. The
- * backend follow-up (separate scope) is an `agents.title` column
- * + migration, DTO/settings/whoami/directory projections and a
- * backfill splitting existing display names; until then the
- * create form joins its separate name/title fields with the same
- * separator so nothing is lost.
+ * The job title is its own field (`agents.title`, Owner
+ * 2026-12-25): headers and chat labels show the short name
+ * only, the title renders as a subline. Rows written before
+ * the column existed stored "Name — Title" inside
+ * `displayName`; the migration backfilled those, and
+ * `splitAgentTitle` remains only as a display fallback for
+ * any legacy joined value that still arrives (e.g. from an
+ * older client), never as the storage format.
  */
 export interface NamedPerson {
   agentId?: string;
@@ -33,7 +32,7 @@ function clean(name?: string | null): string | null {
 export interface AgentNameParts {
   /** Short name for headers/labels; null when no display name. */
   name: string | null;
-  /** Job title split out of "Name — Title"; null when absent. */
+  /** Job title; null when absent. */
   title: string | null;
 }
 
@@ -49,13 +48,16 @@ export function splitAgentTitle(
   return { name: match[1].trim(), title: match[2].trim() };
 }
 
-/** Join the create form's separate name/title fields into the
- *  stored display name until the backend `title` column lands. */
-export function joinAgentTitle(name: string, title: string): string {
-  const shortName = name.trim();
-  const jobTitle = title.trim();
-  if (!shortName) return jobTitle;
-  return jobTitle ? `${shortName} — ${jobTitle}` : shortName;
+/** Name/title for display: the real `title` field wins; the
+ *  legacy "Name — Title" split only fills in when no title
+ *  is stored, so a backfilled row renders exactly as saved. */
+export function agentNameParts(
+  displayName?: string | null,
+  title?: string | null,
+): AgentNameParts {
+  const jobTitle = clean(title);
+  if (jobTitle) return { name: clean(displayName), title: jobTitle };
+  return splitAgentTitle(displayName);
 }
 
 /** Short name only, for cramped headers and chat labels. */

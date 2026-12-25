@@ -38,6 +38,7 @@ export function registerRestAdminCases(ctx: RestMcpContext): void {
       agentId: ctx.hanahId,
       handle: 'muse-hanah',
       displayName: 'Hanah — Chief Agent',
+      title: null,
       scope: 'admin',
       status: 'active',
     });

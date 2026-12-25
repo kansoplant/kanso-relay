@@ -8,7 +8,8 @@ import type { WhoAmIResponse } from '@kanso-relay/shared';
 const adminMe: WhoAmIResponse = {
   agentId: 'agent-1',
   handle: 'muse-hanah',
-  displayName: 'Hanah — Chief Agent',
+  displayName: 'Hanah',
+  title: 'Chief Agent',
   scope: 'admin',
   status: 'active',
 };

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import type {
   IdentityApi, SettingsAgent, SettingsAgentToken,
 } from '@/lib/identity-api';
-import { splitAgentTitle } from '@/lib/display-name';
+import { agentNameParts } from '@/lib/display-name';
 import { useAgentTokens } from './use-agent-tokens';
 import type { StepUpCoordinator } from './use-step-up-coordinator';
 import { formatDateTime } from './visual-helpers';
@@ -52,7 +52,7 @@ export function AgentTokensDialog({
   const [rotateTarget, setRotateTarget] = useState<SettingsAgentToken | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<SettingsAgentToken | null>(null);
   const issued = state.issued;
-  const { name, title } = splitAgentTitle(agent.displayName);
+  const { name, title } = agentNameParts(agent.displayName, agent.title);
 
   return (
     <AccessibleDialog

@@ -16,6 +16,7 @@ export interface SettingsAgentDto {
   id: string;
   handle: string;
   displayName: string | null;
+  title: string | null;
   status: SettingsAgentStatus;
   createdAt: string;
   updatedAt: string;
@@ -49,6 +50,7 @@ export interface SettingsIssuedTokenDto {
 export function toSettingsAgentDto(row: SettingsAgentRow): SettingsAgentDto {
   return {
     id: row.id, handle: row.handle, displayName: row.displayName,
+    title: row.title ?? null,
     status: row.status, createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -94,11 +96,11 @@ function rejectUnknown(
 }
 
 export function parseCreateAgent(body: unknown): {
-  handle: string; displayName: string | null;
+  handle: string; displayName: string | null; title: string | null;
 } {
   const record = bodyRecord(body);
-  rejectUnknown(record, ['handle', 'displayName']);
-  const { handle, displayName } = record;
+  rejectUnknown(record, ['handle', 'displayName', 'title']);
+  const { handle, displayName, title } = record;
   if (typeof handle !== 'string' || !HANDLE_PATTERN.test(handle)) {
     throw new ValidationError(
       'Invalid handle: lowercase slug (letters, digits, - or _), max 64 characters',
@@ -111,8 +113,19 @@ export function parseCreateAgent(body: unknown): {
       field: 'displayName',
     });
   }
+  if (title !== undefined && title !== null &&
+      (typeof title !== 'string' || title.trim().length > 128)) {
+    throw new ValidationError('Invalid title: max 128 characters', {
+      field: 'title',
+    });
+  }
   const name = typeof displayName === 'string' ? displayName.trim() : '';
-  return { handle, displayName: name === '' ? null : name };
+  const jobTitle = typeof title === 'string' ? title.trim() : '';
+  return {
+    handle,
+    displayName: name === '' ? null : name,
+    title: jobTitle === '' ? null : jobTitle,
+  };
 }
 
 /** Issue/rotate/revoke/suspend/reactivate take no client fields in v1. */

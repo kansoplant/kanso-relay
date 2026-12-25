@@ -40,11 +40,12 @@ describe('visual-helpers search normalisation (S2 contract)', () => {
     ];
     expect(filterInvites(invites, 'A@X')).toHaveLength(1);
     const agents: SettingsAgent[] = [
-      { id: 'a1', handle: 'muse-ha', displayName: 'Hà', status: 'active', createdAt: '', updatedAt: '' },
+      { id: 'a1', handle: 'muse-ha', displayName: 'Hà', title: 'Content', status: 'active', createdAt: '', updatedAt: '' },
     ];
     expect(filterAgents(agents, '')).toBe(agents);
     expect(filterAgents(agents, 'HA')).toHaveLength(1);
     expect(filterAgents(agents, 'peter')).toHaveLength(0);
+    expect(filterAgents(agents, 'content')).toHaveLength(1);
   });
 
   it('member status always has a label', () => {

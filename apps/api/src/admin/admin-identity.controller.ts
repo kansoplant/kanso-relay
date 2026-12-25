@@ -28,6 +28,7 @@ export class AdminIdentityController {
     return this.agents.createAgent({
       handle: dto.handle,
       displayName: dto.displayName,
+      title: dto.title,
       actor: admin.handle,
       actorAgentId: admin.agentId,
       tenantId: admin.tenantId,
@@ -58,6 +59,7 @@ export class AdminIdentityController {
     return this.agents.updateAgent(assertUuid(id, 'id'), {
       tenantId: admin.tenantId,
       displayName: dto.displayName,
+      title: dto.title,
       status: dto.status,
       actor: admin.handle,
       actorAgentId: admin.agentId,

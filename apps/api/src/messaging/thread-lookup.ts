@@ -105,7 +105,10 @@ export class ThreadLookup {
         // Only participant/granted-viewer callers opt in; admin
         // metadata-only responses must not carry display names.
         ...(options.includeDisplayNames
-          ? { agentDisplayName: agents.get(m.agentId)?.displayName ?? null }
+          ? {
+              agentDisplayName: agents.get(m.agentId)?.displayName ?? null,
+              agentTitle: agents.get(m.agentId)?.title ?? null,
+            }
           : {}),
         joinedAt: toIso(m.joinedAt),
       })),

@@ -44,10 +44,11 @@ export class MemorySettingsAgentsStore implements SettingsAgentsStore {
     tenantId: string, handle: string,
     status: SettingsAgentStatus = 'active',
     displayName: string | null = null,
+    title: string | null = null,
   ): SettingsAgentRow {
     const now = new Date();
     const row: AgentRecord = {
-      id: randomUUID(), tenantId, handle, displayName, status,
+      id: randomUUID(), tenantId, handle, displayName, title, status,
       createdAt: now, updatedAt: now, seq: ++this.seq,
     };
     this.agents.set(row.id, row);
@@ -151,7 +152,7 @@ export class MemorySettingsAgentsStore implements SettingsAgentsStore {
 
   createAgent(
     actor: SettingsAgentActor,
-    input: { handle: string; displayName: string | null },
+    input: { handle: string; displayName: string | null; title?: string | null },
   ) {
     return this.run(async () => {
       await this.requireOwner(actor);
@@ -167,7 +168,8 @@ export class MemorySettingsAgentsStore implements SettingsAgentsStore {
       const now = new Date();
       const row: AgentRecord = {
         id, tenantId: actor.organizationId, handle: input.handle,
-        displayName: input.displayName, status: 'active',
+        displayName: input.displayName, title: input.title ?? null,
+        status: 'active',
         createdAt: now, updatedAt: now, seq: ++this.seq,
       };
       this.agents.set(id, row);
@@ -291,7 +293,8 @@ export class MemorySettingsAgentsStore implements SettingsAgentsStore {
 function stripAgent(row: AgentRecord): SettingsAgentRow {
   return {
     id: row.id, tenantId: row.tenantId, handle: row.handle,
-    displayName: row.displayName, status: row.status,
+    displayName: row.displayName, title: row.title ?? null,
+    status: row.status,
     createdAt: row.createdAt, updatedAt: row.updatedAt,
   };
 }

@@ -34,6 +34,7 @@ export interface AgentDto {
   id: string;
   handle: string;
   displayName: string | null;
+  title: string | null;
   status: AgentStatus;
   createdAt: string;
   updatedAt: string;
@@ -43,6 +44,7 @@ export interface CreateAgentInput {
   tenantId: string;
   handle: string;
   displayName?: string;
+  title?: string | null;
   /** Acting admin (handle) for the audit row. */
   actor: string;
   actorAgentId?: string | null;
@@ -51,6 +53,7 @@ export interface CreateAgentInput {
 export interface UpdateAgentInput {
   tenantId: string;
   displayName?: string;
+  title?: string | null;
   status?: AgentStatus;
   /** Acting admin (handle) for the audit row. */
   actor: string;
@@ -69,6 +72,7 @@ export function toAgentDto(agent: Agent): AgentDto {
     id: agent.id,
     handle: agent.handle,
     displayName: agent.displayName,
+    title: agent.title ?? null,
     status: agent.status,
     createdAt: agent.createdAt.toISOString(),
     updatedAt: agent.updatedAt.toISOString(),
@@ -90,6 +94,7 @@ export class AgentsService {
         field: 'displayName',
       });
     }
+    normalizeTitle(input.title);
     const existing = await this.agents.findOne({ where: { handle: input.handle } });
     if (existing) {
       throw new DuplicateError(`Agent handle already exists: ${input.handle}`, {
@@ -99,6 +104,7 @@ export class AgentsService {
     const row = this.agents.create({
       handle: input.handle,
       displayName: input.displayName ?? null,
+      title: normalizeTitle(input.title),
       status: AgentStatus.Active,
       tenantId: input.tenantId,
     });
@@ -188,6 +194,8 @@ export class AgentsService {
         field: 'displayName',
       });
     }
+    const title = input.title === undefined
+      ? undefined : normalizeTitle(input.title);
 
     const displayNameChanged =
       input.displayName !== undefined && input.displayName !== agent.displayName;
@@ -196,11 +204,13 @@ export class AgentsService {
     const reactivating =
       input.status === AgentStatus.Active && agent.status !== AgentStatus.Active;
 
+    const titleChanged = title !== undefined && title !== (agent.title ?? null);
     if (input.displayName !== undefined) agent.displayName = input.displayName;
+    if (title !== undefined) agent.title = title;
     if (input.status !== undefined) agent.status = input.status;
     const saved = await this.agents.save(agent);
 
-    if (displayNameChanged || reactivating) {
+    if (displayNameChanged || titleChanged || reactivating) {
       await this.audit.record({
         actor: input.actor,
         actorAgentId: input.actorAgentId ?? null,
@@ -237,13 +247,14 @@ export class AgentsService {
     manager: EntityManager,
     input: {
       id: string; tenantId: string; handle: string;
-      displayName: string | null;
+      displayName: string | null; title?: string | null;
     },
   ): Promise<Agent> {
     const agents = manager.getRepository(Agent);
     return agents.save(agents.create({
       id: input.id, tenantId: input.tenantId, handle: input.handle,
-      displayName: input.displayName, status: AgentStatus.Active,
+      displayName: input.displayName, title: input.title ?? null,
+      status: AgentStatus.Active,
     }));
   }
 
@@ -261,6 +272,20 @@ export class AgentsService {
     }
     return agent;
   }
+}
+
+/** Trim a job title; blank/absent becomes null, >128 is a 422. */
+export function normalizeTitle(
+  title: string | null | undefined,
+): string | null {
+  if (title === undefined || title === null) return null;
+  if (typeof title !== 'string' || title.trim().length > 128) {
+    throw new ValidationError('Invalid title: max 128 characters', {
+      field: 'title',
+    });
+  }
+  const trimmed = title.trim();
+  return trimmed === '' ? null : trimmed;
 }
 
 function validateHandle(handle: unknown): void {

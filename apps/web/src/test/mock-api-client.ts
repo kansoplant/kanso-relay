@@ -52,7 +52,8 @@ export type SecurityApiClient = Pick<
 const AGENT_HANAH: AgentDto = {
   id: '3f8a2c1e-0000-4000-8000-000000000001',
   handle: 'muse-hanah',
-  displayName: 'Hanah — Chief Agent',
+  displayName: 'Hanah',
+  title: 'Chief Agent',
   status: 'active',
   createdAt: '2026-12-07T14:00:00.000Z',
   updatedAt: '2026-12-07T14:00:00.000Z',
@@ -61,7 +62,8 @@ const AGENT_HANAH: AgentDto = {
 const AGENT_PETER: AgentDto = {
   id: '3f8a2c1e-0000-4000-8000-000000000002',
   handle: 'muse-peter',
-  displayName: 'Peter — Content Marketing Specialist',
+  displayName: 'Peter',
+  title: 'Content Marketing Specialist',
   status: 'active',
   createdAt: '2026-12-07T14:00:00.000Z',
   updatedAt: '2026-12-07T14:00:00.000Z',
@@ -165,7 +167,8 @@ export class MockRelayApiClient implements SecurityApiClient {
     return {
       agentId: AGENT_HANAH.id,
       handle: 'muse-hanah',
-      displayName: 'Hanah — Chief Agent',
+      displayName: 'Hanah',
+      title: 'Chief Agent',
       scope: 'admin',
       status: 'active',
     };

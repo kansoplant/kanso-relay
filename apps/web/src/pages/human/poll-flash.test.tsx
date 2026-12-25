@@ -225,11 +225,17 @@ describe('HumanWorkspace poll behaviour', () => {
       await act(async () => {
         window.dispatchEvent(new Event('focus'));
       });
-      await flush();
-      // Replacement list has not resolved, old content already gone.
-      expect(screen.queryByText('Nội dung đang mở'))
-        .not.toBeInTheDocument();
-      expect(screen.queryByText('Hanah, Peter')).not.toBeInTheDocument();
+      // The focus poll resolves routing asynchronously, so wait
+      // for the access change to land instead of assuming one
+      // microtask flush is enough (that raced under CI load).
+      // The replacement list is still pending throughout, so
+      // this still proves old content clears before it resolves.
+      await waitFor(() => {
+        expect(screen.queryByText('Nội dung đang mở'))
+          .not.toBeInTheDocument();
+        expect(screen.queryByText('Hanah, Peter'))
+          .not.toBeInTheDocument();
+      });
       await act(async () => {
         pendingList.resolve({ data: [], total: 0, limit: 50, offset: 0 });
       });

@@ -15,6 +15,7 @@ const AGENT: AuthenticatedAgent = {
   agentId: '11111111-1111-4111-8111-111111111111',
   handle: 'muse-hanah',
   displayName: 'Hanah',
+  title: 'Chief Agent',
   scope: TokenScope.Messaging,
   status: AgentStatus.Active,
   tokenId: 'token-1', tenantId: '00000000-0000-4000-8000-000000000001',
@@ -53,6 +54,7 @@ describe('McpService.dispatch', () => {
       agentId: AGENT.agentId,
       handle: 'muse-hanah',
       displayName: 'Hanah',
+      title: 'Chief Agent',
       scope: 'messaging',
       status: 'active',
     });

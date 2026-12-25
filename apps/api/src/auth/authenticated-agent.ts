@@ -14,6 +14,7 @@ export interface AuthenticatedAgent {
   agentId: string;
   handle: string;
   displayName: string | null;
+  title: string | null;
   scope: TokenScope | 'viewer';
   status: AgentStatus;
   tokenId: string;

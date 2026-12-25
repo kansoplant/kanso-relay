@@ -21,7 +21,8 @@ describe('AuthService', () => {
     id: 'agent-1',
     tenantId: '00000000-0000-4000-8000-000000000001',
     handle: 'muse-hanah',
-    displayName: 'Hanah — Chief Agent',
+    displayName: 'Hanah',
+    title: 'Chief Agent',
     status: AgentStatus.Active,
   };
 
@@ -63,7 +64,8 @@ describe('AuthService', () => {
     expect(result).toEqual({
       agentId: 'agent-1',
       handle: 'muse-hanah',
-      displayName: 'Hanah — Chief Agent',
+      displayName: 'Hanah',
+      title: 'Chief Agent',
       scope: TokenScope.Messaging,
       status: AgentStatus.Active,
       tokenId: 'token-1', tenantId: '00000000-0000-4000-8000-000000000001',
@@ -162,7 +164,7 @@ describe('AuthService', () => {
     });
     const result = await service.verifyToken('kv_valid');
     expect(result).toEqual({
-      agentId: agent.id, handle: agent.handle, displayName: agent.displayName,
+      agentId: agent.id, handle: agent.handle, displayName: agent.displayName, title: agent.title,
       scope: 'viewer', status: AgentStatus.Active, tokenId: 'viewer-token-1', tenantId: '00000000-0000-4000-8000-000000000001',
     });
     expect(viewerTokensRepo.update).toHaveBeenCalledWith(

@@ -59,6 +59,8 @@ export interface AgentDto {
   id: string;
   handle: string;
   displayName: string | null;
+  /** Chức danh, hiện ở dòng phụ dưới tên; null khi chưa đặt. */
+  title: string | null;
   status: AgentStatus;
   createdAt: string;
   updatedAt: string;
@@ -68,10 +70,13 @@ export interface CreateAgentRequest {
   /** Handle duy nhất, slug chữ thường, vd `muse-peter`. */
   handle: string;
   displayName?: string;
+  title?: string | null;
 }
 
 export interface UpdateAgentRequest {
   displayName?: string;
+  /** `null` hoặc chuỗi rỗng xoá chức danh. */
+  title?: string | null;
   status?: AgentStatus;
 }
 
@@ -126,6 +131,8 @@ export interface ThreadMemberDto {
    * field entirely. `null` when the agent has no display name.
    */
   agentDisplayName?: string | null;
+  /** Job title, projected with `agentDisplayName` only. */
+  agentTitle?: string | null;
   joinedAt: string;
 }
 

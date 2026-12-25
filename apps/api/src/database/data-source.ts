@@ -52,6 +52,7 @@ import { IdentityM9Slice320261219180000 } from './migrations/20261219180000-Iden
 import { IdentitySessionRevokeOperations20261219200000 } from './migrations/20261219200000-IdentitySessionRevokeOperations';
 import { IdentitySessionRevokeReconcile20261219210000 } from './migrations/20261219210000-IdentitySessionRevokeReconcile';
 import { IdentityM9Slice4Mail20261220100000 } from './migrations/20261220100000-IdentityM9Slice4Mail';
+import { AgentTitle20261225160000 } from './migrations/20261225160000-AgentTitle';
 
 /**
  * DataSource dùng cho TypeORM CLI (migration:run / migration:revert).
@@ -103,7 +104,7 @@ export const AppDataSource = new DataSource({
     ProcessedEvent,
     AuditLog,
   ],
-  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000, MessageExpiredAt20261212090000, MessageContentFormat20261214220000, Assets20261216090000, ViewerAccess20261216120000, DirectoryDepartments20261217120000, NotificationReads20261217130000, ProfilePreferences20261217140000, IdentityM9Slice120261218180000, IdentityM9Slice220261219120000, IdentityM9Slice320261219180000, IdentitySessionRevokeOperations20261219200000, IdentitySessionRevokeReconcile20261219210000, IdentityM9Slice4Mail20261220100000],
+  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000, MessageExpiredAt20261212090000, MessageContentFormat20261214220000, Assets20261216090000, ViewerAccess20261216120000, DirectoryDepartments20261217120000, NotificationReads20261217130000, ProfilePreferences20261217140000, IdentityM9Slice120261218180000, IdentityM9Slice220261219120000, IdentityM9Slice320261219180000, IdentitySessionRevokeOperations20261219200000, IdentitySessionRevokeReconcile20261219210000, IdentityM9Slice4Mail20261220100000, AgentTitle20261225160000],
   synchronize: false,
   logging: process.env.DATABASE_LOGGING === 'true',
 });

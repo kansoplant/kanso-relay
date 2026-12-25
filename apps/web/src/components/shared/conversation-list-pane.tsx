@@ -10,6 +10,7 @@ import type { ThreadKindFilter } from '@/lib/conversation-adapter';
 import { memberLabelList } from '@/lib/display-name';
 import { formatDateTimeShort, formatThreadTime } from '@/lib/format';
 import { SearchInput } from '@/components/ui/search-input';
+import { Tooltip } from '@/components/ui/tooltip';
 import {
   ConversationListItem, EmptyState, FilterTabs,
 } from './index';
@@ -51,14 +52,19 @@ export function ConversationListPane(props: {
         {total} hội thoại
       </span>
     </div>
-    <div className="mb-3">
-      <SearchInput hideLabel
-        label="Tìm hội thoại theo tên hoặc thành viên"
-        placeholder="Tìm hội thoại, agent..."
-        value={query} onValueChange={setQuery} className="coarse-touch-target rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] focus:bg-[var(--bg-surface)] md:min-h-10" />
-      <p className="mt-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] text-[var(--text-muted)]">
-        Tìm theo tên/thành viên trong danh sách đã tải — không tìm nội dung tin nhắn.
-      </p>
+    {/* Search scope note lives in the shared tooltip beside
+        the field (Owner 2026-12-25), not as a standing line
+        under it; the scope itself is unchanged. */}
+    <div className="mb-3 flex items-start gap-[var(--space-1)]">
+      <div className="min-w-0 flex-1">
+        <SearchInput hideLabel
+          label="Tìm hội thoại theo tên hoặc thành viên"
+          placeholder="Tìm hội thoại, agent..."
+          value={query} onValueChange={setQuery} className="coarse-touch-target rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] focus:bg-[var(--bg-surface)] md:min-h-10" />
+      </div>
+      <Tooltip align="end"
+        label="Phạm vi tìm hội thoại"
+        content="Tìm theo tên/thành viên trong danh sách đã tải — không tìm nội dung tin nhắn." />
     </div>
     <FilterTabs label="Lọc loại hội thoại" value={kind}
       tabs={[

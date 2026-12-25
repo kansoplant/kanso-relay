@@ -51,7 +51,7 @@ export function RailInfo({ thread, permission, formatTime, sideLabels }: {
                     {labels.get(member.agentId) ?? member.agentHandle}
                   </strong>
                   <small className="block truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">
-                    {member.agentDisplayName ? `@${member.agentHandle} · ` : ''}Agent · tham gia {formatTime(member.joinedAt)}
+                    {member.agentDisplayName ? `@${member.agentHandle} · ` : ''}{member.agentTitle ? `${member.agentTitle} · ` : ''}Agent · tham gia {formatTime(member.joinedAt)}
                   </small>
                 </span>
               </span>

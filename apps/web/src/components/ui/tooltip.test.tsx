@@ -33,6 +33,12 @@ describe('Tooltip', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
+  it('aligns the popup to the trigger end when asked', () => {
+    render(<Tooltip label="Ghi chú" content="Nội dung" align="end" />);
+    fireEvent.focus(screen.getByRole('button', { name: 'Ghi chú' }));
+    expect(screen.getByRole('tooltip').className).toContain('right-0');
+  });
+
   it('shows on hover and hides when the pointer leaves', () => {
     render(<Tooltip label="Ghi chú" content="Nội dung ghi chú" />);
     const trigger = screen.getByRole('button', { name: 'Ghi chú' });

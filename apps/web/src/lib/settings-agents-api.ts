@@ -13,6 +13,7 @@ export interface SettingsAgent {
   id: string;
   handle: string;
   displayName: string | null;
+  title: string | null;
   status: SettingsAgentStatus;
   createdAt: string;
   updatedAt: string;
@@ -53,7 +54,7 @@ export interface SettingsAgentsApi {
     limit?: number; offset?: number;
   }): Promise<SettingsPage<SettingsAgent>>;
   createSettingsAgent(body: {
-    handle: string; displayName?: string;
+    handle: string; displayName?: string; title?: string;
   }): Promise<SettingsAgent>;
   suspendSettingsAgent(agentId: string): Promise<SettingsAgent>;
   reactivateSettingsAgent(agentId: string): Promise<SettingsAgent>;

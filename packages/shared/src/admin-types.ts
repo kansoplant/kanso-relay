@@ -104,6 +104,7 @@ export interface WhoAmIResponse {
   agentId: string;
   handle: string;
   displayName: string | null;
+  title: string | null;
   scope: IdentityScope;
   status: AgentStatus;
 }

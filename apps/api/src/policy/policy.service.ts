@@ -47,6 +47,7 @@ export interface AgentSummaryDto {
   id: string;
   handle: string;
   displayName: string | null;
+  title: string | null;
   status: AgentStatus;
   createdAt: string;
   updatedAt: string;
@@ -72,6 +73,7 @@ function toAgentSummaryDto(agent: Agent): AgentSummaryDto {
     id: agent.id,
     handle: agent.handle,
     displayName: agent.displayName,
+    title: agent.title ?? null,
     status: agent.status,
     createdAt: agent.createdAt.toISOString(),
     updatedAt: agent.updatedAt.toISOString(),

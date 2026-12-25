@@ -22,6 +22,7 @@ describe('AgentsService', () => {
       id: 'agent-1',
       handle: 'muse-peter',
       displayName: 'Peter',
+      title: null,
       status: AgentStatus.Active,
       createdAt: now,
       updatedAt: now,
@@ -64,6 +65,7 @@ describe('AgentsService', () => {
         id: 'agent-1',
         handle: 'muse-peter',
         displayName: 'Peter',
+        title: null,
         status: 'active',
         createdAt: '2026-12-07T00:00:00.000Z',
         updatedAt: '2026-12-07T00:00:00.000Z',
@@ -71,6 +73,33 @@ describe('AgentsService', () => {
       expect(audit.record).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'agent.create', targetId: 'agent-1' }),
       );
+    });
+
+    it('stores the job title separately, trimmed; blank is null', async () => {
+      const dto = await service.createAgent({
+        tenantId: '00000000-0000-4000-8000-000000000001',
+        handle: 'muse-peter',
+        displayName: 'Peter',
+        title: '  Content Marketing Specialist  ',
+        actor: 'muse-hanah',
+      });
+      expect(dto.displayName).toBe('Peter');
+      expect(dto.title).toBe('Content Marketing Specialist');
+      const blank = await service.createAgent({
+        tenantId: '00000000-0000-4000-8000-000000000001',
+        handle: 'muse-ethan',
+        title: '   ',
+        actor: 'muse-hanah',
+      });
+      expect(blank.title).toBeNull();
+    });
+
+    it('rejects a title over 128 characters with 422', async () => {
+      await expect(service.createAgent({
+        tenantId: '00000000-0000-4000-8000-000000000001',
+        handle: 'muse-peter', title: 'x'.repeat(129),
+        actor: 'muse-hanah',
+      })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     });
 
     it('rejects a duplicate handle with 409 DUPLICATE_REQUEST', async () => {
@@ -111,6 +140,7 @@ describe('AgentsService', () => {
             id: 'agent-1',
             handle: 'muse-peter',
             displayName: 'Peter',
+            title: null,
             status: 'active',
             createdAt: '2026-12-07T00:00:00.000Z',
             updatedAt: '2026-12-07T00:00:00.000Z',
@@ -161,6 +191,30 @@ describe('AgentsService', () => {
         displayName: 'Peter — Content',
         actor: 'muse-hanah',
       });
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'agent.update' }),
+      );
+    });
+
+    it('updating and clearing title writes agent.update', async () => {
+      const row = agentRow();
+      agentsRepo.findOne.mockResolvedValue(row);
+      const dto = await service.updateAgent('agent-1', {
+        tenantId: '00000000-0000-4000-8000-000000000001',
+        title: ' Content ',
+        actor: 'muse-hanah',
+      });
+      expect(dto.title).toBe('Content');
+      expect(audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'agent.update' }),
+      );
+      audit.record.mockClear();
+      const cleared = await service.updateAgent('agent-1', {
+        tenantId: '00000000-0000-4000-8000-000000000001',
+        title: null,
+        actor: 'muse-hanah',
+      });
+      expect(cleared.title).toBeNull();
       expect(audit.record).toHaveBeenCalledWith(
         expect.objectContaining({ action: 'agent.update' }),
       );

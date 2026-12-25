@@ -27,6 +27,12 @@ export class CreateAgentDto {
   @IsString()
   @MaxLength(128)
   displayName?: string;
+
+  /** Job title shown under the short name; blank clears to null. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  title?: string | null;
 }
 
 export class UpdateAgentDto {
@@ -34,6 +40,12 @@ export class UpdateAgentDto {
   @IsString()
   @MaxLength(128)
   displayName?: string;
+
+  /** Job title; `null` or blank clears it. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  title?: string | null;
 
   @IsOptional()
   @IsEnum(AgentStatus)

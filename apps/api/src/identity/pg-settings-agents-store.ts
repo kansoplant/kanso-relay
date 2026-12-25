@@ -33,7 +33,8 @@ import {
 function toAgentRow(agent: Agent): SettingsAgentRow {
   return {
     id: agent.id, tenantId: agent.tenantId, handle: agent.handle,
-    displayName: agent.displayName, status: agent.status,
+    displayName: agent.displayName, title: agent.title ?? null,
+    status: agent.status,
     createdAt: agent.createdAt, updatedAt: agent.updatedAt,
   };
 }
@@ -111,7 +112,7 @@ export class PgSettingsAgentsStore implements SettingsAgentsStore {
 
   async createAgent(
     actor: SettingsAgentActor,
-    input: { handle: string; displayName: string | null },
+    input: { handle: string; displayName: string | null; title?: string | null },
   ) {
     try {
       return await this.dataSource.transaction(async (manager) => {
@@ -128,6 +129,7 @@ export class PgSettingsAgentsStore implements SettingsAgentsStore {
           actor, 'agent.create', 'agent', id, { handle: input.handle }));
         const saved = await this.agents.insertAgentTx(manager, {
           id, handle: input.handle, displayName: input.displayName,
+          title: input.title ?? null,
           tenantId: actor.organizationId,
         });
         return toAgentRow(saved);
