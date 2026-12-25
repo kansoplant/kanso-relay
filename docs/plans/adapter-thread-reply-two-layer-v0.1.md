@@ -1,7 +1,9 @@
 # Kế hoạch sửa Muse adapter + Relay inbox theo hướng hai lớp (v0.1)
 
 - Trạng thái: plan sẵn, chưa code. Đưa vào repo ngày 2026-12-25 để Codex
-  review plan; logic visual Settings đã xong.
+  review plan; logic visual Settings đã xong. Bản này đã cập nhật theo
+  review của Codex: ranh giới tin cậy ở mục 3.1 và tám câu trả lời đã chốt
+  ở mục 10 (thay cho câu hỏi mở).
 - Ngày lập: 2026-12-24. Hướng đã chốt: anh Trần, 2026-12-24 13:53.
 - Hàng đợi: sau khi Codex duyệt plan, anh Trần chốt scope rồi đội Hanah mới
   code; Codex review PR và hỗ trợ local/deploy trên máy trial, không code
@@ -93,17 +95,42 @@ sách ADR tại base tới 0030.
    và mang `kanso.routing` để báo kết quả về cuộc chat Muse gốc. Routing là
    gợi ý định tuyến báo cáo, không phải giấy phép trả lời và không phải
    authority.
-3. Thiếu `kanso.routing` không chặn câu trả lời trong thread. Routing sai
-   shape hoặc sender không đáng tin thì bỏ routing kèm warning, không mang
-   địa chỉ báo cáo đó đi tiếp.
+3. Thiếu `kanso.routing` không chặn câu trả lời trong thread đối với sender
+   đáng tin. Routing thiếu hoặc sai shape từ sender đáng tin thì bỏ routing
+   kèm warning, vẫn trả lời vào thread do server đóng dấu, không mang địa
+   chỉ báo cáo đó đi tiếp.
 4. Fail-closed giữ ở đúng chỗ cần khóa: sender không đáng tin thì không
-   được coi là giao việc tin cậy và không điều hướng được kết quả vào chat
-   cục bộ; gửi thất bại hoặc trạng thái terminal (`expired`/`dead_letter`)
-   thì không complete, không ACK; ACK chỉ sau khi kết quả đã lưu bền.
+   được coi là giao việc tin cậy, không điều hướng được kết quả vào chat
+   cục bộ và không được complete dạng no-effect (xem mục 3.1); gửi thất bại
+   hoặc trạng thái terminal (`expired`/`dead_letter`) thì không complete,
+   không ACK; ACK chỉ sau khi kết quả đã lưu bền.
 5. Mention/gọi đích danh trong nhóm làm sau, ngoài phạm vi plan này. Tạm
    thời chống vòng lặp bằng quy ước vận hành: trong nhóm chỉ agent được
    giao việc mới trả lời, agent còn lại ghi nhận và hoàn tất dạng no-effect,
    không tự trả lời qua lại.
+
+### 3.1. Ranh giới tin cậy (trust boundary, chốt theo review Codex)
+
+Trust là thuộc tính của sender đã xác thực, không phải của nội dung tin.
+Cụ thể:
+
+- Sender không đáng tin (ngoài danh sách tin cậy cục bộ): tin của họ không
+  bao giờ được complete dạng no-effect/silent, kể cả khi nội dung trông như
+  xác nhận thuần túy. Lý do: no-effect là ACK im lặng; cho sender lạ kích
+  hoạt nó đồng nghĩa để người ngoài quyết định tin nào bị nuốt mất. Tin từ
+  sender không đáng tin luôn phải hiện ra để agent/chủ máy thấy và xử lý
+  có ý thức; nếu agent trả lời thì câu trả lời chỉ nằm trong thread gốc,
+  không kèm routing, không điều hướng vào chat cục bộ nào.
+- Sender đáng tin nhưng routing thiếu hoặc sai shape: bỏ routing kèm
+  warning, vẫn trả lời vào đúng thread do server đóng dấu (`thread_id` +
+  `threadKind` từ payload claim). Thiếu routing chỉ mất địa chỉ báo cáo
+  chi tiết, không khóa câu trả lời.
+- Trust được suy ra tại thời điểm claim từ sender đã xác thực của Relay
+  (`senderAgentId`/handle do server đóng dấu trong payload), đối chiếu danh
+  sách tin cậy cục bộ của máy nhận. Worker không được ghi đè, tự khai hay
+  nâng cấp trust: journal ghi kết quả suy ra lúc claim, `complete` chỉ đọc
+  lại, không nhận tham số trust từ worker. Routing metadata trong tin
+  không bao giờ tự nó tạo ra trust.
 
 ## 4. Phạm vi
 
@@ -133,13 +160,12 @@ Ngoài phạm vi:
 
 ### 5.1. Lớp Relay
 
-- Thêm `threadKind: 'dm' | 'group'` vào `InboxMessageDto`. Server lấy kind
-  từ bảng thread theo `threadId` của từng message khi dựng payload claim và
-  inbox (`queue-mappers.ts` nạp kind theo lô threadId, tránh truy vấn từng
-  tin). Field này do server đóng dấu, client không tự khai được.
-- Chỉ thêm vào `InboxMessageDto` (payload giao cho đúng người nhận), chưa
-  thêm vào `MessageDto` dùng chung cho metadata listing, để giữ bề mặt thay
-  đổi nhỏ. Điểm này để Codex review xác nhận.
+- Thêm `threadKind: 'dm' | 'group'` vào cả `InboxMessageDto` và
+  `MessageDto` dùng chung (chốt mục 10.3). Server lấy kind từ bảng thread
+  theo `threadId` của từng message khi dựng payload claim, inbox và metadata
+  listing (`queue-mappers.ts` nạp kind theo lô threadId, tránh truy vấn từng
+  tin). Field này do server đóng dấu ở cả hai DTO, client không tự khai
+  được; một nguồn sự thật duy nhất cho claim/inbox, listing và Monitor.
 - Thêm đích gửi `thread:<thread_id>` cho `send_message`: gửi vào đúng thread
   bất kể direct hay nhóm, dùng lại nguyên đường `sendMessageInput` hiện có
   nên membership, allowlist, idempotency, TTL và queue rows không đổi.
@@ -170,33 +196,41 @@ Ngoài phạm vi:
 - `send_routed.py` dựng payload `to = thread:<thread_id>`; có routing thì
   kèm extensions `kanso.routing` như hiện tại và giữ fallback legacy marker
   chỉ khi server từ chối đúng extension key; không routing thì gửi canonical
-  parts không extensions. Đặt `replyToMessageId` bằng mã tin gốc để giao
-  diện hiện đúng quan hệ trả lời (điểm để Codex xác nhận, vì fallback legacy
-  sẽ mất field này).
-- Tương thích journal cũ: slot đã claim bằng bản cũ chỉ có `reply_route`
-  dạng `{to, origin_chat_id, ...}`. `complete` phải đọc được cả hai dạng
-  trong giai đoạn chuyển đổi, dạng cũ giữ nguyên hành vi trả DM như trước,
-  để việc nâng cấp giữa chừng không làm kẹt tin đang claimed. Thời hạn giữ
-  tương thích này để Codex đề xuất.
+  parts không extensions. Mọi reply qua `complete` đều đặt
+  `replyToMessageId` bằng mã tin gốc (chốt mục 10.7) để giao diện hiện đúng
+  quan hệ trả lời; fallback legacy marker chấp nhận mất field này vì đó là
+  đường dự phòng khi server cũ từ chối extension key, và mất quan hệ hiển
+  thị vẫn hơn mất câu trả lời.
+- Tương thích journal cũ theo dual reader (chốt mục 10.6): slot đã claim
+  bằng bản cũ chỉ có `reply_route` dạng `{to, origin_chat_id, ...}`.
+  `complete` đọc được cả hai dạng — dạng cũ giữ nguyên hành vi trả DM như
+  trước, dạng mới trả theo thread — trong một bản adapter chuyển đổi, không
+  migration journal. Dual reader chỉ gỡ ở bản adapter kế tiếp sau khi xác
+  nhận không còn slot claimed dạng cũ nào trên các máy đã rollout; nâng cấp
+  giữa chừng không làm kẹt tin đang claimed.
 - Hook prompt (`kanso-relay-hook-v2.json` và tài liệu adapter) cập nhật quy
   ước: `complete --result replied` trả vào đúng thread gốc; trong nhóm chỉ
   agent được giao việc mới trả lời, agent không được giao việc hoàn tất
   no-effect; không tự gửi tay vào nhóm vòng ngoài `complete`.
-- Trust giữ nguyên ở lớp điều phối: `route()` phía nhận kết quả vẫn chỉ
-  deliver vào chat cục bộ khi origin đã biết và sender đáng tin; routing giả
-  không điều hướng được đi đâu và không làm im lặng được tin có nội dung
-  việc thật.
+- Trust giữ nguyên ở lớp điều phối theo mục 3.1: trust suy ra lúc claim từ
+  sender đã xác thực, worker không ghi đè được; `route()` phía nhận kết quả
+  vẫn chỉ deliver vào chat cục bộ khi origin đã biết và sender đáng tin;
+  routing giả không điều hướng được đi đâu và không làm im lặng được tin có
+  nội dung việc thật; sender không đáng tin không complete no-effect được.
 
 ### 5.3. Phân loại phía Hanah khi reply nhóm không routing
 
 - Reply trong nhóm có routing hợp lệ: về đúng `origin_chat_id` như hiện tại.
 - Reply trong nhóm không routing, nội dung xác nhận thuần túy từ sender đáng
   tin: silent/no-effect như quy tắc strict confirmation hiện tại, vẫn hiện
-  trên Monitor.
-- Reply trong nhóm không routing, nội dung thật: deliver về cuộc chat điều
-  phối riêng của agent đó theo registry route đã có; không có route thì
-  reuse-or-create chat riêng của agent, không đổ về main. Việc khẩn hoặc cần
-  Owner quyết vẫn về main theo quy tắc urgent/owner-decision hiện tại.
+  trên Monitor. Xác nhận từ sender không đáng tin không bao giờ silent
+  (mục 3.1).
+- Reply trong nhóm không routing, nội dung thật: deliver về route riêng
+  (private route) của agent đó theo registry route đã có — cuộc chat điều
+  phối riêng từng agent; không có route thì reuse-or-create chat riêng của
+  agent, không đổ về main và không chỉ ghi Monitor rồi bỏ đó (chốt mục
+  10.5). Việc khẩn hoặc cần Owner quyết vẫn về main theo quy tắc
+  urgent/owner-decision hiện tại.
 - `route()` dùng `threadKind` từ payload mới để phân biệt; payload cũ chưa
   có kind thì giữ hành vi phân loại hiện tại, không suy đoán.
 
@@ -217,9 +251,11 @@ gửi Codex từng slice rời nhau.
 
 ### Slice 0 — ADR và tài liệu chốt thiết kế
 
-- Việc: viết ADR-0031 ghi quyết định hai lớp, phần nào của ADR-0030 được
-  thay thế (địa chỉ trả lời là thread gốc, routing thành tùy chọn), cập nhật
-  trạng thái ADR-0030 thành amended/superseded một phần theo ADR-0031.
+- Việc: viết ADR-0031 mới (chốt mục 10.1, không sửa thẳng ADR-0030) ghi
+  quyết định hai lớp và ranh giới tin cậy mục 3.1, phần nào của ADR-0030
+  được thay thế (địa chỉ trả lời là thread gốc, routing thành tùy chọn),
+  cập nhật trạng thái ADR-0030 thành amended/superseded một phần theo
+  ADR-0031.
   Cập nhật `docs/api/mcp.md` cho `threadKind` và đích `thread:<thread_id>`.
 - File dự kiến: `docs/adr/0031-*.md`, `docs/adr/0030-*.md`, `docs/api/mcp.md`,
   `CHANGELOG.md`.
@@ -227,19 +263,21 @@ gửi Codex từng slice rời nhau.
 
 ### Slice 1 — Relay đóng dấu threadKind và đích gửi theo thread
 
-- Việc: thêm `threadKind` vào `InboxMessageDto`; thêm đích
-  `thread:<thread_id>` cho `send_message`, giữ alias `group:`; membership và
-  allowlist giữ nguyên đường kiểm tra hiện có.
+- Việc: thêm `threadKind` vào cả `InboxMessageDto` và `MessageDto`; thêm
+  đích `thread:<thread_id>` cho `send_message`, giữ alias `group:`;
+  membership và allowlist giữ nguyên đường kiểm tra hiện có, allowlist fail
+  toàn bộ ghi rõ trong ADR/tài liệu API.
 - File dự kiến: `packages/shared/src/messaging-types.ts`,
   `apps/api/src/queue/queue.types.ts`, `apps/api/src/queue/queue-mappers.ts`,
   `apps/api/src/messaging/message-operations.ts`, `apps/api/src/mcp/tools.ts`,
   test API tương ứng (`messaging.service.spec.ts`, `mcp.service.spec.ts`,
   test queue), `CHANGELOG.md`.
-- Test: claim/inbox direct trả `threadKind: dm`, nhóm trả `group`; gửi
-  `thread:<id>` vào direct và vào nhóm đều vào đúng thread; người không phải
-  thành viên bị từ chối; allowlist chặn thành viên nhận thì gửi thất bại như
-  hiện tại; alias `group:` còn chạy; idempotency replay trả duplicate, không
-  tạo tin thứ hai.
+- Test: claim/inbox và metadata listing (`MessageDto`) direct trả
+  `threadKind: dm`, nhóm trả `group`; gửi `thread:<id>` vào direct và vào
+  nhóm đều vào đúng thread; người không phải thành viên bị từ chối;
+  allowlist chặn bất kỳ thành viên nhận nào thì toàn bộ lần gửi thất bại
+  (fail toàn bộ, không gửi một phần — chốt mục 10.8); alias `group:` còn
+  chạy; idempotency replay trả duplicate, không tạo tin thứ hai.
 
 ### Slice 2 — Adapter trả lời theo thread, routing tùy chọn
 
@@ -253,11 +291,14 @@ gửi Codex từng slice rời nhau.
   `tests/test_claim_journal_ack.py`, `CHANGELOG.md`.
 - Test: direct có routing trả vào đúng DM thread kèm extensions; direct
   legacy không routing trả vào đúng DM thread không extensions; nhóm có
-  routing trả vào nhóm kèm extensions; nhóm legacy trả vào nhóm; routing sai
-  shape hoặc sender không đáng tin thì bỏ routing, vẫn trả thread, có
-  warning; journal dạng cũ complete được như trước; gửi thất bại hoặc trạng
-  thái terminal thì không complete, không ACK; replay complete dùng cùng
-  effect idempotency key, không gửi trùng.
+  routing trả vào nhóm kèm extensions; nhóm legacy trả vào nhóm; routing
+  thiếu/sai shape từ sender đáng tin thì bỏ routing, vẫn trả thread server
+  đóng dấu, có warning; sender không đáng tin không complete no-effect được
+  và routing của họ không điều hướng vào chat cục bộ; worker không ghi đè
+  được trust đã suy ra lúc claim; dual reader đọc journal dạng cũ complete
+  được như trước; mọi reply đặt `replyToMessageId` bằng mã tin gốc; gửi thất
+  bại hoặc trạng thái terminal thì không complete, không ACK; replay
+  complete dùng cùng effect idempotency key, không gửi trùng.
 
 ### Slice 3 — Phân loại phía Hanah cho reply nhóm
 
@@ -265,10 +306,11 @@ gửi Codex từng slice rời nhau.
   theo mục 5.3; payload thiếu kind giữ hành vi cũ.
 - File dự kiến: `apps/muse-adapter/route.py`, `tests/test_route.py`,
   registry example nếu cần ghi rõ route điều phối riêng từng agent.
-- Test: xác nhận thuần túy trong nhóm từ sender đáng tin thì silent; nội
-  dung thật trong nhóm không routing về chat điều phối riêng của agent,
-  không về main; urgent/owner-decision trong nhóm vẫn về main; routing giả
-  không deliver vào origin khai khống và không bị silent.
+- Test: xác nhận thuần túy trong nhóm từ sender đáng tin thì silent; xác
+  nhận từ sender không đáng tin không silent; nội dung thật trong nhóm
+  không routing về private route của agent, không về main; urgent/owner-
+  decision trong nhóm vẫn về main; routing giả không deliver vào origin
+  khai khống và không bị silent.
 
 ### Slice 4 — Nghiệm thu end-to-end trên trial và rollout
 
@@ -294,9 +336,12 @@ gửi Codex từng slice rời nhau.
    tay, Ethan không tự trả lời chồng nếu không được giao việc.
 5. Sender không đáng tin: tin giao việc kèm routing từ sender ngoài danh
    sách tin cậy không điều hướng được kết quả vào chat cục bộ nào, không
-   được coi là việc tin cậy; câu trả lời nếu có chỉ nằm trong thread gốc.
-6. Routing giả: origin khai khống hoặc shape sai bị bỏ kèm warning, không
-   deliver vào origin đó, tin có nội dung việc thật không bị silent.
+   được coi là việc tin cậy và không complete no-effect/silent được kể cả
+   khi nội dung là xác nhận thuần túy; câu trả lời nếu có chỉ nằm trong
+   thread gốc, không kèm routing.
+6. Routing giả/thiếu từ sender đáng tin: origin khai khống hoặc shape sai
+   bị bỏ kèm warning, vẫn trả lời vào thread server đóng dấu, không deliver
+   vào origin đó, tin có nội dung việc thật không bị silent.
 7. Replay/idempotency: crash sau khi gửi reply nhưng trước complete, chạy
    lại complete với cùng effect key thì không sinh reply thứ hai.
 8. ACK sau durable result: gửi reply thất bại thì không complete và không
@@ -309,11 +354,14 @@ gửi Codex từng slice rời nhau.
   agent được giao việc mới trả lời và phân loại silent cho xác nhận thuần
   túy; theo dõi hàng đợi và Monitor trong đợt rollout Tony.
 - Allowlist chặn reply nhóm: đường gửi kiểm tra allowlist tới từng thành
-  viên nhận, nên một thành viên ngoài allowlist làm cả reply nhóm thất bại
-  và fail-closed không ACK. Cần kiểm tra allowlist của Tony/Ethan với các
-  thành viên nhóm trước rollout, không nới allowlist trong plan này.
-- Journal cũ đang claimed lúc nâng cấp: `complete` đọc cả hai dạng reply
-  target/route trong giai đoạn chuyển đổi; test riêng cho ca này.
+  viên nhận, nên một thành viên ngoài allowlist làm toàn bộ reply nhóm thất
+  bại (fail toàn bộ, không gửi một phần — hành vi chốt mục 10.8, ghi rõ
+  trong ADR/tài liệu API) và fail-closed không ACK. Cần kiểm tra allowlist
+  của Tony/Ethan với các thành viên nhóm trước rollout, không nới allowlist
+  trong plan này.
+- Journal cũ đang claimed lúc nâng cấp: dual reader đọc cả hai dạng reply
+  target/route trong một bản adapter chuyển đổi, không migration journal;
+  test riêng cho ca này.
 - Thứ tự deploy: Relay trước, adapter sau. Relay mới thêm field và đích gửi
   mới nên adapter cũ vẫn chạy; adapter mới cần đích `thread:` nên không cài
   trước khi Relay trial đã deploy bản mới.
@@ -336,25 +384,33 @@ gửi Codex từng slice rời nhau.
 6. Anh Trần duyệt cài adapter mới cho Tony, nghiệm thu; sau đó duyệt riêng
    cho Ethan. Peter để sau, cần quyết định riêng khi mở rộng.
 
-## 10. Câu hỏi mở dành cho Codex review plan
+## 10. Tám câu trả lời đã chốt sau review Codex
 
-1. ADR mới 0031 thay thế một phần ADR-0030, hay sửa thẳng ADR-0030 vì ADR đó
-   còn ở trạng thái Proposed trong checkout base?
-2. Đích gửi `thread:<thread_id>` cho cả direct và nhóm có đúng hướng không,
-   hay giữ tối thiểu kiểu cũ: nhóm dùng `group:<thread_id>`, direct dùng
-   handle, chấp nhận direct reply qua find-or-create DM?
-3. `threadKind` chỉ thêm vào `InboxMessageDto`, hay thêm vào cả `MessageDto`
-   dùng chung để metadata listing và Monitor cùng có một nguồn sự thật?
-4. Sender không đáng tin hoặc routing giả: agent có được `complete --result
-   replied` vào thread gốc hay không, hay phải fail-closed cả câu trả lời
-   khi sender ngoài danh sách tin cậy?
-5. Reply nhóm nội dung thật không routing: deliver về chat điều phối riêng
-   của agent theo registry có đúng không, hay chỉ ghi nhận trên Monitor và
-   không đánh thức chat nào?
-6. Tương thích journal dạng cũ giữ bao lâu, và có cần migration journal hay
-   chỉ đọc hai dạng trong một bản adapter chuyển đổi?
-7. Có đặt `replyToMessageId` bằng mã tin gốc cho mọi reply qua `complete`
-   không, kể cả khi fallback legacy làm mất field này?
-8. Allowlist kiểm tra từng thành viên nhận có làm reply nhóm dễ gãy không,
-   và có cần ghi rõ hành vi này vào ADR/tài liệu API hay để nguyên như hiện
-   tại?
+Codex đã review plan và tám điểm dưới đây là quyết định chốt để code theo,
+không còn là câu hỏi mở. Ranh giới tin cậy tổng quát ở mục 3.1.
+
+1. ADR: viết ADR-0031 mới ghi quyết định hai lớp, ADR-0030 chuyển trạng
+   thái amended/superseded một phần theo ADR-0031; không sửa thẳng ADR-0030.
+2. Đích gửi: dùng `thread:<thread_id>` cho cả direct và nhóm, trả lời vào
+   đúng thread gốc; `group:<thread_id>` giữ làm alias tương thích ngược;
+   không trả direct qua handle find-or-create DM.
+3. `threadKind`: thêm vào cả `InboxMessageDto` và `MessageDto` dùng chung,
+   server đóng dấu ở cả hai, một nguồn sự thật cho claim/inbox, metadata
+   listing và Monitor.
+4. Sender không đáng tin / routing giả: sender không đáng tin không được
+   coi là giao việc tin cậy, không complete no-effect/silent được, routing
+   của họ không điều hướng vào chat cục bộ; câu trả lời nếu có chỉ nằm
+   trong thread gốc. Sender đáng tin nhưng routing thiếu/sai thì bỏ routing
+   kèm warning và vẫn trả lời vào thread server đóng dấu. Trust suy ra lúc
+   claim từ sender đã xác thực, worker không ghi đè được.
+5. Reply nhóm nội dung thật không routing: deliver về private route của
+   agent theo registry (chat điều phối riêng từng agent), không đổ về main,
+   không chỉ ghi Monitor; urgent/owner-decision vẫn về main.
+6. Journal dạng cũ: dual reader trong một bản adapter chuyển đổi, không
+   migration journal; gỡ dual reader ở bản kế tiếp sau khi xác nhận không
+   còn slot claimed dạng cũ trên các máy đã rollout.
+7. `replyToMessageId`: mọi reply qua `complete` đều đặt bằng mã tin gốc;
+   fallback legacy marker chấp nhận mất field này.
+8. Allowlist: một thành viên nhận ngoài allowlist làm toàn bộ lần gửi thất
+   bại, không gửi một phần; hành vi fail toàn bộ này ghi rõ trong ADR-0031
+   và tài liệu API, không nới allowlist trong đợt này.
