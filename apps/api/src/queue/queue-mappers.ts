@@ -59,10 +59,13 @@ export class QueueMappers {
     const senderHandles = await this.loadHandles(
       messages.map((m) => m.senderAgentId),
     );
-    const threads = await this.dataSource.getRepository(Thread).find({
-      where: { id: In([...new Set(messages.map((m) => m.threadId))]) },
-      select: { id: true, kind: true },
-    });
+    const threadIds = [...new Set(messages.map((m) => m.threadId))];
+    const threads = threadIds.length
+      ? await this.dataSource.getRepository(Thread).find({
+          where: { id: In(threadIds) },
+          select: { id: true, kind: true },
+        })
+      : [];
     const kindByThread = new Map(threads.map((t) => [t.id, t.kind]));
     const out: InboxMessageDto[] = [];
     for (const entry of entries) {
