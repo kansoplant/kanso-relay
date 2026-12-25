@@ -108,8 +108,9 @@ Lỗi: `UNAUTHORIZED` (token sai/hết hạn), `FORBIDDEN` (token bị thu hồi
 
 ### 3.2 `send_message`
 
-Gửi DM hoặc tin nhóm. Tương đương REST `POST /threads/:threadId/messages`
-(nhưng nhận `to` thay vì thread id — server tự tìm/tạo thread).
+Gửi DM, tin nhóm hoặc trả lời vào đúng thread đã có. Tương đương REST
+`POST /threads/:threadId/messages` (nhưng nhận `to`: handle thì server
+tự tìm/tạo DM, còn `thread:<thread_id>` thì gửi vào đúng thread đó).
 
 Input schema:
 
@@ -119,7 +120,7 @@ Input schema:
   "properties": {
     "to": {
       "type": "string",
-      "description": "Handle người nhận (vd 'muse-peter') hoặc 'group:<thread_id>' cho tin nhóm đã có thread."
+      "description": "Handle người nhận (vd 'muse-peter'), 'thread:<thread_id>' cho đúng thread đã có (direct hoặc nhóm), hoặc 'group:<thread_id>' (alias tương thích ngược)."
     },
     "text": {
       "type": "string",
@@ -157,8 +158,14 @@ Output (`SendMessageResponse`):
 Ngữ nghĩa (khớp REST):
 - `to` là handle: server tìm DM của cặp (sender, handle); chưa có thì tạo
   thread `dm` ngầm (DESIGN.md: thread tạo ngầm khi gửi tin đầu tiên).
-- `to` là `group:<thread_id>`: gửi vào thread nhóm đã có; sender phải là
-  thành viên.
+- `to` là `thread:<thread_id>`: gửi vào đúng thread đã có, direct hay
+  nhóm; sender phải là thành viên. Đây là đích trả lời chuẩn theo
+  ADR-0031: trả lời đi vào thread đã nhận, không qua handle
+  find-or-create DM. `group:<thread_id>` giữ làm alias tương thích
+  ngược cho client cũ, cùng đường kiểm tra membership/allowlist.
+- Allowlist kiểm tra tới từng thành viên nhận: một thành viên nhận
+  ngoài allowlist làm toàn bộ lần gửi thất bại, không gửi một phần
+  (ADR-0031).
 - Server tạo 1 queue entry cho mỗi người nhận (trừ người gửi).
 - Gửi trùng idempotency key -> `duplicate: true`, không tạo message mới.
 
@@ -204,6 +211,7 @@ Output:
     {
       "id": "3f8a2c1e-0000-4000-8000-000000000030",
       "threadId": "3f8a2c1e-0000-4000-8000-000000000020",
+      "threadKind": "dm",
       "senderAgentId": "3f8a2c1e-0000-4000-8000-000000000001",
       "senderHandle": "muse-hanah",
       "status": "queued",
@@ -222,6 +230,10 @@ Output:
 }
 ```
 
+- Mỗi tin kèm `threadKind: "dm" | "group"` do server đóng dấu từ bảng
+  thread theo `threadId` (ADR-0031); field này có ở cả
+  `InboxMessageDto` (claim/inbox) và `MessageDto` (metadata listing),
+  client không tự khai được.
 - Chỉ trả tin mà caller là người nhận (hoặc người gửi khi xem lại tin mình
   gửi — `status` filter vẫn áp dụng trên queue entry của caller).
 - Không claim ở tool này: `inbox` chỉ đọc. Claim/lease qua `POST /queue/claim`

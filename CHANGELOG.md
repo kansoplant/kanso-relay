@@ -6,6 +6,30 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (ADR-0031 two-layer thread reply decision)
+
+- Slice 0 of the adapter thread-reply plan (PR #92 approved by
+  Codex; Owner anh Trần then confirmed in the main chat at
+  20:50 ICT on 2026-12-25: “Chốt phạm vi và cho đội code từng
+  phần”): new ADR-0031
+  records the two-layer decision — Relay owns the conversation
+  layer (server-stamped thread/kind, reply into the exact
+  received thread including legacy, `thread:<thread_id>`
+  destination with `group:` as compatibility alias, allowlist
+  failing the whole send), the Muse hook owns wake/claim/
+  journal/ACK and optional `kanso.routing` reporting metadata,
+  missing routing never blocks a trusted sender's thread reply,
+  and untrusted senders get only a visible quarantine/reject
+  disposition under ADR-0029 process-then-ACK (no new early-ACK
+  exception, metadata-only local record compacted to a
+  content-free tombstone kept at most 30 days / newest 1,000,
+  disposition labelled on Monitor for thread-permission holders
+  only). ADR-0030 is marked amended/partly superseded, and
+  `docs/api/mcp.md` documents `threadKind` on
+  `InboxMessageDto`/`MessageDto` plus the `thread:` destination.
+  Documentation only: no code, migration, merge or deploy in
+  this slice; implementation follows in the plan's later slices.
+
 ### Added (agent job title column)
 
 - Agent job titles are now a real backend field

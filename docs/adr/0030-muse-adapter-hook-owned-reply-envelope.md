@@ -1,8 +1,13 @@
 # ADR-0030 — Muse adapter: hook-owned reply envelope
 
-- Status: Proposed (Owner direction 2026-12-24; implementation in
-  `fix/muse-adapter-routing-reply`, pending independent review,
-  merge and per-agent enablement decisions).
+- Status: Amended / partly superseded by ADR-0031 (Owner
+  direction 2026-12-24; plan PR #92 reviewed by Codex and scope
+  confirmed 2026-12-25). The hook-owned envelope, content-and-
+  kind-only worker contract and send-fsync-ACK order below
+  stand; the sender-DM reply address, routing as a reply
+  precondition and "no trusted route, no reply" are replaced by
+  ADR-0031's thread reply target, optional reporting routing
+  and trust boundary with quarantine disposition.
 - Scope: per-agent Muse adapter template `apps/muse-adapter/`
   only. Relay remains transport-only and does not interpret
   `kanso.routing`; ADR-0029 ACK semantics are unchanged.
