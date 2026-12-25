@@ -222,7 +222,7 @@ describe('S1 bottom menu four destinations', () => {
     const nav = screen.getByRole('navigation', { name: 'Chính' });
     expect(Array.from(nav.querySelectorAll('button'))
       .map((b) => b.getAttribute('aria-label')))
-      .toEqual(['Dashboard, sắp có, chưa mở', 'Messenger', 'Monitor',
+      .toEqual(['Dashboard', 'Messenger', 'Monitor',
         'Danh bạ']);
     expect(nav.className).toContain(
       'bottom-[calc(12px+env(safe-area-inset-bottom))]');

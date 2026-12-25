@@ -115,7 +115,7 @@ export function ViewerWorkspace({ agentId, handle, displayName, onLogout }: {
           onProfile={() => setRoute('profile')}
           onLogout={onLogout} logoutLabel="Đăng xuất" />
       )}
-      headerTitle="KANSO Relay"
+      headerTitle={NAV_ITEMS.find((n) => n.route === route)?.label ?? 'KANSO Relay'}
       headerActions={(
         <>
           <button type="button" onClick={() => setRoute('notifications')}

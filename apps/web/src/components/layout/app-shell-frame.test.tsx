@@ -1,12 +1,12 @@
 /**
  * S1 app frame: floating mobile header + bottom menu (four
- * destinations, "Sắp có" placeholders with aria-disabled +
- * aria-live toast), outlet padding, read-only chat footer and
+ * destinations; unbuilt ones open a "Sắp có" page), outlet
+ * padding, read-only chat footer and
  * desktop page header. Class assertions pin the plan mục 0
  * geometry jsdom cannot lay out.
  */
 import {
-  act, fireEvent, render, screen, waitFor,
+  act, fireEvent, render, screen,
 } from '@testing-library/react';
 import tokensCss from '../../styles/tokens.css?raw';
 import { describe, expect, it, vi } from 'vitest';
@@ -20,7 +20,7 @@ import {
 } from '@/components/shared/read-only-chat-footer';
 
 describe('S1 mobile bottom menu', () => {
-  it('always four destinations; placeholder labelled Sắp có', () => {
+  it('always four destinations; no Sắp có text on buttons', () => {
     const onNavigate = vi.fn();
     render(
       <MobileBottomNav
@@ -34,8 +34,7 @@ describe('S1 mobile bottom menu', () => {
     const nav = screen.getByRole('navigation', { name: 'Chính' });
     const buttons = Array.from(nav.querySelectorAll('button'));
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Dashboard, sắp có, chưa mở', 'Messenger', 'Monitor',
-      'Danh bạ, sắp có, chưa mở',
+      'Dashboard', 'Messenger', 'Monitor', 'Danh bạ',
     ]);
     // Floating pill geometry (plan mục 0).
     expect(nav.className).toContain('fixed');
@@ -53,57 +52,43 @@ describe('S1 mobile bottom menu', () => {
       '--bg-surface-translucent: color-mix(in srgb, var(--bg-surface) 85%, transparent)');
     expect(nav.className).toContain('z-[var(--z-mobile-menu)]');
     expect(nav.className).toContain('md:hidden');
-    // Selected pill + icon/label sizes.
+    // Quiet selected state: bold icon + semibold, no filled pill.
     const monitor = screen.getByRole('button', { name: 'Monitor' });
     expect(monitor).toHaveAttribute('aria-current', 'page');
-    expect(monitor.className).toContain('bg-[var(--bg-selected)]');
+    expect(monitor.className).not.toContain('bg-[var(--bg-selected)]');
+    expect(monitor.className).toContain('font-semibold');
+    expect(monitor.querySelector('svg')?.getAttribute('stroke-width'))
+      .toBe('2.4');
     expect(monitor.className).toContain('rounded-[24px]');
     expect(monitor.className).toContain('min-h-14');
     expect(monitor.className).toContain('min-w-11');
     expect(monitor.querySelector('svg')?.getAttribute('class'))
       .toContain('size-[22px]');
     expect(monitor.textContent).toContain('Monitor');
-    // Placeholder: aria-disabled, never disabled, Sắp có 12/14.
-    const dashboard = screen.getByRole('button', {
-      name: 'Dashboard, sắp có, chưa mở',
-    });
-    expect(dashboard).toHaveAttribute('aria-disabled', 'true');
-    expect(dashboard).not.toBeDisabled();
-    expect(dashboard.textContent).toContain('Sắp có');
-    const sapCo = Array.from(dashboard.querySelectorAll('span'))
-      .find((s) => s.textContent === 'Sắp có');
-    expect(sapCo?.className).toContain('text-[12px]');
-    expect(sapCo?.className).toContain('leading-[14px]');
-    expect(sapCo?.className).toContain('text-[var(--text-secondary)]');
+    // Unbuilt destination: plain icon + name, balanced with rest.
+    const dashboard = screen.getByRole('button', { name: 'Dashboard' });
+    expect(dashboard).not.toHaveAttribute('aria-disabled');
+    expect(dashboard.textContent).not.toContain('Sắp có');
+    expect(dashboard.querySelector('svg')?.getAttribute('stroke-width'))
+      .toBe('1.75');
     // No fake badge numbers anywhere in the menu.
     expect(nav.textContent).not.toMatch(/\d/);
   });
 
-  it('placeholder activation shows toast via aria-live, no navigation', async () => {
+  it('unbuilt destination opens coming-soon page via callback', async () => {
     const onNavigate = vi.fn();
+    const onPlaceholder = vi.fn();
     render(
       <MobileBottomNav
         destinations={bottomNavDestinations({ messages: 'messages' })}
         activeRoute="messages"
         onNavigate={onNavigate}
+        onPlaceholder={onPlaceholder}
       />,
     );
-    const danhBa = screen.getByRole('button', {
-      name: 'Danh bạ, sắp có, chưa mở',
-    });
-    danhBa.focus();
-    fireEvent.click(danhBa);
-    const status = await screen.findByRole('status');
-    await waitFor(() => expect(status.textContent)
-      .toContain('Mục này sắp có, chưa mở'));
-    expect(status).toHaveAttribute('aria-live', 'polite');
-    expect(status.className).toContain('z-[var(--z-toast)]');
-    // Toast sits above the measured menu height, not fixed 64px.
-    expect(status.className).toContain(
-      'bottom-[calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height)+8px)]');
-    expect(status.className).not.toContain('64px');
-    // Focus is not stolen by the toast.
-    expect(document.activeElement).toBe(danhBa);
+    fireEvent.click(screen.getByRole('button', { name: 'Danh bạ' }));
+    expect(onPlaceholder).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'directory', label: 'Danh bạ' }));
     expect(onNavigate).not.toHaveBeenCalled();
     // Real destination navigates.
     fireEvent.click(screen.getByRole('button', { name: 'Messenger' }));
@@ -159,7 +144,7 @@ describe('S1 app shell frame', () => {
     render(
       <AppShellFrame
         sidebar={<aside aria-label="Chính">sidebar</aside>}
-        headerTitle="KANSO Relay"
+        headerTitle="Monitor"
         headerActions={<button type="button">Cài đặt</button>}
         destinations={bottomNavDestinations({
           messages: 'messages', monitor: 'monitor', directory: 'directory',
@@ -186,13 +171,18 @@ describe('S1 app shell frame', () => {
     expect(outlet?.className).toContain(
       'pb-[calc(var(--mobile-menu-height)+12px+env(safe-area-inset-bottom)+16px)]');
     expect(outlet?.className).not.toContain('64px');
-    // Floating header pill uses the translucent token too.
-    expect(header?.querySelector('div')?.className)
-      .toContain('bg-[var(--bg-surface-translucent)]');
+    // Logo mark + screen title, no app-name pill.
+    expect(header?.textContent).toContain('Monitor');
+    expect(header?.textContent).not.toContain('KANSO Relay');
+    expect(header?.querySelector('[data-mobile-header-title]'))
+      .toBeTruthy();
     expect(outlet?.className).toContain('scroll-padding-bottom');
-    expect(screen.getByRole('button', {
-      name: 'Dashboard, sắp có, chưa mở',
-    })).toBeInTheDocument();
+    // Unbuilt Dashboard opens the coming-soon page in the outlet.
+    fireEvent.click(screen.getByRole('button', { name: 'Dashboard' }));
+    expect(document.querySelector('[data-coming-soon]')?.textContent)
+      .toContain('Mục này sắp có, chưa mở.');
+    expect(screen.queryByText('outlet content')).not.toBeInTheDocument();
+    expect(header?.textContent).toContain('Dashboard');
     expect(screen.getByRole('button', { name: 'Danh bạ' }))
       .toBeInTheDocument();
   });

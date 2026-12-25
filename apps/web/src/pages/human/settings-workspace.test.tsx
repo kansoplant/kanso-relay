@@ -160,12 +160,12 @@ describe('Settings S1 workspace navigation', () => {
       </HumanAuthProvider>);
     expect(await screen.findByRole('heading', { name: 'Messenger' }))
       .toBeInTheDocument();
-    for (const name of ['Dashboard, sắp có, chưa mở',
-      'Danh bạ, sắp có, chưa mở']) {
+    for (const name of ['Dashboard',
+      'Danh bạ']) {
       const placeholder = screen.getByRole('button', { name });
-      expect(placeholder).toHaveAttribute('aria-disabled', 'true');
+      expect(placeholder).not.toHaveAttribute('aria-disabled');
       expect(placeholder).not.toBeDisabled();
-      expect(placeholder.textContent).toContain('Sắp có');
+      expect(placeholder.textContent).not.toContain('Sắp có');
     }
     expect(screen.queryByRole('button', { name: 'Thông báo' }))
       .not.toBeInTheDocument();
