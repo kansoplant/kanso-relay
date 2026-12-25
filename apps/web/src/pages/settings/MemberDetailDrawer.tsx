@@ -15,7 +15,7 @@ import { useMemberDetail } from './use-member-detail';
 import type { StepUpCoordinator } from './use-step-up-coordinator';
 import { avatarToneFor, formatDate, memberStatus } from './visual-helpers';
 
-export interface MemberDetailDrawerProps {
+export interface MemberDetailDialogProps {
   api: IdentityApi;
   member: Member | null;
   currentRole: MemberRole | null;
@@ -24,7 +24,7 @@ export interface MemberDetailDrawerProps {
   onChanged: () => Promise<void>;
   /**
    * Shared Members step-up coordinator (MembersPage renders its
-   * StepUpDialog). Omit only standalone: the drawer then renders
+   * StepUpDialog). Omit only standalone: the dialog then renders
    * its own StepUpDialog for grants load + detail actions.
    */
   stepUp?: StepUpCoordinator;
@@ -38,16 +38,19 @@ const valueCls =
   'text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] font-medium text-[var(--text-primary)]';
 
 /**
- * Member detail (visual S2, plan mục 1): right drawer max-w448
- * full-height (bottom sheet on phones), avatar 48, two-column
- * info grid, role select + Lưu, view grants in a divider box,
- * full-width error-bg actions at the end. Logic, permissions
- * and step-up are unchanged; controls render only with server
- * capability and the server re-checks every action.
+ * Member detail: centred modal max-w672 on sm+, bottom sheet
+ * sliding up on phones (Owner 2026-12-25, replacing the right
+ * slide-over; same presentation as the agent/token detail).
+ * Avatar 48, two-column info grid, role select + Lưu, view
+ * grants in a divider box, full-width error-bg actions at the
+ * end. Logic, permissions and step-up are unchanged; controls
+ * render only with server capability and the server re-checks
+ * every action. The file keeps its historical Drawer name:
+ * snapshot pushes cannot delete the old path.
  */
-export function MemberDetailDrawer({
+export function MemberDetailDialog({
   api, member, currentRole, canManageGrants, onClose, onChanged, stepUp,
-}: MemberDetailDrawerProps) {
+}: MemberDetailDialogProps) {
   const state = useMemberDetail(api, member, onChanged, stepUp);
   const [role, setRole] = useState<Exclude<MemberRole, 'owner'>>('participant');
   const [revokeTarget, setRevokeTarget] = useState<HumanGrant | null>(null);
@@ -78,7 +81,7 @@ export function MemberDetailDrawer({
 
   return (
     <AccessibleDialog
-      open variant="drawer" structured
+      open size="lg" structured
       title="Chi tiết thành viên"
       description={member.email}
       onClose={onClose}

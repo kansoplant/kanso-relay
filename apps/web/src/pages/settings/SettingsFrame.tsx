@@ -1,7 +1,9 @@
 /**
  * Organisation Settings frame (visual S1): desktop page header +
- * 240px menu column (32px items) + content
- * max-w1040 left-aligned; mobile profile card + grouped card
+ * 240px menu column (32px items) + content capped by
+ * SETTINGS_CONTENT_CLASS (1600px, left-aligned) so a wide
+ * desktop does not leave a large empty band on the right;
+ * mobile profile card + grouped card
  * rows with description/chevron, then the content screen with a
  * back button. URL state lives in the navigation adapter
  * (settings-navigation.ts + use-workspace-navigation.ts). Only
@@ -19,6 +21,7 @@ import { AgentsPage } from './AgentsPage';
 import { AuditPage } from './AuditPage';
 import { SecurityPage } from './SecurityPage';
 import { MembersPage } from './MembersPage';
+import { SETTINGS_CONTENT_CLASS } from './settings-layout';
 import {
   visibleSettingsSections,
   type SettingsCapabilities, type SettingsSectionId,
@@ -207,7 +210,7 @@ export function SettingsFrame({
               </svg>
               Cài đặt
             </button>
-            <div className="w-full max-w-[1040px]">
+            <div className={SETTINGS_CONTENT_CLASS}>
             {section === 'members' && (
               <MembersPage api={api} currentRole={role} />
             )}

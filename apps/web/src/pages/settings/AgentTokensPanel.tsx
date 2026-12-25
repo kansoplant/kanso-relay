@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { AccessibleDialog } from '@/components/AccessibleDialog';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { OneTimeTokenBanner } from '@/components/OneTimeTokenBanner';
 import { PageEmpty, PageError, PageLoading } from '@/components/page-state';
@@ -7,11 +8,12 @@ import { Button } from '@/components/ui/button';
 import type {
   IdentityApi, SettingsAgent, SettingsAgentToken,
 } from '@/lib/identity-api';
+import { splitAgentTitle } from '@/lib/display-name';
 import { useAgentTokens } from './use-agent-tokens';
 import type { StepUpCoordinator } from './use-step-up-coordinator';
 import { formatDateTime } from './visual-helpers';
 
-export interface AgentTokensPanelProps {
+export interface AgentTokensDialogProps {
   api: IdentityApi;
   agent: SettingsAgent;
   stepUp: StepUpCoordinator;
@@ -30,69 +32,43 @@ const TOKEN_STATUS: Record<SettingsAgentToken['status'], {
 };
 
 /**
- * Agent token detail (visual S2, plan mục 2): a card below the
- * agent list (p20 radius 12, ruled header), not a dialog — on
- * mobile the same panel is where rotate/revoke happen, through
- * the existing per-agent token API. Token list is a divider box
+ * Agent token detail: centred modal max-w672 on sm+, bottom
+ * sheet sliding up on phones (Owner 2026-12-25, replacing the
+ * card that expanded below the agent list; same presentation
+ * as the member detail). Rotate/revoke happen here through the
+ * existing per-agent token API. Token list is a divider box
  * (rows p12, Hiệu lực/Đã thu hồi badge, prefix only — the
  * plaintext is never listed, token names have no backend).
  * New-token banner is primary-container radius 8 p16 with copy.
  * Settings issues messaging tokens only; an existing admin-scope
  * token is labelled, cannot be rotated here, revoke only.
+ * The file keeps its historical Panel name: snapshot pushes
+ * cannot delete the old path.
  */
-export function AgentTokensPanel({
+export function AgentTokensDialog({
   api, agent, stepUp, onClose,
-}: AgentTokensPanelProps) {
+}: AgentTokensDialogProps) {
   const state = useAgentTokens(api, agent.id, stepUp);
   const [rotateTarget, setRotateTarget] = useState<SettingsAgentToken | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<SettingsAgentToken | null>(null);
-  const panelRef = useRef<HTMLElement>(null);
   const issued = state.issued;
-
-  // The panel renders below the list; bring it into view when a
-  // different agent is opened so the action is not off-screen.
-  useEffect(() => {
-    setRotateTarget(null);
-    setRevokeTarget(null);
-    panelRef.current?.scrollIntoView?.({ block: 'nearest' });
-  }, [agent.id]);
+  const { name, title } = splitAgentTitle(agent.displayName);
 
   return (
-    <section
-      ref={panelRef}
-      aria-label={`Chi tiết mã truy cập của ${agent.handle}`}
-      className="overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)]"
+    <AccessibleDialog
+      open size="lg" structured
+      title={`Chi tiết mã truy cập — ${name ?? agent.handle}`}
+      description={title ? `${title} · ${agent.handle}` : agent.handle}
+      onClose={onClose}
     >
-      <div className="flex flex-wrap items-start justify-between gap-[var(--space-3)] border-b border-[var(--border-default)] p-[var(--space-5)]">
-        <div className="min-w-0">
-          <h3 className="text-[length:var(--text-title-md)] leading-[var(--leading-title-md)] font-semibold text-[var(--text-primary)]">
-            Chi tiết mã truy cập — {agent.displayName ?? agent.handle}
-            {' '}
-            <span className="font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)] font-normal text-[var(--text-secondary)]">
-              {agent.handle}
-            </span>
-          </h3>
-          <p className={`${metaCls} mt-[var(--space-1)]`}>
-            Giá trị mã không hiển thị lại sau khi tạo; danh sách chỉ hiện tiền tố mã.
-            Mã cấp từ Cài đặt chỉ dùng để nhắn tin, không có quyền quản trị.
-            {agent.status === 'suspended'
-              ? ' Agent đang tạm ngưng: mã chưa xác thực được cho tới khi kích hoạt lại.'
-              : ''}
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap gap-[var(--space-2)]">
-          <Button size="sm" disabled={state.busyId !== null}
-            onClick={() => void state.issue()}>
-            Cấp mã mới
-          </Button>
-          <Button size="sm" variant="outline" onClick={onClose}
-            aria-label="Đóng chi tiết mã">
-            Đóng
-          </Button>
-        </div>
-      </div>
-
-      <div className="flex min-w-0 flex-col gap-[var(--space-4)] p-[var(--space-5)]">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[var(--space-4)] overflow-y-auto p-[var(--space-5)]">
+        <p className={metaCls}>
+          Giá trị mã không hiển thị lại sau khi tạo; danh sách chỉ hiện tiền tố mã.
+          Mã cấp từ Cài đặt chỉ dùng để nhắn tin, không có quyền quản trị.
+          {agent.status === 'suspended'
+            ? ' Agent đang tạm ngưng: mã chưa xác thực được cho tới khi kích hoạt lại.'
+            : ''}
+        </p>
         {issued && (
           <OneTimeTokenBanner
             token={issued.token}
@@ -193,6 +169,17 @@ export function AgentTokensPanel({
         )}
       </div>
 
+      <div className="flex shrink-0 flex-wrap justify-end gap-[var(--space-2)] border-t border-[var(--border-default)] px-[var(--space-5)] py-[var(--space-4)]">
+        <Button variant="outline" onClick={onClose}
+          aria-label="Đóng chi tiết mã">
+          Đóng
+        </Button>
+        <Button disabled={state.busyId !== null}
+          onClick={() => void state.issue()}>
+          Cấp mã mới
+        </Button>
+      </div>
+
       <ConfirmDialog
         open={rotateTarget !== null}
         title="Xoay mã này?"
@@ -219,6 +206,6 @@ export function AgentTokensPanel({
           setRevokeTarget(null);
         }}
       />
-    </section>
+    </AccessibleDialog>
   );
 }

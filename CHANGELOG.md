@@ -6,6 +6,39 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (Settings wide desktop + detail modals)
+
+- Settings content cap rises from 1040px to a shared 1600px
+  (`SETTINGS_CONTENT_CLASS`, frame + every section): on a
+  24-inch 1920px desktop the content column is ~1556px after
+  the app sidebar, Settings menu and padding, so the old cap
+  left ~516px empty on the right; now only the page padding
+  remains, and wider monitors stay bounded. Member detail and
+  agent/token detail now open the same centred modal
+  (max-w672) on sm+ and a bottom sheet sliding up on phones,
+  replacing the member right slide-over and the agent card
+  that expanded below the list; the shared dialog has no
+  drawer presentation left, and Escape/Tab act only on the
+  topmost nested dialog (confirm/step-up over a detail modal).
+  The grant reason beside a thread moves into a shared
+  tooltip (hover/focus/tap) instead of stretching the row;
+  activation after focus/hover closes it, and outside press
+  or Escape dismisses it without closing the dialog under it;
+  a confirm/step-up dialog opened over the tooltip is the
+  topmost layer and receives Escape first.
+  Agent job titles get their own field in the create form and
+  render as a subline under the short name (list, detail
+  modal); chat/header labels show the short name only. This
+  is UI-first on existing data: there is no `title` column
+  yet, so the title is still stored inside `displayName` as
+  "Name — Title" and split back out for display. The backend
+  follow-up scope is an `agents.title` column + migration,
+  Agent DTO/create/update, Settings/whoami/directory/thread
+  projections, and a backfill splitting existing display
+  names. Logic, permissions and step-up are unchanged; `kv_`,
+  the watcher and Finance are untouched.
+
+
 ### Changed (mobile header + bottom menu polish)
 
 - Mobile header now carries the current screen title beside

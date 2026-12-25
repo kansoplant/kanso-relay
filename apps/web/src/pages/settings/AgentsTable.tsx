@@ -4,17 +4,19 @@ import { Button } from '@/components/ui/button';
 import {
   Table, TableBody, TableCell, TableEmptyRow, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
+import { splitAgentTitle } from '@/lib/display-name';
 import type { SettingsAgent } from '@/lib/identity-api';
 import { avatarToneFor } from './visual-helpers';
 
 /**
  * Agent list (visual S2, plan mục 2): desktop table in a
- * radius-12 card (avatar 36, name + mono handle, status badge
+ * radius-12 card (avatar 36, short name with the job title and
+ * mono handle on the subline, status badge
  * radius 6 with dot, actions), mobile cards radius 12 p16 in
  * two tiers. Mô tả/phòng ban/số mã/hoạt động gần nhất have no
  * backend — hidden, and no token rotate/revoke or masked-code
- * copy on the card: token actions live in the detail panel
- * below the list (existing per-agent token API, no N+1).
+ * copy on the card: token actions live in the detail modal
+ * (existing per-agent token API, no N+1).
  */
 export interface AgentsTableProps {
   agents: SettingsAgent[];
@@ -24,6 +26,33 @@ export interface AgentsTableProps {
   onDetail: (agent: SettingsAgent) => void;
   onSuspend: (agent: SettingsAgent) => void;
   onReactivate: (agent: SettingsAgent) => void;
+}
+
+/** Short name on the main line; job title (split out of the
+ *  stored "Name — Title") and handle share the subline, so a
+ *  long title never widens the name column/header. */
+function AgentIdentity({ agent }: { agent: SettingsAgent }) {
+  const { name, title } = splitAgentTitle(agent.displayName);
+  return (
+    <span className="flex min-w-0 items-center gap-[var(--space-3)]">
+      <Avatar
+        name={name ?? agent.handle}
+        tone={avatarToneFor(agent.id)}
+        className="size-9 text-[length:var(--text-label-md)] leading-[var(--leading-label-md)]"
+      />
+      <span className="min-w-0">
+        <span className="block truncate text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--text-primary)]">
+          {name ?? agent.handle}
+        </span>
+        <span className="block truncate text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
+          {title ? `${title} · ` : ''}
+          <span className="font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)]">
+            {agent.handle}
+          </span>
+        </span>
+      </span>
+    </span>
+  );
 }
 
 function StatusBadge({ agent }: { agent: SettingsAgent }) {
@@ -105,21 +134,7 @@ export function AgentsTable({
                 }`}
               >
                 <TableCell>
-                  <span className="flex min-w-0 items-center gap-[var(--space-3)]">
-                    <Avatar
-                      name={agent.displayName ?? agent.handle}
-                      tone={avatarToneFor(agent.id)}
-                      className="size-9 text-[length:var(--text-label-md)] leading-[var(--leading-label-md)]"
-                    />
-                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-[var(--space-2)]">
-                      <span className="truncate text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--text-primary)]">
-                        {agent.displayName ?? agent.handle}
-                      </span>
-                      <span className="truncate font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)] text-[var(--text-secondary)]">
-                        {agent.handle}
-                      </span>
-                    </span>
-                  </span>
+                  <AgentIdentity agent={agent} />
                 </TableCell>
                 <TableCell><StatusBadge agent={agent} /></TableCell>
                 <TableCell align="right">
@@ -146,18 +161,8 @@ export function AgentsTable({
                 }`}
               >
                 <div className="flex min-w-0 items-center gap-[var(--space-3)]">
-                  <Avatar
-                    name={agent.displayName ?? agent.handle}
-                    tone={avatarToneFor(agent.id)}
-                    className="size-9 text-[length:var(--text-label-md)] leading-[var(--leading-label-md)]"
-                  />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--text-primary)]">
-                      {agent.displayName ?? agent.handle}
-                    </p>
-                    <p className="truncate font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)] text-[var(--text-secondary)]">
-                      {agent.handle}
-                    </p>
+                    <AgentIdentity agent={agent} />
                   </div>
                   <StatusBadge agent={agent} />
                 </div>

@@ -6,6 +6,7 @@ import { AllowlistSection } from './AllowlistSection';
 import { FallbackCard, SessionPolicyCard } from './SecurityStatusCards';
 import { StepUpDialog } from './StepUpDialog';
 import { useSecurity } from './use-security';
+import { SETTINGS_CONTENT_CLASS } from './settings-layout';
 
 export interface SecurityPageProps {
   api?: IdentityApi;
@@ -42,7 +43,7 @@ function SecurityPageInner({ api }: { api: IdentityApi }) {
   const hasData = state.status !== null;
 
   return (
-    <section className="flex w-full max-w-[1040px] min-w-0 flex-col gap-[var(--space-5)]">
+    <section className={`flex ${SETTINGS_CONTENT_CLASS} flex-col gap-[var(--space-5)]`}>
       <header>
         <h2 className="text-[length:var(--text-title-md)] leading-[var(--leading-title-md)] font-semibold text-[var(--text-primary)]">
           Bảo mật hệ thống
