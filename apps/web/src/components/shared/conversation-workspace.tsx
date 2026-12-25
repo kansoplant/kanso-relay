@@ -222,6 +222,7 @@ export function ConversationWorkspace(props: {
                 onAdd={() => setAddObserverOpen(true)} />
             </div>
           )}
+          {(active?.thread ?? thread) && (
           <div className="mx-5 flex items-center gap-3 border-t border-[var(--border-default)] py-4">
             <Avatar name={props.selfName} size="sm" />
             <span>
@@ -229,6 +230,7 @@ export function ConversationWorkspace(props: {
               <small className="text-[var(--text-muted)]">{props.selfRole}</small>
             </span>
           </div>
+          )}
       </RailSlideover>
 
       {canObserve && props.observerManager && state.selected && (

@@ -41,7 +41,7 @@ export function StepUpDialog({ open, onClose, onSubmit }: {
             value={code} onChange={(e) => setCode(e.target.value)}
             aria-label={method === 'totp' ? 'Mã xác thực hai lớp' : 'Mã dự phòng'}
             className="text-center font-mono tracking-[0.3em]"
-            placeholder={method === 'totp' ? '123456' : 'xxxx-xxxx'} />
+            placeholder={method === 'totp' ? 'Nhập 6 số' : 'xxxx-xxxx'} />
         </label>
         {error && <p role="alert" className="text-[var(--status-error)]">{error}</p>}
         <button type="button"

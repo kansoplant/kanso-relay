@@ -175,7 +175,7 @@ describe('desktop visual D1-D4', () => {
     expect(screen.getByText('Cập nhật cuối')).toBeInTheDocument();
   });
 
-  it('sidebar: sidebar bg, 68x56 items, Hồ sơ identity block', () => {
+  it('sidebar: sidebar bg, full-width items, Hồ sơ identity block', () => {
     const { container } = render(
       <DesktopSidebar route="monitor" onRoute={vi.fn()}
         items={[{ route: 'messages', label: 'Messenger' },
@@ -184,7 +184,9 @@ describe('desktop visual D1-D4', () => {
     const aside = container.querySelector('aside')!;
     expect(aside.className).toContain('bg-[var(--bg-sidebar)]');
     expect(screen.getByRole('button', { name: 'Monitor' }).className)
-      .toContain('w-[68px]');
+      .toContain('w-full');
+    expect(screen.getByText('Messenger').className)
+      .toContain('whitespace-nowrap');
     expect(screen.getByText('Hồ sơ')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Đăng xuất' }))
       .toBeInTheDocument();

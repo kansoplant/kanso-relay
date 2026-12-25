@@ -6,6 +6,25 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (Settings/Profile visual S5 acceptance)
+
+- S5 real-browser acceptance fixes: removed the raw route
+  footer from the Settings sidebar; Messenger sidebar label no
+  longer truncates and logout stays on one line; the
+  conversation rail no longer shows the signed-in identity
+  when no thread is selected; Audit shows a friendly actor
+  label (raw actor kept as secondary text for exact-match
+  filtering — the API carries no actor name), translates
+  `message.send`, gives the loaded-rows search a visible
+  label, and disambiguates duplicated action-filter labels
+  with their codes; mobile Settings/Profile content gets
+  bottom scroll padding clearing the floating menu; Profile
+  highlights its own sidebar entry; a 64-character allowlist
+  handle wraps inside 390/500px viewports instead of
+  overflowing, dialog descriptions no longer break mid-word,
+  and mobile Audit cards show the full raw actor copyable
+  under the friendly label.
+
 ### Changed (Settings/Profile visual S4 profile)
 
 - Profile (plan mục 5): desktop max-w1280 grid 260 + 1fr

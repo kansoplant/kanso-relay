@@ -17,7 +17,7 @@ import type { Route } from '@/lib/routes';
  * control stays as a small labelled button under the identity so
  * no capability is lost to the visual form.
  */
-export function DesktopSidebar({ items, route, onRoute, profileName, onProfile, onLogout, logoutLabel = 'Đăng xuất', className }: {
+export function DesktopSidebar({ items, route, onRoute, profileName, onProfile, onLogout, logoutLabel = 'Đăng xuất', profileActive = false, className }: {
   items: { route: Route; label: string; badge?: number }[];
   route: Route;
   onRoute: (route: Route) => void;
@@ -25,6 +25,7 @@ export function DesktopSidebar({ items, route, onRoute, profileName, onProfile, 
   onProfile?: () => void;
   onLogout?: () => void;
   logoutLabel?: string;
+  profileActive?: boolean;
   className?: string;
 }) {
   return (
@@ -39,7 +40,7 @@ export function DesktopSidebar({ items, route, onRoute, profileName, onProfile, 
               <button key={item.route} type="button" aria-label={item.label}
                 aria-current={active ? 'page' : undefined}
                 onClick={() => onRoute(item.route)}
-                className={cn('flex min-h-14 w-[68px] flex-col items-center justify-center gap-1 rounded-[var(--radius-lg)] px-1 text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+                className={cn('flex min-h-14 w-full flex-col items-center justify-center gap-1 rounded-[var(--radius-lg)] px-1 text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
                   active && 'bg-[var(--bg-selected)] text-[var(--primary-900)]')}>
                 <span className="relative">
                   <NavIcon route={item.route} />
@@ -47,7 +48,7 @@ export function DesktopSidebar({ items, route, onRoute, profileName, onProfile, 
                     <span aria-label={`${item.badge} thông báo chưa đọc`} className="absolute -right-2 -top-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--action-primary)] px-1 text-[12px] leading-[14px] font-medium text-[var(--text-inverse)]">{item.badge}</span>
                   ) : null}
                 </span>
-                <span className="max-w-full truncate text-[12px] leading-[14px] font-medium">{item.label}</span>
+                <span className="max-w-full whitespace-nowrap text-[11px] leading-[14px] font-medium">{item.label}</span>
               </button>
             );
           })}
@@ -56,7 +57,8 @@ export function DesktopSidebar({ items, route, onRoute, profileName, onProfile, 
       <div className="flex w-full flex-col items-center gap-1 border-t border-[var(--border-default)] px-1 pt-3">
         <button type="button" onClick={onProfile} disabled={!onProfile}
           aria-label={`Hồ sơ cá nhân (${profileName})`}
-          className="flex flex-col items-center gap-1 rounded-[var(--radius-lg)] px-1 py-1 disabled:cursor-default enabled:hover:bg-[var(--bg-hover)]">
+          aria-current={profileActive ? 'page' : undefined}
+          className={cn('flex w-full flex-col items-center gap-1 rounded-[var(--radius-lg)] px-1 py-1 disabled:cursor-default enabled:hover:bg-[var(--bg-hover)]', profileActive && 'bg-[var(--bg-selected)] text-[var(--primary-900)]')}>
           <span aria-hidden className="grid size-9 place-items-center rounded-full bg-[var(--avatar-sage)] text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--primary-900)]">
             {profileName.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? '').join('') || '?'}
           </span>
@@ -64,7 +66,7 @@ export function DesktopSidebar({ items, route, onRoute, profileName, onProfile, 
         </button>
         {onLogout && (
           <button type="button" onClick={onLogout} aria-label={logoutLabel}
-            className="coarse-touch-target min-h-8 rounded-[var(--radius-sm)] px-2 text-[12px] leading-[14px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">
+            className="coarse-touch-target min-h-8 whitespace-nowrap rounded-[var(--radius-sm)] px-1 text-[12px] leading-[14px] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]">
             {logoutLabel}
           </button>
         )}
