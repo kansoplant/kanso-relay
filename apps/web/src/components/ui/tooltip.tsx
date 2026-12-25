@@ -18,7 +18,8 @@ export interface TooltipProps {
  * asked for, instead of widening/cramping the column. Opens on
  * hover and keyboard focus, toggles on tap/click/Enter, and
  * closes on outside press or Escape — Escape closes only the
- * tooltip, never the dialog under it. The trigger is a real
+ * topmost layer: the tooltip when it is on top, otherwise
+ * the confirm/step-up dialog opened over it. The trigger is a real
  * button, so the note is reachable without a pointer;
  * `aria-describedby` links it while open.
  *
@@ -50,6 +51,15 @@ export function Tooltip({ label, content, className }: TooltipProps) {
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        // Layering: a confirm/step-up dialog opened over this
+        // tooltip is the topmost layer and owns Escape. Only
+        // claim it when no modal is open, or this tooltip sits
+        // inside the topmost modal panel (document order is
+        // stacking order, as in AccessibleDialog).
+        const panels = document.querySelectorAll(
+          '[role="dialog"][aria-modal="true"]');
+        const topPanel = panels[panels.length - 1];
+        if (topPanel && !topPanel.contains(rootRef.current)) return;
         event.preventDefault();
         event.stopPropagation();
         setOpen(false);

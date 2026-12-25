@@ -1,5 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { useState } from 'react';
+import { AccessibleDialog } from '../AccessibleDialog';
 import { Tooltip } from './tooltip';
 
 /**
@@ -98,5 +100,52 @@ describe('Tooltip', () => {
     fireEvent.keyDown(trigger, { key: 'Escape' });
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
     expect(onDialogKeyDown).not.toHaveBeenCalled();
+  });
+
+  it('Escape goes to a confirm dialog opened over the tooltip', () => {
+    function Harness() {
+      const [confirm, setConfirm] = useState(true);
+      return (
+        <>
+          <Tooltip label="Ghi chú" content="Nội dung ghi chú" />
+          <AccessibleDialog
+            open={confirm}
+            title="Xác nhận"
+            onClose={() => setConfirm(false)}
+          >
+            <p>Chắc chắn?</p>
+          </AccessibleDialog>
+        </>
+      );
+    }
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'Ghi chú' });
+    fireEvent.mouseEnter(trigger);
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    // First Escape: the dialog on top closes, tooltip stays.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+    // Second Escape: now the tooltip is topmost and closes.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('tooltip inside the topmost dialog still owns Escape', () => {
+    const onClose = vi.fn();
+    render(
+      <AccessibleDialog open title="Chi tiết" onClose={onClose}>
+        <Tooltip label="Ghi chú" content="Nội dung ghi chú" />
+      </AccessibleDialog>,
+    );
+    fireEvent.focus(screen.getByRole('button', { name: 'Ghi chú' }));
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 });

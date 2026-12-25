@@ -23,7 +23,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   The grant reason beside a thread moves into a shared
   tooltip (hover/focus/tap) instead of stretching the row;
   activation after focus/hover closes it, and outside press
-  or Escape dismisses it without closing the dialog under it.
+  or Escape dismisses it without closing the dialog under it;
+  a confirm/step-up dialog opened over the tooltip is the
+  topmost layer and receives Escape first.
   Agent job titles get their own field in the create form and
   render as a subline under the short name (list, detail
   modal); chat/header labels show the short name only. This
