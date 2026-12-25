@@ -14,8 +14,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   including legacy messages), the Muse hook only wakes, claims,
   journals and ACKs while carrying `kanso.routing` for origin-chat
   reporting; missing routing must not block a thread reply; group
-  mention/addressing is deferred. No code, merge or deploy in this
-  change.
+  mention/addressing is deferred. Revised after Codex plan review:
+  sender trust boundary is explicit (untrusted senders never complete
+  no-effect; trusted senders with missing/invalid routing reply into
+  the server-stamped thread), plus ADR-0031, `thread:<id>` reply
+  target, `threadKind` DTOs, journal dual reader, `replyToMessageId`
+  and fail-whole allowlist decisions. No code, merge or deploy in
+  this change.
 
 ### Added (agent job title column)
 
