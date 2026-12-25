@@ -1,8 +1,11 @@
 # ADR-0031 — Two-layer thread reply and trust boundary
 
 - Status: Accepted (Owner direction 2026-12-24; plan PR #92
-  reviewed by Codex and scope confirmed by the Owner
-  2026-12-25). This ADR records the decision; implementation
+  approved by Codex, then Owner anh Trần confirmed in the main
+  chat at 20:50 ICT on 2026-12-25: “Chốt phạm vi và cho đội
+  code từng phần” — scope confirmed and the team authorised to
+  implement slice by slice; this is the gate evidence for this
+  slice). This ADR records the decision; implementation
   follows in the plan's later slices and is not merged,
   deployed or enabled by this ADR.
 - Scope: Relay conversation addressing and Monitor disposition

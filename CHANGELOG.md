@@ -8,8 +8,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Added (ADR-0031 two-layer thread reply decision)
 
-- Slice 0 of the adapter thread-reply plan (PR #92, Codex
-  reviewed, Owner scope confirmed 2026-12-25): new ADR-0031
+- Slice 0 of the adapter thread-reply plan (PR #92 approved by
+  Codex; Owner anh Trần then confirmed in the main chat at
+  20:50 ICT on 2026-12-25: “Chốt phạm vi và cho đội code từng
+  phần”): new ADR-0031
   records the two-layer decision — Relay owns the conversation
   layer (server-stamped thread/kind, reply into the exact
   received thread including legacy, `thread:<thread_id>`
