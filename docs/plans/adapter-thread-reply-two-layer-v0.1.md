@@ -414,3 +414,4 @@ không còn là câu hỏi mở. Ranh giới tin cậy tổng quát ở mục 3.
 8. Allowlist: một thành viên nhận ngoài allowlist làm toàn bộ lần gửi thất
    bại, không gửi một phần; hành vi fail toàn bộ này ghi rõ trong ADR-0031
    và tài liệu API, không nới allowlist trong đợt này.
+
