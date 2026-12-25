@@ -22,10 +22,11 @@ function targetText(row: SettingsAuditEntry): string {
  * a radius-12 card (subtle header, cells px16 py12, tabular
  * local time `21/12 08:14:22`, Vietnamese action label with
  * the raw code kept underneath, mono target) with a card
- * footer; mobile compact radius-12 cards. No outcome column
- * and no group badge — neither has a backend. Table from lg;
- * cards below (the 240px Settings menu leaves too little
- * width at 768–1023, same rule as Members S2).
+ * footer; mobile compact radius-12 cards, also keeping the
+ * full raw actor copyable under the friendly label. No
+ * outcome column and no group badge — neither has a backend.
+ * Table from lg; cards below (the 240px Settings menu
+ * leaves too little width at 768–1023, same as Members S2).
  */
 export function AuditResults({
   rows, loadedCount, total, busy, onLoadMore,
@@ -124,6 +125,14 @@ export function AuditResults({
                 {formatAuditTime(row.createdAt)}
               </span>
             </p>
+            {auditActorLabel(row.actor) !== row.actor && (
+              <p
+                className={`${monoCls} mt-[var(--space-1)] break-all text-[var(--text-muted)]`}
+                title={row.actor}
+              >
+                {row.actor}
+              </p>
+            )}
             <p className="mt-[var(--space-1)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-primary)]">
               {auditActionLabel(row.action)}
             </p>

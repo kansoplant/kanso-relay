@@ -19,8 +19,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   label, and disambiguates duplicated action-filter labels
   with their codes; mobile Settings/Profile content gets
   bottom scroll padding clearing the floating menu; Profile
-  highlights its own sidebar entry; allowlist handles and
-  dialog descriptions no longer break mid-word.
+  highlights its own sidebar entry; a 64-character allowlist
+  handle wraps inside 390/500px viewports instead of
+  overflowing, dialog descriptions no longer break mid-word,
+  and mobile Audit cards show the full raw actor copyable
+  under the friendly label.
 
 ### Changed (Settings/Profile visual S4 profile)
 
