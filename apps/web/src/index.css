@@ -161,3 +161,20 @@
 .viewer-attachment small { color: var(--text-muted); }
 @media (max-width: 1050px) { .viewer-app { grid-template-columns: 66px 280px minmax(320px, 1fr); } .viewer-info-pane { display: none; position: fixed; z-index: 3; right: 0; top: 0; width: min(300px, 86vw); box-shadow: 0 0 0 100vw #18241d55; } .viewer-info-pane.open { display: block; } .viewer-info-toggle { display: inline-block; margin-left: auto; } }
 @media (max-width: 700px) { .viewer-app { grid-template-columns: 56px minmax(0, 1fr); } .viewer-nav { padding: 12px 3px; } .viewer-nav-button { width: 50px; } .viewer-brand { width: 38px; height: 38px; } .viewer-list-pane.has-selection { display: none; } .viewer-conversation-pane:not(.has-selection) { display: none; } .viewer-back { display: inline-block; } .viewer-timeline { padding: 16px 12px; } .viewer-message { max-width: 94%; } }
+
+/* Dialog entrance (Owner 2026-12-25): bottom sheet slides up on
+   phones, centred modal settles in on sm+. Duration/easing come
+   from the motion tokens at the call site; the tokens collapse
+   to 0ms under prefers-reduced-motion. */
+@keyframes dialog-sheet-in {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+@keyframes dialog-modal-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes dialog-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}

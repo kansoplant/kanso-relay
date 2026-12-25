@@ -11,13 +11,14 @@ import {
 } from '@/lib/identity-api';
 import { InviteDialog } from './InviteDialog';
 import { InvitesTable } from './InvitesTable';
-import { MemberDetailDrawer } from './MemberDetailDrawer';
+import { MemberDetailDialog } from './MemberDetailDrawer';
 import { MembersTable, MembersTabs, type MembersTab } from './MembersTable';
 import { StepUpDialog } from './StepUpDialog';
 import { useMembers } from './use-members';
 import {
   filterInvites, filterMembers, type MemberStatusFilter,
 } from './visual-helpers';
+import { SETTINGS_CONTENT_CLASS } from './settings-layout';
 
 export interface MembersPageProps {
   /** Injected identity client for tests; defaults to the session client. */
@@ -33,7 +34,7 @@ const ROLE_OPTIONS: MemberRole[] = ['owner', 'admin', 'participant', 'monitor'];
  * Settings > Members (visual S2, plan mục 1): sub-tab on desktop
  * (Danh sách / Lời mời with real counts) collapsing to a mobile
  * segmented control, client search + role/status filters,
- * desktop tables / mobile cards, invite dialog, member drawer.
+ * desktop tables / mobile cards, invite dialog, member detail modal.
  */
 export function MembersPage({ api: injected, currentRole: roleProp }: MembersPageProps) {
   const session = useApiOptional();
@@ -67,7 +68,7 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
   const invites = filterInvites(state.invites, query);
 
   return (
-    <section className="flex w-full max-w-[1040px] min-w-0 flex-col gap-[var(--space-5)]">
+    <section className={`flex ${SETTINGS_CONTENT_CLASS} flex-col gap-[var(--space-5)]`}>
       <header className="flex flex-wrap items-start justify-between gap-[var(--space-3)]">
         <div className="min-w-0">
           <h2 className="text-[length:var(--text-title-md)] leading-[var(--leading-title-md)] font-semibold text-[var(--text-primary)]">
@@ -195,7 +196,7 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
         onClose={() => setInviteOpen(false)}
         onInvite={state.invite}
       />
-      <MemberDetailDrawer
+      <MemberDetailDialog
         api={api} member={liveDetail} currentRole={currentRole}
         canManageGrants={canManageGrants}
         onClose={() => setDetailMember(null)}

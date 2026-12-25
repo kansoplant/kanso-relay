@@ -113,13 +113,13 @@ describe('SettingsFrame', () => {
     expect(container.textContent).not.toContain('Dữ liệu mô phỏng');
   });
 
-  it('content is max-w1040 left-aligned', async () => {
+  it('content is max-w1600 left-aligned (wide desktop, no large right gap)', async () => {
     const { container } = render(
       <SettingsFrame role="owner" api={fakeApi()} section="members"
         onSelectSection={vi.fn()} onBackToMenu={vi.fn()} />,
     );
     expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
-    const wide = container.querySelector('.max-w-\\[1040px\\]');
+    const wide = container.querySelector('.max-w-\\[1600px\\]');
     expect(wide).not.toBeNull();
     expect(wide?.className).not.toContain('mx-auto');
   });

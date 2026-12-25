@@ -3,6 +3,7 @@ import { AccessibleDialog } from '@/components/AccessibleDialog';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
+import { joinAgentTitle } from '@/lib/display-name';
 
 export interface CreateAgentDialogProps {
   open: boolean;
@@ -14,12 +15,16 @@ const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** Create-agent dialog (visual S2): modal max-w512 radius 12,
  * ruled header/footer like the invite dialog. Handle is the
- * stable slug identity. */
+ * stable slug identity. Name and job title are separate fields
+ * (Owner 2026-12-25); until the backend `title` column lands
+ * they are stored joined as "Name — Title" and split back out
+ * for display, so headers only ever show the short name. */
 export function CreateAgentDialog({
   open, onClose, onCreate,
 }: CreateAgentDialogProps) {
   const [handle, setHandle] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [title, setTitle] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const handleRef = useRef<HTMLInputElement>(null);
@@ -28,6 +33,7 @@ export function CreateAgentDialog({
     if (open) {
       setHandle('');
       setDisplayName('');
+      setTitle('');
       setError(null);
     }
   }, [open ]);
@@ -42,8 +48,9 @@ export function CreateAgentDialog({
       handleRef.current?.focus();
       return;
     }
-    if (displayName.trim().length > 128) {
-      setError('Tên hiển thị tối đa 128 ký tự.');
+    const storedName = joinAgentTitle(displayName, title);
+    if (storedName.length > 128) {
+      setError('Tên hiển thị và chức danh cộng lại tối đa 128 ký tự.');
       return;
     }
     setBusy(true);
@@ -51,7 +58,7 @@ export function CreateAgentDialog({
     try {
       // Server errors surface on the page notice area and keep the
       // typed input here so the Owner can fix and retry.
-      if (await onCreate(trimmed, displayName.trim())) onClose();
+      if (await onCreate(trimmed, storedName)) onClose();
     } finally {
       setBusy(false);
     }
@@ -84,13 +91,30 @@ export function CreateAgentDialog({
             />
           )}
         </FormField>
-        <FormField label="Tên hiển thị">
+        <FormField
+          label="Tên hiển thị"
+          hint="Tên gọn để hiện ở header và danh sách, ví dụ Peter. Không nhét chức năng vào tên."
+        >
           {(field) => (
             <Input
               {...field}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="Ví dụ: Peter — Content"
+              placeholder="Ví dụ: Peter"
+              autoComplete="off"
+            />
+          )}
+        </FormField>
+        <FormField
+          label="Chức danh"
+          hint="Hiện ở dòng phụ dưới tên, ví dụ Content Marketing Specialist."
+        >
+          {(field) => (
+            <Input
+              {...field}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Ví dụ: Content Marketing Specialist"
               autoComplete="off"
             />
           )}

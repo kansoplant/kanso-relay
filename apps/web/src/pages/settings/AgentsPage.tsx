@@ -7,12 +7,13 @@ import { useApiOptional } from '@/lib/auth';
 import {
   createIdentityApi, type IdentityApi, type SettingsAgent,
 } from '@/lib/identity-api';
-import { AgentTokensPanel } from './AgentTokensPanel';
+import { AgentTokensDialog } from './AgentTokensPanel';
 import { AgentsTable } from './AgentsTable';
 import { CreateAgentDialog } from './CreateAgentDialog';
 import { StepUpDialog } from './StepUpDialog';
 import { useAgents } from './use-agents';
 import { filterAgents } from './visual-helpers';
+import { SETTINGS_CONTENT_CLASS } from './settings-layout';
 
 export interface AgentsPageProps {
   /** Injected identity client for tests; defaults to the session client. */
@@ -24,7 +25,7 @@ export interface AgentsPageProps {
  * client search over the loaded list only ("Tìm trong danh sách
  * đã tải", diacritic/case-insensitive on name + handle, no new
  * API, no N+1, clearing restores the loaded list), desktop
- * table / mobile cards, token detail card below the list.
+ * table / mobile cards, token detail modal (bottom sheet on phones).
  * The menu is hidden for Admin; the server still enforces
  * Owner-only on every endpoint.
  */
@@ -53,7 +54,7 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
   const hasMore = state.agents.length < state.total;
 
   return (
-    <section className="flex w-full max-w-[1040px] min-w-0 flex-col gap-[var(--space-5)]">
+    <section className={`flex ${SETTINGS_CONTENT_CLASS} flex-col gap-[var(--space-5)]`}>
       <header className="flex flex-wrap items-start justify-between gap-[var(--space-3)]">
         <div className="min-w-0">
           <h2 className="text-[length:var(--text-title-md)] leading-[var(--leading-title-md)] font-semibold text-[var(--text-primary)]">
@@ -132,7 +133,7 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
           </div>
 
           {liveDetail && (
-            <AgentTokensPanel
+            <AgentTokensDialog
               key={liveDetail.id}
               api={api}
               agent={liveDetail}

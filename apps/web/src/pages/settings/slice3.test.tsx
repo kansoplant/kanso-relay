@@ -9,7 +9,7 @@ import type {
 import { InviteDialog, type InviteDialogProps } from './InviteDialog';
 import { StepUpDialog } from './StepUpDialog';
 import { useStepUpCoordinator } from './use-step-up-coordinator';
-import { MemberDetailDrawer } from './MemberDetailDrawer';
+import { MemberDetailDialog } from './MemberDetailDrawer';
 import { ThreadPicker } from './ThreadPicker';
 
 const THREADS: ThreadOption[] = [
@@ -175,15 +175,25 @@ describe('Slice 3 member detail', () => {
       listMemberGrants: vi.fn(async () => [GRANT]),
       revokeGrant,
     });
-    render(<MemberDetailDrawer api={api} member={MONITOR} currentRole="owner"
+    render(<MemberDetailDialog api={api} member={MONITOR} currentRole="owner"
       canManageGrants onClose={() => undefined}
       onChanged={vi.fn(async () => undefined)} />);
-    const drawer = await screen.findByRole('dialog',
+    const dialog = await screen.findByRole('dialog',
       { name: 'Chi tiết thành viên' });
-    expect(drawer.className).toContain('max-w-[448px]');
-    expect(within(drawer).getByLabelText('Vai trò mới')).toHaveValue('monitor');
-    expect(within(drawer).getByRole('button', { name: 'Lưu' })).toBeDisabled();
-    expect(within(drawer).getByRole('button',
+    // Centred modal on sm+, bottom sheet below — no slide-over.
+    expect(dialog.className).toContain('max-w-[672px]');
+    expect(dialog.className).toContain('rounded-t-[var(--radius-lg)]');
+    expect(dialog.className).not.toContain('sm:h-full');
+    expect(within(dialog).getByLabelText('Vai trò mới')).toHaveValue('monitor');
+    expect(within(dialog).getByRole('button', { name: 'Lưu' })).toBeDisabled();
+    // Grant reason is a tooltip note, not inline row text.
+    expect(within(dialog).queryByText('Quan sát vận hành'))
+      .not.toBeInTheDocument();
+    fireEvent.click(await within(dialog).findByRole('button',
+      { name: 'Lý do cấp quyền xem Hanah, Peter' }));
+    expect(within(dialog).getByRole('tooltip'))
+      .toHaveTextContent('Quan sát vận hành');
+    expect(within(dialog).getByRole('button',
       { name: 'Thu hồi mọi phiên đăng nhập' }).className)
       .toContain('bg-[var(--status-error-bg)]');
     fireEvent.click(await screen.findByRole('button',
@@ -199,7 +209,7 @@ describe('Slice 3 member detail', () => {
 
   it('role/lock/session controls hidden for participant caller', async () => {
     const api = baseApi({ listMemberGrants: vi.fn(async () => [GRANT]) });
-    render(<MemberDetailDrawer api={api} member={MONITOR}
+    render(<MemberDetailDialog api={api} member={MONITOR}
       currentRole="participant" canManageGrants={false}
       onClose={() => undefined} onChanged={vi.fn(async () => undefined)} />);
     expect(await screen.findByText('Hanah, Peter')).toBeInTheDocument();

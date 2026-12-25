@@ -56,7 +56,7 @@ bằng bánh răng trên header mobile (Owner/Admin), Profile bằng avatar.
   fallback 44px; toast cách menu theo cùng biến chiều cao menu),
   kèm `scroll-padding-bottom`
   cùng công thức. Thứ tự lớp: nội dung 0 < header 30 < footer 40 <
-  menu 50 < toast 60 < dialog/drawer/khóa phiên 70+.
+  menu 50 < toast 60 < dialog/khóa phiên 70+.
 
 ## Settings/Profile trong khung
 
@@ -66,8 +66,27 @@ bằng bánh răng trên header mobile (Owner/Admin), Profile bằng avatar.
   Profile ("Hồ sơ cá nhân"); nội dung Profile vẫn là slice S4.
 - Menu Settings desktop: cột 240px p16, mục cao 32px, footer mono
   route hiện tại sau border-top, không tiêu đề trong cột.
-- Nội dung Settings: p24 desktop, max-w1040 căn trái (Thành viên/
-  Agent/Bảo mật/Nhật ký), lưới 2 cột từ breakpoint lg.
+- Nội dung Settings: p24 desktop, max-w1600 căn trái (Thành viên/
+  Agent/Bảo mật/Nhật ký; Owner 25/12/2026 — màn 24 inch 1920px
+  cột nội dung còn ~1556px sau sidebar app 76 + menu 240 + đệm
+  48, trần 1040 cũ dư ~516px bên phải), lưới 2 cột từ lg.
+- Chi tiết thành viên và chi tiết agent/mã: cùng một modal
+  max-w672 căn giữa từ sm, bottom sheet trượt lên dưới sm
+  (Owner 25/12/2026) — bỏ slide-over phải của thành viên và
+  thẻ bung dưới danh sách của agent. Dialog lồng nhau (xác
+  nhận/step-up trên modal chi tiết): Escape/Tab chỉ tác động
+  lớp trên cùng. Ghi chú phụ (lý do cấp quyền cạnh thread)
+  nằm trong tooltip dùng chung, hiện khi hover/focus/chạm,
+  không hiện thẳng làm chật hàng.
+- Tên agent và chức danh tách riêng (Owner 25/12/2026): form
+  tạo agent có trường Chức danh riêng, danh sách/modal chi
+  tiết hiện tên gọn + chức danh dòng phụ, header/chat chỉ
+  hiện tên gọn. UI trước trên dữ liệu hiện có — chưa có cột
+  `title`, chức danh vẫn lưu trong `displayName` dạng
+  "Tên — Chức danh" rồi tách ra khi hiển thị. Phạm vi
+  backend còn lại: cột `agents.title` + migration, DTO
+  tạo/sửa agent, projection Settings/whoami/directory/thread
+  và backfill tách display name hiện có.
 - Settings mobile: thẻ hồ sơ r12 p16 (avatar 44, tên 15/20, badge
   vai trò, email, chevron) mở Profile; nhãn nhóm "Tổ chức & quản
   trị"; thẻ gom nhóm divider, hàng min-h56 px16 py12, icon-box

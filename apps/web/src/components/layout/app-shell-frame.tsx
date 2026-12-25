@@ -19,7 +19,7 @@
  * (conversation-workspace), whose own timeline padding adds the
  * 8 + 44 footer terms. Layer order: content z-0 < header z-30 <
  * read-only footer z-40 < bottom menu z-50 < toast z-60 <
- * dialog/drawer/session-lock z-70+.
+ * dialog/session-lock z-70+.
  */
 import { useEffect, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';

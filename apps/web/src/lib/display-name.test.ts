@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { memberLabelList, memberLabels, personLabel, senderLabel } from './display-name';
+import {
+  joinAgentTitle, memberLabelList, memberLabels, personLabel,
+  senderLabel, splitAgentTitle,
+} from './display-name';
 
 const member = (agentId: string, agentHandle: string, agentDisplayName?: string | null) =>
   ({ agentId, agentHandle, agentDisplayName });
@@ -52,6 +55,27 @@ describe('display names (M8.6 PR2)', () => {
       { agentId: 'a1', agentHandle: 'muse-hanah' },
       { agentId: 'a2', agentHandle: 'muse-peter' },
     ])).toEqual(['muse-hanah', 'muse-peter']);
+  });
+
+  it('splits the job title out of a stored display name', () => {
+    expect(splitAgentTitle('Peter — Content Marketing Specialist'))
+      .toEqual({ name: 'Peter', title: 'Content Marketing Specialist' });
+    expect(splitAgentTitle('Hanah – Chief Agent'))
+      .toEqual({ name: 'Hanah', title: 'Chief Agent' });
+    expect(splitAgentTitle('Mary-Jane')).toEqual({ name: 'Mary-Jane', title: null });
+    expect(splitAgentTitle(null)).toEqual({ name: null, title: null });
+    expect(joinAgentTitle(' Peter ', ' Content ')).toBe('Peter — Content');
+    expect(joinAgentTitle('Peter', '')).toBe('Peter');
+  });
+
+  it('chat labels show the short name, never the title', () => {
+    expect(memberLabelList([
+      member('a1', 'muse-hanah', 'Hanah — Chief Agent'),
+      member('a2', 'muse-peter', 'Peter — Content'),
+    ])).toEqual(['Hanah', 'Peter']);
+    expect(personLabel(
+      { handle: 'muse-peter', displayName: 'Peter — Content' },
+    )).toBe('Peter');
   });
 
   it('personLabel trims and handles duplicates', () => {

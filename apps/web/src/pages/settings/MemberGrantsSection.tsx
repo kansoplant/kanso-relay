@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Tooltip } from '@/components/ui/tooltip';
 import type {
   HumanGrant, IdentityApi, Member, ThreadOption,
 } from '@/lib/identity-api';
@@ -18,7 +19,7 @@ const labelCls = 'text-[length:var(--text-label-md)] leading-[var(--leading-labe
 export interface MemberGrantsSectionProps {
   api: IdentityApi;
   /**
-   * Effective step-up coordinator from MemberDetailDrawer (the
+   * Effective step-up coordinator from MemberDetailDialog (the
    * shared Members one, or the dialog's own standalone one);
    * forwarded to the thread picker.
    */
@@ -33,7 +34,10 @@ export interface MemberGrantsSectionProps {
   setError: (message: string | null) => void;
 }
 
-/** Per-thread view grants + grant form: divider box list (visual S2). */
+/** Per-thread view grants + grant form: divider box list. The
+ *  grant reason is a secondary note, so it lives in a tooltip
+ *  beside the thread instead of stretching the row (Owner
+ *  2026-12-25); expiry stays visible. */
 export function MemberGrantsSection({
   api, stepUp, member, grants, loading, busy, canManageGrants,
   onRevoke, run, setError,
@@ -78,7 +82,7 @@ export function MemberGrantsSection({
   ) : activeGrants.length === 0 ? (
     <p className={metaCls}>Chưa được cấp quyền xem hội thoại nào.</p>
   ) : (
-    <ul className="divide-y divide-[var(--border-default)] overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
+    <ul className="divide-y divide-[var(--border-default)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)]">
       {activeGrants.map((grant) => (
         <li key={grant.id}
           className="flex min-h-11 flex-wrap items-center gap-[var(--space-2)] p-[var(--space-3)]">
@@ -86,9 +90,16 @@ export function MemberGrantsSection({
             <span className="block truncate text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] font-medium text-[var(--text-primary)]">
               {grant.threadTitle ?? grant.threadId}
             </span>
-            <span className={metaCls}>
-              Hết hạn {formatDate(grant.expiresAt)}
-              {grant.reason ? ` · ${grant.reason}` : ''}
+            <span className="flex flex-wrap items-center gap-[var(--space-1)]">
+              <span className={metaCls}>
+                Hết hạn {formatDate(grant.expiresAt)}
+              </span>
+              {grant.reason && (
+                <Tooltip
+                  label={`Lý do cấp quyền xem ${grant.threadTitle ?? grant.threadId}`}
+                  content={grant.reason}
+                />
+              )}
             </span>
           </span>
           {canManageGrants && (

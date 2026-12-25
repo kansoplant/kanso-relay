@@ -1,7 +1,7 @@
 /**
  * Settings > Agent và mã (visual S2): client search over the
  * loaded list, list/create/suspend/reactivate, token detail
- * card below the list with one-time issue display, rotate/
+ * modal with one-time issue display, rotate/
  * revoke confirms, error/empty states, step-up retry. No
  * token-count/masked-code UI (no backend).
  */
@@ -122,11 +122,45 @@ describe('AgentsPage', () => {
     fireEvent.change(screen.getByLabelText(/Tên hiển thị/), {
       target: { value: 'New Agent' },
     });
+    fireEvent.change(screen.getByLabelText(/Chức danh/), {
+      target: { value: 'Content Marketing Specialist' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Tạo agent mới' }));
+    // Separate title field; stored joined until the backend
+    // `title` column lands, split back out for display.
     await waitFor(() => expect(api.createSettingsAgent)
-      .toHaveBeenCalledWith({ handle: 'muse-new', displayName: 'New Agent' }));
+      .toHaveBeenCalledWith({
+        handle: 'muse-new',
+        displayName: 'New Agent — Content Marketing Specialist',
+      }));
     expect(await screen.findByText(/Đã tạo agent muse-new/))
       .toBeInTheDocument();
+  });
+
+  it('shows the short name with the job title on the subline', async () => {
+    const api = fakeApi({
+      listSettingsAgents: vi.fn(async () => ({
+        data: [{
+          ...AGENT,
+          displayName: 'Peter — Content Marketing Specialist',
+        }],
+        total: 1, limit: 50, offset: 0,
+      })),
+    });
+    render(<AgentsPage api={api} />);
+    expect((await screen.findAllByText('Peter')).length)
+      .toBeGreaterThan(0);
+    expect(screen.getAllByText(/Content Marketing Specialist ·/)
+      .length).toBeGreaterThan(0);
+    expect(screen.queryByText(
+      'Peter — Content Marketing Specialist')).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', {
+      name: 'Chi tiết agent muse-peter',
+    })[0]);
+    const detail = await screen.findByRole('dialog',
+      { name: 'Chi tiết mã truy cập — Peter' });
+    expect(detail.textContent)
+      .toContain('Content Marketing Specialist · muse-peter');
   });
 
   it('rejects an invalid handle client-side, keeping input', async () => {
@@ -166,9 +200,11 @@ describe('AgentsPage', () => {
       name: 'Chi tiết agent muse-peter',
     })[0]);
     expect(await screen.findByText('kr_ab12…')).toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('region',
-      { name: 'Chi tiết mã truy cập của muse-peter' })).toBeInTheDocument();
+    const detail = screen.getByRole('dialog',
+      { name: 'Chi tiết mã truy cập — Peter' });
+    expect(detail.className).toContain('max-w-[672px]');
+    expect(detail.className).toContain('rounded-t-[var(--radius-lg)]');
+    expect(detail.className).toContain('sm:rounded-[var(--radius-md)]');
     expect(screen.getByText('Hiệu lực')).toBeInTheDocument();
     expect(screen.getByText(/Dùng gần nhất/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cấp mã mới' }));
@@ -308,7 +344,7 @@ describe('AgentsPage', () => {
     resolveA({ data: [TOKEN], total: 1, limit: 50, offset: 0 });
     await waitFor(() => expect(screen.getByText('kr_bb22…')).toBeInTheDocument());
     expect(screen.queryByText('kr_ab12…')).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Chi tiết mã truy cập của muse-ha' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Chi tiết mã truy cập — Hà Nguyễn' })).toBeInTheDocument();
   });
 
   it('late issue for agent A never shows or copies under agent B', async () => {

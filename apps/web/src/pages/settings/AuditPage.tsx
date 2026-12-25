@@ -7,6 +7,7 @@ import { AuditResults } from './AuditResults';
 import { filterAuditRows } from './audit-helpers';
 import { StepUpDialog } from './StepUpDialog';
 import { useAudit } from './use-audit';
+import { SETTINGS_CONTENT_CLASS } from './settings-layout';
 
 export interface AuditPageProps {
   api?: IdentityApi;
@@ -42,7 +43,7 @@ function AuditPageInner({ api }: { api: IdentityApi }) {
   const busy = state.loading || state.busy;
 
   return (
-    <section className="flex w-full max-w-[1040px] min-w-0 flex-col gap-[var(--space-5)]">
+    <section className={`flex ${SETTINGS_CONTENT_CLASS} flex-col gap-[var(--space-5)]`}>
       <header>
         <h2 className="text-[length:var(--text-title-md)] leading-[var(--leading-title-md)] font-semibold text-[var(--text-primary)]">
           Nhật ký kiểm toán

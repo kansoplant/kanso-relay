@@ -1,5 +1,6 @@
 /**
- * Friendly display names (M8.6 PR2).
+ * Friendly display names (M8.6 PR2) and agent titles
+ * (Owner 2026-12-25).
  *
  * Viewer/participant projections carry `displayName` (e.g. "Hanah")
  * next to the handle (e.g. "muse-hanah"). The label shown in chat is
@@ -7,6 +8,16 @@
  * the same conversation share it, fall back to `@handle` so senders
  * stay distinguishable. Admin metadata-only views never receive
  * display names and keep showing handles as-is.
+ *
+ * There is no `title` column yet, so a job title is still stored
+ * inside `displayName` as "Name — Title" (e.g. "Peter — Content").
+ * The UI splits it back out: headers and chat labels show the
+ * short name only, the title renders as a subline/tooltip. The
+ * backend follow-up (separate scope) is an `agents.title` column
+ * + migration, DTO/settings/whoami/directory projections and a
+ * backfill splitting existing display names; until then the
+ * create form joins its separate name/title fields with the same
+ * separator so nothing is lost.
  */
 export interface NamedPerson {
   agentId?: string;
@@ -19,9 +30,42 @@ function clean(name?: string | null): string | null {
   return trimmed ? trimmed : null;
 }
 
+export interface AgentNameParts {
+  /** Short name for headers/labels; null when no display name. */
+  name: string | null;
+  /** Job title split out of "Name — Title"; null when absent. */
+  title: string | null;
+}
+
+/** Split a stored "Name — Title" display name (em/en dash only,
+ *  so hyphenated names stay whole). */
+export function splitAgentTitle(
+  displayName?: string | null,
+): AgentNameParts {
+  const full = clean(displayName);
+  if (!full) return { name: null, title: null };
+  const match = full.match(/^(.+?)\s+[—–]\s+(.+)$/);
+  if (!match) return { name: full, title: null };
+  return { name: match[1].trim(), title: match[2].trim() };
+}
+
+/** Join the create form's separate name/title fields into the
+ *  stored display name until the backend `title` column lands. */
+export function joinAgentTitle(name: string, title: string): string {
+  const shortName = name.trim();
+  const jobTitle = title.trim();
+  if (!shortName) return jobTitle;
+  return jobTitle ? `${shortName} — ${jobTitle}` : shortName;
+}
+
+/** Short name only, for cramped headers and chat labels. */
+function shortName(displayName?: string | null): string | null {
+  return splitAgentTitle(displayName).name;
+}
+
 /** Label for one person given the display names used by their peers. */
 export function personLabel(person: NamedPerson, peerNames: Iterable<string> = []): string {
-  const name = clean(person.displayName);
+  const name = shortName(person.displayName);
   if (!name) return `@${person.handle}`;
   const key = name.toLocaleLowerCase();
   for (const peer of peerNames) {
@@ -40,7 +84,7 @@ export interface ThreadMemberNames {
 export function memberLabels(members: ThreadMemberNames[]): Map<string, string> {
   const counts = new Map<string, number>();
   for (const member of members) {
-    const name = clean(member.agentDisplayName);
+    const name = shortName(member.agentDisplayName);
     if (name) {
       const key = name.toLocaleLowerCase();
       counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -48,7 +92,7 @@ export function memberLabels(members: ThreadMemberNames[]): Map<string, string> 
   }
   const labels = new Map<string, string>();
   for (const member of members) {
-    const name = clean(member.agentDisplayName);
+    const name = shortName(member.agentDisplayName);
     const duplicate = name !== null
       && (counts.get(name.toLocaleLowerCase()) ?? 0) > 1;
     // Field absent = admin metadata projection: keep the plain handle.
@@ -79,6 +123,6 @@ export function senderLabel(
   if (member) return memberLabels(members).get(member.agentId) ?? `@${member.agentHandle}`;
   return personLabel(
     { handle: sender.senderHandle, displayName: sender.senderDisplayName },
-    members.map((m) => clean(m.agentDisplayName)).filter((n): n is string => n !== null),
+    members.map((m) => shortName(m.agentDisplayName)).filter((n): n is string => n !== null),
   );
 }
