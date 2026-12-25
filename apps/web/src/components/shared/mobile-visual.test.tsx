@@ -303,8 +303,15 @@ describe('M1 workspace search UI', () => {
     };
     render(<ConversationWorkspace adapter={adapter} mode="monitor"
       identityKey="id-1" selfName="Owner" selfRole="Owner" />);
-    expect(await screen.findByText(/Tìm theo tên\/thành viên trong danh sách đã tải/))
-      .toBeInTheDocument();
+    // Search scope is a tooltip beside the field now, not a
+    // standing note under it (Owner 2026-12-25).
+    expect(screen.queryByText(
+      /Tìm theo tên\/thành viên trong danh sách đã tải/))
+      .not.toBeInTheDocument();
+    fireEvent.focus(await screen.findByRole('button',
+      { name: 'Phạm vi tìm hội thoại' }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent(
+      'Tìm theo tên/thành viên trong danh sách đã tải — không tìm nội dung tin nhắn.');
     const search = screen.getByLabelText(
       'Tìm hội thoại theo tên hoặc thành viên');
     expect(search).toHaveAttribute('placeholder', 'Tìm hội thoại, agent...');

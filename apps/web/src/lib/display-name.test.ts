@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  joinAgentTitle, memberLabelList, memberLabels, personLabel,
+  agentNameParts, memberLabelList, memberLabels, personLabel,
   senderLabel, splitAgentTitle,
 } from './display-name';
 
@@ -64,8 +64,21 @@ describe('display names (M8.6 PR2)', () => {
       .toEqual({ name: 'Hanah', title: 'Chief Agent' });
     expect(splitAgentTitle('Mary-Jane')).toEqual({ name: 'Mary-Jane', title: null });
     expect(splitAgentTitle(null)).toEqual({ name: null, title: null });
-    expect(joinAgentTitle(' Peter ', ' Content ')).toBe('Peter — Content');
-    expect(joinAgentTitle('Peter', '')).toBe('Peter');
+  });
+
+  it('prefers the stored title field over the legacy split', () => {
+    expect(agentNameParts('Peter', 'Content Marketing Specialist'))
+      .toEqual({ name: 'Peter', title: 'Content Marketing Specialist' });
+    // A stored title wins even if the name still carries a dash.
+    expect(agentNameParts('Peter — Legacy', 'Content'))
+      .toEqual({ name: 'Peter — Legacy', title: 'Content' });
+    // No stored title: legacy joined values still split for display.
+    expect(agentNameParts('Peter — Content', null))
+      .toEqual({ name: 'Peter', title: 'Content' });
+    expect(agentNameParts('Peter', '  '))
+      .toEqual({ name: 'Peter', title: null });
+    expect(agentNameParts(null, 'Content'))
+      .toEqual({ name: null, title: 'Content' });
   });
 
   it('chat labels show the short name, never the title', () => {

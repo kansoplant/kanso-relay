@@ -85,11 +85,14 @@ export function useAgents(api: IdentityApi) {
   }, [busyId, load, runWithStepUp]);
 
   const create = useCallback(
-    (handle: string, displayName: string) => run('create', async () => {
-      await api.createSettingsAgent!({
-        handle, ...(displayName ? { displayName } : {}),
-      });
-    }, `Đã tạo agent ${handle}.`),
+    (handle: string, displayName: string, title: string) =>
+      run('create', async () => {
+        await api.createSettingsAgent!({
+          handle,
+          ...(displayName ? { displayName } : {}),
+          ...(title ? { title } : {}),
+        });
+      }, `Đã tạo agent ${handle}.`),
     [api, run],
   );
   const suspend = useCallback(

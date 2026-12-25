@@ -9,17 +9,20 @@ const T='00000000-0000-4000-8000-000000000001'; const OTHER='00000000-0000-4000-
 describe('DirectoryService',()=>{
  it('classifies viewer-only identity as human, token identity as agent, departments separate states',async()=>{
   const svc=new DirectoryService(
-   repo([{id:'a1',tenantId:T,handle:'muse-peter',displayName:'Peter',status:AgentStatus.Active},{id:'h1',tenantId:T,handle:'owner-viewer',displayName:'Owner',status:AgentStatus.Active}]) as never,
+   repo([{id:'a1',tenantId:T,handle:'muse-peter',displayName:'Peter',title:'Content Marketing Specialist',status:AgentStatus.Active},{id:'h1',tenantId:T,handle:'owner-viewer',displayName:'Owner',status:AgentStatus.Active}]) as never,
    repo([{agentId:'a1',tenantId:T,scope:TokenScope.Messaging,revokedAt:null,expiresAt:null}]) as never,
    repo([{agentId:'h1',tenantId:T,revokedAt:null,expiresAt:null}]) as never,
    repo([{id:'d1',tenantId:T,code:'marketing-creative',name:'Marketing & Creative',structureState:DepartmentStructureState.Approved,activationState:DepartmentActivationState.NotActivated}]) as never,
    repo([{departmentId:'d1',tenantId:T,agentId:'a1',membershipState:DepartmentMembershipState.Member,appointmentState:DepartmentAppointmentState.NotAppointed}]) as never);
   const rows=await svc.list({tenantId:T});
   expect(rows).toEqual(expect.arrayContaining([
-   expect.objectContaining({kind:'agent',handle:'muse-peter',department:expect.objectContaining({code:'marketing-creative',appointmentState:'not_appointed'})}),
+   expect.objectContaining({kind:'agent',handle:'muse-peter',title:'Content Marketing Specialist',department:expect.objectContaining({code:'marketing-creative',appointmentState:'not_appointed'})}),
    expect.objectContaining({kind:'human',handle:'owner-viewer',role:'Viewer / Monitor'}),
    expect.objectContaining({kind:'department',memberCount:1,structureState:'approved',activationState:'not_activated'})]));
   expect(await svc.list({kind:'department',search:'marketing',tenantId:T})).toHaveLength(1);
+  // Title is searchable directory data, like the name.
+  expect((await svc.list({search:'content marketing',tenantId:T}))
+   .map(r=>r.id)).toEqual(['a1']);
  });
  it('preserves former/not-member states and prefers current membership',async()=>{
   const agent=(id:string)=>({id,tenantId:T,handle:id,displayName:id,status:AgentStatus.Active});

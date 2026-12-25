@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import {
   Table, TableBody, TableCell, TableEmptyRow, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
-import { splitAgentTitle } from '@/lib/display-name';
+import { agentNameParts } from '@/lib/display-name';
 import type { SettingsAgent } from '@/lib/identity-api';
 import { avatarToneFor } from './visual-helpers';
 
@@ -28,11 +28,11 @@ export interface AgentsTableProps {
   onReactivate: (agent: SettingsAgent) => void;
 }
 
-/** Short name on the main line; job title (split out of the
- *  stored "Name — Title") and handle share the subline, so a
- *  long title never widens the name column/header. */
+/** Short name on the main line; the stored job title and
+ *  handle share the subline, so a long title never widens
+ *  the name column/header. */
 function AgentIdentity({ agent }: { agent: SettingsAgent }) {
-  const { name, title } = splitAgentTitle(agent.displayName);
+  const { name, title } = agentNameParts(agent.displayName, agent.title);
   return (
     <span className="flex min-w-0 items-center gap-[var(--space-3)]">
       <Avatar

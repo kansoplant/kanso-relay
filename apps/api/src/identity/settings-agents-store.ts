@@ -28,6 +28,7 @@ export interface SettingsAgentRow {
   tenantId: string;
   handle: string;
   displayName: string | null;
+  title: string | null;
   status: SettingsAgentStatus;
   createdAt: Date;
   updatedAt: Date;
@@ -63,7 +64,7 @@ export interface SettingsAgentsStore {
   /** Duplicate handle (globally unique) is a 409, tenant not disclosed. */
   createAgent(
     actor: SettingsAgentActor,
-    input: { handle: string; displayName: string | null },
+    input: { handle: string; displayName: string | null; title?: string | null },
   ): Promise<SettingsAgentRow>;
   /** Idempotent: already in `status` returns the row, no audit row. */
   setAgentStatus(

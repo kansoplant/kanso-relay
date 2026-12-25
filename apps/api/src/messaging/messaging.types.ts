@@ -10,6 +10,8 @@ export interface ThreadMemberDto {
   agentHandle: string;
   /** Viewer/participant projection only (M8.6 PR2); omitted for admin. */
   agentDisplayName?: string | null;
+  /** Job title, same opt-in projection as `agentDisplayName`. */
+  agentTitle?: string | null;
   joinedAt: string;
 }
 

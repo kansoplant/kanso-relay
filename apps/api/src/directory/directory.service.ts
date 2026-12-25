@@ -55,7 +55,7 @@ export class DirectoryService {
    if(!hasAgent&&!hasViewer&&at.length===0&&vt.length===0) continue;
    const kind=hasAgent||at.length>0?'agent':'human';
    const name=a.displayName??a.handle; const link=memberByAgent.get(a.id); const dept=link?deptById.get(link.departmentId):undefined;
-   people.push({kind,id:a.id,displayName:name,handle:a.handle,avatar:{initials:initials(name),tone:kind==='human'?'blue':'sage'},
+   people.push({kind,id:a.id,displayName:name,title:a.title??null,handle:a.handle,avatar:{initials:initials(name),tone:kind==='human'?'blue':'sage'},
     description:a.handle,status:a.status===AgentStatus.Active&&(hasAgent||hasViewer)?'active':'inactive',
     role:kind==='human'?'Viewer / Monitor':at.some(t=>active(t,now)&&t.scope===TokenScope.Admin)?'Admin agent':'Agent',
     ...(link&&dept?{department:{code:dept.code as DepartmentCode,membershipState:link.membershipState,appointmentState:link.appointmentState}}:{})});
@@ -70,6 +70,6 @@ export class DirectoryService {
   const search=query.search?.trim().toLowerCase();
   return [...people,...deptEntries].filter(e=>
    (!query.kind||e.kind===query.kind)&&(!query.status||e.status===query.status)&&
-   (!search||[e.displayName,e.description??'',e.kind==='department'?e.code:e.role??'',e.kind!=='department'?e.department?.code??'':''].join(' ').toLowerCase().includes(search)));
+   (!search||[e.displayName,e.description??'',e.kind==='department'?e.code:e.role??'',e.kind!=='department'?e.title??'':'',e.kind!=='department'?e.department?.code??'':''].join(' ').toLowerCase().includes(search)));
  }
 }

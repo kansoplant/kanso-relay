@@ -8,7 +8,7 @@ import { ThreadLookup } from './thread-lookup';
 describe('ThreadLookup display-name projection', () => {
   const agents = {
     findByIds: jest.fn(async () => new Map([
-      ['a1', { id: 'a1', handle: 'muse-hanah', displayName: 'Hanah' }],
+      ['a1', { id: 'a1', handle: 'muse-hanah', displayName: 'Hanah', title: 'Chief Agent' }],
       ['a2', { id: 'a2', handle: 'muse-peter', displayName: null }],
     ])),
   };
@@ -47,11 +47,13 @@ describe('ThreadLookup display-name projection', () => {
     expect(dto.members.map((m) => m.agentHandle)).toEqual(['muse-hanah', 'muse-peter']);
     for (const member of dto.members) {
       expect(member).not.toHaveProperty('agentDisplayName');
+      expect(member).not.toHaveProperty('agentTitle');
     }
   });
 
   it('projects agentDisplayName when opted in (participant/viewer)', async () => {
     const dto = await lookup.loadThreadDto('t1', { includeDisplayNames: true });
     expect(dto.members.map((m) => m.agentDisplayName)).toEqual(['Hanah', null]);
+    expect(dto.members.map((m) => m.agentTitle)).toEqual(['Chief Agent', null]);
   });
 });

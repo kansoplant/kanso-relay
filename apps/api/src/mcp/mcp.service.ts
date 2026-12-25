@@ -194,6 +194,7 @@ export class McpService {
             agentId: agent.agentId,
             handle: agent.handle,
             displayName: agent.displayName,
+            title: agent.title ?? null,
             scope: agent.scope,
             status: agent.status,
           });

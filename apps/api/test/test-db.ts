@@ -48,6 +48,7 @@ import { IdentityM9Slice320261219180000 } from '../src/database/migrations/20261
 import { IdentitySessionRevokeOperations20261219200000 } from '../src/database/migrations/20261219200000-IdentitySessionRevokeOperations';
 import { IdentitySessionRevokeReconcile20261219210000 } from '../src/database/migrations/20261219210000-IdentitySessionRevokeReconcile';
 import { IdentityM9Slice4Mail20261220100000 } from '../src/database/migrations/20261220100000-IdentityM9Slice4Mail';
+import { AgentTitle20261225160000 } from '../src/database/migrations/20261225160000-AgentTitle';
 import {
   Department,
   DepartmentMember,
@@ -121,6 +122,7 @@ export const TEST_MIGRATIONS = [
   IdentitySessionRevokeOperations20261219200000,
   IdentitySessionRevokeReconcile20261219210000,
   IdentityM9Slice4Mail20261220100000,
+  AgentTitle20261225160000,
 ];
 
 export function testDbOptions(): {

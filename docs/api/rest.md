@@ -188,7 +188,8 @@ Response `200` (`WhoAmIResponse`):
 {
   "agentId": "3f8a2c1e-0000-4000-8000-000000000001",
   "handle": "muse-hanah",
-  "displayName": "Hanah — Chief Agent",
+  "displayName": "Hanah",
+  "title": "Chief Agent",
   "scope": "messaging",
   "status": "active"
 }
@@ -207,7 +208,7 @@ Mọi thao tác ghi audit log (`audit_logs.action`: `agent.create`,
 Request (`CreateAgentRequest`):
 
 ```json
-{ "handle": "muse-peter", "displayName": "Peter — Content Marketing Specialist" }
+{ "handle": "muse-peter", "displayName": "Peter", "title": "Content Marketing Specialist" }
 ```
 
 Response `201` (`AgentDto`):
@@ -216,12 +217,17 @@ Response `201` (`AgentDto`):
 {
   "id": "3f8a2c1e-0000-4000-8000-000000000002",
   "handle": "muse-peter",
-  "displayName": "Peter — Content Marketing Specialist",
+  "displayName": "Peter",
+  "title": "Content Marketing Specialist",
   "status": "active",
   "createdAt": "2026-12-07T14:00:00.000Z",
   "updatedAt": "2026-12-07T14:00:00.000Z"
 }
 ```
+
+`displayName` là tên gọn, `title` là chức danh riêng (cột
+`agents.title`, Owner 2026-12-25) — không ghép chức danh vào tên nữa.
+Cả hai tối đa 128 ký tự; `title` rỗng/`null` lưu thành `null`.
 
 Lỗi: `403 FORBIDDEN` (không phải admin), `422 VALIDATION_ERROR`
 (`handle` sai định dạng — slug chữ thường, chữ/số/`-`/`_`), `409 DUPLICATE_REQUEST`
@@ -241,9 +247,11 @@ Response `200`: `AgentDto`. Lỗi: `404 NOT_FOUND`.
 Request (`UpdateAgentRequest`):
 
 ```json
-{ "displayName": "Peter — Content Marketing", "status": "suspended" }
+{ "displayName": "Peter", "title": "Content Marketing", "status": "suspended" }
 ```
 
+- `title: null` (hoặc chuỗi rỗng) xoá chức danh; đổi tên/chức danh
+  ghi audit `agent.update`.
 - Đặt `status: suspended` khóa xác thực của agent ngay lập tức (token
   hiện có bị từ chối); audit `agent.suspend`.
 - Response `200`: `AgentDto`. Lỗi: `404 NOT_FOUND`, `422 VALIDATION_ERROR`.
@@ -994,9 +1002,9 @@ Mọi mutation ghi audit metadata-only **trước** trong cùng transaction
 log/audit; danh sách chỉ prefix.
 
 - `GET /identity/settings/agents?limit=&offset=` → trang
-  `{data: [{id, handle, displayName, status, createdAt, updatedAt}], total,
+  `{data: [{id, handle, displayName, title, status, createdAt, updatedAt}], total,
   limit, offset}` (v1 không count mã/search).
-- `POST /identity/settings/agents {handle, displayName?}` → `201` agent.
+- `POST /identity/settings/agents {handle, displayName?, title?}` → `201` agent.
   Body strict: trường lạ (kể cả `tenantId`/`status`) là `422` kèm
   `details.field`; handle trùng (duy nhất toàn cục) là `409`.
 - `GET /identity/settings/agents/:agentId` → agent hoặc `404`.

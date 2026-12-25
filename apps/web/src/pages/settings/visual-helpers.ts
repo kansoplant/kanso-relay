@@ -104,5 +104,5 @@ export function filterAgents(
 ): SettingsAgent[] {
   if (!query.trim()) return agents;
   return agents.filter((agent) =>
-    matchesSearch(query, agent.displayName, agent.handle));
+    matchesSearch(query, agent.displayName, agent.title, agent.handle));
 }

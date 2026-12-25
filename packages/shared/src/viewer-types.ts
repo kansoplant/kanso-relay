@@ -12,6 +12,8 @@ export interface ViewerMessageDto extends MessageDto {
    * `null` when unset; clients fall back to `@senderHandle`.
    */
   senderDisplayName?: string | null;
+  /** Sender job title, viewer-scope only; `null` when unset. */
+  senderTitle?: string | null;
 }
 
 export type ViewerMode = 'messages' | 'monitor';

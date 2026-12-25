@@ -12,7 +12,7 @@ const TABS=[{value:'human',label:'Người'},{value:'agent',label:'Agent'},{valu
 const membershipLabel=(s:string)=>s==='member'?'Thành viên':s==='former_member'?'Cựu thành viên':'Không phải thành viên';
 const label=(e:DirectoryEntry)=>e.kind==='department'
  ? `${e.memberCount} thành viên · Cơ cấu ${e.structureState==='approved'?'đã duyệt':'chưa duyệt'} · ${e.activationState==='activated'?'Đã kích hoạt':'Chưa kích hoạt'}`
- : `${e.role??e.kind}${e.department?` · ${e.department.code} · ${membershipLabel(e.department.membershipState)} · ${e.department.appointmentState==='appointed'?'Đã bổ nhiệm':'Chưa bổ nhiệm'}`:''}`;
+ : `${e.title?`${e.title} · `:''}${e.role??e.kind}${e.department?` · ${e.department.code} · ${membershipLabel(e.department.membershipState)} · ${e.department.appointmentState==='appointed'?'Đã bổ nhiệm':'Chưa bổ nhiệm'}`:''}`;
 /** M8.5 Slice 4 Directory: real humans/agents/departments, read-only. Grants stay in Settings. */
 export function DirectoryPage({onOpenThread}:{onOpenThread?:(threadId:string,mode:'messages'|'monitor')=>void}={}){
  const api=useApi(); const [kind,setKind]=useState<Kind>('agent'); const [search,setSearch]=useState('');

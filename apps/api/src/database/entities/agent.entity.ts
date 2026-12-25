@@ -49,9 +49,14 @@ export class Agent {
   @Column({ name: 'handle', type: 'varchar', length: 64, unique: true })
   handle!: string;
 
-  /** Tên hiển thị, vd `Hanah — Chief Agent`. Không dùng để định danh. */
+  /** Tên hiển thị gọn, vd `Hanah`. Không dùng để định danh. */
   @Column({ name: 'display_name', type: 'varchar', length: 128, nullable: true })
   displayName!: string | null;
+
+  /** Chức danh, vd `Chief Agent` (Owner 2026-12-25). Hiển thị ở
+   *  dòng phụ dưới tên; không dùng để định danh hay phân quyền. */
+  @Column({ name: 'title', type: 'varchar', length: 128, nullable: true })
+  title!: string | null;
 
   @Column({ name: 'status', 
     type: 'enum',

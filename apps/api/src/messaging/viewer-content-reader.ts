@@ -13,6 +13,8 @@ export interface ViewerMessage extends MessageDto {
   contentError?: { code: string };
   /** Viewer-scope only (M8.6 PR2); null when the sender has none. */
   senderDisplayName: string | null;
+  /** Sender job title (viewer-scope only); null when unset. */
+  senderTitle: string | null;
 }
 
 /** Reads/decrypts content only after ViewerService has authorized a thread. */
@@ -47,11 +49,12 @@ export class ViewerContentReader {
 
   private project(
     message: Message,
-    sender?: { handle: string; displayName: string | null },
+    sender?: { handle: string; displayName: string | null; title?: string | null },
   ): ViewerMessage {
     const metadata = {
       ...toMessageDto(message, sender?.handle),
       senderDisplayName: sender?.displayName ?? null,
+      senderTitle: sender?.title ?? null,
     };
     try {
       const plaintext = this.crypto.decrypt(

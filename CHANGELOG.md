@@ -6,6 +6,37 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (agent job title column)
+
+- Agent job titles are now a real backend field
+  (`agents.title`, migration `20261225160000-AgentTitle`),
+  replacing the PR #90 stopgap that stored "Name — Title"
+  inside `displayName` and split it back out for display.
+  The migration backfills only rows matching that exact
+  shape (non-empty name, whitespace, em/en dash, whitespace,
+  non-empty title; split at the first separator) and leaves
+  every other row — hyphenated names, dashes without
+  surrounding spaces, empty sides, NULL names — untouched
+  with `title` NULL; rollback rejoins name and title where
+  the result still fits `display_name`. Create/update DTOs
+  (admin and Settings) accept `title` (trimmed, blank/`null`
+  clears, max 128, audit `agent.update` on change), and the
+  field is projected in Settings agent lists, `GET /me` and
+  MCP `whoami`, directory entries (searchable), thread
+  members (`agentTitle`, participant/viewer only — admin
+  metadata responses still omit it) and viewer messages
+  (`senderTitle`). The Settings create form, agent list and
+  detail modal, directory and thread rail now read the
+  stored title; the legacy split remains only as a display
+  fallback for joined values from older clients. The
+  conversation-search scope note ("searches loaded names/
+  members, not message content") also moves from a standing
+  line under the Monitor/Messenger search field into the
+  shared tooltip beside it (Owner 2026-12-25; the tooltip
+  gains an end-aligned popup for right-edge triggers).
+  `kv_`, the watcher and Finance are untouched.
+
+
 ### Changed (Settings wide desktop + detail modals)
 
 - Settings content cap rises from 1040px to a shared 1600px

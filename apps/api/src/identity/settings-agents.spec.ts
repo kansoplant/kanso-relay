@@ -67,9 +67,11 @@ describe('Settings agents happy path + audit', () => {
     const { service, store, owner } = setup();
     const agent = await service.createAgent(owner, {
       handle: 'muse-test', displayName: ' Test Agent ',
+      title: ' Content Marketing Specialist ',
     });
     expect(agent).toMatchObject({
-      handle: 'muse-test', displayName: 'Test Agent', status: 'active',
+      handle: 'muse-test', displayName: 'Test Agent',
+      title: 'Content Marketing Specialist', status: 'active',
     });
     expect((await service.listAgents(owner, {})).data).toHaveLength(1);
     expect((await service.getAgent(owner, agent.id)).id).toBe(agent.id);
@@ -246,6 +248,10 @@ describe('Settings agents negative matrix', () => {
       422);
     await expectError(
       service.createAgent(owner, { handle: 'Bad Handle' }), 422);
+    await expectError(
+      service.createAgent(owner, {
+        handle: 'muse-y', title: 'x'.repeat(129),
+      }), 422);
     await expectError(
       service.createAgent(owner, { handle: 'muse-test' }), 409);
     await expectError(

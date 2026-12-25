@@ -3,22 +3,23 @@ import { AccessibleDialog } from '@/components/AccessibleDialog';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
-import { joinAgentTitle } from '@/lib/display-name';
 
 export interface CreateAgentDialogProps {
   open: boolean;
   onClose: () => void;
-  onCreate: (handle: string, displayName: string) => Promise<boolean>;
+  onCreate: (
+    handle: string, displayName: string, title: string,
+  ) => Promise<boolean>;
 }
 
 const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** Create-agent dialog (visual S2): modal max-w512 radius 12,
  * ruled header/footer like the invite dialog. Handle is the
- * stable slug identity. Name and job title are separate fields
- * (Owner 2026-12-25); until the backend `title` column lands
- * they are stored joined as "Name — Title" and split back out
- * for display, so headers only ever show the short name. */
+ * stable slug identity. Name and job title are separate
+ * fields (Owner 2026-12-25) stored in their own columns
+ * (`displayName` / `title`), so headers only ever show the
+ * short name and the title renders as a subline. */
 export function CreateAgentDialog({
   open, onClose, onCreate,
 }: CreateAgentDialogProps) {
@@ -48,9 +49,12 @@ export function CreateAgentDialog({
       handleRef.current?.focus();
       return;
     }
-    const storedName = joinAgentTitle(displayName, title);
-    if (storedName.length > 128) {
-      setError('Tên hiển thị và chức danh cộng lại tối đa 128 ký tự.');
+    if (displayName.trim().length > 128) {
+      setError('Tên hiển thị tối đa 128 ký tự.');
+      return;
+    }
+    if (title.trim().length > 128) {
+      setError('Chức danh tối đa 128 ký tự.');
       return;
     }
     setBusy(true);
@@ -58,7 +62,8 @@ export function CreateAgentDialog({
     try {
       // Server errors surface on the page notice area and keep the
       // typed input here so the Owner can fix and retry.
-      if (await onCreate(trimmed, storedName)) onClose();
+      if (await onCreate(
+        trimmed, displayName.trim(), title.trim())) onClose();
     } finally {
       setBusy(false);
     }

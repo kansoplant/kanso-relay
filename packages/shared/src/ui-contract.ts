@@ -144,6 +144,8 @@ interface DirectoryEntryBase {
 export interface PersonDirectoryEntry extends DirectoryEntryBase {
   kind: 'human' | 'agent';
   handle?: string;
+  /** Agent job title (`agents.title`); null/absent when unset. */
+  title?: string | null;
   role?: string;
   department?: DirectoryDepartmentLink;
   presence?: Presence;

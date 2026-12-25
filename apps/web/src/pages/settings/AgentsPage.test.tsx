@@ -14,11 +14,13 @@ import { AgentsPage } from './AgentsPage';
 
 const AGENT: SettingsAgent = {
   id: 'agent-1', handle: 'muse-peter', displayName: 'Peter',
+  title: 'Content Marketing Specialist',
   status: 'active', createdAt: '2026-12-01T00:00:00Z',
   updatedAt: '2026-12-01T00:00:00Z',
 };
 const AGENT2: SettingsAgent = {
   id: 'agent-2', handle: 'muse-ha', displayName: 'Hà Nguyễn',
+  title: null,
   status: 'suspended', createdAt: '2026-12-01T00:00:00Z',
   updatedAt: '2026-12-01T00:00:00Z',
 };
@@ -126,12 +128,12 @@ describe('AgentsPage', () => {
       target: { value: 'Content Marketing Specialist' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Tạo agent mới' }));
-    // Separate title field; stored joined until the backend
-    // `title` column lands, split back out for display.
+    // Name and job title travel as separate fields end to end.
     await waitFor(() => expect(api.createSettingsAgent)
       .toHaveBeenCalledWith({
         handle: 'muse-new',
-        displayName: 'New Agent — Content Marketing Specialist',
+        displayName: 'New Agent',
+        title: 'Content Marketing Specialist',
       }));
     expect(await screen.findByText(/Đã tạo agent muse-new/))
       .toBeInTheDocument();
@@ -140,10 +142,7 @@ describe('AgentsPage', () => {
   it('shows the short name with the job title on the subline', async () => {
     const api = fakeApi({
       listSettingsAgents: vi.fn(async () => ({
-        data: [{
-          ...AGENT,
-          displayName: 'Peter — Content Marketing Specialist',
-        }],
+        data: [{ ...AGENT }],
         total: 1, limit: 50, offset: 0,
       })),
     });

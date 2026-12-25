@@ -10,6 +10,9 @@ export interface TooltipProps {
    *  information the user must act on. */
   content: ReactNode;
   className?: string;
+  /** Popup edge aligned to the trigger; `end` for triggers
+   *  near the right edge so the note stays on screen. */
+  align?: 'start' | 'end';
 }
 
 /**
@@ -30,7 +33,7 @@ export interface TooltipProps {
  * tooltip already open from focus/hover must end closed, and
  * stays closed until focus/hover leaves and returns.
  */
-export function Tooltip({ label, content, className }: TooltipProps) {
+export function Tooltip({ label, content, className, align = 'start' }: TooltipProps) {
   const [open, setOpen] = useState(false);
   const tooltipId = useId();
   const rootRef = useRef<HTMLSpanElement>(null);
@@ -119,7 +122,7 @@ export function Tooltip({ label, content, className }: TooltipProps) {
         <span
           role="tooltip"
           id={tooltipId}
-          className="absolute top-full left-0 z-[var(--z-popover)] mt-[var(--space-1)] w-max max-w-[min(280px,80vw)] rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] break-words whitespace-normal text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
+          className={`absolute top-full z-[var(--z-popover)] mt-[var(--space-1)] w-max max-w-[min(280px,80vw)] ${align === 'end' ? 'right-0' : 'left-0'} rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] break-words whitespace-normal text-[var(--text-primary)] shadow-[var(--shadow-lg)]`}
         >
           {content}
         </span>
