@@ -6,6 +6,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (mobile header + bottom menu polish)
+
+- Mobile header now carries the current screen title beside
+  the logo mark instead of the app name, and the conversation
+  list no longer repeats brand + title on mobile. Bottom-menu
+  destinations without a real route yet show only icon + name
+  (no "Sắp có" text on the button) and open a plain coming-soon
+  page; the selected/hover state is quieter — bolder icon
+  stroke and semibold label instead of a filled pill.
+
+
 ### Fixed (Settings/Profile visual S5 acceptance)
 
 - S5 real-browser acceptance fixes: removed the raw route

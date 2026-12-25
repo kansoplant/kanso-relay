@@ -35,7 +35,7 @@ export function ConversationListPane(props: {
   className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-surface)] ${selected ? 'hidden md:flex' : 'flex'}`}>
   <header className="border-b border-[var(--border-default)] px-4 pb-3 pt-4">
     <div className="mb-3 flex items-center justify-between gap-2">
-      <div>
+      <div className="hidden md:block">
         <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium uppercase tracking-wider text-[var(--text-secondary)]">KANSO RELAY</p>
         <h1 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold tracking-[-0.02em]">
           {mode === 'messages' ? 'Messenger' : 'Monitor'}

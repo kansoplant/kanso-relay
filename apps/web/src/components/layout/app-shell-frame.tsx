@@ -21,11 +21,11 @@
  * read-only footer z-40 < bottom menu z-50 < toast z-60 <
  * dialog/drawer/session-lock z-70+.
  */
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import type { Route } from '@/lib/routes';
 import {
-  MobileBottomNav, type BottomNavDestination,
+  COMING_SOON_TEXT, MobileBottomNav, type BottomNavDestination,
 } from './mobile-bottom-nav';
 
 /** Outlet head/end padding on mobile (plan mục 0 formulas). */
@@ -61,14 +61,19 @@ export function MobileAppHeader({ title, actions }: {
       data-mobile-app-header
       className="fixed inset-x-3 top-[calc(8px+env(safe-area-inset-top))] z-[var(--z-mobile-header)] flex h-14 items-center gap-2 md:hidden"
     >
-      <div className="flex h-11 min-w-0 items-center gap-2 rounded-full border border-[var(--border-default)] bg-[var(--bg-surface-translucent)] py-1 pl-1 pr-4 shadow-[var(--shadow-sm)] backdrop-blur-[16px]">
+      {/* Logo mark only at the left; the screen title sits
+          beside it (Owner 25/12/2026) instead of the app name. */}
+      <div className="flex h-11 min-w-0 items-center gap-2.5">
         <span
           aria-hidden
-          className="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--action-primary)] font-bold text-[var(--text-inverse)]"
+          className="grid size-9 shrink-0 place-items-center rounded-full bg-[var(--action-primary)] font-bold text-[var(--text-inverse)] shadow-[var(--shadow-sm)]"
         >
           K
         </span>
-        <span className="min-w-0 truncate font-semibold text-[var(--text-primary)]">
+        <span
+          data-mobile-header-title
+          className="min-w-0 truncate text-[length:var(--text-title3)] leading-[var(--leading-title3)] font-semibold tracking-[-0.01em] text-[var(--text-primary)]"
+        >
           {title}
         </span>
       </div>
@@ -94,23 +99,37 @@ export function AppShellFrame({
   children: ReactNode;
   outletClassName?: string;
 }) {
+  const [comingSoon, setComingSoon] =
+    useState<BottomNavDestination | null>(null);
+  useEffect(() => { setComingSoon(null); }, [activeRoute, headerTitle]);
   return (
     <div className="flex h-dvh bg-[var(--bg-canvas)] text-[var(--text-primary)]">
       {sidebar}
       <div className="relative flex min-w-0 flex-1 flex-col">
-        <MobileAppHeader title={headerTitle} actions={headerActions} />
+        <MobileAppHeader title={comingSoon?.label ?? headerTitle} actions={headerActions} />
         <main
           data-shell-outlet
           className={cn(
             'min-h-0 flex-1', MOBILE_OUTLET_CLASS, outletClassName,
           )}
         >
-          {children}
+          {comingSoon ? (
+            <section data-coming-soon className="grid h-full place-items-center px-6 text-center">
+              <div className="grid max-w-xs gap-2">
+                <h1 className="text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold text-[var(--text-primary)]">
+                  {comingSoon.label}
+                </h1>
+                <p className="text-[var(--text-secondary)]">{COMING_SOON_TEXT}</p>
+              </div>
+            </section>
+          ) : children}
         </main>
         <MobileBottomNav
           destinations={destinations}
           activeRoute={activeRoute}
-          onNavigate={onNavigate}
+          activePlaceholderId={comingSoon?.id ?? null}
+          onNavigate={(route) => { setComingSoon(null); onNavigate(route); }}
+          onPlaceholder={setComingSoon}
         />
       </div>
     </div>

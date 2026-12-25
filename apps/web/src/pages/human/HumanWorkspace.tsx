@@ -31,6 +31,7 @@ import { useHumanCookieAdapter } from './use-human-cookie-adapter';
 import { publicIdentityApi, ROLE_LABELS } from '@/lib/identity-api';
 import type { Route } from '@/lib/routes';
 import { SettingsFrame } from '../settings/SettingsFrame';
+import { SETTINGS_SECTIONS } from '../settings/settings-navigation';
 import { canEnterSettings } from '../settings/settings-navigation';
 import { HumanProfilePage } from './HumanProfilePage';
 import { SessionLockOverlay } from './SessionLockOverlay';
@@ -117,7 +118,10 @@ export function HumanWorkspace() {
             profileName={name} profileActive={route === 'profile'} onProfile={() => navigate('profile')}
             onLogout={() => void signOut()} />
         )}
-        headerTitle="KANSO Relay"
+        headerTitle={route === 'messages' ? 'Messenger'
+          : route === 'monitor' ? 'Monitor'
+          : route === 'profile' ? 'Hồ sơ'
+          : SETTINGS_SECTIONS.find((s) => s.id === navigation.section)?.label ?? 'Cài đặt'}
         headerActions={(
           <>
             {showNotifications && (

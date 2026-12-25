@@ -208,10 +208,10 @@ describe('mobile capability nav + list-first', () => {
     // List-first: no thread auto-opened on mobile.
     expect(screen.queryByText(/Nội dung/)).not.toBeInTheDocument();
     expect(window.location.pathname).toBe('/monitor');
-    for (const name of ['Dashboard, sắp có, chưa mở',
-      'Danh bạ, sắp có, chưa mở']) {
+    for (const name of ['Dashboard',
+      'Danh bạ']) {
       expect(screen.getByRole('button', { name }))
-        .toHaveAttribute('aria-disabled', 'true');
+        .not.toHaveAttribute('aria-disabled');
     }
     expect(screen.queryByRole('button', { name: 'Cài đặt' }))
       .not.toBeInTheDocument();

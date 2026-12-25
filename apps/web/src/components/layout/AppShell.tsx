@@ -37,7 +37,7 @@ export function AppShell({ route, onNavigate, children, notificationUnread = 0, 
           profileName={profileName}
           onProfile={() => onNavigate('profile')} onLogout={logout} />
       )}
-      headerTitle="KANSO Relay"
+      headerTitle={NAV_ITEMS.find((n) => n.route === route)?.label ?? 'KANSO Relay'}
       headerActions={(
         <>
           <button type="button" onClick={() => onNavigate('notifications')}

@@ -43,8 +43,8 @@ describe('AppShell', () => {
       .find((nav) => nav.querySelectorAll('button').length === 4);
     expect(bottomNav).toBeTruthy();
     expect(screen.getByRole('button', {
-      name: 'Dashboard, sắp có, chưa mở',
-    })).toHaveAttribute('aria-disabled', 'true');
+      name: 'Dashboard',
+    })).not.toHaveAttribute('aria-disabled');
     expect(screen.getAllByRole('button', { name: 'Messenger' })[0]).toHaveAttribute('aria-current', 'page');
     // Line icons size from the defined --icon-md token (an undefined
     // token rendered them at zero height in final M8.5 browser QC).
