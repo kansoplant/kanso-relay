@@ -99,9 +99,10 @@ sách ADR tại base tới 0030.
    đáng tin. Routing thiếu hoặc sai shape từ sender đáng tin thì bỏ routing
    kèm warning, vẫn trả lời vào thread do server đóng dấu, không mang địa
    chỉ báo cáo đó đi tiếp.
-4. Fail-closed giữ ở đúng chỗ cần khóa: sender không đáng tin thì không
-   được coi là giao việc tin cậy, không điều hướng được kết quả vào chat
-   cục bộ và không được complete dạng no-effect (xem mục 3.1); gửi thất bại
+4. Fail-closed giữ ở đúng chỗ cần khóa: sender không đáng tin chỉ nhận
+   disposition quarantine/reject bền và nhìn thấy được, không xử lý thực
+   chất, không substantive reply, không điều hướng vào chat cục bộ/private
+   route/main và không complete dạng no-effect (xem mục 3.1); gửi thất bại
    hoặc trạng thái terminal (`expired`/`dead_letter`) thì không complete,
    không ACK; ACK chỉ sau khi kết quả đã lưu bền.
 5. Mention/gọi đích danh trong nhóm làm sau, ngoài phạm vi plan này. Tạm
@@ -114,13 +115,21 @@ sách ADR tại base tới 0030.
 Trust là thuộc tính của sender đã xác thực, không phải của nội dung tin.
 Cụ thể:
 
-- Sender không đáng tin (ngoài danh sách tin cậy cục bộ): tin của họ không
-  bao giờ được complete dạng no-effect/silent, kể cả khi nội dung trông như
-  xác nhận thuần túy. Lý do: no-effect là ACK im lặng; cho sender lạ kích
-  hoạt nó đồng nghĩa để người ngoài quyết định tin nào bị nuốt mất. Tin từ
-  sender không đáng tin luôn phải hiện ra để agent/chủ máy thấy và xử lý
-  có ý thức; nếu agent trả lời thì câu trả lời chỉ nằm trong thread gốc,
-  không kèm routing, không điều hướng vào chat cục bộ nào.
+- Sender không đáng tin (ngoài danh sách tin cậy cục bộ): disposition duy
+  nhất là quarantine/reject có ghi nhận nhìn thấy được, không bao giờ là
+  complete no-effect/silent và không bao giờ xử lý nội dung thực chất hay
+  gửi substantive reply, kể cả khi nội dung trông như xác nhận thuần túy
+  hoặc tự xưng khẩn cấp. Lúc claim, adapter ghi bền vào journal
+  `trust=untrusted`, `disposition=quarantined|rejected`, sender/thread/message
+  do server đóng dấu và lý do; bản ghi quarantine phải hiện trong hàng đợi/
+  nhật ký cách ly cục bộ và Monitor để agent/chủ máy thấy, nhưng không
+  deliver vào private route, main hay bất kỳ chat cục bộ nào. Chỉ sau khi
+  journal fsync thành công mới ACK để giải quyết lease; ghi journal thất bại
+  thì không ACK, để lease hết hạn và Relay giao lại. Giao lại cùng
+  `message_id` phải dedupe theo disposition đã ghi, ACK lại mà không xử lý
+  hay trả lời thêm. Lý do: ACK chỉ được phép đóng lease sau một disposition
+  bền và nhìn thấy được, không để sender lạ kích hoạt việc nuốt tin im lặng
+  hay điều hướng công việc.
 - Sender đáng tin nhưng routing thiếu hoặc sai shape: bỏ routing kèm
   warning, vẫn trả lời vào đúng thread do server đóng dấu (`thread_id` +
   `threadKind` từ payload claim). Thiếu routing chỉ mất địa chỉ báo cáo
@@ -216,7 +225,10 @@ Ngoài phạm vi:
   sender đã xác thực, worker không ghi đè được; `route()` phía nhận kết quả
   vẫn chỉ deliver vào chat cục bộ khi origin đã biết và sender đáng tin;
   routing giả không điều hướng được đi đâu và không làm im lặng được tin có
-  nội dung việc thật; sender không đáng tin không complete no-effect được.
+  nội dung việc thật. Sender không đáng tin bị khóa ở disposition
+  quarantine/reject bền trong journal: `complete --result replied` và mọi
+  xử lý thực chất đều bị từ chối, ACK chỉ sau fsync bản ghi cách ly nhìn
+  thấy được để giải quyết lease, giao lại thì dedupe theo `message_id`.
 
 ### 5.3. Phân loại phía Hanah khi reply nhóm không routing
 
@@ -225,12 +237,17 @@ Ngoài phạm vi:
   tin: silent/no-effect như quy tắc strict confirmation hiện tại, vẫn hiện
   trên Monitor. Xác nhận từ sender không đáng tin không bao giờ silent
   (mục 3.1).
-- Reply trong nhóm không routing, nội dung thật: deliver về route riêng
-  (private route) của agent đó theo registry route đã có — cuộc chat điều
+- Reply trong nhóm không routing chỉ deliver về private route của agent đó
+  khi đồng thời sender đáng tin và nội dung actionable (có việc/kết quả thật
+  cần agent hoặc Hanah xử lý), theo registry route đã có — cuộc chat điều
   phối riêng từng agent; không có route thì reuse-or-create chat riêng của
   agent, không đổ về main và không chỉ ghi Monitor rồi bỏ đó (chốt mục
-  10.5). Việc khẩn hoặc cần Owner quyết vẫn về main theo quy tắc
-  urgent/owner-decision hiện tại.
+  10.5). Sender đáng tin nhưng nội dung không actionable thì silent/no-effect
+  theo quy tắc xác nhận thuần túy ở trên. Sender không đáng tin không bao
+  giờ vào private route hay main dù nội dung trông actionable/khẩn cấp; tin
+  chỉ nằm ở disposition quarantine/reject nhìn thấy được theo mục 3.1.
+  Việc khẩn hoặc cần Owner quyết từ sender đáng tin, actionable vẫn về main
+  theo quy tắc urgent/owner-decision hiện tại.
 - `route()` dùng `threadKind` từ payload mới để phân biệt; payload cũ chưa
   có kind thì giữ hành vi phân loại hiện tại, không suy đoán.
 
@@ -293,8 +310,11 @@ gửi Codex từng slice rời nhau.
   legacy không routing trả vào đúng DM thread không extensions; nhóm có
   routing trả vào nhóm kèm extensions; nhóm legacy trả vào nhóm; routing
   thiếu/sai shape từ sender đáng tin thì bỏ routing, vẫn trả thread server
-  đóng dấu, có warning; sender không đáng tin không complete no-effect được
-  và routing của họ không điều hướng vào chat cục bộ; worker không ghi đè
+  đóng dấu, có warning; sender không đáng tin chỉ nhận disposition
+  quarantine/reject ghi bền và nhìn thấy được trong journal/hàng đợi cách ly,
+  ACK chỉ sau fsync để giải quyết lease, giao lại dedupe theo `message_id`,
+  `complete --result replied`/xử lý thực chất/private delivery đều bị cấm,
+  ghi journal thất bại thì không ACK; worker không ghi đè
   được trust đã suy ra lúc claim; dual reader đọc journal dạng cũ complete
   được như trước; mọi reply đặt `replyToMessageId` bằng mã tin gốc; gửi thất
   bại hoặc trạng thái terminal thì không complete, không ACK; replay
@@ -306,11 +326,14 @@ gửi Codex từng slice rời nhau.
   theo mục 5.3; payload thiếu kind giữ hành vi cũ.
 - File dự kiến: `apps/muse-adapter/route.py`, `tests/test_route.py`,
   registry example nếu cần ghi rõ route điều phối riêng từng agent.
-- Test: xác nhận thuần túy trong nhóm từ sender đáng tin thì silent; xác
-  nhận từ sender không đáng tin không silent; nội dung thật trong nhóm
-  không routing về private route của agent, không về main; urgent/owner-
-  decision trong nhóm vẫn về main; routing giả không deliver vào origin
-  khai khống và không bị silent.
+- Test: xác nhận thuần túy trong nhóm từ sender đáng tin thì silent; nội
+  dung actionable trong nhóm không routing từ sender đáng tin về private
+  route của agent, không về main; sender không đáng tin dù nội dung trông
+  actionable/khẩn cấp vẫn không vào private route/main, không substantive
+  reply, chỉ có disposition quarantine/reject nhìn thấy được và lease được
+  giải quyết bằng ACK sau journal fsync; urgent/owner-decision actionable
+  từ sender đáng tin trong nhóm vẫn về main; routing giả không deliver vào
+  origin khai khống và không bị silent.
 
 ### Slice 4 — Nghiệm thu end-to-end trên trial và rollout
 
@@ -334,11 +357,12 @@ gửi Codex từng slice rời nhau.
 4. Nhóm legacy: lặp lại đúng ca 2026-12-24, tin chào nhóm không routing,
    Tony trả lời tự động trong nhóm bằng `complete`, không cần anh Trần duyệt
    tay, Ethan không tự trả lời chồng nếu không được giao việc.
-5. Sender không đáng tin: tin giao việc kèm routing từ sender ngoài danh
-   sách tin cậy không điều hướng được kết quả vào chat cục bộ nào, không
-   được coi là việc tin cậy và không complete no-effect/silent được kể cả
-   khi nội dung là xác nhận thuần túy; câu trả lời nếu có chỉ nằm trong
-   thread gốc, không kèm routing.
+5. Sender không đáng tin: tin kèm routing từ sender ngoài danh sách tin
+   cậy không điều hướng được vào chat cục bộ/private route/main, không được
+   coi là việc tin cậy, không xử lý thực chất và không substantive reply;
+   disposition quarantine/reject được ghi bền, nhìn thấy được trong journal/
+   hàng đợi cách ly và Monitor, ACK chỉ sau fsync để giải quyết lease, giao
+   lại dedupe theo `message_id` mà không xử lý thêm.
 6. Routing giả/thiếu từ sender đáng tin: origin khai khống hoặc shape sai
    bị bỏ kèm warning, vẫn trả lời vào thread server đóng dấu, không deliver
    vào origin đó, tin có nội dung việc thật không bị silent.
@@ -397,15 +421,18 @@ không còn là câu hỏi mở. Ranh giới tin cậy tổng quát ở mục 3.
 3. `threadKind`: thêm vào cả `InboxMessageDto` và `MessageDto` dùng chung,
    server đóng dấu ở cả hai, một nguồn sự thật cho claim/inbox, metadata
    listing và Monitor.
-4. Sender không đáng tin / routing giả: sender không đáng tin không được
-   coi là giao việc tin cậy, không complete no-effect/silent được, routing
-   của họ không điều hướng vào chat cục bộ; câu trả lời nếu có chỉ nằm
-   trong thread gốc. Sender đáng tin nhưng routing thiếu/sai thì bỏ routing
-   kèm warning và vẫn trả lời vào thread server đóng dấu. Trust suy ra lúc
-   claim từ sender đã xác thực, worker không ghi đè được.
-5. Reply nhóm nội dung thật không routing: deliver về private route của
-   agent theo registry (chat điều phối riêng từng agent), không đổ về main,
-   không chỉ ghi Monitor; urgent/owner-decision vẫn về main.
+4. Sender không đáng tin / routing giả: sender không đáng tin chỉ nhận
+   disposition quarantine/reject ghi bền trong journal và nhìn thấy được ở
+   hàng đợi cách ly/Monitor; ACK chỉ sau fsync để giải quyết lease, giao lại
+   dedupe theo `message_id`; cấm xử lý thực chất, substantive reply và
+   private/main delivery. Sender đáng tin nhưng routing thiếu/sai thì bỏ
+   routing kèm warning và vẫn trả lời vào thread server đóng dấu. Trust suy
+   ra lúc claim từ sender đã xác thực, worker không ghi đè được.
+5. Reply nhóm không routing: chỉ deliver về private route của agent theo
+   registry khi sender đáng tin và nội dung actionable; sender đáng tin
+   không actionable thì silent/no-effect, sender không đáng tin chỉ vào
+   quarantine/reject nhìn thấy được, không private/main. Urgent/owner-
+   decision actionable từ sender đáng tin vẫn về main.
 6. Journal dạng cũ: dual reader trong một bản adapter chuyển đổi, không
    migration journal; gỡ dual reader ở bản kế tiếp sau khi xác nhận không
    còn slot claimed dạng cũ trên các máy đã rollout.
@@ -414,4 +441,3 @@ không còn là câu hỏi mở. Ranh giới tin cậy tổng quát ở mục 3.
 8. Allowlist: một thành viên nhận ngoài allowlist làm toàn bộ lần gửi thất
    bại, không gửi một phần; hành vi fail toàn bộ này ghi rõ trong ADR-0031
    và tài liệu API, không nới allowlist trong đợt này.
-

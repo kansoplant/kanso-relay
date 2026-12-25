@@ -15,9 +15,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   journals and ACKs while carrying `kanso.routing` for origin-chat
   reporting; missing routing must not block a thread reply; group
   mention/addressing is deferred. Revised after Codex plan review:
-  sender trust boundary is explicit (untrusted senders never complete
-  no-effect; trusted senders with missing/invalid routing reply into
-  the server-stamped thread), plus ADR-0031, `thread:<id>` reply
+  sender trust boundary is explicit (untrusted senders get only a
+  durable, visible quarantine/reject disposition in the journal, ACK
+  after fsync to resolve the lease, with substantive processing/reply
+  and private-route delivery banned; trusted senders with
+  missing/invalid routing reply into the server-stamped thread, and
+  group replies without routing reach a private route only when
+  trusted and actionable), plus ADR-0031, `thread:<id>` reply
   target, `threadKind` DTOs, journal dual reader, `replyToMessageId`
   and fail-whole allowlist decisions. No code, merge or deploy in
   this change.
