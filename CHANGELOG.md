@@ -39,6 +39,16 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   `kv_`, the watcher and Finance are untouched.
 
 
+### Fixed (poll-flash access-change test race)
+
+- The web `poll-flash` access-change test waited a single
+  microtask flush after the focus poll before asserting the
+  old conversation had cleared; under load the asynchronous
+  routing resolution had not landed yet, so the test failed
+  intermittently (including CI on PR #91). It now waits for
+  the clear with `waitFor` while the replacement list stays
+  pending, keeping the same before-replacement guarantee.
+
 ### Changed (Settings wide desktop + detail modals)
 
 - Settings content cap rises from 1040px to a shared 1600px
