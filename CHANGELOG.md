@@ -6,6 +6,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Docs (adapter thread-reply two-layer plan)
+
+- Added `docs/plans/adapter-thread-reply-two-layer-v0.1.md` for Codex
+  plan review before any code: Relay owns the conversation layer
+  (server-stamped thread/kind, replies into the same DM/group thread
+  including legacy messages), the Muse hook only wakes, claims,
+  journals and ACKs while carrying `kanso.routing` for origin-chat
+  reporting; missing routing must not block a thread reply; group
+  mention/addressing is deferred. No code, merge or deploy in this
+  change.
+
 ### Added (agent job title column)
 
 - Agent job titles are now a real backend field
