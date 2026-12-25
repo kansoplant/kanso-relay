@@ -5,6 +5,7 @@ import { Agent } from '../src/database/entities/agent.entity';
 import { AuditLog } from '../src/database/entities/audit-log.entity';
 import { HumanThreadGrant } from '../src/database/entities/human-thread-grant.entity';
 import { Message } from '../src/database/entities/message.entity';
+import { MessageDispositionRecord } from '../src/database/entities/message-disposition.entity';
 import {
   QueueEntry,
   QueueEntryStatus,
@@ -99,6 +100,7 @@ describe('human Activity capped-source ordering (integration, real PostgreSQL)',
     const activity = new ActivityService(
       agents, threads, ds.getRepository(ThreadMember), messages, queue,
       ds.getRepository(ViewerThreadGrant), auditLogs,
+      ds.getRepository(MessageDispositionRecord),
     );
     const service = new HumanViewerService(
       threads, grants, {} as never, {} as never, {} as never,

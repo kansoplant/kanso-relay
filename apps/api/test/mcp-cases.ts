@@ -149,8 +149,13 @@ export function registerMcpCases(ctx: RestMcpContext): void {
   });
 
   it('MCP: thread: destination, threadKind and disposition (ADR-0031)', async () => {
+    const dm = await ctx.http
+      .post('/threads')
+      .set('Authorization', `Bearer ${ctx.peterToken}`)
+      .send({ kind: 'dm', memberHandles: ['muse-ethan'] })
+      .expect(201);
     const sent = await ctx.mcpTool(ctx.peterToken, 30, 'send_message', {
-      to: `thread:${ctx.dmThreadId}`,
+      to: `thread:${dm.body.id}`,
       text: 'Reply into the exact DM thread.',
       idempotencyKey: randomUUID(),
     });
@@ -158,10 +163,10 @@ export function registerMcpCases(ctx: RestMcpContext): void {
     const { messageId, threadId } = sent.data as {
       messageId: string; threadId: string;
     };
-    expect(threadId).toBe(ctx.dmThreadId);
+    expect(threadId).toBe(dm.body.id);
 
     const inbox = await ctx.mcpTool(ctx.ethanToken, 31, 'inbox', {
-      limit: 10,
+      limit: 100,
     });
     const messages = (inbox.data as {
       messages: { id: string; threadKind: string }[];
