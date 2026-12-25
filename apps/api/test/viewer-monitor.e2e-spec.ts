@@ -70,6 +70,7 @@ describe('M8 Monitor thread listing (integration, real PostgreSQL)', () => {
         agentId: viewerAgent.id,
         handle: viewerAgent.handle,
         displayName: viewerAgent.displayName,
+        title: viewerAgent.title,
         scope: 'viewer',
         status: viewerAgent.status,
         tokenId: token.id,
