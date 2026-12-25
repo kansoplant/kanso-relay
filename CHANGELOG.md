@@ -17,8 +17,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   non-empty title; split at the first separator) and leaves
   every other row — hyphenated names, dashes without
   surrounding spaces, empty sides, NULL names — untouched
-  with `title` NULL; rollback rejoins name and title where
-  the result still fits `display_name`. Create/update DTOs
+  with `title` NULL; rollback rejoins name and title, and
+  refuses before changing or dropping anything if any pair
+  would exceed 128 chars, so no title is silently lost
+  (shorten the name/title, then retry). Create/update DTOs
   (admin and Settings) accept `title` (trimmed, blank/`null`
   clears, max 128, audit `agent.update` on change), and the
   field is projected in Settings agent lists, `GET /me` and

@@ -104,4 +104,55 @@ describe('AgentTitle migration backfill', () => {
       display_name: 'Mary-Jane', title: null,
     });
   });
+
+  it('down refuses before any change when a pair exceeds 128', async () => {
+    // Boundary: 100 + 3 + 25 = 128 fits; 100 + 3 + 26 = 129 does not.
+    const exactName = 'N'.repeat(100);
+    const exactTitle = 'T'.repeat(25);
+    const overName = 'O'.repeat(100);
+    const overTitle = 'X'.repeat(26);
+    await ds.query(
+      `INSERT INTO agents (tenant_id, handle, display_name, title)
+       VALUES ($1, 'muse-exact128', $2, $3),
+              ($1, 'muse-over129', $4, $5)`,
+      [TENANT, exactName, exactTitle, overName, overTitle],
+    );
+
+    await expect(run('down'))
+      .rejects.toThrow(/cannot revert AgentTitle/);
+
+    // Nothing moved: the fittable rows were not rejoined either,
+    // and the title column (read by readAll) was not dropped.
+    const byHandle = await readAll();
+    expect(byHandle.get('muse-peter')).toMatchObject({
+      display_name: 'Peter', title: 'Content Marketing Specialist',
+    });
+    expect(byHandle.get('muse-exact128')).toMatchObject({
+      display_name: exactName, title: exactTitle,
+    });
+    expect(byHandle.get('muse-over129')).toMatchObject({
+      display_name: overName, title: overTitle,
+    });
+
+    // Shorten the offending title to the exact boundary: down now
+    // succeeds and both rejoined names are exactly 128 chars.
+    await ds.query(
+      `UPDATE agents SET title = $1 WHERE handle = 'muse-over129'`,
+      ['X'.repeat(25)],
+    );
+    await run('down');
+    const rows = await ds.query(
+      `SELECT handle, display_name FROM agents
+        WHERE handle IN ('muse-exact128', 'muse-over129')
+        ORDER BY handle`,
+    ) as Array<{ handle: string; display_name: string }>;
+    expect(rows).toEqual([
+      { handle: 'muse-exact128',
+        display_name: `${exactName} — ${exactTitle}` },
+      { handle: 'muse-over129',
+        display_name: `${overName} — ${'X'.repeat(25)}` },
+    ]);
+    for (const row of rows) expect(row.display_name).toHaveLength(128);
+    await run('up');
+  });
 });

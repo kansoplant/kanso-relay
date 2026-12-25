@@ -18,12 +18,12 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * only runs where `title IS NULL`, so re-running it can
  * never overwrite a title set through the API.
  *
- * Down rejoins name and title with " — " where the result
- * still fits `display_name` (128 chars) before dropping the
- * column; a name/title pair too long to rejoin keeps the
- * short name and loses the title on rollback — the
- * documented rollback cost. A title with no display name
- * becomes the display name.
+ * Down rejoins name and title with " — " before dropping
+ * the column. If any pair would exceed `display_name`
+ * (128 chars), down fails before changing or dropping
+ * anything, so a title is never silently lost on rollback:
+ * shorten the offending name/title, then retry. A title
+ * with no display name becomes the display name.
  */
 const SPLIT =
   "regexp_match(display_name, '^\\s*(.+?)\\s+[—–]\\s+(.+?)\\s*$')";
@@ -44,12 +44,25 @@ const UP: string[] = [
 ];
 
 const DOWN: string[] = [
+  // Fail before any mutation: a rejoined pair over 128 chars
+  // would not fit display_name, and dropping title would lose it.
+  `DO $$ BEGIN
+     IF EXISTS (
+       SELECT 1 FROM "agents"
+        WHERE "display_name" IS NOT NULL
+          AND "title" IS NOT NULL
+          AND length("display_name") + 3 + length("title") > 128
+     ) THEN
+       RAISE EXCEPTION
+         'cannot revert AgentTitle: display_name + title exceeds '
+         '128 characters for at least one agent; shorten '
+         'display_name/title before rollback';
+     END IF;
+   END $$`,
   `UPDATE "agents"
       SET "display_name" = CASE
             WHEN "display_name" IS NULL THEN "title"
-            WHEN length("display_name") + 3 + length("title") <= 128
-              THEN "display_name" || ' — ' || "title"
-            ELSE "display_name"
+            ELSE "display_name" || ' — ' || "title"
           END
     WHERE "title" IS NOT NULL`,
   `ALTER TABLE "agents" DROP COLUMN "title"`,
