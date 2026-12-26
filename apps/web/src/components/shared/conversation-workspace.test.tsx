@@ -396,9 +396,10 @@ describe('disposition visibility (ADR-0031)', () => {
   });
 
   it('Monitor group shows one label per quarantining recipient', async () => {
-    // Simulated group fixture: no real group disposition has
-    // been observed on trial yet, so this pins the rendering
-    // (two recipients, wrapping meta row) ahead of real data.
+    // Group fixture pins the multi-label rendering (two
+    // recipients, wrapping meta row). Trial source for the
+    // single-label form: Owner's 2026-12-26 20:57 Monitor
+    // screenshot of the Hanah/Tony/Ethan group.
     const groupConversation: ViewerConversationDto = {
       thread: group, mode: 'monitor',
       messages: {

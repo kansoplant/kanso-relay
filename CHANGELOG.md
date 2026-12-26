@@ -18,8 +18,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   agent's. Name and subline wrap to two lines on mobile instead
   of truncating mid-title (truncate returns at `md`+). Group
   disposition labels (one per quarantining recipient) wrap in
-  the message meta row; rendering is pinned by a simulated
-  group fixture — no real group disposition observed yet.
+  the message meta row. Trial observation source: the Owner's
+  2026-12-26 20:57 Monitor screenshot of the Hanah/Tony/Ethan
+  group showing `17:25 · Không được Ethan xử lý` and
+  `17:26 · Không được Ethan xử lý`; the multi-label case is
+  pinned by the group fixture test in this change.
 
 ### Changed (agent name main line, job title small subline)
 

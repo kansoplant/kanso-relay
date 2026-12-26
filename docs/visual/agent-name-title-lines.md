@@ -81,8 +81,9 @@ sách hiện thêm chức danh dòng phụ, bong bóng chat vẫn chỉ tên g�
   cáo của chính người nhận); Messages không hiện nhãn, API
   không trả disposition ngoài Monitor.
 - Nhóm: mỗi người nhận cách ly có một nhãn riêng cạnh giờ tin,
-  hàng meta xuống dòng (`flex-wrap`) thay vì tràn/cắt. Đã quan
-  sát disposition nhóm thật trên trial ngày 2026-12-26: nhãn
+  hàng meta xuống dòng (`flex-wrap`) thay vì tràn/cắt. Nguồn quan
+  sát trial: ảnh chụp Monitor nhóm Hanah/Tony/Ethan do Owner gửi
+  trong chat điều phối lúc 20:57 ngày 2026-12-26, cho thấy nhãn
   `17:25 · Không được Ethan xử lý` và
-  `17:26 · Không được Ethan xử lý` hiện đúng cạnh giờ tin;
-  test + screenshot mô phỏng vẫn ghim trường hợp nhiều nhãn.
+  `17:26 · Không được Ethan xử lý` cạnh giờ tin. Trường hợp nhiều
+  nhãn đồng thời được ghim bằng test fixture trong diff này.
