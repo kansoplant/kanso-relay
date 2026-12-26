@@ -150,6 +150,8 @@ describe.each(['viewer-token', 'human-cookie'] as const)(
       fireEvent.click(screen.getByRole('tab', { name: 'File' }));
       expect(await screen.findByText(/File trong tối đa 50 tin đã tải/))
         .toBeInTheDocument();
+      // Monitor mode shows the disposition label (ADR-0031).
+      expect(screen.getByText(/Đã cách ly bởi @ethan/)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('tab', { name: 'Hoạt động' }));
       expect(await screen.findByText(/Đã xác nhận truyền tin \(ACK\) · Peter/))
         .toBeInTheDocument();
@@ -329,3 +331,24 @@ async function actFlush() {
   await waitFor(() => undefined);
   await new Promise((r) => setTimeout(r, 0));
 }
+
+describe('disposition visibility (ADR-0031)', () => {
+  it('Messages mode hides disposition labels and activity events', async () => {
+    const adapter = fakeAdapter('viewer-token', {
+      listActivity: vi.fn(async () => ({
+        data: [{
+          eventType: 'message.quarantined' as const, actorId: 'a3',
+          actorName: 'Ethan', threadId: 't1', objectId: 'm2',
+          occurredAt: '2026-12-21T02:05:00Z',
+        }],
+        total: 1, limit: 50, offset: 0,
+      })),
+    });
+    renderWs(adapter, { mode: 'messages' });
+    expect(await screen.findByText('Đã nhận việc')).toBeInTheDocument();
+    expect(screen.queryByText(/Đã cách ly/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Hoạt động' }));
+    await waitFor(() => expect(adapter.listActivity).toHaveBeenCalled());
+    expect(screen.queryByText(/Tin bị cách ly/)).not.toBeInTheDocument();
+  });
+});

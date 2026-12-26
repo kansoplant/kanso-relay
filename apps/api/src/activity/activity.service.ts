@@ -78,7 +78,10 @@ export class ActivityService {
         grantEvents.push({ ...base, eventType: 'grant.expired', occurredAt: g.expiresAt.toISOString() });
       }
     }
-    return this.project(thread, user.tenantId, grantEvents, limit, offset);
+    // Disposition events are Monitor-only: only an active viewer
+    // grant counts; participants and admin metadata scope hide them.
+    return this.project(
+      thread, user.tenantId, grantEvents, limit, offset, granted);
   }
 
   /**
@@ -94,6 +97,7 @@ export class ActivityService {
     grantEvents: ActivityEvent[],
     limit = 50,
     offset = 0,
+    includeDispositions = false,
   ): Promise<ActivityPage> {
     const threadId = thread.id;
     const [messages, queue, agents, membershipAuditRows, members, dispositionRows] = await Promise.all([
@@ -129,15 +133,17 @@ export class ActivityService {
         where: { threadId },
         select: { id: true, threadId: true, agentId: true, joinedAt: true },
       }),
-      this.dispositions.find({
-        where: { message: { threadId } }, relations: { message: true },
-        order: { createdAt: 'DESC', id: 'DESC' }, take: MAX_ROWS,
-        select: {
-          id: true, messageId: true, recipientAgentId: true,
-          disposition: true, createdAt: true,
-          message: { id: true, threadId: true },
-        },
-      }),
+      includeDispositions
+        ? this.dispositions.find({
+          where: { message: { threadId } }, relations: { message: true },
+          order: { createdAt: 'DESC', id: 'DESC' }, take: MAX_ROWS,
+          select: {
+            id: true, messageId: true, recipientAgentId: true,
+            disposition: true, createdAt: true,
+            message: { id: true, threadId: true },
+          },
+        })
+        : Promise.resolve([]),
     ]);
     const name = new Map(agents.map((a) => [a.id, a.displayName ?? a.handle]));
     const actor = (id: string | null | undefined, fallback = 'Relay') => ({

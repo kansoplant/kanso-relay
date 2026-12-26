@@ -154,8 +154,11 @@ export class HumanViewerService {
     return {
       thread,
       mode,
+      // Monitor mode only reaches here (Messages returns above),
+      // after monitorAccess + audit: dispositions may project.
       messages: await this.content.readThread(
-        threadId, normalizePagination(query)),
+        threadId, normalizePagination(query),
+        { includeDispositions: true }),
     };
   }
 
@@ -236,7 +239,7 @@ export class HumanViewerService {
       }
     }
     return this.activity.project(
-      thread, principal.organizationId, grantEvents, limit, offset);
+      thread, principal.organizationId, grantEvents, limit, offset, true);
   }
 
   async downloadAsset(principal: HumanPrincipal, assetId: string) {

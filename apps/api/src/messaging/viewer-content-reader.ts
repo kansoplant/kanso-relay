@@ -18,8 +18,8 @@ export interface ViewerMessage extends MessageDto {
   senderDisplayName: string | null;
   /** Sender job title (viewer-scope only); null when unset. */
   senderTitle: string | null;
-  /** Recipient dispositions (ADR-0031), Monitor projection. */
-  dispositions: MessageDispositionDto[];
+  /** Recipient dispositions (ADR-0031), Monitor-authorized only. */
+  dispositions?: MessageDispositionDto[];
 }
 
 /** Reads/decrypts content only after ViewerService has authorized a thread. */
@@ -34,6 +34,7 @@ export class ViewerContentReader {
   async readThread(
     threadId: string,
     query: ListQuery,
+    options: { includeDispositions?: boolean } = {},
   ): Promise<Paginated<ViewerMessage>> {
     const { limit, offset } = normalizePaging(query);
     const repo = this.dataSource.getRepository(Message);
@@ -47,17 +48,22 @@ export class ViewerContentReader {
     const thread = await this.dataSource
       .getRepository(Thread)
       .findOne({ where: { id: threadId }, select: { id: true, kind: true } });
-    const dispositions = await new DispositionOperations(
-      this.dataSource,
-      this.agents,
-    ).byMessageIds(rows.map((row) => row.id));
+    // Dispositions are Monitor-only metadata (ADR-0031): callers
+    // must pass includeDispositions only after Monitor authorization.
+    // Participant/Messages reads omit the field entirely.
+    const dispositions = options.includeDispositions
+      ? await new DispositionOperations(
+        this.dataSource,
+        this.agents,
+      ).byMessageIds(rows.map((row) => row.id))
+      : null;
     return {
       data: [...rows].reverse().map((row) =>
         this.project(
           row,
           senders.get(row.senderAgentId),
           thread?.kind,
-          dispositions.get(row.id) ?? [],
+          dispositions?.get(row.id),
         )),
       total,
       limit,
@@ -69,13 +75,13 @@ export class ViewerContentReader {
     message: Message,
     sender?: { handle: string; displayName: string | null; title?: string | null },
     threadKind?: Thread['kind'],
-    dispositions: MessageDispositionDto[] = [],
+    dispositions?: MessageDispositionDto[],
   ): ViewerMessage {
     const metadata = {
       ...toMessageDto(message, sender?.handle, threadKind),
       senderDisplayName: sender?.displayName ?? null,
       senderTitle: sender?.title ?? null,
-      dispositions,
+      ...(dispositions ? { dispositions } : {}),
     };
     try {
       const plaintext = this.crypto.decrypt(

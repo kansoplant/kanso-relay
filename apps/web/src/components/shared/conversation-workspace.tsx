@@ -13,8 +13,8 @@ import type {
 } from '@/lib/conversation-adapter';
 import { memberLabelList, senderLabel } from '@/lib/display-name';
 import {
-  Avatar, ConversationRailContent, DispositionLabels, documentsFromMessages,
-  EmptyState, MessageBubble,
+  activityForMode, Avatar, ConversationRailContent, DispositionLabels,
+  documentsFromMessages, EmptyState, MessageBubble,
 } from './index';
 import { AttachmentCard } from './attachment-card';
 import { ConversationHeader, PeopleButton } from './conversation-header';
@@ -97,6 +97,7 @@ export function ConversationWorkspace(props: {
   const directLabel = mode === 'monitor' ? 'Trực tiếp' : 'Cá nhân';
   const canObserve = mode === 'monitor'
     && !!capabilities?.observerManagement && !!props.observerManager;
+  const visibleActivity = activityForMode(ws.activity, mode === 'monitor');
 
   useEffect(() => {
     const el = timelineRef.current;
@@ -182,8 +183,8 @@ export function ConversationWorkspace(props: {
                               key={`${state.selected}:${message.id}:${index}`}
                               part={part} onDownload={ws.downloadAsset} />)}
                   </MessageBubble>
-                  <DispositionLabels dispositions={message.dispositions}
-                    formatClock={formatClockTime} />
+                  {mode === 'monitor' && <DispositionLabels
+                    dispositions={message.dispositions} formatClock={formatClockTime} />}
                   </div>
                 );
               })}
@@ -205,7 +206,8 @@ export function ConversationWorkspace(props: {
             permission={mode === 'monitor'
               ? 'Chỉ xem · Được cấp Monitor' : 'Tham gia · Chỉ xem'}
             documents={documents}
-            activity={ws.activity} activityState={ws.activityState}
+            activity={visibleActivity}
+            activityState={ws.activityState}
             activityError={ws.activityError}
             sideLabels={memberSideLabels({ mode,
               kind: (active?.thread ?? thread)?.kind ?? 'dm',

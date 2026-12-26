@@ -66,6 +66,18 @@ const FILTERS = [
 type DocFilter = (typeof FILTERS)[number]['value'];
 const KIND_LABEL = { image: 'Hình', video: 'Video', file: 'File', link: 'Liên kết' } as const;
 
+/**
+ * Disposition events are Monitor-only (ADR-0031): strip them for
+ * any non-Monitor surface, even if an adapter returns them.
+ */
+export function activityForMode(
+  activity: ActivityEvent[] | null | undefined, monitor: boolean,
+) {
+  return monitor ? activity : activity?.filter((e) =>
+    e.eventType !== 'message.quarantined'
+    && e.eventType !== 'message.rejected');
+}
+
 /** Recipient disposition labels under a Monitor message (ADR-0031). */
 export function DispositionLabels({ dispositions, formatClock }: {
   dispositions?: MessageDispositionDto[];

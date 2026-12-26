@@ -27,7 +27,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   label per recipient under the message and Activity gains
   `message.quarantined`/`message.rejected` events, visible only
   under the existing thread Monitor permission; the admin
-  metadata-only surface is not widened. Relay still never infers
+  metadata-only surface is not widened. Disposition projection is
+  gated on Monitor authorization at the API (participant/Messages
+  and admin Activity omit it) and in the UI mode guard. Relay
+  still never infers
   trust. Adapter changes follow in slice 2; not deployed.
 
 ### Added (ADR-0031 two-layer thread reply decision)
