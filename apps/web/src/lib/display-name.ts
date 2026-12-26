@@ -14,11 +14,12 @@
  * small subline in agent/conversation lists and the chat
  * header (Owner 2026-12-26); chat bubbles keep the short
  * name only. Rows written before
- * the column existed stored "Name — Title" inside
- * `displayName`; the migration backfilled those, and
- * `splitAgentTitle` remains only as a display fallback for
- * any legacy joined value that still arrives (e.g. from an
- * older client), never as the storage format.
+ * the column existed stored "Name — Title" (or, on the
+ * trial, "Hanah - Chief Agent" with a plain hyphen and
+ * `title` still null) inside `displayName`; the migration
+ * backfilled the em-dash rows, and `splitAgentTitle`
+ * remains only as a display fallback for any legacy joined
+ * value that still arrives, never as the storage format.
  */
 export interface NamedPerson {
   agentId?: string;
@@ -38,14 +39,15 @@ export interface AgentNameParts {
   title: string | null;
 }
 
-/** Split a stored "Name — Title" display name (em/en dash only,
- *  so hyphenated names stay whole). */
+/** Split a stored "Name — Title" / "Name - Title" display
+ *  name. The dash must be space-separated, so hyphenated
+ *  names ("Mary-Jane") stay whole. */
 export function splitAgentTitle(
   displayName?: string | null,
 ): AgentNameParts {
   const full = clean(displayName);
   if (!full) return { name: null, title: null };
-  const match = full.match(/^(.+?)\s+[—–]\s+(.+)$/);
+  const match = full.match(/^(.+?)\s+[-—–]\s+(.+)$/);
   if (!match) return { name: full, title: null };
   return { name: match[1].trim(), title: match[2].trim() };
 }
@@ -58,7 +60,16 @@ export function agentNameParts(
   title?: string | null,
 ): AgentNameParts {
   const jobTitle = clean(title);
-  if (jobTitle) return { name: clean(displayName), title: jobTitle };
+  if (jobTitle) {
+    // Transitional row: title backfilled but the joined name
+    // not yet cleaned — drop the duplicated suffix only when
+    // it is exactly the stored title, never guess otherwise.
+    const split = splitAgentTitle(displayName);
+    const name = split.title?.toLocaleLowerCase()
+      === jobTitle.toLocaleLowerCase()
+      ? split.name : clean(displayName);
+    return { name, title: jobTitle };
+  }
   return splitAgentTitle(displayName);
 }
 
@@ -128,7 +139,9 @@ export interface ThreadNameTitle {
  * Name/title lines for the conversation list and chat header
  * (docs/visual/agent-name-title-lines.md). A DM participant
  * sees the other agent only; an observer (Monitor, no own
- * agent) keeps both names with both titles in the same order.
+ * agent) keeps both names, and the subline pairs each title
+ * with its owner ("Hanah: Chief Agent · Peter: Content…")
+ * so a lone title can never be read as the other agent's.
  * Groups keep every name and no title line — per-member
  * titles live in the info rail, not crammed into the row.
  */
@@ -152,13 +165,15 @@ export function threadNameTitle(
     }
   }
   const memberNames = members.map(labelOf);
-  const titles = kind === 'dm'
-    ? [...new Set(members.map(titleOf).filter(
-      (t): t is string => t !== null))]
+  const paired = kind === 'dm'
+    ? members.flatMap((m) => {
+      const title = titleOf(m);
+      return title ? [`${labelOf(m)}: ${title}`] : [];
+    })
     : [];
   return {
     name: memberNames.join(', '),
-    title: titles.length ? titles.join(' · ') : null,
+    title: paired.length ? paired.join(' · ') : null,
     memberNames,
   };
 }

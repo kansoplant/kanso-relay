@@ -64,6 +64,11 @@ describe('display names (M8.6 PR2)', () => {
       .toEqual({ name: 'Peter', title: 'Content Marketing Specialist' });
     expect(splitAgentTitle('Hanah – Chief Agent'))
       .toEqual({ name: 'Hanah', title: 'Chief Agent' });
+    // Trial row before normalisation: plain hyphen, title null.
+    expect(splitAgentTitle('Hanah - Chief Agent'))
+      .toEqual({ name: 'Hanah', title: 'Chief Agent' });
+    expect(agentNameParts('Hanah - Chief Agent', null))
+      .toEqual({ name: 'Hanah', title: 'Chief Agent' });
     expect(splitAgentTitle('Mary-Jane')).toEqual({ name: 'Mary-Jane', title: null });
     expect(splitAgentTitle(null)).toEqual({ name: null, title: null });
   });
@@ -74,6 +79,10 @@ describe('display names (M8.6 PR2)', () => {
     // A stored title wins even if the name still carries a dash.
     expect(agentNameParts('Peter — Legacy', 'Content'))
       .toEqual({ name: 'Peter — Legacy', title: 'Content' });
+    // Transitional row: duplicated suffix equal to the stored
+    // title is dropped, never shown twice.
+    expect(agentNameParts('Hanah - Chief Agent', 'Chief Agent'))
+      .toEqual({ name: 'Hanah', title: 'Chief Agent' });
     // No stored title: legacy joined values still split for display.
     expect(agentNameParts('Peter — Content', null))
       .toEqual({ name: 'Peter', title: 'Content' });
@@ -110,12 +119,19 @@ describe('display names (M8.6 PR2)', () => {
       title: 'Content Marketing Specialist',
       memberNames: ['Peter'],
     });
-    // Observer (Monitor): both names, both titles, same order.
+    // Observer (Monitor): both names; each title paired with
+    // its owner so it cannot be read as the other agent's.
     expect(threadNameTitle(members, 'dm', null)).toEqual({
       name: 'Hanah, Peter',
-      title: 'Chief Agent · Content Marketing Specialist',
+      title: 'Hanah: Chief Agent · '
+        + 'Peter: Content Marketing Specialist',
       memberNames: ['Hanah', 'Peter'],
     });
+    // Only one title stored: still labelled with its owner.
+    expect(threadNameTitle([
+      member('a1', 'muse-hanah', 'Hanah', null),
+      member('a2', 'muse-peter', 'Peter', 'Content'),
+    ], 'dm', null).title).toBe('Peter: Content');
     // Own id not a member: observer form, never a guessed side.
     expect(threadNameTitle(members, 'dm', 'a9').name)
       .toBe('Hanah, Peter');

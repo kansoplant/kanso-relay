@@ -9,8 +9,10 @@ import { cn } from '@/lib/utils';
  * with the title and joins any remaining meta (handle, role,
  * department) after it; with no title the meta alone fills
  * the subline, so no surface shows a blank second line.
- * Both lines truncate; a string subline keeps its full text
- * in the native `title` tooltip.
+ * On mobile both lines wrap to two lines instead of
+ * truncating mid-title (no hover tooltip on touch);
+ * truncation returns at md+, where the string subline
+ * keeps its full text in the native `title` tooltip.
  */
 const SIZES = {
   list: {
@@ -54,11 +56,10 @@ export function AgentNameTitle({
   const subText = typeof title === 'string' && typeof meta === 'string'
     ? `${title} · ${meta}`
     : typeof sub === 'string' ? sub : undefined;
+  const wrapCls = 'line-clamp-2 [overflow-wrap:anywhere] '
+    + 'md:line-clamp-1 md:truncate';
   const nameCls = cn(
-    'min-w-0 text-[var(--text-primary)]', SIZES[size].name,
-    size === 'header'
-      ? 'line-clamp-2 [overflow-wrap:anywhere] md:line-clamp-1 md:truncate'
-      : 'truncate',
+    'min-w-0 text-[var(--text-primary)]', SIZES[size].name, wrapCls,
   );
   return (
     <span data-agent-name-title className={cn('block min-w-0', className)}>
@@ -71,7 +72,7 @@ export function AgentNameTitle({
       {sub ? (
         <span data-agent-title-line title={subText}
           className={cn(
-            'block truncate text-[var(--text-secondary)]',
+            'block text-[var(--text-secondary)]', wrapCls,
             SIZES[size].sub,
           )}>
           {sub}

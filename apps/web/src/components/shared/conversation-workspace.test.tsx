@@ -133,10 +133,10 @@ describe.each(['viewer-token', 'human-cookie'] as const)(
       // Server order preserved: dm (newer) listed before group.
       const items = screen.getAllByRole('list')[0].querySelectorAll('button');
       expect(items[0].textContent).toContain('Hanah');
-      // Monitor DM: both names main line, both titles small below
-      // in the list row and the chat header.
+      // Monitor DM: both names main line; subline pairs each
+      // title with its owner in list row and chat header.
       expect(items[0].textContent).toContain(
-        'Chief Agent · Content Marketing Specialist');
+        'Hanah: Chief Agent · Peter: Content Marketing Specialist');
       expect(screen.getByRole('heading', { name: 'Hanah, Peter' }))
         .toBeInTheDocument();
       // Monitor dm: creator left, other right.
@@ -393,5 +393,55 @@ describe('disposition visibility (ADR-0031)', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Hoạt động' }));
     await waitFor(() => expect(adapter.listActivity).toHaveBeenCalled());
     expect(screen.queryByText(/Tin bị cách ly/)).not.toBeInTheDocument();
+  });
+
+  it('Monitor group shows one label per quarantining recipient', async () => {
+    // Simulated group fixture: no real group disposition has
+    // been observed on trial yet, so this pins the rendering
+    // (two recipients, wrapping meta row) ahead of real data.
+    const groupConversation: ViewerConversationDto = {
+      thread: group, mode: 'monitor',
+      messages: {
+        data: [{
+          id: 'g1', threadId: 't2', threadKind: 'group',
+          senderAgentId: 'a3', senderHandle: 'ethan',
+          status: 'acked', contentSizeBytes: 5,
+          contentFormat: 'canonical_v1', contentSchemaVersion: 1,
+          correlationId: null, replyToMessageId: null,
+          createdAt: '2026-12-21T03:00:00Z', ackedAt: null,
+          expiresAt: '2026-12-28T00:00:00Z',
+          dispositions: ['a1', 'a2'].map((recipientAgentId) => ({
+            messageId: 'g1', recipientAgentId,
+            recipientHandle: recipientAgentId === 'a1'
+              ? 'muse-hanah' : 'muse-peter',
+            recipientDisplayName: recipientAgentId === 'a1'
+              ? 'Hanah' : 'Peter',
+            disposition: 'quarantined' as const,
+            reasonCode: 'untrusted_sender' as const,
+            recordedAt: '2026-12-21T03:05:00Z', duplicate: false,
+          })),
+          parts: [{ type: 'text', text: 'Tin nhóm mô phỏng' }],
+        }],
+        total: 1, limit: 50, offset: 0,
+      },
+    };
+    const adapter = fakeAdapter('human-cookie', {
+      listThreads: vi.fn(async (_mode, q) => ({
+        data: [group], total: 1, limit: q.limit, offset: q.offset,
+      })),
+      getConversation: vi.fn(async () => groupConversation),
+    });
+    renderWs(adapter);
+    expect(await screen.findByText('Tin nhóm mô phỏng'))
+      .toBeInTheDocument();
+    for (const name of ['Hanah', 'Peter']) {
+      expect(screen.getByRole('button', {
+        name: `Không được ${name} xử lý — xem lý do`,
+      })).toBeInTheDocument();
+    }
+    const meta = screen.getByText('Tin nhóm mô phỏng')
+      .closest('article')?.querySelector('[data-disposition-label]')
+      ?.parentElement;
+    expect(meta?.className).toContain('flex-wrap');
   });
 });

@@ -128,7 +128,10 @@ export function MessageBubble({ sender, role, time, meta, side, showSender = tru
         </div>
         {time || meta ? (
           <span className={cn('px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums',
-            meta ? 'block' : 'hidden md:block',
+            // Group dispositions: several labels wrap onto
+            // their own lines instead of overflowing/clipping.
+            meta ? 'flex flex-wrap items-center gap-x-1' : 'hidden md:block',
+            right && meta && 'justify-end',
             right ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]')}>
             {time ? <time>{time}</time> : null}
             {meta}
