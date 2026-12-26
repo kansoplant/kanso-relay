@@ -74,6 +74,20 @@ describe('DispositionOperations (ADR-0031)', () => {
     expect(ops).toBeDefined();
   });
 
+  it('history read projects duplicate=false, not a replay', async () => {
+    const { ops } = build();
+    const byId = await ops.byMessageIds([MSG]);
+    expect(byId.get(MSG)).toEqual([
+      expect.objectContaining({
+        messageId: MSG,
+        recipientHandle: 'muse-ethan',
+        disposition: 'quarantined',
+        duplicate: false,
+      }),
+    ]);
+    await expect(ops.byMessageIds([])).resolves.toEqual(new Map());
+  });
+
   it('rejects non-recipients, unknown messages and bad enums', async () => {
     await expect(
       build({ entry: null }).ops.report(
