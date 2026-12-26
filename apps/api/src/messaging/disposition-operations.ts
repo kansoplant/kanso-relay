@@ -84,7 +84,11 @@ export class DispositionOperations {
     }
   }
 
-  /** Dispositions for a page of messages, keyed by message id. */
+  /**
+   * Dispositions for a page of messages, keyed by message id.
+   * History read (Monitor projection): `duplicate` stays false —
+   * it only marks a replayed report() call, never a stored record.
+   */
   async byMessageIds(
     messageIds: string[],
   ): Promise<Map<string, MessageDispositionDto[]>> {
@@ -98,7 +102,7 @@ export class DispositionOperations {
       });
     for (const row of rows) {
       const list = out.get(row.messageId) ?? [];
-      list.push(await this.toDto(row, true));
+      list.push(await this.toDto(row, false));
       out.set(row.messageId, list);
     }
     return out;

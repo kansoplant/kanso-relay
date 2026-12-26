@@ -257,7 +257,8 @@ class RouteTest(unittest.TestCase):
         self.assertTrue(route_module.sender_trusted(
             "muse-c", {"trusted_origins": [
                 {"agent": "muse-c", "chat_id": ORIGIN}]}))
-        self.assertTrue(route_module.sender_trusted(
+        # Confirmation-only listing never grants work trust (P1).
+        self.assertFalse(route_module.sender_trusted(
             "muse-c", {"trusted_confirmation_senders": ["muse-c"]}))
         self.assertFalse(route_module.sender_trusted("muse-evil", REGISTRY))
         self.assertFalse(route_module.sender_trusted("muse-b", {}))
@@ -385,6 +386,33 @@ class RouteTest(unittest.TestCase):
                        {"type": "file", "assetId": "a1"}]), REGISTRY)
         self.assertEqual(decision["action"], "deliver")
         self.assertEqual(decision["chat_id"], KNOWN)
+    def test_confirmation_only_sender_work_quarantined(self):
+        # Regression: trusted_confirmation_senders must not bypass
+        # quarantine for substantive work, urgency or routing claims;
+        # only a whole bare confirmation may be silent.
+        registry = dict(REGISTRY, trusted_senders=[],
+                        trusted_origins=[],
+                        trusted_confirmation_senders=["muse-c"])
+        bare = route_module.route(
+            msg("received", sender="muse-c"), registry)
+        self.assertEqual(bare["action"], "silent")
+        self.assertEqual(bare["trust"], "confirmation_only")
+        for text, extra in (
+                ("please deploy the fix", {}),
+                ("urgent: approval needed", {}),
+                ("received", {"extensions": ext()}),
+                ("received", {"parts": [
+                    {"type": "text", "text": "received"},
+                    {"type": "file", "assetId": "a1"}]}),
+                ("please deploy the fix", {"threadKind": "group"}),
+                ("urgent: approval needed", {"threadKind": "group"}),
+                ("received", {"threadKind": "group",
+                              "extensions": ext()})):
+            decision = route_module.route(
+                msg(text, sender="muse-c", **extra), registry)
+            self.assertEqual(decision["action"], "quarantine", text)
+            self.assertEqual(decision["trust"], "untrusted", text)
+            self.assertIsNone(decision["chat_id"], text)
 
     def test_missing_registry_is_tolerated(self):
         with mock.patch.dict(os.environ, {"KANSO_MAIN_CHAT_ID": MAIN}):

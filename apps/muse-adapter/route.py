@@ -1,39 +1,24 @@
 #!/usr/bin/env python3
 """Classify a journaled Relay message for Muse-side chat routing.
 
-Trust boundary (ADR-0031): trust is a property of the authenticated
-sender, derived at claim time against this machine's local trusted list
-(registry `trusted_senders`, a `trusted_origins` entry, or
-`trusted_confirmation_senders`). Routing metadata never creates trust
-and the worker cannot override it. An untrusted sender gets only a
-visible quarantine disposition (disposition.py): no substantive
-processing, no reply, no private-route/main/local delivery, never
-silent — even for a bare confirmation or claimed urgency.
+Trust boundary (ADR-0031): work trust comes only from the authenticated
+sender being in registry `trusted_senders` or a `trusted_origins` entry.
+`trusted_confirmation_senders` is narrower: a whole bare confirmation may
+be silent/no-effect, never work trust — work, urgency, attachments or
+routing claims from such a sender are quarantined like any untrusted
+sender (visible disposition, no reply/delivery, never silent). Routing
+metadata never creates trust; the worker cannot override it.
 
-For a trusted sender, `kanso.routing` and the legacy origin marker are
-still untrusted input, honoured only with strict shape
-{origin_chat_id, task_id, report_kind}, a known origin and a sender
-trusted for that origin; otherwise ignored with a bounded
-`routing_warning`, then fall through strict confirmation -> outbound
-origin -> urgent to main -> known route -> reuse_or_create (never main
-by default). A confirmation is silent only as a whole bare phrase,
-text parts only.
-
-Group classification (slice 3, plan 5.3): with server-stamped
-`threadKind == "group"` and no honoured routing, a strict confirmation
-from a trusted sender is silent, other (actionable) content goes only
-to that agent's private coordination route (outbound origin / known
-route / reuse-or-create, never main), and urgent/owner-decision goes
-to main ahead of the private route. Fake routing never delivers to
-its claimed origin and never silences. DMs and kind-less payloads keep
-the previous classification exactly.
-
-Reply addressing is separate: `reply_target()` journals the
-server-stamped originating thread {thread_id, thread_kind} for every
-trusted message, direct or group, legacy included, plus optional
-reporting routing only when strict-shaped and trusted. Missing or
-malformed routing is dropped with a warning; the thread reply still
-works. The legacy reply-route shape lives in reply_flow.py.
+For a trusted sender, `kanso.routing`/legacy origin marker are untrusted
+input, honoured only with strict shape, known origin and sender trusted
+for that origin; else ignored with `routing_warning`, then fall through
+confirmation -> outbound origin -> urgent/main -> known route ->
+reuse_or_create (never main by default). Group (`threadKind == "group"`,
+no honoured routing): strict confirmation silent, actionable only to the
+agent's private coordination route, urgent to main first; fake routing
+never delivers/silences. DMs/kind-less keep previous classification.
+`reply_target()` journals the server-stamped thread plus optional
+trusted strict routing; bad routing drops with a warning, reply works.
 """
 import json
 import re
@@ -189,17 +174,18 @@ def sender_trusted(sender, registry):
     """Local trust decision for an authenticated sender handle.
 
     Trusted only when explicitly listed in this machine's registry
-    (`trusted_senders` / `trusted_confirmation_senders`) or named
-    by a `trusted_origins` entry. Content and routing metadata
-    play no part; an empty registry trusts nobody (fail closed).
+    `trusted_senders` or named by a `trusted_origins` entry.
+    `trusted_confirmation_senders` deliberately does not count: it
+    silences bare confirmations only, never substantive work.
+    Content and routing metadata play no part; an empty registry
+    trusts nobody (fail closed).
     """
     if not HANDLE_RE.match(sender or ""):
         return False
-    for key in ("trusted_senders", "trusted_confirmation_senders"):
-        listed = registry.get(key) or []
-        if isinstance(listed, list) \
-                and sender in listed[:MAX_REGISTRY_ENTRIES]:
-            return True
+    listed = registry.get("trusted_senders") or []
+    if isinstance(listed, list) \
+            and sender in listed[:MAX_REGISTRY_ENTRIES]:
+        return True
     return any(
         row.get("agent") == sender and _uuid(row.get("chat_id"))
         for row in _entries(registry, "trusted_origins")
@@ -267,11 +253,24 @@ def route(msg, registry=None):
     text, sender = _text(msg), _sender(msg)
     warning = None
     if not sender_trusted(sender, reg):
+        # Confirmation-only senders may silence a whole bare
+        # confirmation, nothing else: any work, attachment or
+        # routing claim falls through to quarantine below.
+        extensions = msg.get("extensions")
+        if (not (isinstance(extensions, dict)
+                 and extensions.get("kanso.routing") is not None)
+                and _confirmation_trusted(sender, reg)
+                and is_strict_confirmation(msg, text)):
+            return {
+                "action": "silent", "chat_id": None,
+                "reason": "trusted strict confirmation",
+                "sender": sender, "trust": "confirmation_only",
+                "report_kind": "confirmation",
+            }
         # Quarantine only: never deliver (private/main/local),
         # never silent, whatever the content claims. The claim
         # flow performs the disposition; this decision is the
         # journaled record and carries no routing task/origin.
-        extensions = msg.get("extensions")
         ext = (
             extensions.get("kanso.routing")
             if isinstance(extensions, dict) else None
