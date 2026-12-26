@@ -4,7 +4,7 @@ import { AuthProvider, ADMIN_TOKEN_STORAGE_KEY } from '@/lib/auth';
 import { adminMe, installFetchMock } from '@/test/fetch-mock';
 import { DirectoryPage } from './DirectoryPage';
 const rows=[
- {kind:'agent',id:'a1',displayName:'Peter',handle:'muse-peter',description:'muse-peter',avatar:{initials:'P',tone:'sage'},status:'active',role:'Agent',department:{code:'marketing-creative',membershipState:'member',appointmentState:'not_appointed'}},
+ {kind:'agent',id:'a1',displayName:'Peter',title:'Content Marketing Specialist',handle:'muse-peter',description:'muse-peter',avatar:{initials:'P',tone:'sage'},status:'active',role:'Agent',department:{code:'marketing-creative',membershipState:'member',appointmentState:'not_appointed'}},
  {kind:'agent',id:'a2',displayName:'Former Agent',handle:'former',description:'former',avatar:{initials:'F',tone:'sage'},status:'active',role:'Agent',department:{code:'marketing-creative',membershipState:'former_member',appointmentState:'not_appointed'}},
  {kind:'agent',id:'a3',displayName:'Non Member',handle:'nonmember',description:'nonmember',avatar:{initials:'N',tone:'sage'},status:'active',role:'Agent',department:{code:'marketing-creative',membershipState:'not_member',appointmentState:'not_appointed'}},
  {kind:'human',id:'h1',displayName:'Owner Viewer',handle:'owner-viewer',description:'owner-viewer',avatar:{initials:'OV',tone:'blue'},status:'active',role:'Viewer / Monitor'},
@@ -16,6 +16,11 @@ describe('DirectoryPage',()=>{
   installFetchMock(url=>url.endsWith('/me')?{status:200,body:adminMe()}:url.includes('/directory')?{status:200,body:rows}:null);
   render(<AuthProvider><DirectoryPage/></AuthProvider>);
   expect((await screen.findAllByText('Peter')).length).toBeGreaterThan(0);
+  // Name main line, job title leads the small subline (row + detail).
+  expect(screen.getAllByText('Peter')[0].className)
+    .toContain('text-[length:var(--text-subheadline)]');
+  expect(screen.getAllByText(/Content Marketing Specialist · Agent/)
+    .length).toBeGreaterThan(0);
   expect(screen.getAllByText(/marketing-creative · Thành viên · Chưa bổ nhiệm/).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/Cựu thành viên/).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/Không phải thành viên/).length).toBeGreaterThan(0);

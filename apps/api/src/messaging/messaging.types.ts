@@ -67,6 +67,8 @@ export interface MessageDispositionDto {
   messageId: string;
   recipientAgentId: string;
   recipientHandle: string;
+  /** Monitor label name; only where the disposition travels. */
+  recipientDisplayName?: string | null;
   disposition: MessageDispositionKind;
   reasonCode: 'untrusted_sender';
   recordedAt: string;

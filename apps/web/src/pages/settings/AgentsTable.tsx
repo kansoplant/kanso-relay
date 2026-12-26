@@ -1,3 +1,4 @@
+import { AgentNameTitle } from '@/components/shared/agent-name';
 import { Avatar } from '@/components/shared/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,8 +11,8 @@ import { avatarToneFor } from './visual-helpers';
 
 /**
  * Agent list (visual S2, plan mục 2): desktop table in a
- * radius-12 card (avatar 36, short name with the job title and
- * mono handle on the subline, status badge
+ * radius-12 card (avatar 36, name on the main line with the
+ * smaller job title and mono handle on the subline, status badge
  * radius 6 with dot, actions), mobile cards radius 12 p16 in
  * two tiers. Mô tả/phòng ban/số mã/hoạt động gần nhất have no
  * backend — hidden, and no token rotate/revoke or masked-code
@@ -40,17 +41,13 @@ function AgentIdentity({ agent }: { agent: SettingsAgent }) {
         tone={avatarToneFor(agent.id)}
         className="size-9 text-[length:var(--text-label-md)] leading-[var(--leading-label-md)]"
       />
-      <span className="min-w-0">
-        <span className="block truncate text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--text-primary)]">
-          {name ?? agent.handle}
-        </span>
-        <span className="block truncate text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
-          {title ? `${title} · ` : ''}
+      <AgentNameTitle size="table" className="min-w-0 flex-1"
+        name={name ?? agent.handle} title={title ?? undefined}
+        meta={(
           <span className="font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)]">
             {agent.handle}
           </span>
-        </span>
-      </span>
+        )} />
     </span>
   );
 }

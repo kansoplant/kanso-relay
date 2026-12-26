@@ -81,7 +81,9 @@ bằng bánh răng trên header mobile (Owner/Admin), Profile bằng avatar.
 - Tên agent và chức danh tách riêng (Owner 25/12/2026): form
   tạo agent có trường Chức danh riêng, danh sách/modal chi
   tiết hiện tên gọn + chức danh dòng phụ, header/chat chỉ
-  hiện tên gọn. UI trước trên dữ liệu hiện có — chưa có cột
+  hiện tên gọn. (2026-12-26: header + danh sách cuộc chat
+  hiện thêm chức danh dòng phụ nhỏ, bong bóng chat vẫn tên
+  gọn — `agent-name-title-lines.md`.) UI trước trên dữ liệu hiện có — chưa có cột
   `title`, chức danh vẫn lưu trong `displayName` dạng
   "Tên — Chức danh" rồi tách ra khi hiển thị. Phạm vi
   backend còn lại: cột `agents.title` + migration, DTO

@@ -1,0 +1,62 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { AgentNameTitle } from './agent-name';
+import { ConversationHeader } from './conversation-header';
+import { ConversationListItem } from './conversation';
+
+describe('agent name main line, job title small below', () => {
+  it('list: name 15/20 semibold, title 12/16 secondary subline', () => {
+    render(
+      <AgentNameTitle name="Peter"
+        title="Content Marketing Specialist" meta="Agent" />,
+    );
+    const name = screen.getByText('Peter');
+    expect(name.className).toContain('text-[length:var(--text-subheadline)]');
+    expect(name.className).toContain('font-semibold');
+    const sub = screen.getByText(
+      'Content Marketing Specialist · Agent');
+    expect(sub.className).toContain('text-[length:var(--text-caption1)]');
+    expect(sub.className).toContain('text-[var(--text-secondary)]');
+    expect(sub.className).toContain('truncate');
+    expect(sub).toHaveAttribute(
+      'title', 'Content Marketing Specialist · Agent');
+  });
+
+  it('no title: meta alone fills the subline, never a blank line', () => {
+    const { container } = render(
+      <AgentNameTitle name="Ethan" meta="Cá nhân · 2 thành viên" />,
+    );
+    expect(screen.getByText('Cá nhân · 2 thành viên')).toBeTruthy();
+    expect(container.querySelectorAll('[data-agent-title-line]'))
+      .toHaveLength(1);
+  });
+
+  it('conversation row: title subline replaces kind/count preview', () => {
+    render(
+      <ConversationListItem title="Peter" time="21:32"
+        agentTitle="Content Marketing Specialist"
+        preview="Cá nhân · 2 thành viên" />,
+    );
+    expect(screen.getByText('Peter').className)
+      .toContain('text-[length:var(--text-subheadline)]');
+    expect(screen.getByText('Content Marketing Specialist'))
+      .toBeTruthy();
+    expect(screen.queryByText('Cá nhân · 2 thành viên')).toBeNull();
+  });
+
+  it('chat header: name heading, title subline, badge kept', () => {
+    render(
+      <ConversationHeader title="Peter" readOnly
+        agentTitle="Content Marketing Specialist"
+        subtitle="Cá nhân · 2 thành viên"
+        railOpen={false} onOpenRail={() => undefined} />,
+    );
+    const heading = screen.getByRole('heading', { name: 'Peter' });
+    expect(heading.className)
+      .toContain('text-[length:var(--text-headline)]');
+    expect(screen.getByText('Content Marketing Specialist').className)
+      .toContain('text-[length:var(--text-caption1)]');
+    expect(screen.queryByText('Cá nhân · 2 thành viên')).toBeNull();
+    expect(screen.getByText('Chỉ xem')).toBeTruthy();
+  });
+});

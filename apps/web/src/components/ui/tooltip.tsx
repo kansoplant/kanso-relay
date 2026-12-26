@@ -13,6 +13,15 @@ export interface TooltipProps {
   /** Popup edge aligned to the trigger; `end` for triggers
    *  near the right edge so the note stays on screen. */
   align?: 'start' | 'end';
+  /**
+   * Render this text as the trigger instead of the note icon
+   * (e.g. a short status label beside a message time); the
+   * explanation still opens on hover, focus or tap.
+   */
+  triggerText?: string;
+  triggerClassName?: string;
+  /** Popup width override for triggers offset from the edge. */
+  contentClassName?: string;
 }
 
 /**
@@ -33,7 +42,10 @@ export interface TooltipProps {
  * tooltip already open from focus/hover must end closed, and
  * stays closed until focus/hover leaves and returns.
  */
-export function Tooltip({ label, content, className, align = 'start' }: TooltipProps) {
+export function Tooltip({
+  label, content, className, align = 'start', triggerText, triggerClassName,
+  contentClassName,
+}: TooltipProps) {
   const [open, setOpen] = useState(false);
   const tooltipId = useId();
   const rootRef = useRef<HTMLSpanElement>(null);
@@ -111,18 +123,27 @@ export function Tooltip({ label, content, className, align = 'start' }: TooltipP
             gestureOpenRef.current = open;
           }
         }}
-        className="grid size-9 place-items-center rounded-[var(--radius-sm)] text-[var(--icon-color)] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+        className={triggerText
+          ? cn('rounded-[var(--radius-xs)] underline decoration-dotted underline-offset-2 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]', triggerClassName)
+          : 'grid size-9 place-items-center rounded-[var(--radius-sm)] text-[var(--icon-color)] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]'}
       >
-        <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-sm)]" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M5 4h14v12H9l-4 4z" />
-          <path d="M9 9h6M9 12h4" />
-        </svg>
+        {triggerText ?? (
+          <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-sm)]" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M5 4h14v12H9l-4 4z" />
+            <path d="M9 9h6M9 12h4" />
+          </svg>
+        )}
       </button>
       {open && (
         <span
           role="tooltip"
           id={tooltipId}
-          className={`absolute top-full z-[var(--z-popover)] mt-[var(--space-1)] w-max max-w-[min(280px,80vw)] ${align === 'end' ? 'right-0' : 'left-0'} rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] break-words whitespace-normal text-[var(--text-primary)] shadow-[var(--shadow-lg)]`}
+          className={cn(
+            'absolute top-full z-[var(--z-popover)] mt-[var(--space-1)] w-max max-w-[min(280px,80vw)]',
+            align === 'end' ? 'right-0' : 'left-0',
+            'rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] break-words whitespace-normal text-[var(--text-primary)] shadow-[var(--shadow-lg)]',
+            contentClassName,
+          )}
         >
           {content}
         </span>

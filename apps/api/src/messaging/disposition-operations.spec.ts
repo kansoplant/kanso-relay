@@ -39,7 +39,8 @@ function build(over: Record<string, unknown> = {}) {
     getRepository: (entity: { name: string }) => repos[entity.name],
   };
   const agents = {
-    findById: jest.fn().mockResolvedValue({ handle: 'muse-ethan' }),
+    findById: jest.fn().mockResolvedValue(
+      { handle: 'muse-ethan', displayName: 'Ethan' }),
   };
   return {
     ops: new DispositionOperations(dataSource as never, agents as never),
@@ -57,6 +58,7 @@ describe('DispositionOperations (ADR-0031)', () => {
     expect(dto).toMatchObject({
       messageId: MSG,
       recipientHandle: 'muse-ethan',
+      recipientDisplayName: 'Ethan',
       disposition: 'quarantined',
       duplicate: false,
     });
@@ -81,6 +83,7 @@ describe('DispositionOperations (ADR-0031)', () => {
       expect.objectContaining({
         messageId: MSG,
         recipientHandle: 'muse-ethan',
+        recipientDisplayName: 'Ethan',
         disposition: 'quarantined',
         duplicate: false,
       }),

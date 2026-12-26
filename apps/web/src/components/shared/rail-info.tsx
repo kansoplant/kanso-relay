@@ -1,6 +1,9 @@
 import type { ThreadDto } from '@kanso-relay/shared';
+import { AgentNameTitle } from './agent-name';
 import { Avatar, GroupAvatar } from './avatar';
-import { memberLabelList, memberLabels } from '@/lib/display-name';
+import {
+  agentNameParts, memberLabelList, memberLabels,
+} from '@/lib/display-name';
 
 /**
  * Rail Thông tin tab (desktop export regions): centred identity
@@ -46,14 +49,13 @@ export function RailInfo({ thread, permission, formatTime, sideLabels }: {
             <li key={member.id} className="flex items-center justify-between gap-3">
               <span className="flex min-w-0 items-center gap-3">
                 <Avatar name={labels.get(member.agentId) ?? member.agentHandle} />
-                <span className="min-w-0">
-                  <strong className="block truncate text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-semibold text-[var(--text-primary)]">
-                    {labels.get(member.agentId) ?? member.agentHandle}
-                  </strong>
-                  <small className="block truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">
-                    {member.agentDisplayName ? `@${member.agentHandle} · ` : ''}{member.agentTitle ? `${member.agentTitle} · ` : ''}Agent · tham gia {formatTime(member.joinedAt)}
-                  </small>
-                </span>
+                <AgentNameTitle size="compact" className="min-w-0 flex-1"
+                  name={labels.get(member.agentId) ?? member.agentHandle}
+                  title={agentNameParts(
+                    member.agentDisplayName, member.agentTitle).title
+                    ?? undefined}
+                  meta={`${member.agentDisplayName
+                    ? `@${member.agentHandle} · ` : ''}tham gia ${formatTime(member.joinedAt)}`} />
               </span>
               {sideLabels?.[member.agentId] && (
                 <span className="shrink-0 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">

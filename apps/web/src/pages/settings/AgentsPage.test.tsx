@@ -151,6 +151,9 @@ describe('AgentsPage', () => {
       .toBeGreaterThan(0);
     expect(screen.getAllByText(/Content Marketing Specialist ·/)
       .length).toBeGreaterThan(0);
+    // Name is the main line (15/20), larger than the title subline.
+    expect(screen.getAllByText('Peter')[0].className)
+      .toContain('text-[length:var(--text-title-sm)]');
     expect(screen.queryByText(
       'Peter — Content Marketing Specialist')).not.toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', {

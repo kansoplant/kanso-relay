@@ -15,13 +15,15 @@ import type {
 } from '@/lib/conversation-adapter';
 import { ConversationWorkspace } from './conversation-workspace';
 
-const member = (agentId: string, name: string) => ({
+const member = (agentId: string, name: string, title?: string) => ({
   id: `m-${agentId}`, threadId: 't1', agentId, agentHandle: name.toLowerCase(),
-  agentDisplayName: name, joinedAt: '2026-12-20T00:00:00Z',
+  agentDisplayName: name, agentTitle: title ?? null,
+  joinedAt: '2026-12-20T00:00:00Z',
 });
 const dm: ThreadDto = {
   id: 't1', kind: 'dm', createdByAgentId: 'a1',
-  members: [member('a1', 'Hanah'), member('a2', 'Peter')],
+  members: [member('a1', 'Hanah', 'Chief Agent'),
+    member('a2', 'Peter', 'Content Marketing Specialist')],
   createdAt: '2026-12-20T00:00:00Z', updatedAt: '2026-12-21T02:00:00Z',
 };
 const group: ThreadDto = {
@@ -50,7 +52,8 @@ const conversation: ViewerConversationDto = {
         expiresAt: '2026-12-28T00:00:00Z',
         dispositions: [{
           messageId: 'm2', recipientAgentId: 'a3',
-          recipientHandle: 'ethan', disposition: 'quarantined',
+          recipientHandle: 'muse-ethan', recipientDisplayName: 'Ethan',
+          disposition: 'quarantined',
           reasonCode: 'untrusted_sender',
           recordedAt: '2026-12-21T02:05:00Z', duplicate: false,
         }],
@@ -130,6 +133,12 @@ describe.each(['viewer-token', 'human-cookie'] as const)(
       // Server order preserved: dm (newer) listed before group.
       const items = screen.getAllByRole('list')[0].querySelectorAll('button');
       expect(items[0].textContent).toContain('Hanah');
+      // Monitor DM: both names main line, both titles small below
+      // in the list row and the chat header.
+      expect(items[0].textContent).toContain(
+        'Chief Agent · Content Marketing Specialist');
+      expect(screen.getByRole('heading', { name: 'Hanah, Peter' }))
+        .toBeInTheDocument();
       // Monitor dm: creator left, other right.
       expect(screen.getByText('Việc mới nhất').closest('article')?.className)
         .toContain('mr-auto');
@@ -150,8 +159,19 @@ describe.each(['viewer-token', 'human-cookie'] as const)(
       fireEvent.click(screen.getByRole('tab', { name: 'File' }));
       expect(await screen.findByText(/File trong tối đa 50 tin đã tải/))
         .toBeInTheDocument();
-      // Monitor mode shows the disposition label (ADR-0031).
-      expect(screen.getByText(/Đã cách ly bởi @ethan/)).toBeInTheDocument();
+      // Monitor mode: short label beside the time, real name,
+      // full explanation in the shared tooltip (Owner 2026-12-26).
+      const label = screen.getByRole('button', {
+        name: 'Không được Ethan xử lý — xem lý do',
+      });
+      expect(label.textContent).toBe('Không được Ethan xử lý');
+      expect(label.closest('[data-disposition-label]')?.parentElement?.textContent)
+        .toContain('Không được Ethan xử lý');
+      expect(screen.queryByText(/@muse-ethan/)).not.toBeInTheDocument();
+      fireEvent.focus(label);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'Ethan không xử lý tin này vì Peter và Ethan chưa được '
+        + 'kết nối quyền giao việc.');
       fireEvent.click(screen.getByRole('tab', { name: 'Hoạt động' }));
       expect(await screen.findByText(/Đã xác nhận truyền tin \(ACK\) · Peter/))
         .toBeInTheDocument();
@@ -233,6 +253,28 @@ describe('access loss and identity switch', () => {
   });
 });
 
+
+describe('agent name/title lines (Owner 2026-12-26)', () => {
+  it('Messages DM participant sees counterpart name + title only', async () => {
+    render(
+      <ConversationWorkspace adapter={fakeAdapter('viewer-token')}
+        mode="messages" ownAgentId="a1" identityKey="id-1"
+        selfName="Hanah" selfRole="Chief Agent" />);
+    expect(await screen.findByRole('heading', { name: 'Peter' }))
+      .toBeInTheDocument();
+    const items = screen.getAllByRole('list')[0]
+      .querySelectorAll('button');
+    expect(items[0].textContent).toContain('Peter');
+    expect(items[0].textContent)
+      .toContain('Content Marketing Specialist');
+    expect(items[0].textContent).not.toContain('Hanah');
+    expect(items[0].textContent).not.toContain('Chief Agent');
+    // Group row keeps member names + kind/count, no title line.
+    expect(items[1].textContent).toContain('Hanah, Peter, Ethan');
+    expect(items[1].textContent).toContain('Nhóm · 3 thành viên');
+  });
+});
+
 describe('stale download and per-mode list scroll (Codex PR #54)', () => {
   it('stale download 404 does not clear the newly opened thread', async () => {
     let rejectDownload!: (e: unknown) => void;
@@ -242,8 +284,9 @@ describe('stale download and per-mode list scroll (Codex PR #54)', () => {
     });
     renderWs(adapter);
     expect(await screen.findByText('Đã nhận việc')).toBeInTheDocument();
-    expect(screen.getByText(/Đã cách ly bởi @ethan · sender không đáng tin/))
-      .toBeInTheDocument();
+    expect(screen.getByRole('button', {
+      name: 'Không được Ethan xử lý — xem lý do',
+    })).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Tải xuống' })[0]);
     // Move to the group thread before the download fails.
     const items = screen.getAllByRole('list')[0].querySelectorAll('button');
@@ -346,7 +389,7 @@ describe('disposition visibility (ADR-0031)', () => {
     });
     renderWs(adapter, { mode: 'messages' });
     expect(await screen.findByText('Đã nhận việc')).toBeInTheDocument();
-    expect(screen.queryByText(/Đã cách ly/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Không được .* xử lý/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: 'Hoạt động' }));
     await waitFor(() => expect(adapter.listActivity).toHaveBeenCalled());
     expect(screen.queryByText(/Tin bị cách ly/)).not.toBeInTheDocument();

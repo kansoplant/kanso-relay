@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Select } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import type { DirectoryEntry, PresenceStatus } from '@kanso-relay/shared';
-import { Avatar, EmptyState, FilterTabs, GroupAvatar, SearchPanel } from '@/components/shared';
+import { AgentNameTitle, Avatar, EmptyState, FilterTabs, GroupAvatar, SearchPanel } from '@/components/shared';
+import { agentNameParts } from '@/lib/display-name';
 import { useApi } from '@/lib/auth';
 import { listDirectory, listPresence } from '@/lib/viewer-api';
 import { cn } from '@/lib/utils';
@@ -10,9 +11,14 @@ import { cn } from '@/lib/utils';
 type Kind='human'|'agent'|'department';
 const TABS=[{value:'human',label:'Người'},{value:'agent',label:'Agent'},{value:'department',label:'Phòng ban'}] as const;
 const membershipLabel=(s:string)=>s==='member'?'Thành viên':s==='former_member'?'Cựu thành viên':'Không phải thành viên';
+// Name is the main line, job title leads the small subline;
+// meta (role/department) follows it, never packed into the name.
+const parts=(e:DirectoryEntry)=>e.kind==='department'
+ ? {name:e.displayName,title:null}
+ : agentNameParts(e.displayName,e.title);
 const label=(e:DirectoryEntry)=>e.kind==='department'
  ? `${e.memberCount} thành viên · Cơ cấu ${e.structureState==='approved'?'đã duyệt':'chưa duyệt'} · ${e.activationState==='activated'?'Đã kích hoạt':'Chưa kích hoạt'}`
- : `${e.title?`${e.title} · `:''}${e.role??e.kind}${e.department?` · ${e.department.code} · ${membershipLabel(e.department.membershipState)} · ${e.department.appointmentState==='appointed'?'Đã bổ nhiệm':'Chưa bổ nhiệm'}`:''}`;
+ : `${e.role??e.kind}${e.department?` · ${e.department.code} · ${membershipLabel(e.department.membershipState)} · ${e.department.appointmentState==='appointed'?'Đã bổ nhiệm':'Chưa bổ nhiệm'}`:''}`;
 /** M8.5 Slice 4 Directory: real humans/agents/departments, read-only. Grants stay in Settings. */
 export function DirectoryPage({onOpenThread}:{onOpenThread?:(threadId:string,mode:'messages'|'monitor')=>void}={}){
  const api=useApi(); const [kind,setKind]=useState<Kind>('agent'); const [search,setSearch]=useState('');
@@ -21,7 +27,7 @@ export function DirectoryPage({onOpenThread}:{onOpenThread?:(threadId:string,mod
  useEffect(()=>{let live=true;setLoading(true);listDirectory(api).then(r=>{if(live){setRows(r);setError(null)}})
   .catch(e=>{if(live)setError(e instanceof Error?e.message:'Không tải được Danh bạ')}).finally(()=>{if(live)setLoading(false)}); listPresence(api).then(r=>{if(live)setPresence(Object.fromEntries(r.map(x=>[x.agentId,x.presence.status])))}).catch(()=>undefined);return()=>{live=false}},[api]);
  const visible=useMemo(()=>rows.filter(e=>e.kind===kind&&(status==='all'||e.status===status)&&
-  [e.displayName,e.description??'',label(e)].join(' ').toLowerCase().includes(search.trim().toLowerCase())),[rows,kind,status,search]);
+  [e.displayName,parts(e).title??'',e.description??'',label(e)].join(' ').toLowerCase().includes(search.trim().toLowerCase())),[rows,kind,status,search]);
  const selected=visible.find(e=>e.id===selectedId)??visible[0];
  const names=(e:DirectoryEntry)=>e.kind==='department'?e.avatarMemberIds.map(id=>rows.find(r=>r.id===id)?.displayName??id):[];
  return <section className="grid h-full min-h-0 lg:grid-cols-[minmax(280px,380px)_1fr]">
@@ -41,15 +47,17 @@ export function DirectoryPage({onOpenThread}:{onOpenThread?:(threadId:string,mod
    :visible.map(e=><button key={e.id} onClick={()=>setSelectedId(e.id)} aria-current={selected?.id===e.id||undefined}
      className={cn('flex w-full items-center gap-[var(--space-3)] border-b border-[var(--bg-subtle)] px-[var(--space-4)] py-[var(--space-3)] text-left hover:bg-[var(--bg-hover)]',selected?.id===e.id&&'bg-[var(--bg-selected)]')}>
      {e.kind==='department'?<GroupAvatar members={names(e).length?names(e):[e.displayName]} memberCount={e.memberCount}/>:<Avatar name={e.displayName} tone={e.avatar.tone} presence={presence[e.id]}/>}
-     <span className="min-w-0 flex-1"><strong className="block truncate text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]">{e.displayName}</strong>
-     <span className="block truncate text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">{label(e)}</span></span>
+     <AgentNameTitle className="min-w-0 flex-1" name={parts(e).name??e.displayName}
+       title={parts(e).title??undefined} meta={label(e)}/>
      <span className={cn('size-2 rounded-full',e.status==='active'?'bg-[var(--status-success)]':'bg-[var(--status-offline)]')} aria-label={e.status}/></button>)}
   </div>
   <div className="min-h-0 overflow-y-auto p-[var(--space-6)]">
    {selected?<div className="mx-auto max-w-xl rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-6)]">
     {selected.kind==='department'?<GroupAvatar members={names(selected).length?names(selected):[selected.displayName]} memberCount={selected.memberCount} size="lg"/>:<Avatar name={selected.displayName} size="lg" tone={selected.avatar.tone} presence={presence[selected.id]}/>}
-    <h2 className="mt-[var(--space-4)] text-[length:var(--text-title2)] leading-[var(--leading-title2)] font-semibold text-[var(--text-primary)]">{selected.displayName}</h2>
-    <p className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">{selected.kind==='human'?'Humans':selected.kind==='agent'?'Agents':'Departments'} · {selected.status==='active'?'Đang hoạt động':'Chưa hoạt động'}</p>
+    <AgentNameTitle size="detail" className="mt-[var(--space-4)]"
+      name={parts(selected).name??selected.displayName}
+      title={parts(selected).title??undefined}
+      meta={`${selected.kind==='human'?'Humans':selected.kind==='agent'?'Agents':'Departments'} · ${selected.status==='active'?'Đang hoạt động':'Chưa hoạt động'}`}/>
     <dl className="mt-[var(--space-4)] space-y-[var(--space-2)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]">
      <div><dt className="text-[var(--text-secondary)]">Thông tin</dt><dd>{label(selected)}</dd></div>
      {selected.kind!=='department'&&presence[selected.id]?<div><dt className="text-[var(--text-secondary)]">Presence vận hành</dt><dd>{presence[selected.id]}</dd></div>:null}
