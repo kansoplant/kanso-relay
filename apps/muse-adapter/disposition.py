@@ -3,9 +3,9 @@
 
 Trust is derived at claim time in route.py from the authenticated
 sender against this machine's local trusted-sender list (registry
-`trusted_senders` / `trusted_origins` /
-`trusted_confirmation_senders` — the receiving agent's security
-settings). Routing metadata never creates trust and the worker
+`trusted_senders` / `trusted_origins` — the receiving agent's
+security settings; `trusted_confirmation_senders` only silences
+bare confirmations and never grants work trust). Routing metadata never creates trust and the worker
 cannot override it: `complete` takes no trust argument and refuses
 every result kind for a journaled untrusted slot.
 

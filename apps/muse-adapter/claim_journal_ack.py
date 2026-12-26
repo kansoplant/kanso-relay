@@ -136,7 +136,11 @@ def claim_batch(req, state, route_fn=route_module.route,
                 continue
             decision = route_fn(message, reg)
             trust = route_module.trust_of(message, reg)
-            if trust == "untrusted":
+            # Confirmation-only bare confirmation: silent; else quarantine.
+            confirmation_only = (
+                trust == "untrusted" and _is_no_effect(decision)
+                and decision.get("trust") == "confirmation_only")
+            if trust == "untrusted" and not confirmation_only:
                 # Quarantine: ACK only after durable disposition.
                 if disposition_module.claim_quarantine(
                         req, state, message, decision, batch_id,
@@ -148,13 +152,14 @@ def claim_batch(req, state, route_fn=route_module.route,
                 else:
                     counts["quarantine_failed"] += 1
                 continue
+            journal_trust = trust if trust == "trusted" else "confirmation_only"
             target, reply_warning = reply_target_fn(message, reg)
             resumed = bool(prior.get("message"))
             st.append_fsync(state / "journal.jsonl", {
                 "event": "claimed", "ts_ms": now_ms(),
                 "message_id": mid, "batch_id": batch_id,
                 "entry_id": entry_id, "route": decision,
-                "trust": "trusted", "reply_target": target,
+                "trust": journal_trust, "reply_target": target,
                 "message": message,
             })
             if _is_no_effect(decision):
@@ -162,7 +167,7 @@ def claim_batch(req, state, route_fn=route_module.route,
                     "event": "no_effect", "ts_ms": now_ms(),
                     "message_id": mid, "batch_id": batch_id,
                     "entry_id": entry_id, "result": "no_effect",
-                    "trust": "trusted",
+                    "trust": journal_trust,
                 })
                 counts["confirmations"] += 1
                 ack_now.append(entry_id)

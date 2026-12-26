@@ -38,6 +38,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   agent by this change; Relay deploy and per-agent install remain
   separate Owner approvals (slice 4).
 
+### Fixed (ADR-0031 slice 1: disposition duplicate semantics)
+
+- Monitor history projection (`byMessageIds`) now reports
+  `duplicate: false` for stored disposition records; `duplicate`
+  only marks a replayed `report_disposition` call, so reading
+  history no longer claims every record was a duplicate report.
+
 ### Added (ADR-0031 slice 1: Relay threadKind, thread destination, disposition)
 
 - `threadKind: 'dm' | 'group'` is server-stamped on both

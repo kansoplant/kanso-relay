@@ -3,9 +3,11 @@
 
 Trust boundary (ADR-0031): trust is a property of the authenticated
 sender, derived at claim time against this machine's local
-trusted-sender list (registry `trusted_senders`, a `trusted_origins`
-entry for that sender, or `trusted_confirmation_senders` — the
-receiving agent's security settings). Routing metadata never
+trusted-sender list (registry `trusted_senders` or a
+`trusted_origins` entry for that sender — the receiving agent's
+security settings). `trusted_confirmation_senders` is narrower: it
+only lets a whole bare confirmation be silent/no-effect and never
+grants work trust. Routing metadata never
 creates trust and the worker cannot override it. An untrusted
 sender gets only a visible quarantine disposition (disposition.py):
 no substantive processing, no reply, no private-route/main/local
@@ -185,17 +187,18 @@ def sender_trusted(sender, registry):
     """Local trust decision for an authenticated sender handle.
 
     Trusted only when explicitly listed in this machine's registry
-    (`trusted_senders` / `trusted_confirmation_senders`) or named
-    by a `trusted_origins` entry. Content and routing metadata
-    play no part; an empty registry trusts nobody (fail closed).
+    `trusted_senders` or named by a `trusted_origins` entry.
+    `trusted_confirmation_senders` deliberately does not count: it
+    silences bare confirmations only, never substantive work.
+    Content and routing metadata play no part; an empty registry
+    trusts nobody (fail closed).
     """
     if not HANDLE_RE.match(sender or ""):
         return False
-    for key in ("trusted_senders", "trusted_confirmation_senders"):
-        listed = registry.get(key) or []
-        if isinstance(listed, list) \
-                and sender in listed[:MAX_REGISTRY_ENTRIES]:
-            return True
+    listed = registry.get("trusted_senders") or []
+    if isinstance(listed, list) \
+            and sender in listed[:MAX_REGISTRY_ENTRIES]:
+        return True
     return any(
         row.get("agent") == sender and _uuid(row.get("chat_id"))
         for row in _entries(registry, "trusted_origins")
@@ -267,11 +270,24 @@ def route(msg, registry=None):
     text, sender = _text(msg), _sender(msg)
     warning = None
     if not sender_trusted(sender, reg):
+        # Confirmation-only senders may silence a whole bare
+        # confirmation, nothing else: any work, attachment or
+        # routing claim falls through to quarantine below.
+        extensions = msg.get("extensions")
+        if (not (isinstance(extensions, dict)
+                 and extensions.get("kanso.routing") is not None)
+                and _confirmation_trusted(sender, reg)
+                and is_strict_confirmation(msg, text)):
+            return {
+                "action": "silent", "chat_id": None,
+                "reason": "trusted strict confirmation",
+                "sender": sender, "trust": "confirmation_only",
+                "report_kind": "confirmation",
+            }
         # Quarantine only: never deliver (private/main/local),
         # never silent, whatever the content claims. The claim
         # flow performs the disposition; this decision is the
         # journaled record and carries no routing task/origin.
-        extensions = msg.get("extensions")
         ext = (
             extensions.get("kanso.routing")
             if isinstance(extensions, dict) else None

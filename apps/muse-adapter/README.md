@@ -65,8 +65,9 @@ Crash windows, all covered by stub tests:
 - **`claim_journal_ack.py`** — `claim` / `complete` / `heartbeat`
   / `status` / `compact`. Claim derives trust from the
   authenticated sender against the local trusted-sender list
-  (registry `trusted_senders` / `trusted_origins` /
-  `trusted_confirmation_senders` — this agent's security settings;
+  (registry `trusted_senders` / `trusted_origins` — this agent's
+  security settings; `trusted_confirmation_senders` only silences
+  bare confirmations, never substantive work;
   routing metadata never creates trust, the worker cannot override
   it), journals every trusted message (fsync) with its route
   decision, `_reply_target` and effect key, starts the renewer,
