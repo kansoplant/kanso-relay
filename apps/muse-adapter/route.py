@@ -1,24 +1,39 @@
 #!/usr/bin/env python3
 """Classify a journaled Relay message for Muse-side chat routing.
 
-Trust boundary (ADR-0031): work trust comes only from the authenticated
-sender being in registry `trusted_senders` or a `trusted_origins` entry.
-`trusted_confirmation_senders` is narrower: a whole bare confirmation may
-be silent/no-effect, never work trust — work, urgency, attachments or
-routing claims from such a sender are quarantined like any untrusted
-sender (visible disposition, no reply/delivery, never silent). Routing
-metadata never creates trust; the worker cannot override it.
+Trust boundary (ADR-0031): trust is a property of the authenticated
+sender, derived at claim time against this machine's local
+trusted-sender list (registry `trusted_senders` or a
+`trusted_origins` entry for that sender — the receiving agent's
+security settings). `trusted_confirmation_senders` is narrower: it
+only lets a whole bare confirmation be silent/no-effect and never
+grants work trust. Routing metadata never
+creates trust and the worker cannot override it. An untrusted
+sender gets only a visible quarantine disposition (disposition.py):
+no substantive processing, no reply, no private-route/main/local
+delivery, never silent no-effect — even for a bare confirmation or
+claimed urgency.
 
-For a trusted sender, `kanso.routing`/legacy origin marker are untrusted
-input, honoured only with strict shape, known origin and sender trusted
-for that origin; else ignored with `routing_warning`, then fall through
-confirmation -> outbound origin -> urgent/main -> known route ->
-reuse_or_create (never main by default). Group (`threadKind == "group"`,
-no honoured routing): strict confirmation silent, actionable only to the
-agent's private coordination route, urgent to main first; fake routing
-never delivers/silences. DMs/kind-less keep previous classification.
-`reply_target()` journals the server-stamped thread plus optional
-trusted strict routing; bad routing drops with a warning, reply works.
+For a trusted sender, `kanso.routing` and the legacy origin marker
+are still untrusted sender input, honoured for local delivery only
+with strict shape {origin_chat_id, task_id, report_kind}, a known
+origin chat and a sender trusted for that origin; otherwise ignored
+entirely with a bounded `routing_warning`, then fall through strict
+trusted confirmation -> outbound origin -> urgent to main -> known
+route -> reuse_or_create (never main by default). A confirmation
+is silent only as a whole bare phrase, text parts only.
+
+Group classification (slice 3): `threadKind == "group"` without honoured
+routing — confirmation silent, actionable private-only, urgent main.
+
+Reply addressing is the conversation layer, separate from local
+delivery: `reply_target()` journals the server-stamped originating
+thread {thread_id, thread_kind} for every trusted message, direct
+or group, legacy included, plus optional reporting routing only
+when `kanso.routing` is strict-shaped and the sender is trusted
+for it. Missing/malformed routing is dropped with a warning and
+the thread reply still works. The legacy pre-ADR-0031 reply-route
+shape lives in reply_flow.py for the transitional dual reader.
 """
 import json
 import re
@@ -55,13 +70,11 @@ def _uuid(value):
         else None
     )
 
-
 def _entries(registry, key):
     rows = registry.get(key) or []
     if not isinstance(rows, list):
         return []
     return [r for r in rows[:MAX_REGISTRY_ENTRIES] if isinstance(r, dict)]
-
 
 def load_registry(path=None):
     registry = {
@@ -79,7 +92,6 @@ def load_registry(path=None):
         config.main_chat_id() or registry.get("main_chat_id")
     )
     return registry
-
 
 def known_chat_ids(registry):
     known = set()
@@ -110,7 +122,6 @@ def _confirmation_trusted(sender, registry):
         and HANDLE_RE.match(sender or "") is not None
         and sender in trusted[:MAX_REGISTRY_ENTRIES]
     )
-
 
 def is_strict_confirmation(msg, text):
     """Whole message is a bare confirmation phrase, text only."""
@@ -163,6 +174,7 @@ def validate_routing(ext, sender, registry):
     if not _sender_trusted(sender, clean["origin_chat_id"], registry):
         return None, "routing_sender_untrusted"
     return clean, None
+
 
 
 def sender_of(msg):
@@ -234,16 +246,14 @@ def reply_target(msg, registry=None):
 
 
 def _text(msg):
-    text = "".join(
-        str(part.get("text") or "")
-        for part in msg.get("parts") or [] if isinstance(part, dict))
+    text = "".join(str(part.get("text") or "") for part in
+                   msg.get("parts") or [] if isinstance(part, dict))
     return text or str(msg.get("text") or msg.get("content") or "")
 
 
 def _sender(msg):
-    sender = (msg.get("sender") or {}).get("handle") or msg.get(
-        "senderHandle"
-    )
+    sender = (msg.get("sender") or {}).get("handle") or \
+        msg.get("senderHandle")
     return sender if isinstance(sender, str) else "unknown"
 
 
@@ -328,24 +338,21 @@ def route(msg, registry=None):
                     "trust": "trusted"}
         warning = warning or "marker_untrusted"
 
-    # Only server-stamped group kind changes the fallthrough;
-    # DM/kind-less keep old order and silent rule.
+    # Only server-stamped group kind changes the fallthrough.
     group = msg.get("threadKind") == "group"
     main = _uuid(reg.get("main_chat_id"))
 
     def decision(action, chat_id, reason, **extra):
-        out = {"action": action, "chat_id": chat_id,
-               "reason": reason, "sender": sender,
-               "trust": "trusted", **extra}
+        out = {"action": action, "chat_id": chat_id, "reason": reason,
+               "sender": sender, "trust": "trusted", **extra}
         if group:
             out["thread_kind"] = "group"
         if warning:
             out["routing_warning"] = warning
         return out
 
-    # Silent only for a strict bare confirmation (group: any
-    # trusted sender; else confirmation-listed). Invalid routing
-    # claims are never silenced.
+    # Silent: strict bare confirmation only (group: any trusted
+    # sender; else confirmation-listed); routing claims never.
     if (not warning and is_strict_confirmation(msg, text)
             and (group or _confirmation_trusted(sender, reg))):
         reason = ("group trusted strict confirmation" if group
@@ -357,10 +364,9 @@ def route(msg, registry=None):
         if main:
             return decision("deliver", main, "urgent/owner decision")
         return decision("reuse_or_create", None,
-                        "urgent/owner decision, no main configured")
+                        "urgent/owner decision, no main")
 
-    # Group urgent -> main ahead of private route; actionable
-    # group content never lands in main (skip entries = main).
+    # Group urgent -> main first; actionable never lands in main.
     if group and URGENT.search(text):
         return urgent_decision()
 
@@ -380,18 +386,14 @@ def route(msg, registry=None):
         if chat and known.get("agent") == sender \
                 and not (group and chat == main):
             topic = known.get("topic")
-            topic = (
-                topic if isinstance(topic, str) and TASK_RE.match(topic)
-                else "route"
-            )
+            topic = topic if isinstance(topic, str) and \
+                TASK_RE.match(topic) else "route"
             return decision("deliver", chat, f"known route {topic}")
 
-    return decision(
-        "reuse_or_create", None,
-        "group actionable without private route; reuse per-agent "
-        "chat or create one, not main" if group else
-        "new agent/topic; reuse per-agent chat or create one, not main",
-    )
+    return decision("reuse_or_create", None,
+                    "group actionable; reuse per-agent chat, not main"
+                    if group else
+                    "new agent/topic; reuse per-agent chat, not main")
 
 
 if __name__ == "__main__":

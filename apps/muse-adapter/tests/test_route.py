@@ -276,6 +276,38 @@ class RouteTest(unittest.TestCase):
             self.assertEqual(decision["action"], "quarantine", text)
             self.assertIsNone(decision["chat_id"], text)
 
+    def test_confirmation_only_sender_work_quarantined(self):
+        # Regression: trusted_confirmation_senders must not bypass
+        # quarantine for substantive work, urgency or routing claims;
+        # only a whole bare confirmation may be silent.
+        registry = dict(REGISTRY, trusted_senders=[],
+                        trusted_origins=[],
+                        trusted_confirmation_senders=["muse-c"])
+        bare = route_module.route(
+            msg("received", sender="muse-c"), registry)
+        self.assertEqual(bare["action"], "silent")
+        self.assertEqual(bare["trust"], "confirmation_only")
+        for text, extra in (
+                ("please deploy the fix", {}),
+                ("urgent: approval needed", {}),
+                ("received", {"extensions": ext()}),
+                ("received", {"parts": [
+                    {"type": "text", "text": "received"},
+                    {"type": "file", "assetId": "a1"}]})):
+            decision = route_module.route(
+                msg(text, sender="muse-c", **extra), registry)
+            self.assertEqual(decision["action"], "quarantine", text)
+            self.assertEqual(decision["trust"], "untrusted", text)
+            self.assertIsNone(decision["chat_id"], text)
+
+    def test_missing_registry_is_tolerated(self):
+        with mock.patch.dict(os.environ, {"KANSO_MAIN_CHAT_ID": MAIN}):
+            registry = route_module.load_registry(
+                pathlib.Path("/nonexistent/registry.json")
+            )
+        self.assertEqual(registry["main_chat_id"], MAIN)
+        self.assertEqual(registry["routes"], [])
+
     # --- Slice 3: group classification (plan 5.3) ---
     # muse-a is trusted generally and has known route KNOWN but
     # is not in trusted_confirmation_senders; muse-b is both.
@@ -386,41 +418,23 @@ class RouteTest(unittest.TestCase):
                        {"type": "file", "assetId": "a1"}]), REGISTRY)
         self.assertEqual(decision["action"], "deliver")
         self.assertEqual(decision["chat_id"], KNOWN)
-    def test_confirmation_only_sender_work_quarantined(self):
-        # Regression: trusted_confirmation_senders must not bypass
-        # quarantine for substantive work, urgency or routing claims;
-        # only a whole bare confirmation may be silent.
+    def test_group_confirmation_only_sender_work_quarantined(self):
+        # Group variant of the P1 regression: confirmation-only
+        # listing never grants work trust in a group either.
         registry = dict(REGISTRY, trusted_senders=[],
                         trusted_origins=[],
                         trusted_confirmation_senders=["muse-c"])
-        bare = route_module.route(
-            msg("received", sender="muse-c"), registry)
-        self.assertEqual(bare["action"], "silent")
-        self.assertEqual(bare["trust"], "confirmation_only")
         for text, extra in (
                 ("please deploy the fix", {}),
                 ("urgent: approval needed", {}),
-                ("received", {"extensions": ext()}),
-                ("received", {"parts": [
-                    {"type": "text", "text": "received"},
-                    {"type": "file", "assetId": "a1"}]}),
-                ("please deploy the fix", {"threadKind": "group"}),
-                ("urgent: approval needed", {"threadKind": "group"}),
-                ("received", {"threadKind": "group",
-                              "extensions": ext()})):
+                ("received", {"extensions": ext()})):
             decision = route_module.route(
-                msg(text, sender="muse-c", **extra), registry)
+                msg(text, sender="muse-c", threadKind="group",
+                    **extra), registry)
             self.assertEqual(decision["action"], "quarantine", text)
             self.assertEqual(decision["trust"], "untrusted", text)
             self.assertIsNone(decision["chat_id"], text)
 
-    def test_missing_registry_is_tolerated(self):
-        with mock.patch.dict(os.environ, {"KANSO_MAIN_CHAT_ID": MAIN}):
-            registry = route_module.load_registry(
-                pathlib.Path("/nonexistent/registry.json")
-            )
-        self.assertEqual(registry["main_chat_id"], MAIN)
-        self.assertEqual(registry["routes"], [])
 
 
 if __name__ == "__main__":
