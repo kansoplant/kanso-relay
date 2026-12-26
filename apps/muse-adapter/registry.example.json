@@ -13,8 +13,8 @@
     {
       "agent": "muse-example",
       "chat_id": "00000000-0000-4000-8000-000000000003",
-      "title": "Example per-agent topic chat",
-      "topic": "example-topic"
+      "title": "Example per-agent private coordination chat: actionable group replies without routing land here, never in main_chat_id",
+      "topic": "private-coordination"
     }
   ],
   "outbound_origins": [],

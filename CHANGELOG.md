@@ -40,6 +40,25 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   still never infers
   trust. Adapter changes follow in slice 2; not deployed.
 
+### Added (ADR-0031 slice 3: Hanah-side group classification)
+
+- `route()` uses server-stamped `threadKind` for group replies
+  without honoured routing (plan section 5.3): a strict bare
+  confirmation from a trusted sender is silent/no-effect;
+  actionable content goes only to that agent's private
+  coordination route (registry `routes` / outbound origin, else
+  reuse-or-create its own chat), never main — a private entry
+  pointing at `main_chat_id` is skipped; urgent/owner-decision
+  content still goes to main, ahead of the private route. Fake
+  routing never delivers to its claimed origin and never
+  silences; an untrusted sender stays quarantine-only (slice 2),
+  never private/main/silent. DMs and payloads without
+  `threadKind` keep the previous classification exactly.
+  Registry example and adapter README name the per-agent private
+  coordination route. Adapter not installed on any agent by this
+  change; merge, Relay deploy and per-agent install remain
+  separate Owner approvals (slice 4).
+
 ### Added (ADR-0031 two-layer thread reply decision)
 
 - Slice 0 of the adapter thread-reply plan (PR #92 approved by

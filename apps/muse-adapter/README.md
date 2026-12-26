@@ -115,7 +115,19 @@ Crash windows, all covered by stub tests:
   from a sender in registry `trusted_confirmation_senders`
   (empty by default), or trusted confirmation metadata with
   strict text. "OK, please deploy the fix" is work, never
-  silenced or ACKed as no-effect.
+  silenced or ACKed as no-effect. Group classification (plan
+  5.3): with server-stamped `threadKind: "group"` and no
+  honoured routing, a strict bare confirmation from any trusted
+  sender is silent; actionable content (anything that is not a
+  strict bare confirmation) goes only to that agent's private
+  coordination route — registry `routes` entry for the agent
+  (see `registry.example.json`), else reuse-or-create its own
+  chat — never main, and a private entry pointing at
+  `main_chat_id` is skipped; urgent/owner-decision content goes
+  to main ahead of the private route. Fake routing never
+  delivers to its claimed origin and never silences. DMs and
+  payloads without `threadKind` keep the previous
+  classification exactly, with no guessing.
 - **`reply_flow.py` / `send_routed.py`** — hook-internal reply
   envelope flow plus strict routed sending via the MCP client.
   Workers do not call `send_routed.py` for replies and never pass

@@ -23,6 +23,9 @@ trusted confirmation -> outbound origin -> urgent to main -> known
 route -> reuse_or_create (never main by default). A confirmation
 is silent only as a whole bare phrase, text parts only.
 
+Group classification (slice 3): `threadKind == "group"` without honoured
+routing — confirmation silent, actionable private-only, urgent main.
+
 Reply addressing is the conversation layer, separate from local
 delivery: `reply_target()` journals the server-stamped originating
 thread {thread_id, thread_kind} for every trusted message, direct
@@ -67,13 +70,11 @@ def _uuid(value):
         else None
     )
 
-
 def _entries(registry, key):
     rows = registry.get(key) or []
     if not isinstance(rows, list):
         return []
     return [r for r in rows[:MAX_REGISTRY_ENTRIES] if isinstance(r, dict)]
-
 
 def load_registry(path=None):
     registry = {
@@ -91,7 +92,6 @@ def load_registry(path=None):
         config.main_chat_id() or registry.get("main_chat_id")
     )
     return registry
-
 
 def known_chat_ids(registry):
     known = set()
@@ -122,7 +122,6 @@ def _confirmation_trusted(sender, registry):
         and HANDLE_RE.match(sender or "") is not None
         and sender in trusted[:MAX_REGISTRY_ENTRIES]
     )
-
 
 def is_strict_confirmation(msg, text):
     """Whole message is a bare confirmation phrase, text only."""
@@ -236,31 +235,25 @@ def reply_target(msg, registry=None):
                 sender, clean["origin_chat_id"], reg):
             clean, warning = None, "routing_sender_untrusted"
         if clean:
-            routing = {
-                "origin_chat_id": clean["origin_chat_id"],
-                "task_id": clean["task_id"],
-                "inbound_report_kind": clean["report_kind"],
-            }
+            routing = {"origin_chat_id": clean["origin_chat_id"],
+                       "task_id": clean["task_id"],
+                       "inbound_report_kind": clean["report_kind"]}
     if not thread_id:
         return None, warning or "thread_id_invalid"
-    return {
-        "thread_id": thread_id,
-        "thread_kind": kind if kind in ("dm", "group") else None,
-        "routing": routing,
-    }, warning
+    return {"thread_id": thread_id, "routing": routing,
+            "thread_kind": kind if kind in ("dm", "group") else None,
+            }, warning
 
 
 def _text(msg):
-    text = "".join(
-        str(part.get("text") or "")
-        for part in msg.get("parts") or [] if isinstance(part, dict))
+    text = "".join(str(part.get("text") or "") for part in
+                   msg.get("parts") or [] if isinstance(part, dict))
     return text or str(msg.get("text") or msg.get("content") or "")
 
 
 def _sender(msg):
-    sender = (msg.get("sender") or {}).get("handle") or msg.get(
-        "senderHandle"
-    )
+    sender = (msg.get("sender") or {}).get("handle") or \
+        msg.get("senderHandle")
     return sender if isinstance(sender, str) else "unknown"
 
 
@@ -345,53 +338,62 @@ def route(msg, registry=None):
                     "trust": "trusted"}
         warning = warning or "marker_untrusted"
 
+    # Only server-stamped group kind changes the fallthrough.
+    group = msg.get("threadKind") == "group"
+    main = _uuid(reg.get("main_chat_id"))
+
     def decision(action, chat_id, reason, **extra):
-        out = {"action": action, "chat_id": chat_id,
-               "reason": reason, "sender": sender,
-               "trust": "trusted", **extra}
+        out = {"action": action, "chat_id": chat_id, "reason": reason,
+               "sender": sender, "trust": "trusted", **extra}
+        if group:
+            out["thread_kind"] = "group"
         if warning:
             out["routing_warning"] = warning
         return out
 
-    # Silent/no-effect only for a strict bare confirmation from an
-    # explicitly trusted confirmation sender. A message carrying
-    # an untrusted/invalid routing claim is never silenced either.
-    if (not warning and _confirmation_trusted(sender, reg)
-            and is_strict_confirmation(msg, text)):
-        return decision("silent", None, "trusted strict confirmation",
+    # Silent: strict bare confirmation only (group: any trusted
+    # sender; else confirmation-listed); routing claims never.
+    if (not warning and is_strict_confirmation(msg, text)
+            and (group or _confirmation_trusted(sender, reg))):
+        reason = ("group trusted strict confirmation" if group
+                  else "trusted strict confirmation")
+        return decision("silent", None, reason,
                         report_kind="confirmation")
+
+    def urgent_decision():
+        if main:
+            return decision("deliver", main, "urgent/owner decision")
+        return decision("reuse_or_create", None,
+                        "urgent/owner decision, no main")
+
+    # Group urgent -> main first; actionable never lands in main.
+    if group and URGENT.search(text):
+        return urgent_decision()
 
     for origin in reversed(_entries(reg, "outbound_origins")):
         chat = _uuid(origin.get("chat_id"))
         if chat and origin.get("agent") == sender and (
             not origin.get("thread_id")
             or origin.get("thread_id") == msg.get("threadId")
-        ):
+        ) and not (group and chat == main):
             return decision("deliver", chat, "registered outbound origin")
 
-    if URGENT.search(text):
-        main = _uuid(reg.get("main_chat_id"))
-        if main:
-            return decision("deliver", main, "urgent/owner decision")
-        return decision(
-            "reuse_or_create", None,
-            "urgent/owner decision but no main chat configured",
-        )
+    if not group and URGENT.search(text):
+        return urgent_decision()
 
     for known in _entries(reg, "routes"):
         chat = _uuid(known.get("chat_id"))
-        if chat and known.get("agent") == sender:
+        if chat and known.get("agent") == sender \
+                and not (group and chat == main):
             topic = known.get("topic")
-            topic = (
-                topic if isinstance(topic, str) and TASK_RE.match(topic)
-                else "route"
-            )
+            topic = topic if isinstance(topic, str) and \
+                TASK_RE.match(topic) else "route"
             return decision("deliver", chat, f"known route {topic}")
 
-    return decision(
-        "reuse_or_create", None,
-        "new agent/topic; reuse per-agent chat or create one, not main",
-    )
+    return decision("reuse_or_create", None,
+                    "group actionable; reuse per-agent chat, not main"
+                    if group else
+                    "new agent/topic; reuse per-agent chat, not main")
 
 
 if __name__ == "__main__":

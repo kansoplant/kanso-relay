@@ -308,6 +308,134 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(registry["main_chat_id"], MAIN)
         self.assertEqual(registry["routes"], [])
 
+    # --- Slice 3: group classification (plan 5.3) ---
+    # muse-a is trusted generally and has known route KNOWN but
+    # is not in trusted_confirmation_senders; muse-b is both.
+
+    def test_group_strict_confirmation_trusted_sender_silent(self):
+        decision = route_module.route(
+            msg("Đã nhận, cảm ơn", sender="muse-a",
+                threadKind="group"), REGISTRY)
+        self.assertEqual(decision["action"], "silent")
+        self.assertIsNone(decision["chat_id"])
+        self.assertEqual(decision["report_kind"], "confirmation")
+        self.assertEqual(decision["thread_kind"], "group")
+
+    def test_confirmation_without_group_kind_keeps_old_rule(self):
+        # DM and kind-less payloads: general trust alone does not
+        # silence; only trusted_confirmation_senders does.
+        for extra in ({"threadKind": "dm"}, {}):
+            decision = route_module.route(
+                msg("received", sender="muse-a", **extra), REGISTRY)
+            self.assertEqual(decision["action"], "deliver", extra)
+            self.assertEqual(decision["chat_id"], KNOWN, extra)
+            self.assertNotIn("thread_kind", decision, extra)
+
+    def test_group_actionable_goes_private_route_not_main(self):
+        decision = route_module.route(
+            msg("weekly report ready, please review", sender="muse-a",
+                threadKind="group"), REGISTRY)
+        self.assertEqual(decision["action"], "deliver")
+        self.assertEqual(decision["chat_id"], KNOWN)
+        self.assertNotEqual(decision["chat_id"], MAIN)
+        # No registered private route: reuse-or-create, not main,
+        # and never dropped after Monitor.
+        decision = route_module.route(
+            msg("result details here", threadKind="group"), REGISTRY)
+        self.assertEqual(decision["action"], "reuse_or_create")
+        self.assertIsNone(decision["chat_id"])
+
+    def test_group_private_entry_pointing_at_main_is_skipped(self):
+        registry = dict(REGISTRY, routes=[
+            {"agent": "muse-a", "topic": "bad", "chat_id": MAIN}])
+        decision = route_module.route(
+            msg("real work result", sender="muse-a",
+                threadKind="group"), registry)
+        self.assertEqual(decision["action"], "reuse_or_create")
+        self.assertIsNone(decision["chat_id"])
+        registry = dict(REGISTRY, outbound_origins=[
+            {"agent": "muse-a", "chat_id": MAIN}])
+        decision = route_module.route(
+            msg("real work result", sender="muse-a",
+                threadKind="group"), registry)
+        self.assertEqual(decision["chat_id"], KNOWN)
+
+    def test_group_urgent_goes_main_ahead_of_private_route(self):
+        registry = dict(REGISTRY, outbound_origins=[
+            {"agent": "muse-b", "thread_id": "th1",
+             "chat_id": ORIGIN}])
+        decision = route_module.route(
+            msg("khẩn, cần anh Trần quyết", threadId="th1",
+                threadKind="group"), registry)
+        self.assertEqual(decision["action"], "deliver")
+        self.assertEqual(decision["chat_id"], MAIN)
+        # Kind-less payload keeps old order: outbound origin wins.
+        decision = route_module.route(
+            msg("khẩn, cần anh Trần quyết", threadId="th1"), registry)
+        self.assertEqual(decision["chat_id"], ORIGIN)
+        # Urgent group with no main configured never falls back
+        # to the private route.
+        registry = dict(REGISTRY, main_chat_id=None)
+        decision = route_module.route(
+            msg("urgent: approval needed", sender="muse-a",
+                threadKind="group"), registry)
+        self.assertEqual(decision["action"], "reuse_or_create")
+        self.assertIsNone(decision["chat_id"])
+
+    def test_group_valid_routing_still_goes_to_origin(self):
+        decision = route_module.route(
+            msg("done, details follow", threadKind="group",
+                extensions=ext()), REGISTRY)
+        self.assertEqual(decision["action"], "deliver")
+        self.assertEqual(decision["chat_id"], ORIGIN)
+
+    def test_group_fake_routing_not_origin_not_silent(self):
+        for text in ("real work result", "received"):
+            decision = route_module.route(
+                msg(text, sender="muse-a", threadKind="group",
+                    extensions=ext(origin=UNKNOWN)), REGISTRY)
+            self.assertNotEqual(decision["action"], "silent", text)
+            self.assertNotEqual(decision["chat_id"], UNKNOWN, text)
+            self.assertEqual(decision["chat_id"], KNOWN, text)
+            self.assertEqual(decision["routing_warning"],
+                             "routing_origin_unknown", text)
+
+    def test_group_untrusted_never_private_main_or_silent(self):
+        for text in ("received", "please deploy the fix",
+                     "urgent: approval needed"):
+            decision = route_module.route(
+                msg(text, sender="muse-evil", threadKind="group",
+                    extensions=ext()), REGISTRY)
+            self.assertEqual(decision["action"], "quarantine", text)
+            self.assertIsNone(decision["chat_id"], text)
+            self.assertEqual(decision["disposition"],
+                             "quarantined", text)
+
+    def test_group_confirmation_with_attachment_not_silent(self):
+        decision = route_module.route(
+            msg("received", sender="muse-a", threadKind="group",
+                parts=[{"type": "text", "text": "received"},
+                       {"type": "file", "assetId": "a1"}]), REGISTRY)
+        self.assertEqual(decision["action"], "deliver")
+        self.assertEqual(decision["chat_id"], KNOWN)
+    def test_group_confirmation_only_sender_work_quarantined(self):
+        # Group variant of the P1 regression: confirmation-only
+        # listing never grants work trust in a group either.
+        registry = dict(REGISTRY, trusted_senders=[],
+                        trusted_origins=[],
+                        trusted_confirmation_senders=["muse-c"])
+        for text, extra in (
+                ("please deploy the fix", {}),
+                ("urgent: approval needed", {}),
+                ("received", {"extensions": ext()})):
+            decision = route_module.route(
+                msg(text, sender="muse-c", threadKind="group",
+                    **extra), registry)
+            self.assertEqual(decision["action"], "quarantine", text)
+            self.assertEqual(decision["trust"], "untrusted", text)
+            self.assertIsNone(decision["chat_id"], text)
+
+
 
 if __name__ == "__main__":
     unittest.main()
