@@ -17,7 +17,7 @@ import {
   type SettingsAuditInput, type SettingsPage, type SettingsTokenRow,
 } from './settings-agents-store';
 
-type AgentRecord = SettingsAgentRow & { seq: number };
+type AgentRecord = Omit<SettingsAgentRow, 'activeTokenCount'> & { seq: number };
 type TokenRecord = SettingsTokenRow & { seq: number; tokenHash: string };
 
 export type SettingsAuditWriter = (
@@ -83,7 +83,17 @@ export class MemorySettingsAgentsStore implements SettingsAgentsStore {
   ): SettingsAgentRow | null {
     const agent = this.agents.get(agentId);
     return agent && agent.tenantId === tenantId
-      ? stripAgent(agent) : null;
+      ? stripAgent(agent, this.activeTokenCount(agent)) : null;
+  }
+
+  /** Codes still usable once the agent is active: not revoked,
+   *  not expired (either scope), tenant-scoped like listTokens. */
+  private activeTokenCount(agent: AgentRecord): number {
+    const now = Date.now();
+    return [...this.tokens.values()].filter((t) =>
+      t.agentId === agent.id && t.tenantId === agent.tenantId &&
+      t.revokedAt === null &&
+      (t.expiresAt === null || t.expiresAt.getTime() > now)).length;
   }
 
   private run<T>(fn: () => Promise<T>): Promise<T> {
@@ -136,7 +146,7 @@ export class MemorySettingsAgentsStore implements SettingsAgentsStore {
         .sort((a, b) => a.seq - b.seq);
       return {
         rows: rows.slice(page.offset, page.offset + page.limit)
-          .map(stripAgent),
+          .map((row) => stripAgent(row, this.activeTokenCount(row))),
         total: rows.length,
       };
     });
@@ -146,7 +156,8 @@ export class MemorySettingsAgentsStore implements SettingsAgentsStore {
     return this.run(async () => {
       await this.requireOwner(actor);
       const agent = this.agentInTenant(actor, agentId);
-      return agent ? stripAgent(agent) : null;
+      return agent
+        ? stripAgent(agent, this.activeTokenCount(agent)) : null;
     });
   }
 
@@ -185,13 +196,15 @@ export class MemorySettingsAgentsStore implements SettingsAgentsStore {
       await this.requireOwner(actor);
       const agent = this.agentInTenant(actor, agentId);
       if (!agent) return null;
-      if (agent.status === status) return stripAgent(agent);
+      if (agent.status === status) {
+        return stripAgent(agent, this.activeTokenCount(agent));
+      }
       await this.audit(settingsAudit(
         actor, status === 'suspended' ? 'agent.suspend' : 'agent.update',
         'agent', agent.id, { handle: agent.handle, status }));
       agent.status = status;
       agent.updatedAt = new Date();
-      return stripAgent(agent);
+      return stripAgent(agent, this.activeTokenCount(agent));
     });
   }
 
@@ -290,11 +303,13 @@ export class MemorySettingsAgentsStore implements SettingsAgentsStore {
   }
 }
 
-function stripAgent(row: AgentRecord): SettingsAgentRow {
+function stripAgent(
+  row: AgentRecord, activeTokenCount = 0,
+): SettingsAgentRow {
   return {
     id: row.id, tenantId: row.tenantId, handle: row.handle,
     displayName: row.displayName, title: row.title ?? null,
-    status: row.status,
+    status: row.status, activeTokenCount,
     createdAt: row.createdAt, updatedAt: row.updatedAt,
   };
 }

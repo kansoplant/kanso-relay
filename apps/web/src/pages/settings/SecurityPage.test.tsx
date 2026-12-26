@@ -14,12 +14,12 @@ import { SecurityPage } from './SecurityPage';
 const AGENTS: SettingsAgent[] = [
   {
     id: 'agent-1', handle: 'muse-sender', displayName: null, title: null,
-    status: 'active', createdAt: '2026-12-01T00:00:00Z',
+    status: 'active', activeTokenCount: 1, createdAt: '2026-12-01T00:00:00Z',
     updatedAt: '2026-12-01T00:00:00Z',
   },
   {
     id: 'agent-2', handle: 'muse-recipient', displayName: null, title: null,
-    status: 'active', createdAt: '2026-12-01T00:00:00Z',
+    status: 'active', activeTokenCount: 1, createdAt: '2026-12-01T00:00:00Z',
     updatedAt: '2026-12-01T00:00:00Z',
   },
 ];
@@ -93,7 +93,9 @@ describe('SecurityPage', () => {
 
   it('orders allowlist, kv_ fallback, then session policy; no SSO/IP/HMAC', async () => {
     render(<SecurityPage api={fakeApi()} />);
-    const allowlist = await screen.findByText(/Danh sách cho phép nhắn tin/);
+    const allowlist = await screen.findByRole('heading', {
+      name: 'Danh sách cho phép nhắn tin (1)',
+    });
     const fallback = screen.getByText('Mã dự phòng Monitor (kv_)');
     const policy = screen.getByText(/Chính sách phiên/);
     const before = (a: HTMLElement, b: HTMLElement) =>
@@ -107,13 +109,38 @@ describe('SecurityPage', () => {
       .not.toBeInTheDocument();
   });
 
-  it('explains default-open and badges the last row', async () => {
+  it('keeps the title compact, explanation in the info tooltip', async () => {
     render(<SecurityPage api={fakeApi()} />);
     expect(await screen.findByText('muse-sender → muse-recipient'))
       .toBeInTheDocument();
-    expect(screen.getByText(/mặc định mở/)).toBeInTheDocument();
+    // No duplicate mobile group label above the heading, and
+    // the long default-open explanation is not standing text.
+    expect(screen.queryByText('Danh sách cho phép'))
+      .not.toBeInTheDocument();
+    expect(screen.queryByText(/Xoá dòng cuối sẽ mở rộng lại/))
+      .not.toBeInTheDocument();
+    const info = screen.getByRole('button', {
+      name: 'Giải thích danh sách cho phép nhắn tin',
+    });
+    expect(info).toHaveTextContent('i');
+    fireEvent.click(info);
+    const tooltip = await screen.findByRole('tooltip');
+    expect(tooltip).toHaveTextContent(/mặc định mở/);
+    expect(tooltip).toHaveTextContent(
+      /Thêm dòng đầu tiên sẽ đóng danh sách/);
+    expect(tooltip).toHaveTextContent(
+      /Xoá dòng cuối sẽ mở rộng lại thành nhắn được mọi agent/);
     expect(screen.getByText('Dòng cuối — xoá sẽ mở rộng'))
       .toBeInTheDocument();
+    // Add action: full width on mobile, auto + right on desktop.
+    const add = screen.getByRole('button', {
+      name: 'Thêm vào danh sách',
+    });
+    expect(add.className).toContain('w-full');
+    expect(add.className).toContain('lg:w-auto');
+    expect(add.parentElement?.className).toContain('lg:justify-end');
+    expect(screen.getByLabelText(/Agent gửi/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Agent nhận/)).toBeInTheDocument();
   });
 
   it('last-row removal confirm says access widens, then removes', async () => {
@@ -167,7 +194,7 @@ describe('SecurityPage', () => {
     const many: SettingsAgent[] = Array.from(
       { length: 101 }, (_, i) => ({
         id: `agent-${i + 1}`, handle: `muse-agent-${i + 1}`,
-        displayName: null, title: null, status: 'active' as const,
+        displayName: null, title: null, status: 'active' as const, activeTokenCount: 0,
         createdAt: '2026-12-01T00:00:00Z',
         updatedAt: '2026-12-01T00:00:00Z',
       }));
@@ -210,7 +237,7 @@ describe('SecurityPage allowlist beyond the first page', () => {
     'filler', 'target', 'recipient', 'fresh', 'other',
   ].map((name) => ({
     id: `agent-${name}`, handle: `muse-${name}`, displayName: null, title: null,
-    status: 'active' as const, createdAt: '2026-12-01T00:00:00Z',
+    status: 'active' as const, activeTokenCount: 0, createdAt: '2026-12-01T00:00:00Z',
     updatedAt: '2026-12-01T00:00:00Z',
   }));
   // First page is 50 filler rows; the target sender's 2 rows

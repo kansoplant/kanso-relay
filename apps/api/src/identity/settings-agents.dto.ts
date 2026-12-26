@@ -18,6 +18,7 @@ export interface SettingsAgentDto {
   displayName: string | null;
   title: string | null;
   status: SettingsAgentStatus;
+  activeTokenCount: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -51,7 +52,8 @@ export function toSettingsAgentDto(row: SettingsAgentRow): SettingsAgentDto {
   return {
     id: row.id, handle: row.handle, displayName: row.displayName,
     title: row.title ?? null,
-    status: row.status, createdAt: row.createdAt.toISOString(),
+    status: row.status, activeTokenCount: row.activeTokenCount,
+    createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
 }

@@ -30,11 +30,11 @@ import {
   type SettingsAuditInput, type SettingsPage, type SettingsTokenRow,
 } from './settings-agents-store';
 
-function toAgentRow(agent: Agent): SettingsAgentRow {
+function toAgentRow(agent: Agent, activeTokenCount = 0): SettingsAgentRow {
   return {
     id: agent.id, tenantId: agent.tenantId, handle: agent.handle,
     displayName: agent.displayName, title: agent.title ?? null,
-    status: agent.status,
+    status: agent.status, activeTokenCount,
     createdAt: agent.createdAt, updatedAt: agent.updatedAt,
   };
 }
@@ -87,6 +87,27 @@ export class PgSettingsAgentsStore implements SettingsAgentsStore {
     );
   }
 
+  /** One grouped count for the whole page (never per-agent):
+   *  codes not revoked and not expired, either scope. */
+  private async activeTokenCounts(
+    manager: EntityManager, tenantId: string, agentIds: string[],
+  ): Promise<Map<string, number>> {
+    if (agentIds.length === 0) return new Map();
+    const rows = await manager.getRepository(AgentToken)
+      .createQueryBuilder('token')
+      .select('token.agentId', 'agentId')
+      .addSelect('COUNT(*)', 'count')
+      .where('token.tenantId = :tenantId', { tenantId })
+      .andWhere('token.agentId IN (:...agentIds)', { agentIds })
+      .andWhere('token.revokedAt IS NULL')
+      .andWhere(
+        '(token.expiresAt IS NULL OR token.expiresAt > :now)',
+        { now: new Date() })
+      .groupBy('token.agentId')
+      .getRawMany<{ agentId: string; count: string }>();
+    return new Map(rows.map((row) => [row.agentId, Number(row.count)]));
+  }
+
   async listAgents(actor: SettingsAgentActor, page: SettingsPage) {
     return this.dataSource.transaction(async (manager) => {
       await this.requireOwner(manager, actor, false);
@@ -96,7 +117,12 @@ export class PgSettingsAgentsStore implements SettingsAgentsStore {
           order: { createdAt: 'ASC', id: 'ASC' },
           take: page.limit, skip: page.offset,
         });
-      return { rows: rows.map(toAgentRow), total };
+      const counts = await this.activeTokenCounts(
+        manager, actor.organizationId, rows.map((row) => row.id));
+      return {
+        rows: rows.map((row) => toAgentRow(row, counts.get(row.id) ?? 0)),
+        total,
+      };
     });
   }
 
@@ -106,7 +132,10 @@ export class PgSettingsAgentsStore implements SettingsAgentsStore {
       const agent = await manager.getRepository(Agent).findOne({
         where: { id: agentId, tenantId: actor.organizationId },
       });
-      return agent ? toAgentRow(agent) : null;
+      if (!agent) return null;
+      const counts = await this.activeTokenCounts(
+        manager, actor.organizationId, [agent.id]);
+      return toAgentRow(agent, counts.get(agent.id) ?? 0);
     });
   }
 
@@ -157,13 +186,16 @@ export class PgSettingsAgentsStore implements SettingsAgentsStore {
         lock: { mode: 'pessimistic_write' },
       });
       if (!agent) return null;
-      if (agent.status === status) return toAgentRow(agent);
+      const counts = await this.activeTokenCounts(
+        manager, actor.organizationId, [agent.id]);
+      const count = counts.get(agent.id) ?? 0;
+      if (agent.status === status) return toAgentRow(agent, count);
       await this.auditTx(manager, settingsAudit(
         actor,
         status === 'suspended' ? 'agent.suspend' : 'agent.update',
         'agent', agent.id, { handle: agent.handle, status }));
       return toAgentRow(await this.agents.updateAgentStatusTx(
-        manager, agent, status as AgentStatus));
+        manager, agent, status as AgentStatus), count);
     });
   }
 

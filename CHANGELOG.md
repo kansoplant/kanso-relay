@@ -6,6 +6,54 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (links filter, refined mobile buttons, security allowlist, Members)
+
+- The File rail keeps all five filters (Tất cả/Hình/Video/File/
+  Liên kết) on one row at desktop and mobile widths. Link rows
+  show a compact one-line host/path label with the full URL kept
+  in `href`/`title`, instead of a large full-length URL.
+  Shared buttons and File filters
+  use refined iOS-like pill shapes and press feedback on mobile
+  while keeping the 44px coarse-pointer target; desktop keeps
+  the existing compact radius.
+- Settings > Bảo mật hệ thống allowlist: compact title "Danh
+  sách cho phép nhắn tin (n)" with no duplicate group label; the
+  long default-open explanation moves into an info ("i")
+  tooltip beside the title, while first-row/duplicate warnings
+  stay visible in the form. "Thêm vào danh sách" is full-width
+  on mobile and right-aligned at desktop form width. Allowlist
+  behaviour is unchanged.
+- Settings > Thành viên follows the Owner reference image:
+  compact header with a "+ Mời" button, search plus an
+  advanced-filter icon button opening a panel with the
+  role/status filters (count badge while filters are active,
+  "Xóa bộ lọc" inside), a "Thành viên (n) / Lời mời (n)"
+  segmented control, and mobile member cards (avatar, name,
+  pill role badge, email, status dot or "Bị khóa" badge, ⋮
+  menu opening member detail). Invite/detail/search/filter and
+  invite resend/revoke behaviour are unchanged.
+- Thread column search: the search-scope explanation tooltip
+  moves inside the search field's trailing edge instead of
+  sitting beside it, so the field spans the full column width
+  in balance with the filter tabs below. While typing, the
+  clear button appears to the tooltip's left inside the field;
+  tooltip label/popup and search scope are unchanged.
+
+### Changed (Settings Agent và mã cards)
+
+- Settings > Agent và mã follows the Owner's 2026-12-26 mock:
+  compact header with the primary "+ Cấp mã" button (picks an
+  agent, then opens its token detail to issue), a short
+  description, and one card per agent at every width instead
+  of the desktop table — avatar, name with a pill
+  Hoạt động/Tạm ngưng badge, `@handle · số mã` subline, and
+  square pause/play + ⓘ detail icon actions. "Tạo agent"
+  remains beside the search box. The code count is real: the
+  Settings agent DTO now carries `activeTokenCount` (codes not
+  revoked/expired, counted in one grouped query per page),
+  read as "mã hiệu lực" while active and "mã tạm khóa" while
+  suspended (spec: `docs/visual/settings-agents-cards.md`).
+
 ### Fixed (agent name/title trial review after PR #97)
 
 - Legacy joined display names with a space-separated hyphen
