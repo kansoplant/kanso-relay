@@ -13,16 +13,21 @@ sách hiện thêm chức danh dòng phụ, bong bóng chat vẫn chỉ tên g�
 - Một shared component `AgentNameTitle`
   (`apps/web/src/components/shared/agent-name.tsx`) render hai dòng:
   tên là dòng chính (đậm hơn, lớn hơn), chức danh là dòng phụ nhỏ
-  màu secondary, một dòng, cắt `truncate` khi dài (hover hiện đủ qua
-  `title`). Không inline lại cặp tên/chức danh ở từng màn.
+  màu secondary. Mobile cả hai dòng xuống tối đa hai dòng thay vì
+  cắt `truncate` giữa chức danh (chạm không có hover); từ `md` trở
+  lên một dòng, cắt `truncate`, hover hiện đủ qua `title`.
+  Không inline lại cặp tên/chức danh ở từng màn.
 - Cỡ chữ theo tokens hiện có, không giá trị mới: danh sách
   15/20 semibold + phụ 12/16; header cuộc chat 17/22 semibold +
   phụ 12/16; bảng agent Cài đặt 15/20 + phụ 13/18 (chức danh ·
   handle mono); hàng thành viên rail 13/18 + phụ 11/14; chi tiết
   Danh bạ 22/28 + phụ 13/18.
 - Chức danh lấy từ trường `title`/`agentTitle` thật; dữ liệu cũ
-  dạng "Tên — Chức danh" vẫn tách khi hiển thị
-  (`agentNameParts`). Không có chức danh thì dòng phụ giữ meta cũ
+  dạng "Tên — Chức danh" hoặc "Tên - Chức danh" (gạch ngang có
+  khoảng trắng hai bên, như hàng trial "Hanah - Chief Agent" với
+  `title` null trước khi chuẩn hoá dữ liệu 2026-12-26) vẫn tách
+  khi hiển thị (`agentNameParts`); tên có gạch nối không khoảng
+  trắng ("Mary-Jane") giữ nguyên. Không có chức danh thì dòng phụ giữ meta cũ
   (loại hội thoại · số thành viên, vai trò/phòng ban, handle),
   không để dòng trống, không bịa chức danh.
 
@@ -36,11 +41,14 @@ sách hiện thêm chức danh dòng phụ, bong bóng chat vẫn chỉ tên g�
 - **Danh sách cuộc chat**: DM khi biết agent của mình
   (Messages, `ownAgentId`) hiện agent đối diện — tên dòng chính,
   chức danh dòng phụ, avatar đơn. DM khi không biết phía mình
-  (Monitor) giữ cả hai tên dòng chính và chức danh của hai phía
-  theo đúng thứ tự tên ở dòng phụ. Nhóm giữ tên các thành viên
+  (Monitor) giữ cả hai tên dòng chính; dòng phụ ghép từng chức
+  danh với chủ của nó ("Hanah: Chief Agent · Peter: Content
+  Marketing Specialist") để một chức danh duy nhất không bị đọc
+  nhầm là của agent còn lại (sửa sau nghiệm thu trial PR #97). Nhóm giữ tên các thành viên
   dòng chính, dòng phụ là `Nhóm · n thành viên` (chức danh từng
   người nằm ở rail Thông tin, không nhồi vào hàng nhóm).
-- **Header cuộc chat**: cùng quy tắc DM/nhóm như danh sách; có
+- **Header cuộc chat**: cùng quy tắc DM/nhóm như danh sách
+  (kể cả ghép tên: chức danh ở Monitor DM); có
   chức danh thì dòng phụ là chức danh, không có thì giữ
   `Cá nhân/Trực tiếp/Nhóm · n thành viên`. Chiều cao header
   desktop giữ 64px, mobile không tràn ở 360–390px.
@@ -72,3 +80,10 @@ sách hiện thêm chức danh dòng phụ, bong bóng chat vẫn chỉ tên g�
   cùng disposition trong projection Monitor (và response báo
   cáo của chính người nhận); Messages không hiện nhãn, API
   không trả disposition ngoài Monitor.
+- Nhóm: mỗi người nhận cách ly có một nhãn riêng cạnh giờ tin,
+  hàng meta xuống dòng (`flex-wrap`) thay vì tràn/cắt. Nguồn quan
+  sát trial: ảnh chụp Monitor nhóm Hanah/Tony/Ethan do Owner gửi
+  trong chat điều phối lúc 20:57 ngày 2026-12-26, cho thấy nhãn
+  `17:25 · Không được Ethan xử lý` và
+  `17:26 · Không được Ethan xử lý` cạnh giờ tin. Trường hợp nhiều
+  nhãn đồng thời được ghim bằng test fixture trong diff này.

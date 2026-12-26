@@ -6,6 +6,24 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (agent name/title trial review after PR #97)
+
+- Legacy joined display names with a space-separated hyphen
+  ("Hanah - Chief Agent", `title` null) now split into name +
+  title for display like the em-dash form; the trial row itself
+  was normalised through the admin API to `displayName` "Hanah"
+  with `title` "Chief Agent". Monitor DM list/header subline
+  pairs each title with its owner ("Hanah: Chief Agent ·
+  Peter: Content…") so a lone title is not read as the other
+  agent's. Name and subline wrap to two lines on mobile instead
+  of truncating mid-title (truncate returns at `md`+). Group
+  disposition labels (one per quarantining recipient) wrap in
+  the message meta row. Trial observation source: the Owner's
+  2026-12-26 20:57 Monitor screenshot of the Hanah/Tony/Ethan
+  group showing `17:25 · Không được Ethan xử lý` and
+  `17:26 · Không được Ethan xử lý`; the multi-label case is
+  pinned by the group fixture test in this change.
+
 ### Changed (agent name main line, job title small subline)
 
 - One shared `AgentNameTitle` component renders the agent name

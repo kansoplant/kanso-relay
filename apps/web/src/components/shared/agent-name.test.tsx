@@ -17,7 +17,11 @@ describe('agent name main line, job title small below', () => {
       'Content Marketing Specialist · Agent');
     expect(sub.className).toContain('text-[length:var(--text-caption1)]');
     expect(sub.className).toContain('text-[var(--text-secondary)]');
-    expect(sub.className).toContain('truncate');
+    // Mobile wraps to two lines; truncation only from md up.
+    expect(sub.className).toContain('line-clamp-2');
+    expect(sub.className).toContain('md:truncate');
+    expect(name.className).toContain('line-clamp-2');
+    expect(name.className).toContain('md:truncate');
     expect(sub).toHaveAttribute(
       'title', 'Content Marketing Specialist · Agent');
   });
