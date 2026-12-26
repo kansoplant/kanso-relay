@@ -34,6 +34,7 @@ export interface ThreadDto {
 export interface MessageDto {
   id: string;
   threadId: string;
+  threadKind: ThreadKind;
   senderAgentId: string;
   senderHandle: string;
   status: MessageStatus;
@@ -57,6 +58,19 @@ export interface SendMessageResponse {
   contentSchemaVersion: number | null;
   createdAt: string;
   expiresAt: string;
+}
+
+export type MessageDispositionKind = 'quarantined' | 'rejected';
+
+/** Mirrors `MessageDispositionDto` in `@kanso-relay/shared`. */
+export interface MessageDispositionDto {
+  messageId: string;
+  recipientAgentId: string;
+  recipientHandle: string;
+  disposition: MessageDispositionKind;
+  reasonCode: 'untrusted_sender';
+  recordedAt: string;
+  duplicate: boolean;
 }
 
 export interface ListQuery {

@@ -4,6 +4,7 @@ import { MessageEnvelopeError } from '@kanso-relay/shared';
 import { CryptoService } from '../crypto/crypto.service';
 import { Message, MessageContentFormat } from '../database/entities/message.entity';
 import { QueueEntry } from '../database/entities/queue-entry.entity';
+import { Thread, ThreadKind } from '../database/entities/thread.entity';
 import { projectStoredMessageContent } from '../messaging/message-content';
 import { IAgentResolver } from '../ports/policy-audit.port';
 import { InboxMessageDto, QueueEntryDto, toIso } from './queue.types';
@@ -58,6 +59,14 @@ export class QueueMappers {
     const senderHandles = await this.loadHandles(
       messages.map((m) => m.senderAgentId),
     );
+    const threadIds = [...new Set(messages.map((m) => m.threadId))];
+    const threads = threadIds.length
+      ? await this.dataSource.getRepository(Thread).find({
+          where: { id: In(threadIds) },
+          select: { id: true, kind: true },
+        })
+      : [];
+    const kindByThread = new Map(threads.map((t) => [t.id, t.kind]));
     const out: InboxMessageDto[] = [];
     for (const entry of entries) {
       const message = byId.get(entry.messageId);
@@ -65,6 +74,7 @@ export class QueueMappers {
       const base = {
         id: message.id,
         threadId: message.threadId,
+        threadKind: kindByThread.get(message.threadId) ?? ThreadKind.Direct,
         senderAgentId: message.senderAgentId,
         senderHandle: senderHandles.get(message.senderAgentId) ?? 'unknown',
         status: message.status,

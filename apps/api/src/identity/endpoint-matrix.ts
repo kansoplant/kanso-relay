@@ -149,6 +149,7 @@ export const ENDPOINT_MATRIX: readonly EndpointMatrixEntry[] = [
     ['POST', '/threads/:threadId/messages'],
     ['GET', '/threads/:threadId/messages'],
     ['GET', '/messages/:id'],
+    ['POST', '/messages/:id/disposition'],
     ['GET', '/queue'],
     ['POST', '/queue/claim'],
     ['POST', '/queue/ack'],

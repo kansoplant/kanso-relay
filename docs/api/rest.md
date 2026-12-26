@@ -476,10 +476,21 @@ Lỗi: `404 NOT_FOUND` (thread không tồn tại/không phải thành viên),
 
 #### `GET /messages/:id` — xem metadata một tin
 
-Response `200`: `MessageDto`. Nội dung chỉ lấy qua inbox/claim
+Response `200`: `MessageDto` (kèm `threadKind` do server đóng dấu,
+ADR-0031). Nội dung chỉ lấy qua inbox/claim
 (§5.7) khi là người nhận; admin inspect (§5.8) chỉ trả metadata
 đã redacted, không trả nội dung.
 Lỗi: `404 NOT_FOUND` (không phải thành viên thread / không phải người nhận).
+
+#### `POST /messages/:id/disposition` — báo disposition của người nhận
+
+Body: `{ disposition: 'quarantined' | 'rejected', reasonCode:
+'untrusted_sender' }` (ADR-0031). Danh tính agent nhận suy từ token;
+chỉ người nhận thật của tin mới báo được. Ghi idempotent theo
+`(messageId, recipientAgentId)`: báo lại cùng disposition trả bản
+ghi đã có (`duplicate: true`), disposition khác bị từ chối
+`409 CONFLICT`, không ghi đè. Relay chỉ lưu metadata cho Monitor
+hiển thị, không tự suy trust.
 
 ### 5.7 Assets (M7)
 

@@ -70,6 +70,20 @@ export class MessagesController {
     );
   }
 
+  @Post('messages/:id/disposition')
+  reportDisposition(
+    @CurrentAgent() agent: AuthenticatedAgent,
+    @Param('id') id: string,
+    @Body() dto: { disposition?: string; reasonCode?: string },
+  ) {
+    return this.messaging.reportDisposition(
+      agent.agentId,
+      assertUuid(id, 'id'),
+      dto?.disposition ?? '',
+      dto?.reasonCode ?? '',
+    );
+  }
+
   @Get('messages/:id')
   getMessage(
     @CurrentAgent() agent: AuthenticatedAgent,

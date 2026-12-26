@@ -32,6 +32,7 @@ import {
   MessageContentFormat,
 } from '../database/entities/message.entity';
 import { QueueEntry } from '../database/entities/queue-entry.entity';
+import { Thread, ThreadKind } from '../database/entities/thread.entity';
 import { RetentionService } from '../retention/retention.service';
 import type { RetentionResult } from '../retention/retention.service';
 
@@ -155,10 +156,14 @@ export class AdminService {
         },
         manager,
       );
+      const thread = await manager
+        .getRepository(Thread)
+        .findOne({ where: { id: message.threadId }, select: { id: true, kind: true } });
       return {
         id: message.id,
         messageId: message.id,
         threadId: message.threadId,
+        threadKind: thread?.kind ?? ThreadKind.Direct,
         senderAgentId: message.senderAgentId,
         senderHandle: sender?.handle ?? 'unknown',
         status: message.status,

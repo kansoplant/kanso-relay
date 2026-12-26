@@ -40,6 +40,7 @@ describe('McpService.dispatch', () => {
     sendToRecipientInput: jest.fn(),
     getThread: jest.fn(),
     listThreads: jest.fn(),
+    reportDisposition: jest.fn(),
   };
   const queue = { inbox: jest.fn(), ackByMessageIds: jest.fn() };
   const policy = { listAllowedRecipients: jest.fn() };
@@ -169,6 +170,21 @@ describe('McpService.dispatch', () => {
     });
   });
 
+  it('report_disposition forwards recipient identity from the token', async () => {
+    messaging.reportDisposition.mockResolvedValue({
+      messageId: MESSAGE_ID, disposition: 'quarantined', duplicate: false,
+    });
+    const result = await svc.dispatch(AGENT, 'report_disposition', {
+      messageId: MESSAGE_ID,
+      disposition: 'quarantined',
+      reasonCode: 'untrusted_sender',
+    });
+    expect(messaging.reportDisposition).toHaveBeenCalledWith(
+      AGENT.agentId, MESSAGE_ID, 'quarantined', 'untrusted_sender',
+    );
+    expect(toolText(result)).toMatchObject({ disposition: 'quarantined' });
+  });
+
   it('ack with a non-UUID message id is an isError VALIDATION_ERROR', async () => {
     const result = await svc.dispatch(AGENT, 'ack', {
       messageIds: ['not-a-uuid'],
@@ -197,7 +213,7 @@ describe('McpService.dispatch', () => {
     expect(messaging.sendToRecipientInput).not.toHaveBeenCalled();
   });
 
-  it('createServer declares the tools capability with all 7 tools', async () => {
+  it('createServer declares the tools capability with all 8 tools', async () => {
     const server = svc.createServer(AGENT);
     // The low-level Server exposes its handlers only through the
     // protocol: assert on the registered tool list via dispatch of

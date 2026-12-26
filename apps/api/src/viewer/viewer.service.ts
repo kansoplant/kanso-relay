@@ -111,7 +111,9 @@ export class ViewerService {
     return {
       thread,
       mode,
-      messages: await this.content.readThread(threadId, normalizePagination(query)),
+      messages: await this.content.readThread(
+        threadId, normalizePagination(query),
+        { includeDispositions: mode === 'monitor' }),
     };
   }
 

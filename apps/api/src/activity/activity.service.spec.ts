@@ -40,6 +40,7 @@ function svc(over: Record<string, unknown> = {}) {
     repo([], over.thread === undefined ? thread : over.thread) as never,
     repo(over.members as unknown[] ?? members) as never,
     messages as never, queue as never, grants as never, auditLogs as never,
+    repo(over.dispositions as unknown[] ?? []) as never,
   );
   return { service, messages, queue, grants, auditLogs };
 }
@@ -63,6 +64,28 @@ describe('ActivityService', () => {
     expect(queue.find).toHaveBeenCalledWith(expect.objectContaining({
       select: expect.objectContaining({ message: { id: true, threadId: true } }),
     }));
+  });
+
+  it('disposition events are Monitor-only: member/admin hidden, grant visible', async () => {
+    const over = {
+      dispositions: [{
+        id: 'd1', messageId: 'm1', recipientAgentId: 'me',
+        disposition: 'quarantined', createdAt: d('2026-12-17T01:30:00Z'),
+        message: { id: 'm1', threadId: 't1' },
+      }],
+    };
+    const memberPage = await svc(over).service.list(me, 't1');
+    expect(memberPage.data.some(
+      (e) => e.eventType === 'message.quarantined')).toBe(false);
+    const admin = { agentId: 'admin1', handle: 'admin1', displayName: null, scope: 'admin', status: 'active', tokenId: 'atok', tenantId: '00000000-0000-4000-8000-000000000001' } as never;
+    const adminPage = await svc(over).service.list(admin, 't1');
+    expect(adminPage.data.some(
+      (e) => e.eventType === 'message.quarantined')).toBe(false);
+    const monitorPage = await svc(over).service.list(viewer, 't1');
+    const event = monitorPage.data.find(
+      (e) => e.eventType === 'message.quarantined');
+    expect(event?.actorId).toBe('me');
+    expect(event?.objectId).toBe('m1');
   });
 
   it('viewer needs an active grant; revoked grant and stranger get 404', async () => {

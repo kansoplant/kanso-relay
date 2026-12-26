@@ -6,6 +6,40 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (ADR-0031 slice 1: disposition duplicate semantics)
+
+- Monitor history projection (`byMessageIds`) now reports
+  `duplicate: false` for stored disposition records; `duplicate`
+  only marks a replayed `report_disposition` call, so reading
+  history no longer claims every record was a duplicate report.
+
+### Added (ADR-0031 slice 1: Relay threadKind, thread destination, disposition)
+
+- `threadKind: 'dm' | 'group'` is server-stamped on both
+  `MessageDto` and `InboxMessageDto` (claim, inbox, metadata
+  listing, Monitor projection, admin inspect metadata).
+- MCP `send_message` accepts `thread:<thread_id>` for the exact
+  existing thread (direct or group) through the existing
+  membership/allowlist/idempotency path; `group:<thread_id>` stays
+  as a legacy alias. Allowlist blocking any recipient member fails
+  the whole send, no partial delivery.
+- New metadata-only disposition recording (migration
+  `20261225210000-MessageDispositions`): recipient adapters report
+  `quarantined`/`rejected` + `untrusted_sender` via MCP
+  `report_disposition` (8th tool, ADR-0031) or REST
+  `POST /messages/:id/disposition`; recipient identity comes from
+  the token, only an actual recipient may report, recording is
+  idempotent per `(messageId, recipientAgentId)` and a conflicting
+  disposition is rejected without overwrite. Monitor shows one
+  label per recipient under the message and Activity gains
+  `message.quarantined`/`message.rejected` events, visible only
+  under the existing thread Monitor permission; the admin
+  metadata-only surface is not widened. Disposition projection is
+  gated on Monitor authorization at the API (participant/Messages
+  and admin Activity omit it) and in the UI mode guard. Relay
+  still never infers
+  trust. Adapter changes follow in slice 2; not deployed.
+
 ### Added (ADR-0031 two-layer thread reply decision)
 
 - Slice 0 of the adapter thread-reply plan (PR #92 approved by

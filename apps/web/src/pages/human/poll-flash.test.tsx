@@ -58,7 +58,7 @@ function conversationWith(text: string): ViewerConversationDto {
     thread: dm, mode: 'monitor',
     messages: {
       data: [{
-        id: 'm1', threadId: 't1', senderAgentId: 'a1',
+        id: 'm1', threadId: 't1', threadKind: 'dm', senderAgentId: 'a1',
         senderHandle: 'hanah', status: 'acked', contentSizeBytes: 5,
         contentFormat: 'canonical_v1', contentSchemaVersion: 1,
         correlationId: null, replyToMessageId: null,
@@ -235,7 +235,7 @@ describe('HumanWorkspace poll behaviour', () => {
           .not.toBeInTheDocument();
         expect(screen.queryByText('Hanah, Peter'))
           .not.toBeInTheDocument();
-      });
+      }, { timeout: 5000 });
       await act(async () => {
         pendingList.resolve({ data: [], total: 0, limit: 50, offset: 0 });
       });

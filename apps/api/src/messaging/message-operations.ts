@@ -177,8 +177,10 @@ export class MessageOperations {
   }
 
   /**
-   * MCP `send_message` semantics (docs/api/mcp.md §3.2): `to` is either
-   * an agent handle (find-or-create the DM) or `group:<thread_id>`.
+   * MCP `send_message` semantics (docs/api/mcp.md §3.2): `to` is an
+   * agent handle (find-or-create the DM), `thread:<thread_id>` for the
+   * exact thread (direct or group, ADR-0031), or the legacy alias
+   * `group:<thread_id>`.
    * Worker C (MCP transport) calls this; the rules are identical to REST.
    */
   async sendToRecipient(
@@ -199,11 +201,16 @@ export class MessageOperations {
     to: string,
     input: SendMessageInput,
   ): Promise<SendMessageResponse> {
-    if (to.startsWith('group:')) {
-      const threadId = to.slice('group:'.length);
+    const prefix = to.startsWith('thread:')
+      ? 'thread:'
+      : to.startsWith('group:')
+        ? 'group:'
+        : null;
+    if (prefix) {
+      const threadId = to.slice(prefix.length);
       if (!UUID_RE.test(threadId)) {
         throw new UnprocessableEntityException(
-          'group: target must be group:<thread uuid>',
+          `${prefix} target must be ${prefix}<thread uuid>`,
         );
       }
       return this.sendMessageInput(senderAgentId, threadId, input);
@@ -268,8 +275,12 @@ export class MessageOperations {
       take: limit,
     });
     const handles = await this.lookup.loadHandles(rows.map((r) => r.senderAgentId));
+    const thread = await this.dataSource
+      .getRepository(Thread)
+      .findOne({ where: { id: threadId }, select: { id: true, kind: true } });
     return {
-      data: [...rows].reverse().map((r) => toMessageDto(r, handles.get(r.senderAgentId))),
+      data: [...rows].reverse().map((r) =>
+        toMessageDto(r, handles.get(r.senderAgentId), thread?.kind)),
       total,
       limit,
       offset,
@@ -282,9 +293,9 @@ export class MessageOperations {
       .getRepository(Message)
       .findOne({ where: { id: messageId } });
     if (!message) throw new NotFoundException('Message not found');
-    await this.lookup.requireMember(agentId, message.threadId);
+    const thread = await this.lookup.requireMember(agentId, message.threadId);
     const sender = await this.agents.findById(message.senderAgentId);
-    return toMessageDto(message, sender?.handle);
+    return toMessageDto(message, sender?.handle, thread.kind);
   }
 
   /**

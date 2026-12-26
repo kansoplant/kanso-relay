@@ -22,6 +22,7 @@ import type { AuditService } from '../audit/audit.service';
 import type { AgentsService } from '../agents/agents.service';
 import type { RetentionService } from '../retention/retention.service';
 import { Message, MessageStatus } from '../database/entities/message.entity';
+import { Thread } from '../database/entities/thread.entity';
 import type { DataSource } from 'typeorm';
 
 describe('AdminService (break-glass atomicity)', () => {
@@ -64,16 +65,18 @@ describe('AdminService (break-glass atomicity)', () => {
     const queueRepo = {
       find: jest.fn(async () => []),
     };
+    const threadRepo = {
+      findOne: jest.fn(async () => ({ id: 'thread-1', kind: 'dm' })),
+    };
+    const repoFor = (entity: unknown) =>
+      entity === Message ? messageRepo
+        : entity === Thread ? threadRepo : queueRepo;
     const manager = {
-      getRepository: jest.fn((entity: unknown) =>
-        entity === Message ? messageRepo : queueRepo,
-      ),
+      getRepository: jest.fn(repoFor),
     };
     /** Fake DataSource with snapshot/restore transaction semantics. */
     const dataSource = {
-      getRepository: jest.fn((entity: unknown) =>
-        entity === Message ? messageRepo : queueRepo,
-      ),
+      getRepository: jest.fn(repoFor),
       transaction: jest.fn(async <T>(cb: (m: unknown) => Promise<T>): Promise<T> => {
         const snapshot = new Map(store);
         try {

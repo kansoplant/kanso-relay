@@ -3,6 +3,9 @@ import { DataSource } from 'typeorm';
 import type { MessagePart } from '@kanso-relay/shared';
 import { CryptoService } from '../crypto/crypto.service';
 import { Message } from '../database/entities/message.entity';
+import { Thread } from '../database/entities/thread.entity';
+import { DispositionOperations } from './disposition-operations';
+import { MessageDispositionDto } from './messaging.types';
 import { IAgentResolver, AGENT_RESOLVER } from '../ports/policy-audit.port';
 import { normalizePaging, Paginated, MessageDto, ListQuery } from './messaging.types';
 import { toMessageDto } from './message-mappers';
@@ -15,6 +18,8 @@ export interface ViewerMessage extends MessageDto {
   senderDisplayName: string | null;
   /** Sender job title (viewer-scope only); null when unset. */
   senderTitle: string | null;
+  /** Recipient dispositions (ADR-0031), Monitor-authorized only. */
+  dispositions?: MessageDispositionDto[];
 }
 
 /** Reads/decrypts content only after ViewerService has authorized a thread. */
@@ -29,6 +34,7 @@ export class ViewerContentReader {
   async readThread(
     threadId: string,
     query: ListQuery,
+    options: { includeDispositions?: boolean } = {},
   ): Promise<Paginated<ViewerMessage>> {
     const { limit, offset } = normalizePaging(query);
     const repo = this.dataSource.getRepository(Message);
@@ -39,8 +45,26 @@ export class ViewerContentReader {
       take: limit,
     });
     const senders = await this.agents.findByIds(rows.map((row) => row.senderAgentId));
+    const thread = await this.dataSource
+      .getRepository(Thread)
+      .findOne({ where: { id: threadId }, select: { id: true, kind: true } });
+    // Dispositions are Monitor-only metadata (ADR-0031): callers
+    // must pass includeDispositions only after Monitor authorization.
+    // Participant/Messages reads omit the field entirely.
+    const dispositions = options.includeDispositions
+      ? await new DispositionOperations(
+        this.dataSource,
+        this.agents,
+      ).byMessageIds(rows.map((row) => row.id))
+      : null;
     return {
-      data: [...rows].reverse().map((row) => this.project(row, senders.get(row.senderAgentId))),
+      data: [...rows].reverse().map((row) =>
+        this.project(
+          row,
+          senders.get(row.senderAgentId),
+          thread?.kind,
+          dispositions?.get(row.id),
+        )),
       total,
       limit,
       offset,
@@ -50,11 +74,14 @@ export class ViewerContentReader {
   private project(
     message: Message,
     sender?: { handle: string; displayName: string | null; title?: string | null },
+    threadKind?: Thread['kind'],
+    dispositions?: MessageDispositionDto[],
   ): ViewerMessage {
     const metadata = {
-      ...toMessageDto(message, sender?.handle),
+      ...toMessageDto(message, sender?.handle, threadKind),
       senderDisplayName: sender?.displayName ?? null,
       senderTitle: sender?.title ?? null,
+      ...(dispositions ? { dispositions } : {}),
     };
     try {
       const plaintext = this.crypto.decrypt(

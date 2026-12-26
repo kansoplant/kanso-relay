@@ -97,5 +97,6 @@ export const MCP_TOOL_NAMES = [
   'get_thread',
   'list_peers',
   'list_threads',
+  'report_disposition',
 ] as const;
 export type McpToolName = (typeof MCP_TOOL_NAMES)[number];

@@ -14,9 +14,11 @@ import {
 } from '../ports/policy-audit.port';
 import { readCanonicalWritesEnabled } from './canonical-write-gate';
 import { MessageOperations } from './message-operations';
+import { DispositionOperations } from './disposition-operations';
 import {
   ListMessagesQuery,
   ListQuery,
+  MessageDispositionDto,
   MessageDto,
   Paginated,
   SendMessageResponse,
@@ -30,6 +32,7 @@ import { ThreadOperations } from './thread-operations';
 export type {
   ListMessagesQuery,
   ListQuery,
+  MessageDispositionDto,
   MessageDto,
   Paginated,
   SendMessageResponse,
@@ -49,6 +52,7 @@ export class MessagingService {
   private readonly logger = new Logger(MessagingService.name);
   private readonly threads: ThreadOperations;
   private readonly messages: MessageOperations;
+  private readonly dispositions: DispositionOperations;
 
   constructor(
     dataSource: DataSource,
@@ -78,6 +82,7 @@ export class MessagingService {
       (creatorAgentId, kind, memberHandles) =>
         this.threads.createThread(creatorAgentId, kind, memberHandles),
     );
+    this.dispositions = new DispositionOperations(dataSource, agents);
   }
 
   createThread(
@@ -191,6 +196,20 @@ export class MessagingService {
 
   getMessage(agentId: string, messageId: string): Promise<MessageDto> {
     return this.messages.getMessage(agentId, messageId);
+  }
+
+  reportDisposition(
+    recipientAgentId: string,
+    messageId: string,
+    disposition: string,
+    reasonCode: string,
+  ): Promise<MessageDispositionDto> {
+    return this.dispositions.report(
+      recipientAgentId,
+      messageId,
+      disposition,
+      reasonCode,
+    );
   }
 
   decryptMessageContent(message: Message): string {

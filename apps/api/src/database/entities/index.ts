@@ -9,6 +9,11 @@ export { Thread, ThreadKind } from './thread.entity';
 export { ThreadMember } from './thread-member.entity';
 export { Message, MessageStatus } from './message.entity';
 export { QueueEntry, QueueEntryStatus } from './queue-entry.entity';
+export {
+  MessageDispositionRecord,
+  MessageDisposition,
+  DispositionReasonCode,
+} from './message-disposition.entity';
 export { ProcessedEvent } from './processed-event.entity';
 export { AuditLog } from './audit-log.entity';
 export { Asset, AssetStatus } from './asset.entity';

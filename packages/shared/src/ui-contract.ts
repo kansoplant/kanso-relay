@@ -16,6 +16,8 @@ export type ActivityEventType =
   | 'message.claimed'
   | 'message.acked'
   | 'message.dead_letter'
+  | 'message.quarantined'
+  | 'message.rejected'
   | 'asset.uploaded'
   | 'asset.attached'
   | 'asset.downloaded'

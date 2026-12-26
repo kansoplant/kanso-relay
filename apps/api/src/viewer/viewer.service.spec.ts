@@ -71,7 +71,9 @@ describe('ViewerService content authorization', () => {
     }));
     expect(messaging.getGrantedThread).toHaveBeenCalledWith('thread-id');
     expect(messaging.getThreadAsAdmin).not.toHaveBeenCalled();
-    expect(content.readThread).toHaveBeenCalledWith('thread-id', { limit: 50, offset: 0 });
+    expect(content.readThread).toHaveBeenCalledWith(
+      'thread-id', { limit: 50, offset: 0 },
+      { includeDispositions: true });
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'viewer.thread.monitor_read' }));
     expect(result.mode).toBe('monitor');
   });
@@ -92,6 +94,10 @@ describe('ViewerService content authorization', () => {
   it('uses membership authorization for Messages and audits before content read', async () => {
     await service.getConversation(viewer, 'messages', 'thread-id', {});
     expect(messaging.getThread).toHaveBeenCalledWith(viewer.agentId, 'thread-id', { includeDisplayNames: true });
+    // Participant/Messages projection hides dispositions (Monitor-only).
+    expect(content.readThread).toHaveBeenCalledWith(
+      'thread-id', { limit: 50, offset: 0 },
+      { includeDispositions: false });
     expect(grants.findOne).not.toHaveBeenCalled();
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'viewer.thread.read' }));
     expect(audit.record.mock.invocationCallOrder[0]).toBeLessThan(content.readThread.mock.invocationCallOrder[0]);

@@ -77,6 +77,9 @@ describe('HumanViewerService', () => {
     }));
     expect(audit.record.mock.invocationCallOrder[0])
       .toBeLessThan(content.readThread.mock.invocationCallOrder[0]);
+    expect(content.readThread).toHaveBeenCalledWith(
+      THREAD, { limit: 50, offset: 0 },
+      { includeDispositions: true });
   });
 
   it('audit failure denies content (no read after failed audit)', async () => {
