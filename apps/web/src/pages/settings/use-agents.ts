@@ -47,6 +47,28 @@ export function useAgents(api: IdentityApi) {
 
   useEffect(() => { void load(); }, [load]);
 
+  /**
+   * Refresh the already-loaded window in place (token issue /
+   * revoke changes `activeTokenCount` on the card behind the
+   * detail dialog): refetch from offset 0 with the loaded count
+   * as the limit so pagination/search scope do not shrink, and
+   * without the loading state so the list does not flash.
+   */
+  const refreshLoaded = useCallback(async () => {
+    if (!api.listSettingsAgents) return;
+    try {
+      const page = await runWithStepUp(() =>
+        api.listSettingsAgents!({
+          limit: Math.max(PAGE_SIZE, offsetRef.current), offset: 0,
+        }));
+      offsetRef.current = page.data.length;
+      setAgents(page.data);
+      setTotal(page.total);
+    } catch (err) {
+      setError(identityErrorMessage(err));
+    }
+  }, [api, runWithStepUp]);
+
   const loadMore = useCallback(async () => {
     if (!api.listSettingsAgents || busyId) return;
     setBusyId('more');
@@ -110,6 +132,6 @@ export function useAgents(api: IdentityApi) {
 
   return {
     agents, total, loading, error, notice, busyId,
-    load, loadMore, create, suspend, reactivate, stepUp,
+    load, loadMore, refreshLoaded, create, suspend, reactivate, stepUp,
   };
 }

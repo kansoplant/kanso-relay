@@ -162,6 +162,7 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
               agent={liveDetail}
               stepUp={state.stepUp}
               onClose={() => setDetailAgent(null)}
+              onTokensChanged={state.refreshLoaded}
             />
           )}
         </>

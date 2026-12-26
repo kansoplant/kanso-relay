@@ -53,6 +53,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   revoked/expired, counted in one grouped query per page),
   read as "mã hiệu lực" while active and "mã tạm khóa" while
   suspended (spec: `docs/visual/settings-agents-cards.md`).
+  Issuing, rotating or revoking a code in the detail dialog
+  refreshes the parent agent list in place, so the card count
+  never goes stale behind the dialog.
 
 ### Fixed (agent name/title trial review after PR #97)
 

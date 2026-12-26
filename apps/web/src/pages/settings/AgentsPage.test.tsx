@@ -261,6 +261,44 @@ describe('AgentsPage', () => {
       .toHaveBeenCalledWith('token-1'));
   });
 
+  it('issue and revoke refresh the parent card code count', async () => {
+    const counts = [2, 3, 2];
+    const listSettingsAgents = vi.fn(async () => ({
+      data: [{ ...AGENT, activeTokenCount: counts.shift() ?? 2 }],
+      total: 1, limit: 50, offset: 0,
+    }));
+    const api = fakeApi({ listSettingsAgents });
+    render(<AgentsPage api={api} />);
+    await screen.findAllByText('Peter');
+    expect(screen.getByText(
+      '@muse-peter · 2 mã hiệu lực · Content Marketing Specialist',
+    )).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', {
+      name: 'Chi tiết agent muse-peter',
+    })[0]);
+    await screen.findByText('kr_ab12…');
+    fireEvent.click(screen.getByRole('button', { name: 'Cấp mã mới' }));
+    expect(await screen.findByText('kr_issuedplaintext'))
+      .toBeInTheDocument();
+    // Parent list refetched: card count moves 2 -> 3 behind dialog.
+    await waitFor(() => expect(screen.getByText(
+      '@muse-peter · 3 mã hiệu lực · Content Marketing Specialist',
+    )).toBeInTheDocument());
+    expect(listSettingsAgents).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Đã lưu — ẩn mã' }));
+    fireEvent.click(screen.getByRole('button', {
+      name: 'Thu hồi mã kr_ab12',
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Thu hồi mã' }));
+    await waitFor(() => expect(api.revokeSettingsAgentToken)
+      .toHaveBeenCalledWith('token-1'));
+    // Revoke refetches too: count returns to 2 without a reload.
+    await waitFor(() => expect(screen.getByText(
+      '@muse-peter · 2 mã hiệu lực · Content Marketing Specialist',
+    )).toBeInTheDocument());
+    expect(listSettingsAgents).toHaveBeenCalledTimes(3);
+  });
+
   it('admin token: no rotate offered, legacy note, revoke remains', async () => {
     const adminToken: SettingsAgentToken = {
       ...TOKEN, id: 'token-admin', tokenPrefix: 'kr_adm1',
