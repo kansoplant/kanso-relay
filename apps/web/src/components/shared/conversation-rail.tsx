@@ -78,6 +78,15 @@ export function activityForMode(
     && e.eventType !== 'message.rejected');
 }
 
+export function compactLinkLabel(raw: string): string {
+  try {
+    const url = new URL(raw);
+    const path = url.pathname === '/' ? '' : url.pathname;
+    const label = `${url.host}${path}`;
+    return label.length > 42 ? `${label.slice(0, 41)}…` : label;
+  } catch { return raw.length > 42 ? `${raw.slice(0, 41)}…` : raw; }
+}
+
 function formatTime(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
@@ -168,12 +177,12 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
         <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] text-[var(--text-muted)]">
           File trong tối đa 50 tin đã tải gần nhất
         </p>
-        <div role="group" aria-label="Lọc file" className="flex flex-wrap gap-[var(--space-1)]">
+        <div role="group" aria-label="Lọc file" className="grid grid-cols-5 gap-[var(--space-1)]">
           {FILTERS.map((f) => (
             <button key={f.value} type="button" aria-pressed={filter === f.value}
               onClick={() => setFilter(f.value)}
-              className={cn('coarse-touch-target min-h-11 rounded-[var(--radius-sm)] px-[var(--space-3)] text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:min-h-8',
-                filter === f.value && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)]')}>
+              className={cn('coarse-touch-target min-h-11 min-w-0 truncate rounded-[var(--radius-pill)] px-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] transition-[color,background-color,transform] active:scale-[0.97] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] md:min-h-8 md:active:scale-100',
+                filter === f.value && 'bg-[var(--bg-selected)] font-semibold text-[var(--primary-900)] shadow-[var(--shadow-sm)] md:shadow-none')}>
               {f.label}
             </button>
           ))}
@@ -190,8 +199,11 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
                         onDownload={onDownload} />
                     : doc.url
                       ? <>
-                          <a href={doc.url} target="_blank" rel="noreferrer"
-                            className="block min-h-11 break-all font-medium text-[var(--primary-900)] underline">{doc.url}</a>
+                          <a href={doc.url} target="_blank" rel="noreferrer" title={doc.url}
+                            className="-mx-1 flex min-h-11 min-w-0 items-center gap-1.5 rounded-[var(--radius-md)] px-1 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] font-medium text-[var(--primary-900)] transition-[background-color,opacity] hover:underline active:bg-[var(--bg-hover)] active:opacity-80 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+                            <span className="min-w-0 flex-1 truncate">{compactLinkLabel(doc.url)}</span>
+                            <span aria-hidden className="shrink-0 text-[var(--text-muted)]">↗</span>
+                          </a>
                           <small className="block text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
                             {KIND_LABEL[doc.kind]} · {doc.sender} · {formatTime(doc.createdAt)}
                           </small>

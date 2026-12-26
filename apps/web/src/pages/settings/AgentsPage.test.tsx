@@ -1,11 +1,14 @@
 /**
- * Settings > Agent và mã (visual S2): client search over the
- * loaded list, list/create/suspend/reactivate, token detail
- * modal with one-time issue display, rotate/
- * revoke confirms, error/empty states, step-up retry. No
- * token-count/masked-code UI (no backend).
+ * Settings > Agent và mã (Owner mock 2026-12-26): compact
+ * header with "+ Cấp mã" agent picker, short description, one
+ * card per agent (avatar/name/status badge/@handle + code
+ * count, pause-play + detail icon actions), client search over
+ * the loaded list, create/suspend/reactivate, token detail
+ * modal with one-time issue display, rotate/revoke confirms,
+ * error/empty states, step-up retry. No masked-code copy or
+ * direct token actions on the card.
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type {
   IdentityApi, SettingsAgent, SettingsAgentToken,
@@ -15,13 +18,15 @@ import { AgentsPage } from './AgentsPage';
 const AGENT: SettingsAgent = {
   id: 'agent-1', handle: 'muse-peter', displayName: 'Peter',
   title: 'Content Marketing Specialist',
-  status: 'active', createdAt: '2026-12-01T00:00:00Z',
+  status: 'active', activeTokenCount: 2,
+  createdAt: '2026-12-01T00:00:00Z',
   updatedAt: '2026-12-01T00:00:00Z',
 };
 const AGENT2: SettingsAgent = {
   id: 'agent-2', handle: 'muse-ha', displayName: 'Hà Nguyễn',
   title: null,
-  status: 'suspended', createdAt: '2026-12-01T00:00:00Z',
+  status: 'suspended', activeTokenCount: 1,
+  createdAt: '2026-12-01T00:00:00Z',
   updatedAt: '2026-12-01T00:00:00Z',
 };
 const TOKEN: SettingsAgentToken = {
@@ -67,7 +72,7 @@ function fakeApi(overrides: Partial<IdentityApi> = {}): IdentityApi {
 }
 
 describe('AgentsPage', () => {
-  it('lists agents in table+cards; loaded-list search, no token count', async () => {
+  it('lists agent cards with badge, handle and code count; loaded-list search', async () => {
     const api = fakeApi({
       listSettingsAgents: vi.fn(async () => ({
         data: [AGENT, AGENT2], total: 2, limit: 50, offset: 0,
@@ -75,11 +80,22 @@ describe('AgentsPage', () => {
     });
     render(<AgentsPage api={api} />);
     expect((await screen.findAllByText('Peter')).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('muse-peter').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('Đang hoạt động').length).toBeGreaterThan(0);
-    expect(screen.getByRole('columnheader', { name: 'Agent' })).toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: /Phòng ban|Mã hiệu lực|Hoạt động gần nhất/ }))
-      .not.toBeInTheDocument();
+    // Card per the mock: name + pill badge, @handle · code count.
+    expect(screen.getByText(
+      '@muse-peter · 2 mã hiệu lực · Content Marketing Specialist',
+    )).toBeInTheDocument();
+    expect(screen.getByText('@muse-ha · 1 mã tạm khóa'))
+      .toBeInTheDocument();
+    expect(screen.getByText('Hoạt động')).toBeInTheDocument();
+    expect(screen.getByText('Tạm ngưng')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader')).not.toBeInTheDocument();
+    // Icon actions only: pause for active, play for suspended, ⓘ detail.
+    expect(screen.getByRole('button', { name: 'Tạm ngưng agent muse-peter' }))
+      .toHaveAttribute('title', 'Tạm ngưng');
+    expect(screen.getByRole('button', { name: 'Kích hoạt lại agent muse-ha' }))
+      .toHaveAttribute('title', 'Kích hoạt lại');
+    expect(screen.getByRole('button', { name: 'Chi tiết agent muse-peter' }))
+      .toHaveAttribute('title', 'Chi tiết & mã');
     const search = screen.getByPlaceholderText('Tìm trong danh sách đã tải');
     // Diacritic/case-insensitive on name + handle, client only.
     fireEvent.change(search, { target: { value: 'HA NGUYEN' } });
@@ -139,7 +155,7 @@ describe('AgentsPage', () => {
       .toBeInTheDocument();
   });
 
-  it('shows the short name with the job title on the subline', async () => {
+  it('shows the short name; title stays on the card subline', async () => {
     const api = fakeApi({
       listSettingsAgents: vi.fn(async () => ({
         data: [{ ...AGENT }],
@@ -149,8 +165,9 @@ describe('AgentsPage', () => {
     render(<AgentsPage api={api} />);
     expect((await screen.findAllByText('Peter')).length)
       .toBeGreaterThan(0);
-    expect(screen.getAllByText(/Content Marketing Specialist ·/)
-      .length).toBeGreaterThan(0);
+    expect(screen.getByText(
+      '@muse-peter · 2 mã hiệu lực · Content Marketing Specialist',
+    )).toBeInTheDocument();
     // Name is the main line (15/20), larger than the title subline.
     expect(screen.getAllByText('Peter')[0].className)
       .toContain('text-[length:var(--text-title-sm)]');
@@ -244,6 +261,103 @@ describe('AgentsPage', () => {
       .toHaveBeenCalledWith('token-1'));
   });
 
+  it('issue and revoke refresh the parent card code count', async () => {
+    const counts = [2, 3, 2];
+    const listSettingsAgents = vi.fn(async () => ({
+      data: [{ ...AGENT, activeTokenCount: counts.shift() ?? 2 }],
+      total: 1, limit: 50, offset: 0,
+    }));
+    const api = fakeApi({ listSettingsAgents });
+    render(<AgentsPage api={api} />);
+    await screen.findAllByText('Peter');
+    expect(screen.getByText(
+      '@muse-peter · 2 mã hiệu lực · Content Marketing Specialist',
+    )).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', {
+      name: 'Chi tiết agent muse-peter',
+    })[0]);
+    await screen.findByText('kr_ab12…');
+    fireEvent.click(screen.getByRole('button', { name: 'Cấp mã mới' }));
+    expect(await screen.findByText('kr_issuedplaintext'))
+      .toBeInTheDocument();
+    // Parent list refetched: card count moves 2 -> 3 behind dialog.
+    await waitFor(() => expect(screen.getByText(
+      '@muse-peter · 3 mã hiệu lực · Content Marketing Specialist',
+    )).toBeInTheDocument());
+    expect(listSettingsAgents).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Đã lưu — ẩn mã' }));
+    fireEvent.click(screen.getByRole('button', {
+      name: 'Thu hồi mã kr_ab12',
+    }));
+    fireEvent.click(screen.getByRole('button', { name: 'Thu hồi mã' }));
+    await waitFor(() => expect(api.revokeSettingsAgentToken)
+      .toHaveBeenCalledWith('token-1'));
+    // Revoke refetches too: count returns to 2 without a reload.
+    await waitFor(() => expect(screen.getByText(
+      '@muse-peter · 2 mã hiệu lực · Content Marketing Specialist',
+    )).toBeInTheDocument());
+    expect(listSettingsAgents).toHaveBeenCalledTimes(3);
+  });
+
+  it('refresh past 100 loaded agents keeps the whole window', async () => {
+    // Simulated server: 120 agents, `limit` clamped to 100 like
+    // the real API, so one oversized refresh request would
+    // shrink the loaded window back to the first 100.
+    let tailCount = 2;
+    const listSettingsAgents = vi.fn(
+      async ({ limit, offset }: { limit: number; offset: number }) => {
+        const all = Array.from({ length: 120 }, (_, i) => ({
+          ...AGENT, id: `agent-${i}`, handle: `agent-${i}`,
+          displayName: `Agent ${i}`, title: null,
+          activeTokenCount: i === 119 ? tailCount : 2,
+        }));
+        const effective = Math.min(limit, 100);
+        return {
+          data: all.slice(offset, offset + effective),
+          total: all.length, limit: effective, offset,
+        };
+      });
+    const api = fakeApi({
+      listSettingsAgents,
+      listSettingsAgentTokens: vi.fn(async () => ({
+        data: [{ ...TOKEN, agentId: 'agent-0' }],
+        total: 1, limit: 50, offset: 0,
+      })),
+      issueSettingsAgentToken: vi.fn(async () => ({
+        token: 'kr_issuedplaintext', tokenId: 'token-2',
+        agentId: 'agent-0',
+        tokenPrefix: 'kr_issu', scope: 'messaging' as const,
+        expiresAt: null,
+      })),
+    });
+    render(<AgentsPage api={api} />);
+    fireEvent.click(await screen.findByRole('button', {
+      name: 'Tải thêm agent (50/120)',
+    }));
+    fireEvent.click(await screen.findByRole('button', {
+      name: 'Tải thêm agent (100/120)',
+    }));
+    expect(await screen.findByText('@agent-119 · 2 mã hiệu lực'))
+      .toBeInTheDocument();
+    // Issue a code for the first agent; the parent refresh must
+    // reload all 120 (page by page), not clamp to 100.
+    fireEvent.click(screen.getByRole('button', {
+      name: 'Chi tiết agent agent-0',
+    }));
+    await screen.findByText('kr_ab12…');
+    tailCount = 3;
+    fireEvent.click(screen.getByRole('button', { name: 'Cấp mã mới' }));
+    expect(await screen.findByText(
+      'kr_issuedplaintext', {}, { timeout: 10000 },
+    )).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(
+      '@agent-119 · 3 mã hiệu lực',
+    )).toBeInTheDocument(), { timeout: 10000 });
+    const calls = listSettingsAgents.mock.calls.map(([arg]) => arg);
+    expect(calls.every((c) => c.limit <= 100)).toBe(true);
+    expect(calls.some((c) => c.offset === 100)).toBe(true);
+  });
+
   it('admin token: no rotate offered, legacy note, revoke remains', async () => {
     const adminToken: SettingsAgentToken = {
       ...TOKEN, id: 'token-admin', tokenPrefix: 'kr_adm1',
@@ -278,6 +392,43 @@ describe('AgentsPage', () => {
     await waitFor(() => expect(api.revokeSettingsAgentToken)
       .toHaveBeenCalledWith('token-admin'));
     expect(api.rotateSettingsAgentToken).not.toHaveBeenCalled();
+  });
+
+  it('header "+ Cấp mã" picks an agent, then opens its token detail', async () => {
+    const api = fakeApi({
+      listSettingsAgents: vi.fn(async () => ({
+        data: [AGENT, AGENT2], total: 2, limit: 50, offset: 0,
+      })),
+    });
+    render(<AgentsPage api={api} />);
+    await screen.findAllByText('Peter');
+    expect(screen.getByText(/Quản lý danh sách agent A2A/))
+      .toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cấp mã' }));
+    const picker = screen.getByRole('dialog', { name: 'Cấp mã truy cập' });
+    fireEvent.click(within(picker).getByRole('button', {
+      name: 'Cấp mã cho agent muse-peter',
+    }));
+    expect(await screen.findByRole('dialog', {
+      name: 'Chi tiết mã truy cập — Peter',
+    })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cấp mã mới' }))
+      .toBeInTheDocument();
+  });
+
+  it('play icon reactivates a suspended agent', async () => {
+    const api = fakeApi({
+      listSettingsAgents: vi.fn(async () => ({
+        data: [AGENT2], total: 1, limit: 50, offset: 0,
+      })),
+    });
+    render(<AgentsPage api={api} />);
+    await screen.findAllByText('Hà Nguyễn');
+    fireEvent.click(screen.getByRole('button', {
+      name: 'Kích hoạt lại agent muse-ha',
+    }));
+    await waitFor(() => expect(api.reactivateSettingsAgent)
+      .toHaveBeenCalledWith('agent-2'));
   });
 
   it('empty and error states with retry', async () => {

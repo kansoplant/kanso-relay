@@ -39,14 +39,16 @@ function fakeApi(overrides: Partial<IdentityApi> = {}): IdentityApi {
   };
 }
 
-describe('MembersPage (Settings > Members, visual S2)', () => {
-  it('sub-tab with real counts; table + cards; status badge always shown', async () => {
+describe('MembersPage (Settings > Members, Owner reference 2026-12-26)', () => {
+  it('compact header, segmented counts; table + cards; status always shown', async () => {
     const { container } = render(<MembersPage api={fakeApi()} />);
     expect((await screen.findAllByText('Owner One')).length).toBeGreaterThan(0);
-    const listTab = screen.getByRole('tab', { name: /Danh sách/ });
-    const inviteTab = screen.getByRole('tab', { name: /Lời mời/ });
-    expect(listTab).toHaveTextContent('3');
-    expect(inviteTab).toHaveTextContent('2');
+    // Compact header: visible "+ Mời", full name kept for a11y.
+    const inviteButton = screen.getByRole('button', { name: 'Mời thành viên' });
+    expect(inviteButton).toHaveTextContent('Mời');
+    expect(inviteButton).not.toHaveTextContent('Mời thành viên');
+    const listTab = screen.getByRole('tab', { name: /Thành viên \(3\)/ });
+    const inviteTab = screen.getByRole('tab', { name: /Lời mời \(2\)/ });
     expect(listTab).toHaveAttribute('aria-selected', 'true');
     // Desktop table in a radius-12 card, no fake columns.
     expect(container.querySelector('table')).not.toBeNull();
@@ -55,8 +57,9 @@ describe('MembersPage (Settings > Members, visual S2)', () => {
     expect(screen.queryByRole('columnheader', { name: /Đăng nhập gần nhất/ })).not.toBeInTheDocument();
     expect(screen.getAllByText('Đang hoạt động').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Bị khóa').length).toBeGreaterThan(0);
+    // Desktop "Quản lý" + mobile card ⋮ menu open the same detail.
     expect(screen.getAllByRole('button', { name: 'Chi tiết thành viên Participant Two' }).length)
-      .toBeGreaterThan(0);
+      .toBeGreaterThanOrEqual(2);
     // Invites live in their own panel.
     expect(screen.queryByText('pending@example.com')).not.toBeInTheDocument();
     fireEvent.click(inviteTab);
@@ -154,9 +157,17 @@ describe('MembersPage (Settings > Members, visual S2)', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('search is diacritic-insensitive; role/status filters are client-side', async () => {
+  it('search is diacritic-insensitive; advanced-filter panel holds role/status', async () => {
     render(<MembersPage api={fakeApi()} />);
     await screen.findAllByText('Owner One');
+    // Role/status live in the panel behind the filter icon button.
+    expect(screen.queryByLabelText('Lọc theo vai trò')).not.toBeInTheDocument();
+    const filterButton = screen.getByRole('button', { name: 'Bộ lọc nâng cao' });
+    expect(filterButton).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(filterButton);
+    expect(filterButton).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByLabelText('Lọc theo vai trò')).toBeInTheDocument();
+    expect(screen.getByLabelText('Lọc theo trạng thái')).toBeInTheDocument();
     const search = screen.getByLabelText('Tìm thành viên');
     fireEvent.change(search, { target: { value: 'ha tran' } });
     expect(screen.getAllByText('Hà Trần').length).toBeGreaterThan(0);
@@ -173,12 +184,23 @@ describe('MembersPage (Settings > Members, visual S2)', () => {
     fireEvent.change(screen.getByLabelText('Lọc theo trạng thái'),
       { target: { value: 'locked' } });
     expect(screen.getAllByText('Participant Two').length).toBeGreaterThan(0);
+    // Active filters are announced on the icon button, and the
+    // panel can clear them in one tap.
+    expect(screen.getByRole('button',
+      { name: /Bộ lọc nâng cao, đang áp dụng 2 bộ lọc/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Xóa bộ lọc' }));
+    expect(screen.getAllByText('Owner One').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Bộ lọc nâng cao' }))
+      .toBeInTheDocument();
+    // Closing the panel hides the selects again.
+    fireEvent.click(screen.getByRole('button', { name: 'Bộ lọc nâng cao' }));
+    expect(screen.queryByLabelText('Lọc theo vai trò')).not.toBeInTheDocument();
   });
 
   it('arrow keys move between sub-tabs', async () => {
     render(<MembersPage api={fakeApi()} />);
     await screen.findAllByText('Owner One');
-    const listTab = screen.getByRole('tab', { name: /Danh sách/ });
+    const listTab = screen.getByRole('tab', { name: /Thành viên \(3\)/ });
     listTab.focus();
     fireEvent.keyDown(listTab, { key: 'ArrowRight' });
     expect(screen.getByRole('tab', { name: /Lời mời/ }))

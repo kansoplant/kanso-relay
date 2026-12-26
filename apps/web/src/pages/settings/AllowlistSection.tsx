@@ -3,6 +3,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Select } from '@/components/ui/select';
+import { Tooltip } from '@/components/ui/tooltip';
 import type { SettingsAllowlistEntry } from '@/lib/identity-api';
 import { AllowlistEntries, PairCheckNotice } from './AllowlistEntries';
 import type { useSecurity } from './use-security';
@@ -13,17 +14,17 @@ const bodyCls =
   'text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]';
 const titleCls =
   'text-[length:var(--text-title-sm)] leading-[var(--leading-title-sm)] font-semibold text-[var(--text-primary)]';
-/** Mobile grouped-card section label (export: uppercase 12/14). */
-const groupLabelCls =
-  'text-[length:var(--text-label-sm)] leading-[var(--leading-label-sm)] font-semibold tracking-[var(--tracking-wide)] text-[var(--text-secondary)] uppercase lg:hidden';
-
 /**
  * Agent allowlist section (visual S3, plan mục 3): compact
- * add form (two selects, exact pair check before enabling)
- * plus the divider-box entry list. The backend is a
- * directional sender → recipient list with default-open
- * semantics — only the export layout is borrowed, never the
- * email/domain model the export draws.
+ * title with the default-open explanation in an info tooltip
+ * (Owner 2026-12-26, not a standing paragraph), compact add
+ * form (two selects, exact pair check before enabling) plus
+ * the divider-box entry list. The backend is a directional
+ * sender → recipient list with default-open semantics — only
+ * the export layout is borrowed, never the email/domain
+ * model the export draws. The consequence warnings that need
+ * action (first row closes, duplicate pair) stay visible in
+ * the form and confirm dialogs, never tooltip-only.
  */
 export function AllowlistSection({
   state,
@@ -72,17 +73,24 @@ export function AllowlistSection({
 
   return (
     <div>
-      <p className={groupLabelCls}>Danh sách cho phép</p>
-      <h3 className={titleCls}>
-        Danh sách cho phép nhắn tin ({state.total})
-      </h3>
-      <p className={`mt-[var(--space-1)] ${bodyCls}`}>
-        Agent chưa có dòng nào thì nhắn được mọi agent đang hoạt
-        động (mặc định mở). Thêm dòng đầu tiên sẽ đóng danh sách:
-        từ đó agent chỉ nhắn được những agent có trong danh sách.
-        Xoá dòng cuối sẽ mở rộng lại thành nhắn được mọi agent,
-        không phải thu hẹp.
-      </p>
+      <div className="flex items-center gap-[var(--space-1)]">
+        <h3 className={titleCls}>
+          Danh sách cho phép nhắn tin ({state.total})
+        </h3>
+        <Tooltip
+          align="end"
+          label="Giải thích danh sách cho phép nhắn tin"
+          triggerText="i"
+          triggerClassName="size-9 min-h-9 min-w-9 rounded-[var(--radius-circle)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-0 font-semibold text-[var(--text-secondary)] no-underline hover:bg-[var(--bg-hover)] md:min-h-9 md:min-w-9 md:px-0"
+          content={(
+            'Agent chưa có dòng nào thì nhắn được mọi agent đang ' +
+            'hoạt động (mặc định mở). Thêm dòng đầu tiên sẽ đóng ' +
+            'danh sách: từ đó agent chỉ nhắn được những agent có ' +
+            'trong danh sách. Xoá dòng cuối sẽ mở rộng lại thành ' +
+            'nhắn được mọi agent, không phải thu hẹp.'
+          )}
+        />
+      </div>
 
       <form
         className={`${cardCls} mt-[var(--space-3)] flex flex-col gap-[var(--space-3)]`}
@@ -150,8 +158,13 @@ export function AllowlistSection({
             onRetry={() => void checkPair(senderId, recipientId)}
           />
         )}
-        <div>
-          <Button type="submit" disabled={!canAdd}>
+        {/* Full-width action on mobile; right-aligned at the
+            desktop two-column form width (lg, like the grid). */}
+        <div className="flex lg:justify-end">
+          <Button
+            type="submit" disabled={!canAdd}
+            className="w-full lg:w-auto"
+          >
             Thêm vào danh sách
           </Button>
         </div>

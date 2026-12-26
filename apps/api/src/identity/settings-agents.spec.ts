@@ -127,6 +127,28 @@ describe('Settings agents happy path + audit', () => {
       service.rotateToken(owner, rotated.tokenId, {}), 409);
   });
 
+  it('list/get carry the effective code count for the card', async () => {
+    const { service, store, owner } = setup();
+    const agent = store.seedAgent(ORG, 'muse-counted');
+    store.seedToken(agent);
+    store.seedToken(agent, { scope: 'admin' });
+    store.seedToken(agent, { revokedAt: new Date() });
+    store.seedToken(agent, {
+      expiresAt: new Date(Date.now() - 1000),
+    });
+    const other = store.seedAgent(ORG, 'muse-empty');
+    const list = await service.listAgents(owner, {});
+    expect(list.data.find((a) => a.id === agent.id)?.activeTokenCount)
+      .toBe(2);
+    expect(list.data.find((a) => a.id === other.id)?.activeTokenCount)
+      .toBe(0);
+    expect((await service.getAgent(owner, agent.id)).activeTokenCount)
+      .toBe(2);
+    // Suspended keeps the count: the card reads it as locked codes.
+    expect((await service.suspendAgent(owner, agent.id, {}))
+      .activeTokenCount).toBe(2);
+  });
+
   it('admin rotate is rejected, no mutation/audit; revoke still works', async () => {
     const { service, store, owner } = setup();
     const agent = store.seedAgent(ORG, 'muse-legacy');

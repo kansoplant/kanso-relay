@@ -30,6 +30,10 @@ export interface SettingsAgentRow {
   displayName: string | null;
   title: string | null;
   status: SettingsAgentStatus;
+  /** Tokens not revoked and not expired (either scope). A
+   *  suspended agent's count is its temporarily locked codes:
+   *  they exist but cannot authenticate until reactivation. */
+  activeTokenCount: number;
   createdAt: Date;
   updatedAt: Date;
 }

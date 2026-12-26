@@ -88,7 +88,10 @@ describe('shared UI components (M8.5 Slice 1)', () => {
       documents={docs} onDownload={async () => new Blob()} />);
     expect(screen.getByText('moss.png')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Liên kết' }));
-    expect(screen.getByText('https://example.com/ke-hoach')).toBeTruthy();
+    const link = screen.getByRole('link', { name: /example\.com\/ke-hoach/ });
+    expect(link.getAttribute('href')).toBe('https://example.com/ke-hoach');
+    expect(link.getAttribute('title')).toBe('https://example.com/ke-hoach');
+    expect(screen.getByRole('button', { name: 'Liên kết' }).className).toContain('rounded-[var(--radius-pill)]');
     expect(screen.queryByText('moss.png')).toBeNull();
   });
   it('activity tab renders recorded Relay events only', () => {

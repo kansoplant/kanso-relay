@@ -5,7 +5,9 @@ import { SearchInput } from './search-input';
 import { SettingsNav } from './settings-nav';
 import { AccessibleDialog } from '../AccessibleDialog';
 
-function SearchHarness(props: { disabled?: boolean; hideLabel?: boolean }) {
+function SearchHarness(props: {
+  disabled?: boolean; hideLabel?: boolean; trailing?: boolean;
+}) {
   const [value, setValue] = useState('relay');
   return (
     <SearchInput
@@ -14,6 +16,10 @@ function SearchHarness(props: { disabled?: boolean; hideLabel?: boolean }) {
       onValueChange={setValue}
       disabled={props.disabled}
       hideLabel={props.hideLabel}
+      trailingAction={props.trailing ? (
+        <button type="button" aria-label="Phạm vi tìm kiếm"
+          className="grid size-9 place-items-center" />
+      ) : undefined}
     />
   );
 }
@@ -42,6 +48,33 @@ describe('SearchInput', () => {
     expect(input).toHaveValue('');
     expect(document.activeElement).toBe(input);
     expect(screen.queryByRole('button', { name: 'Xoá tìm kiếm' })).not.toBeInTheDocument();
+  });
+
+  it('trailing action sits inside the field; clear shifts left of it', () => {
+    render(<SearchHarness trailing />);
+    const input = screen.getByLabelText('Tìm hội thoại');
+    const clear = screen.getByRole('button', { name: 'Xoá tìm kiếm' });
+    const trailing = screen.getByRole('button',
+      { name: 'Phạm vi tìm kiếm' });
+    // Both actions live inside the field's own relative box,
+    // trailing anchored at the right edge, clear to its left,
+    // with right padding keeping typed text clear of both.
+    expect(input.parentElement).toContainElement(clear);
+    expect(input.parentElement).toContainElement(trailing);
+    expect(trailing.parentElement?.className)
+      .toContain('right-[var(--space-1)]');
+    expect(clear.className)
+      .toContain('right-[calc(2.25rem+var(--space-2))]');
+    expect(input.className).toContain(
+      'pr-[calc(var(--touch-target-min)+2.25rem+var(--space-3))]');
+    // Clearing keeps the trailing action and refocuses.
+    fireEvent.click(clear);
+    expect(input).toHaveValue('');
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByRole('button', { name: 'Phạm vi tìm kiếm' }))
+      .toBeInTheDocument();
+    expect(input.className)
+      .toContain('pr-[calc(2.25rem+var(--space-2))]');
   });
 
   it('Escape clears, but never mid-IME-composition', () => {

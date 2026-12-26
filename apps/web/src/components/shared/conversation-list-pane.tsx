@@ -54,19 +54,22 @@ export function ConversationListPane(props: {
         {total} hội thoại
       </span>
     </div>
-    {/* Search scope note lives in the shared tooltip beside
-        the field (Owner 2026-12-25), not as a standing line
-        under it; the scope itself is unchanged. */}
-    <div className="mb-3 flex items-start gap-[var(--space-1)]">
-      <div className="min-w-0 flex-1">
-        <SearchInput hideLabel
-          label="Tìm hội thoại theo tên hoặc thành viên"
-          placeholder="Tìm hội thoại, agent..."
-          value={query} onValueChange={setQuery} className="coarse-touch-target rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] focus:bg-[var(--bg-surface)] md:min-h-10" />
-      </div>
-      <Tooltip align="end"
-        label="Phạm vi tìm hội thoại"
-        content="Tìm theo tên/thành viên trong danh sách đã tải — không tìm nội dung tin nhắn." />
+    {/* Search scope note lives in the shared tooltip inside
+        the field's trailing edge (Owner 2026-12-26), not as a
+        standing line under it or a button beside it, so the
+        field spans the full column width, balanced with the
+        filter tabs below; the scope itself is unchanged. The
+        clear button shifts left of the tooltip while typing. */}
+    <div className="mb-3">
+      <SearchInput hideLabel
+        label="Tìm hội thoại theo tên hoặc thành viên"
+        placeholder="Tìm hội thoại, agent..."
+        value={query} onValueChange={setQuery} className="coarse-touch-target rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] focus:bg-[var(--bg-surface)] md:min-h-10"
+        trailingAction={(
+          <Tooltip align="end"
+            label="Phạm vi tìm hội thoại"
+            content="Tìm theo tên/thành viên trong danh sách đã tải — không tìm nội dung tin nhắn." />
+        )} />
     </div>
     <FilterTabs label="Lọc loại hội thoại" value={kind}
       tabs={[

@@ -40,7 +40,7 @@ describe('visual-helpers search normalisation (S2 contract)', () => {
     ];
     expect(filterInvites(invites, 'A@X')).toHaveLength(1);
     const agents: SettingsAgent[] = [
-      { id: 'a1', handle: 'muse-ha', displayName: 'Hà', title: 'Content', status: 'active', createdAt: '', updatedAt: '' },
+      { id: 'a1', handle: 'muse-ha', displayName: 'Hà', title: 'Content', status: 'active', activeTokenCount: 0, createdAt: '', updatedAt: '' },
     ];
     expect(filterAgents(agents, '')).toBe(agents);
     expect(filterAgents(agents, 'HA')).toHaveLength(1);

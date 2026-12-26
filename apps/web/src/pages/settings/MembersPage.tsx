@@ -1,18 +1,17 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { SearchInput } from '@/components/ui/search-input';
-import { Select } from '@/components/ui/select';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { PageError, PageLoading } from '@/components/page-state';
 import { useApiOptional } from '@/lib/auth';
 import {
-  createIdentityApi, ROLE_LABELS,
+  createIdentityApi,
   type IdentityApi, type Invite, type Member, type MemberRole,
 } from '@/lib/identity-api';
 import { InviteDialog } from './InviteDialog';
 import { InvitesTable } from './InvitesTable';
 import { MemberDetailDialog } from './MemberDetailDrawer';
 import { MembersTable, MembersTabs, type MembersTab } from './MembersTable';
+import { MembersToolbar } from './MembersToolbar';
 import { StepUpDialog } from './StepUpDialog';
 import { useMembers } from './use-members';
 import {
@@ -27,14 +26,13 @@ export interface MembersPageProps {
   currentRole?: MemberRole;
 }
 
-
-const ROLE_OPTIONS: MemberRole[] = ['owner', 'admin', 'participant', 'monitor'];
-
 /**
- * Settings > Members (visual S2, plan mục 1): sub-tab on desktop
- * (Danh sách / Lời mời with real counts) collapsing to a mobile
- * segmented control, client search + role/status filters,
- * desktop tables / mobile cards, invite dialog, member detail modal.
+ * Settings > Members (Owner reference 2026-12-26): compact header
+ * with a "+ Mời" button, search row with an advanced-filter icon
+ * button opening a panel holding the role/status filters, a
+ * segmented control "Thành viên (n) / Lời mời (n)" with real
+ * counts, desktop tables / mobile cards, invite dialog, member
+ * detail modal. Filtering stays client-side on loaded data.
  */
 export function MembersPage({ api: injected, currentRole: roleProp }: MembersPageProps) {
   const session = useApiOptional();
@@ -68,22 +66,20 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
   const invites = filterInvites(state.invites, query);
 
   return (
-    <section className={`flex ${SETTINGS_CONTENT_CLASS} flex-col gap-[var(--space-5)]`}>
-      <header className="flex flex-wrap items-start justify-between gap-[var(--space-3)]">
-        <div className="min-w-0">
-          <h2 className="text-[length:var(--text-title-md)] leading-[var(--leading-title-md)] font-semibold text-[var(--text-primary)]">
-            Thành viên
-          </h2>
-          <p className="mt-[var(--space-1)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
-            {state.organizationName ? `${state.organizationName} · ` : ''}
-            Quản lý thành viên, phân quyền vai trò, khóa tài khoản và cấp quyền xem hội thoại.
-          </p>
-        </div>
-        <Button onClick={() => { setInvitePreset(null); setInviteOpen(true); }}>
-          <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-sm)]" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" />
+    <section className={`flex ${SETTINGS_CONTENT_CLASS} flex-col gap-[var(--space-4)]`}>
+      <header className="flex items-center justify-between gap-[var(--space-3)]">
+        <h2 className="min-w-0 truncate text-[length:var(--text-title-md)] leading-[var(--leading-title-md)] font-semibold text-[var(--text-primary)]">
+          Thành viên
+        </h2>
+        <Button
+          aria-label="Mời thành viên"
+          className="shrink-0"
+          onClick={() => { setInvitePreset(null); setInviteOpen(true); }}
+        >
+          <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-sm)]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <path d="M12 5v14M5 12h14" />
           </svg>
-          Mời thành viên
+          Mời
         </Button>
       </header>
 
@@ -104,51 +100,22 @@ function MembersPageInner({ api, roleProp }: { api: IdentityApi; roleProp?: Memb
         <PageError title="Không tải được thành viên" message={state.error} onRetry={() => void state.load()} />
       ) : (
         <>
+          <MembersToolbar
+            tab={tab}
+            query={query}
+            onQueryChange={setQuery}
+            roleFilter={roleFilter}
+            onRoleFilterChange={setRoleFilter}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+          />
+
           <MembersTabs
             tab={tab}
             memberCount={state.members.length}
             inviteCount={state.invites.length}
             onChange={setTab}
           />
-
-          <div className="flex flex-wrap items-end gap-[var(--space-3)]">
-            <div className="min-w-[240px] flex-1">
-              <SearchInput
-                label={tab === 'members' ? 'Tìm thành viên' : 'Tìm lời mời'}
-                hideLabel
-                placeholder={tab === 'members' ? 'Tìm theo tên hoặc email' : 'Tìm theo email được mời'}
-                value={query}
-                onValueChange={setQuery}
-              />
-            </div>
-            {tab === 'members' && (
-              <>
-                <div className="w-full min-w-0 sm:w-44">
-                  <Select
-                    aria-label="Lọc theo vai trò"
-                    value={roleFilter}
-                    onChange={(event) => setRoleFilter(event.target.value as 'all' | MemberRole)}
-                  >
-                    <option value="all">Tất cả vai trò</option>
-                    {ROLE_OPTIONS.map((role) => (
-                      <option key={role} value={role}>{ROLE_LABELS[role]}</option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="w-full min-w-0 sm:w-44">
-                  <Select
-                    aria-label="Lọc theo trạng thái"
-                    value={statusFilter}
-                    onChange={(event) => setStatusFilter(event.target.value as MemberStatusFilter)}
-                  >
-                    <option value="all">Tất cả trạng thái</option>
-                    <option value="active">Đang hoạt động</option>
-                    <option value="locked">Bị khóa</option>
-                  </Select>
-                </div>
-              </>
-            )}
-          </div>
 
           <div
             role="tabpanel"

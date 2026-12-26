@@ -1013,8 +1013,12 @@ Mọi mutation ghi audit metadata-only **trước** trong cùng transaction
 log/audit; danh sách chỉ prefix.
 
 - `GET /identity/settings/agents?limit=&offset=` → trang
-  `{data: [{id, handle, displayName, title, status, createdAt, updatedAt}], total,
-  limit, offset}` (v1 không count mã/search).
+  `{data: [{id, handle, displayName, title, status, activeTokenCount,
+  createdAt, updatedAt}], total, limit, offset}` (không search phía
+  server). `activeTokenCount` là số mã chưa thu hồi và chưa hết hạn
+  (mọi scope), đếm gộp một query cho cả trang; agent đang tạm ngưng
+  vẫn giữ số này (mã tạm khóa xác thực). Mọi response agent đơn
+  (get/create/suspend/reactivate) cũng mang trường này.
 - `POST /identity/settings/agents {handle, displayName?, title?}` → `201` agent.
   Body strict: trường lạ (kể cả `tenantId`/`status`) là `422` kèm
   `details.field`; handle trùng (duy nhất toàn cục) là `409`.

@@ -45,14 +45,14 @@ export function RightRail({ tab, onTabChange, children }: {
     <aside aria-label="Thông tin hội thoại" className="flex min-h-0 w-full flex-1 flex-col bg-[var(--bg-surface)]">
       <div className="shrink-0 border-b border-[var(--border-default)] px-3 py-2 xl:p-0">
         <div role="tablist" aria-label="Nội dung chi tiết"
-          className="flex gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-subtle)] p-1 xl:grid xl:h-16 xl:grid-cols-3 xl:gap-0 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0">
+          className="flex gap-1 rounded-[var(--radius-pill)] border border-[var(--border-default)] bg-[var(--bg-subtle)] p-1 xl:grid xl:h-16 xl:grid-cols-3 xl:gap-0 xl:rounded-none xl:border-0 xl:bg-transparent xl:p-0">
           {tabs.map((t, index) => (
             <button key={t.value} role="tab" aria-selected={tab === t.value}
               tabIndex={tab === t.value ? 0 : -1}
               ref={(el) => { refs.current[index] = el; }}
               onKeyDown={(event) => onKeyDown(event, index)}
               onClick={() => onTabChange(t.value)}
-              className={cn('coarse-touch-target flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 truncate rounded-[var(--radius-xs)] px-2 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:text-[var(--text-primary)] xl:min-h-0 xl:rounded-none xl:border-b-2',
+              className={cn('coarse-touch-target flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 truncate rounded-[var(--radius-pill)] px-2 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)] transition-[color,background-color,transform] active:scale-[0.98] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] xl:min-h-0 xl:rounded-none xl:border-b-2 xl:active:scale-100',
                 tab === t.value
                   ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-sm)] xl:border-[var(--action-primary)] xl:bg-transparent xl:text-[var(--action-primary)] xl:shadow-none'
                   : 'xl:border-transparent')}>
@@ -131,7 +131,7 @@ export function RailSlideover({ rail, tab, onTabChange, children }: {
           <header className="flex min-h-14 shrink-0 items-center gap-1 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-2 pt-[env(safe-area-inset-top)] xl:hidden">
             <button ref={closeRef} type="button" onClick={closeRail}
               aria-label="Đóng chi tiết hội thoại"
-              className="flex min-h-11 items-center gap-0.5 rounded-[var(--radius-md)] px-2 text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">
+              className="flex min-h-11 items-center gap-0.5 rounded-[var(--radius-pill)] px-2.5 text-[var(--text-secondary)] transition-[color,background-color,transform] active:scale-[0.97] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]">
               <svg aria-hidden viewBox="0 0 24 24" className="size-[var(--icon-md)]"
                 fill="none" stroke="currentColor" strokeWidth="1.75"
                 strokeLinecap="round" strokeLinejoin="round">

@@ -11,6 +11,16 @@ export interface SearchInputProps
   /** Typing and clearing both report here; debounce/API stay with the screen. */
   onValueChange: (value: string) => void;
   clearLabel?: string;
+  /**
+   * Optional action anchored inside the field's trailing edge
+   * (e.g. a scope-explanation tooltip), so the field can span
+   * its full column width instead of reserving space beside
+   * it. The action keeps a 36px (size-9) footprint; when the
+   * clear button appears it sits to the action's left, and
+   * the input's right padding grows to keep typed text clear
+   * of both.
+   */
+  trailingAction?: React.ReactNode;
 }
 
 /**
@@ -27,6 +37,7 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
       value,
       onValueChange,
       clearLabel = 'Xoá tìm kiếm',
+      trailingAction,
       id,
       className,
       disabled,
@@ -120,7 +131,12 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
               // (subtle, radius 8) on every surface.
               'placeholder:text-[var(--text-secondary)]',
               'pl-[calc(var(--space-3)+var(--icon-sm)+var(--space-2))]',
-              showClear && 'pr-[calc(var(--touch-target-min)+var(--space-1))]',
+              trailingAction
+                ? showClear
+                  ? 'pr-[calc(var(--touch-target-min)+2.25rem+var(--space-3))]'
+                  : 'pr-[calc(2.25rem+var(--space-2))]'
+                : showClear
+                  && 'pr-[calc(var(--touch-target-min)+var(--space-1))]',
               '[&::-webkit-search-cancel-button]:hidden',
               className,
             )}
@@ -132,7 +148,12 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
               aria-label={clearLabel}
               onClick={clear}
               className={cn(
-                'absolute top-1/2 right-[var(--space-1)] grid size-[var(--touch-target-min)] -translate-y-1/2 place-items-center rounded-[var(--radius-circle)] text-[var(--icon-color)]',
+                'absolute top-1/2 grid size-[var(--touch-target-min)] -translate-y-1/2 place-items-center rounded-[var(--radius-circle)] text-[var(--icon-color)]',
+                // With a trailing action anchored at the edge,
+                // clear shifts left of it instead of overlapping.
+                trailingAction
+                  ? 'right-[calc(2.25rem+var(--space-2))]'
+                  : 'right-[var(--space-1)]',
                 'hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
               )}
             >
@@ -147,6 +168,11 @@ const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
                 <path d="M6 6l12 12M18 6L6 18" />
               </svg>
             </button>
+          )}
+          {trailingAction && (
+            <span className="absolute top-1/2 right-[var(--space-1)] grid -translate-y-1/2 place-items-center">
+              {trailingAction}
+            </span>
           )}
         </span>
       </span>

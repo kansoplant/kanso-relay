@@ -47,6 +47,42 @@ export function useAgents(api: IdentityApi) {
 
   useEffect(() => { void load(); }, [load]);
 
+  /**
+   * Refresh the already-loaded window in place (token issue /
+   * revoke changes `activeTokenCount` on the card behind the
+   * detail dialog). The API clamps `limit` to 100, so a window
+   * loaded past 100 agents must be refetched page by page —
+   * one oversized request would silently shrink the window to
+   * the first 100. Collect every page first and swap the list
+   * once, so a mid-refresh failure keeps the old window, and
+   * skip the loading state so the list does not flash.
+   */
+  const refreshLoaded = useCallback(async () => {
+    if (!api.listSettingsAgents) return;
+    const target = Math.max(PAGE_SIZE, offsetRef.current);
+    try {
+      const { data, total } = await runWithStepUp(async () => {
+        const collected: SettingsAgent[] = [];
+        let total = 0;
+        while (collected.length < target) {
+          const page = await api.listSettingsAgents!({
+            limit: Math.min(PAGE_SIZE, target - collected.length),
+            offset: collected.length,
+          });
+          total = page.total;
+          collected.push(...page.data);
+          if (page.data.length === 0 || collected.length >= total) break;
+        }
+        return { data: collected, total };
+      });
+      offsetRef.current = data.length;
+      setAgents(data);
+      setTotal(total);
+    } catch (err) {
+      setError(identityErrorMessage(err));
+    }
+  }, [api, runWithStepUp]);
+
   const loadMore = useCallback(async () => {
     if (!api.listSettingsAgents || busyId) return;
     setBusyId('more');
@@ -110,6 +146,6 @@ export function useAgents(api: IdentityApi) {
 
   return {
     agents, total, loading, error, notice, busyId,
-    load, loadMore, create, suspend, reactivate, stepUp,
+    load, loadMore, refreshLoaded, create, suspend, reactivate, stepUp,
   };
 }

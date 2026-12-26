@@ -15,6 +15,8 @@ export interface SettingsAgent {
   displayName: string | null;
   title: string | null;
   status: SettingsAgentStatus;
+  /** Codes not revoked/expired; locked while the agent is suspended. */
+  activeTokenCount: number;
   createdAt: string;
   updatedAt: string;
 }

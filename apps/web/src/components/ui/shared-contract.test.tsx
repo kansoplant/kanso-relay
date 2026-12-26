@@ -36,16 +36,35 @@ function contrast(a: string, b: string): number {
 }
 
 describe('S0 shared contract', () => {
-  it('button: radius 8, label-md, no shadow, 2px ring, coarse target', () => {
+  it('button: mobile pill / desktop radius 8, label-md, no shadow, 2px ring, coarse target', () => {
     render(<Button>Lưu</Button>);
     const button = screen.getByRole('button', { name: 'Lưu' });
-    expect(button.className).toContain('rounded-[var(--radius-sm)]');
+    expect(button.className).toContain('rounded-[var(--radius-pill)]');
+    expect(button.className).toContain('md:rounded-[var(--radius-sm)]');
+    expect(button.className).toContain('active:scale-[0.98]');
     expect(button.className).toContain('text-[length:var(--text-label-md)]');
     expect(button.className).toContain('h-9');
     expect(button.className).toContain('focus-visible:ring-2');
     expect(button.className).toContain('coarse-touch-target');
-    expect(button.className).not.toContain('shadow');
+    expect(button.className).toContain('shadow-[var(--shadow-sm)]');
+    expect(button.className).toContain('md:shadow-none');
     expect(button.className).not.toContain('opacity-50');
+  });
+
+  it('button: ghost/link carry no mobile shadow; sm breathes on mobile', () => {
+    render(<>
+      <Button variant="ghost">Huỷ</Button>
+      <Button variant="link">Xem</Button>
+      <Button variant="outline" size="sm">Quản lý</Button>
+    </>);
+    expect(screen.getByRole('button', { name: 'Huỷ' }).className)
+      .not.toContain('shadow');
+    expect(screen.getByRole('button', { name: 'Xem' }).className)
+      .not.toContain('shadow');
+    const small = screen.getByRole('button', { name: 'Quản lý' });
+    expect(small.className).toContain('px-3');
+    expect(small.className).toContain('md:px-2');
+    expect(small.className).toContain('shadow-[var(--shadow-sm)]');
   });
 
   it('destructive-outline is bordered error, not bare ghost text', () => {

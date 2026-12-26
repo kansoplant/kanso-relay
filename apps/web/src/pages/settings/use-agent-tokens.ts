@@ -16,6 +16,7 @@ const PAGE_SIZE = 50;
  */
 export function useAgentTokens(
   api: IdentityApi, agentId: string | null, stepUp: StepUpCoordinator,
+  onChanged?: () => void | Promise<void>,
 ) {
   const [tokens, setTokens] = useState<SettingsAgentToken[]>([]);
   const [total, setTotal] = useState(0);
@@ -93,6 +94,9 @@ export function useAgentTokens(
     setError(null);
     try {
       await runWithStepUp(fn);
+      // The mutation committed: let the parent list refresh its
+      // code count even if the panel has since switched agent.
+      void onChanged?.();
       if (!isCurrent(requestedFor)) return false;
       await load();
       return isCurrent(requestedFor);
@@ -102,7 +106,7 @@ export function useAgentTokens(
     } finally {
       if (isCurrent(requestedFor)) setBusyId(null);
     }
-  }, [agentId, busyId, isCurrent, load, runWithStepUp]);
+  }, [agentId, busyId, isCurrent, load, onChanged, runWithStepUp]);
 
   const issue = useCallback(() => run('issue', async () => {
     const result = await api.issueSettingsAgentToken!(agentId!);

@@ -1,23 +1,21 @@
-import { AgentNameTitle } from '@/components/shared/agent-name';
 import { Avatar } from '@/components/shared/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import {
-  Table, TableBody, TableCell, TableEmptyRow, TableHead, TableHeader, TableRow,
-} from '@/components/ui/table';
 import { agentNameParts } from '@/lib/display-name';
 import type { SettingsAgent } from '@/lib/identity-api';
 import { avatarToneFor } from './visual-helpers';
 
 /**
- * Agent list (visual S2, plan mục 2): desktop table in a
- * radius-12 card (avatar 36, name on the main line with the
- * smaller job title and mono handle on the subline, status badge
- * radius 6 with dot, actions), mobile cards radius 12 p16 in
- * two tiers. Mô tả/phòng ban/số mã/hoạt động gần nhất have no
- * backend — hidden, and no token rotate/revoke or masked-code
- * copy on the card: token actions live in the detail modal
- * (existing per-agent token API, no N+1).
+ * Agent cards (Owner mock 2026-12-26, replacing the desktop
+ * table + two-tier mobile cards): one card per agent at every
+ * width — avatar, name with a pill status badge beside it,
+ * `@handle · số mã` subline (job title kept after the count so
+ * it never widens the name line), and two square icon actions:
+ * tạm ngưng / kích hoạt lại (pause/play) and chi tiết (ⓘ),
+ * which opens the token detail where codes are issued, rotated
+ * and revoked. The count is the server's `activeTokenCount`
+ * (not revoked, not expired); while the agent is suspended the
+ * same codes read as temporarily locked.
  */
 export interface AgentsTableProps {
   agents: SettingsAgent[];
@@ -29,146 +27,157 @@ export interface AgentsTableProps {
   onReactivate: (agent: SettingsAgent) => void;
 }
 
-/** Short name on the main line; the stored job title and
- *  handle share the subline, so a long title never widens
- *  the name column/header. */
-function AgentIdentity({ agent }: { agent: SettingsAgent }) {
+export function agentCodeLabel(agent: SettingsAgent): string {
+  if (agent.activeTokenCount === 0) return 'Chưa có mã';
+  return agent.status === 'active'
+    ? `${agent.activeTokenCount} mã hiệu lực`
+    : `${agent.activeTokenCount} mã tạm khóa`;
+}
+
+const iconBtnCls =
+  'size-11 shrink-0 rounded-[var(--radius-md)] md:rounded-[var(--radius-md)]';
+
+function PauseIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.75" strokeLinecap="round">
+      <path d="M9 5v14M15 5v14" />
+    </svg>
+  );
+}
+
+function PlayIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m8 5 11 7-11 7z" />
+    </svg>
+  );
+}
+
+function InfoIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.75" strokeLinecap="round">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5" />
+      <circle cx="12" cy="8" r="0.5" fill="currentColor" />
+    </svg>
+  );
+}
+
+function AgentCard({
+  agent, busyId, selected, onDetail, onSuspend, onReactivate,
+}: {
+  agent: SettingsAgent;
+  busyId: string | null;
+  selected: boolean;
+} & Pick<AgentsTableProps, 'onDetail' | 'onSuspend' | 'onReactivate'>) {
   const { name, title } = agentNameParts(agent.displayName, agent.title);
+  const displayName = name ?? agent.handle;
+  const subline = `@${agent.handle} · ${agentCodeLabel(agent)}`
+    + (title ? ` · ${title}` : '');
+  const active = agent.status === 'active';
   return (
-    <span className="flex min-w-0 items-center gap-[var(--space-3)]">
+    <li
+      onClick={() => onDetail(agent)}
+      className={`flex min-w-0 cursor-pointer items-center gap-[var(--space-3)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-3)] hover:bg-[var(--bg-hover)] ${
+        selected ? 'bg-[var(--bg-selected)]' : ''
+      }`}
+    >
       <Avatar
-        name={name ?? agent.handle}
+        name={displayName}
         tone={avatarToneFor(agent.id)}
-        className="size-9 text-[length:var(--text-label-md)] leading-[var(--leading-label-md)]"
+        className="size-11 text-[length:var(--text-label-md)] leading-[var(--leading-label-md)]"
       />
-      <AgentNameTitle size="table" className="min-w-0 flex-1"
-        name={name ?? agent.handle} title={title ?? undefined}
-        meta={(
-          <span className="font-mono text-[length:var(--text-mono-sm)] leading-[var(--leading-mono-sm)]">
-            {agent.handle}
-          </span>
-        )} />
-    </span>
-  );
-}
-
-function StatusBadge({ agent }: { agent: SettingsAgent }) {
-  return (
-    <Badge variant={agent.status === 'active' ? 'success' : 'warning'} dot>
-      {agent.status === 'active' ? 'Đang hoạt động' : 'Đã tạm ngưng'}
-    </Badge>
-  );
-}
-
-function AgentActions({
-  agent, busyId, onDetail, onSuspend, onReactivate,
-}: { agent: SettingsAgent } & Omit<AgentsTableProps, 'agents' | 'emptyTitle' | 'selectedId'>) {
-  return (
-    <span className="flex flex-wrap gap-[var(--space-2)] lg:justify-end">
-      <Button
-        size="sm" variant="outline"
-        aria-label={`Chi tiết agent ${agent.handle}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onDetail(agent);
-        }}
-      >
-        Chi tiết & mã
-      </Button>
-      {agent.status === 'active' ? (
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-[var(--space-2)] gap-y-1">
+          <strong className="min-w-0 truncate text-[length:var(--text-title-sm)] leading-[var(--leading-title-sm)] font-semibold text-[var(--text-primary)]">
+            {displayName}
+          </strong>
+          <Badge
+            variant={active ? 'success' : 'warning'}
+            dot
+            className="shrink-0 rounded-[var(--radius-pill)]"
+          >
+            {active ? 'Hoạt động' : 'Tạm ngưng'}
+          </Badge>
+        </span>
+        <span
+          title={subline}
+          className="mt-0.5 block truncate text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]"
+        >
+          {subline}
+        </span>
+      </span>
+      {active ? (
         <Button
-          size="sm" variant="outline"
+          size="icon" variant="outline" className={iconBtnCls}
           disabled={busyId !== null}
+          title="Tạm ngưng"
           aria-label={`Tạm ngưng agent ${agent.handle}`}
           onClick={(event) => {
             event.stopPropagation();
             onSuspend(agent);
           }}
         >
-          Tạm ngưng
+          <PauseIcon />
         </Button>
       ) : (
         <Button
-          size="sm" variant="outline"
+          size="icon" variant="outline" className={iconBtnCls}
           disabled={busyId !== null}
+          title="Kích hoạt lại"
           aria-label={`Kích hoạt lại agent ${agent.handle}`}
           onClick={(event) => {
             event.stopPropagation();
             onReactivate(agent);
           }}
         >
-          Kích hoạt lại
+          <PlayIcon />
         </Button>
       )}
-    </span>
+      <Button
+        size="icon" variant="outline" className={iconBtnCls}
+        title="Chi tiết & mã"
+        aria-label={`Chi tiết agent ${agent.handle}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onDetail(agent);
+        }}
+      >
+        <InfoIcon />
+      </Button>
+    </li>
   );
 }
 
 export function AgentsTable({
   agents, emptyTitle, busyId, selectedId, onDetail, onSuspend, onReactivate,
 }: AgentsTableProps) {
-  const actions = { busyId, onDetail, onSuspend, onReactivate };
+  if (agents.length === 0) {
+    return (
+      <p className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-6)] py-[var(--space-8)] text-center text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
+        {emptyTitle}
+      </p>
+    );
+  }
   return (
-    <>
-      <div className="hidden overflow-hidden rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] lg:block">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Agent</TableHead>
-              <TableHead>Trạng thái</TableHead>
-              <TableHead align="right">Thao tác</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {agents.length === 0 ? (
-              <TableEmptyRow colSpan={3}>{emptyTitle}</TableEmptyRow>
-            ) : agents.map((agent) => (
-              <TableRow
-                key={agent.id}
-                onClick={() => onDetail(agent)}
-                className={`cursor-pointer hover:bg-[var(--bg-hover)] ${
-                  agent.id === selectedId ? 'bg-[var(--bg-selected)]' : ''
-                }`}
-              >
-                <TableCell>
-                  <AgentIdentity agent={agent} />
-                </TableCell>
-                <TableCell><StatusBadge agent={agent} /></TableCell>
-                <TableCell align="right">
-                  <AgentActions agent={agent} {...actions} />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-
-      <div className="lg:hidden">
-        {agents.length === 0 ? (
-          <p className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-[var(--space-6)] py-[var(--space-8)] text-center text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
-            {emptyTitle}
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-[var(--space-2)]">
-            {agents.map((agent) => (
-              <li
-                key={agent.id}
-                className={`flex min-w-0 flex-col gap-[var(--space-3)] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-4)] ${
-                  agent.id === selectedId ? 'bg-[var(--bg-selected)]' : ''
-                }`}
-              >
-                <div className="flex min-w-0 items-center gap-[var(--space-3)]">
-                  <div className="min-w-0 flex-1">
-                    <AgentIdentity agent={agent} />
-                  </div>
-                  <StatusBadge agent={agent} />
-                </div>
-                <AgentActions agent={agent} {...actions} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </>
+    <ul
+      aria-label="Danh sách agent"
+      className="grid gap-[var(--space-2)] lg:grid-cols-2 2xl:grid-cols-3"
+    >
+      {agents.map((agent) => (
+        <AgentCard
+          key={agent.id}
+          agent={agent}
+          busyId={busyId}
+          selected={agent.id === selectedId}
+          onDetail={onDetail}
+          onSuspend={onSuspend}
+          onReactivate={onReactivate}
+        />
+      ))}
+    </ul>
   );
 }
