@@ -36,6 +36,7 @@ RESULTS = (
     "already_completed", "confirmation_no_effect", "renewed",
     "renew_failed", "progress_stale", "stale_busy_cleared",
     "invalid_routing", "token_insecure", "dry_run",
+    "quarantined", "quarantine_failed",
 )
 
 
@@ -117,7 +118,8 @@ def read_journal(state):
     """Fold journal events into per-message state.
 
     Returns {message_id: {message, batch_id, entry_id, completed,
-    result, route, reply_route}}. Unparseable lines are skipped
+    result, route, reply_target, reply_route, trust, disposition,
+    quarantine}}. Unparseable lines are skipped
     and counted in the returned state's sibling key via journal_stats().
     """
     journal = pathlib.Path(state) / "journal.jsonl"
@@ -141,13 +143,22 @@ def read_journal(state):
                 batch_id=event.get("batch_id"),
                 entry_id=event.get("entry_id"),
                 route=event.get("route"),
+                reply_target=event.get("reply_target"),
                 reply_route=event.get("reply_route"),
+                trust=event.get("trust"),
+                disposition=event.get("disposition"),
+                reason_code=event.get("reason_code"),
+                quarantine=event.get("quarantine"),
                 claimed_ts_ms=event.get("ts_ms"),
             )
         elif kind in ("completed", "no_effect"):
             slot["completed"] = True
             slot["result"] = event.get("result") or kind
             slot["completed_ts_ms"] = event.get("ts_ms")
+            for key in ("trust", "disposition", "reason_code",
+                        "quarantine", "relay_reported"):
+                if event.get(key) is not None:
+                    slot[key] = event[key]
             if event.get("batch_id"):
                 slot["batch_id"] = event["batch_id"]
             if event.get("entry_id"):
@@ -176,9 +187,11 @@ def compact_journal(state, now=None, retention_ms=JOURNAL_RETENTION_MS,
                     max_completed=JOURNAL_MAX_COMPLETED):
     """Bound journal growth without losing dedupe/resume state.
 
-    Incomplete messages keep their latest full `claimed` event so
-    redelivery can resume them. Completed messages are reduced to
-    content-free tombstones (message/batch/entry/result/time only),
+    Incomplete messages keep their latest `claimed` event so
+    redelivery can resume them (full content for trusted work;
+    metadata-only for a non-terminal quarantine record, which is
+    never retention-pruned while redelivery can still occur).
+    Completed messages are reduced to content-free tombstones,
     kept for at most `retention_ms` and at most the newest
     `max_completed` entries; older tombstones are dropped, which
     bounds the dedupe window explicitly. Torn lines (never durable,
@@ -220,14 +233,21 @@ def compact_journal(state, now=None, retention_ms=JOURNAL_RETENTION_MS,
     fresh.sort(key=lambda e: e["ts_ms"], reverse=True)
     kept = fresh[:max(0, int(max_completed))]
     for event in kept:
-        retained.append({
+        tombstone = {
             "event": "completed", "ts_ms": event["ts_ms"],
             "message_id": event["message_id"],
             "batch_id": event.get("batch_id"),
             "entry_id": event.get("entry_id"),
             "result": event.get("result") or event["event"],
             "compacted": True,
-        })
+        }
+        # Quarantine tombstones keep only the minimal disposition
+        # metadata (ADR-0031); never body/parts/routing content.
+        for key in ("trust", "disposition", "reason_code",
+                    "quarantine", "relay_reported"):
+            if event.get(key) is not None:
+                tombstone[key] = event[key]
+        retained.append(tombstone)
     retained.sort(key=lambda e: e.get("ts_ms") or 0)
     tmp = state / f".journal.jsonl.tmp-{os.getpid()}"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
