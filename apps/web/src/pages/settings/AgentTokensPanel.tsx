@@ -18,6 +18,8 @@ export interface AgentTokensDialogProps {
   agent: SettingsAgent;
   stepUp: StepUpCoordinator;
   onClose: () => void;
+  /** Fired after issue/rotate/revoke so the parent card count refreshes. */
+  onTokensChanged?: () => void | Promise<void>;
 }
 
 const metaCls =
@@ -46,9 +48,9 @@ const TOKEN_STATUS: Record<SettingsAgentToken['status'], {
  * cannot delete the old path.
  */
 export function AgentTokensDialog({
-  api, agent, stepUp, onClose,
+  api, agent, stepUp, onClose, onTokensChanged,
 }: AgentTokensDialogProps) {
-  const state = useAgentTokens(api, agent.id, stepUp);
+  const state = useAgentTokens(api, agent.id, stepUp, onTokensChanged);
   const [rotateTarget, setRotateTarget] = useState<SettingsAgentToken | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<SettingsAgentToken | null>(null);
   const issued = state.issued;

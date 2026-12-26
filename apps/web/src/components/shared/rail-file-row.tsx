@@ -37,8 +37,8 @@ export function RailFileRow({ part, sender, time, onDownload }: {
     <>
       <button type="button" onClick={openViewer}
         aria-label={`Mở ${part.filename}`}
-        className="flex min-h-11 w-full min-w-0 items-center gap-[var(--space-3)] rounded-[var(--radius-md)] text-left focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
-        <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[var(--radius-sm)] bg-[var(--action-secondary)] text-[var(--primary-900)]">
+        className="flex min-h-11 w-full min-w-0 items-center gap-[var(--space-3)] rounded-[var(--radius-md)] text-left transition-[transform,opacity] active:scale-[0.99] active:opacity-80 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+        <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[var(--radius-md)] bg-[var(--action-secondary)] text-[var(--primary-900)]">
           <AttachmentFileIcon image={kind === 'image' || part.type === 'image'} />
         </span>
         <span className="min-w-0 flex-1">

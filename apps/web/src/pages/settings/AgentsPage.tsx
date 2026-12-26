@@ -10,6 +10,7 @@ import {
 import { AgentTokensDialog } from './AgentTokensPanel';
 import { AgentsTable } from './AgentsTable';
 import { CreateAgentDialog } from './CreateAgentDialog';
+import { IssueCodePickerDialog } from './IssueCodePickerDialog';
 import { StepUpDialog } from './StepUpDialog';
 import { useAgents } from './use-agents';
 import { filterAgents } from './visual-helpers';
@@ -21,13 +22,17 @@ export interface AgentsPageProps {
 }
 
 /**
- * Settings > Agent và mã (visual S2, plan mục 2, Owner-only):
- * client search over the loaded list only ("Tìm trong danh sách
- * đã tải", diacritic/case-insensitive on name + handle, no new
- * API, no N+1, clearing restores the loaded list), desktop
- * table / mobile cards, token detail modal (bottom sheet on phones).
- * The menu is hidden for Admin; the server still enforces
- * Owner-only on every endpoint.
+ * Settings > Agent và mã (Owner mock 2026-12-26, Owner-only):
+ * compact header with the primary "+ Cấp mã" button (picks an
+ * agent, then opens its token detail to issue), short
+ * description, client search over the loaded list only ("Tìm
+ * trong danh sách đã tải", diacritic/case-insensitive on name +
+ * handle, no new API, no N+1, clearing restores the loaded
+ * list) beside the secondary "Tạo agent" action, one card per
+ * agent with avatar/name/status badge/@handle + code count and
+ * pause-play + detail icon actions, token detail modal (bottom
+ * sheet on phones). The menu is hidden for Admin; the server
+ * still enforces Owner-only on every endpoint.
  */
 export function AgentsPage({ api: injected }: AgentsPageProps) {
   const session = useApiOptional();
@@ -42,6 +47,7 @@ export function AgentsPage({ api: injected }: AgentsPageProps) {
 function AgentsPageInner({ api }: { api: IdentityApi }) {
   const state = useAgents(api);
   const [createOpen, setCreateOpen] = useState(false);
+  const [issuePickerOpen, setIssuePickerOpen] = useState(false);
   const [detailAgent, setDetailAgent] = useState<SettingsAgent | null>(null);
   const [suspendTarget, setSuspendTarget] =
     useState<SettingsAgent | null>(null);
@@ -54,18 +60,27 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
   const hasMore = state.agents.length < state.total;
 
   return (
-    <section className={`flex ${SETTINGS_CONTENT_CLASS} flex-col gap-[var(--space-5)]`}>
-      <header className="flex flex-wrap items-start justify-between gap-[var(--space-3)]">
-        <div className="min-w-0">
-          <h2 className="text-[length:var(--text-title-md)] leading-[var(--leading-title-md)] font-semibold text-[var(--text-primary)]">
+    <section className={`flex ${SETTINGS_CONTENT_CLASS} flex-col gap-[var(--space-4)]`}>
+      <header>
+        <div className="flex items-center justify-between gap-[var(--space-3)]">
+          <h2 className="min-w-0 text-[length:var(--text-title-lg)] leading-[var(--leading-title-lg)] font-semibold text-[var(--text-primary)]">
             Agent và mã
           </h2>
-          <p className="mt-[var(--space-1)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
-            Tạo agent, tạm ngưng hoạt động, cấp mới hoặc xoay mã truy cập.
-            Chỉ Chủ sở hữu mới thấy và dùng được mục này; mã cấp tại đây chỉ dùng để nhắn tin.
-          </p>
+          <Button
+            className="shrink-0"
+            disabled={state.loading && !hasData}
+            onClick={() => setIssuePickerOpen(true)}
+          >
+            <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            Cấp mã
+          </Button>
         </div>
-        <Button onClick={() => setCreateOpen(true)}>Tạo agent</Button>
+        <p className="mt-[var(--space-2)] text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
+          Quản lý danh sách agent A2A. Chạm biểu tượng chi tiết để
+          xem và quản lý mã truy cập.
+        </p>
       </header>
 
       {state.notice && (
@@ -89,14 +104,25 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
         />
       ) : (
         <>
-          <div className="w-full max-w-[448px]">
-            <SearchInput
-              label="Tìm trong danh sách đã tải"
-              hideLabel
-              placeholder="Tìm trong danh sách đã tải"
-              value={query}
-              onValueChange={setQuery}
-            />
+          <div>
+            <div className="flex flex-wrap items-center gap-[var(--space-2)]">
+              <div className="min-w-[200px] flex-1 sm:max-w-[448px]">
+                <SearchInput
+                  label="Tìm trong danh sách đã tải"
+                  hideLabel
+                  placeholder="Tìm trong danh sách đã tải"
+                  value={query}
+                  onValueChange={setQuery}
+                />
+              </div>
+              <Button
+                variant="outline"
+                className="shrink-0"
+                onClick={() => setCreateOpen(true)}
+              >
+                Tạo agent
+              </Button>
+            </div>
             {hasMore && (
               <p className="mt-[var(--space-1)] text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
                 Đang tìm trong {state.agents.length} agent đã tải, tổng số {state.total}.
@@ -106,9 +132,6 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
           </div>
 
           <div>
-            <h3 className="mb-[var(--space-2)] text-[length:var(--text-title-sm)] leading-[var(--leading-title-sm)] font-semibold text-[var(--text-primary)]">
-              Agent ({state.total})
-            </h3>
             <AgentsTable
               agents={agents}
               emptyTitle={!hasData
@@ -139,11 +162,25 @@ function AgentsPageInner({ api }: { api: IdentityApi }) {
               agent={liveDetail}
               stepUp={state.stepUp}
               onClose={() => setDetailAgent(null)}
+              onTokensChanged={state.refreshLoaded}
             />
           )}
         </>
       )}
 
+      <IssueCodePickerDialog
+        open={issuePickerOpen}
+        agents={state.agents}
+        onClose={() => setIssuePickerOpen(false)}
+        onPick={(agent) => {
+          setIssuePickerOpen(false);
+          setDetailAgent(agent);
+        }}
+        onCreate={() => {
+          setIssuePickerOpen(false);
+          setCreateOpen(true);
+        }}
+      />
       <CreateAgentDialog
         open={createOpen}
         onClose={() => setCreateOpen(false)}

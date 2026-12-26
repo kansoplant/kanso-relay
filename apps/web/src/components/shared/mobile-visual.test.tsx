@@ -303,18 +303,24 @@ describe('M1 workspace search UI', () => {
     };
     render(<ConversationWorkspace adapter={adapter} mode="monitor"
       identityKey="id-1" selfName="Owner" selfRole="Owner" />);
-    // Search scope is a tooltip beside the field now, not a
-    // standing note under it (Owner 2026-12-25).
+    // Search scope is a tooltip inside the field's trailing
+    // edge, not a standing note under it or a button beside
+    // it, so the field spans the full column width
+    // (Owner 2026-12-26).
     expect(screen.queryByText(
       /Tìm theo tên\/thành viên trong danh sách đã tải/))
       .not.toBeInTheDocument();
-    fireEvent.focus(await screen.findByRole('button',
-      { name: 'Phạm vi tìm hội thoại' }));
+    const scopeButton = await screen.findByRole('button',
+      { name: 'Phạm vi tìm hội thoại' });
+    fireEvent.focus(scopeButton);
     expect(screen.getByRole('tooltip')).toHaveTextContent(
       'Tìm theo tên/thành viên trong danh sách đã tải — không tìm nội dung tin nhắn.');
     const search = screen.getByLabelText(
       'Tìm hội thoại theo tên hoặc thành viên');
     expect(search).toHaveAttribute('placeholder', 'Tìm hội thoại, agent...');
+    expect(search.parentElement).toContainElement(scopeButton);
+    expect(search.className)
+      .toContain('pr-[calc(2.25rem+var(--space-2))]');
     // Segmented kind tabs with roving selection.
     expect(screen.getByRole('tab', { name: 'Tất cả' }))
       .toHaveAttribute('aria-selected', 'true');
@@ -323,6 +329,13 @@ describe('M1 workspace search UI', () => {
     const list = within(screen.getAllByRole('list')[0]);
     // Handle search works even though the label is a display name.
     fireEvent.change(search, { target: { value: 'muse-ethan' } });
+    // While typing, clear appears left of the in-field scope
+    // tooltip instead of overlapping it; both stay reachable.
+    const clear = screen.getByRole('button', { name: 'Xoá tìm kiếm' });
+    expect(search.parentElement).toContainElement(clear);
+    expect(search.parentElement).toContainElement(scopeButton);
+    expect(clear.className)
+      .toContain('right-[calc(2.25rem+var(--space-2))]');
     await waitFor(() =>
       expect(list.queryByText('Hanah, Peter')).not.toBeInTheDocument());
     expect(list.getByText('Hanah, Peter, Ethan')).toBeInTheDocument();
