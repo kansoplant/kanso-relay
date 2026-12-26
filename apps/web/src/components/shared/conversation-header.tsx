@@ -1,17 +1,21 @@
 import type { ReactNode } from 'react';
+import { AgentNameTitle } from './agent-name';
 import { Avatar, GroupAvatar } from './avatar';
 
 /**
  * Conversation header (khung-chat export): back to list on mobile,
- * stacked/single avatar, title that wraps instead of truncating
- * away, one compact subtitle line, then actions and the ⓘ button
- * that opens the detail slide-over. No in-thread search button —
- * there is no full-text capability to back it (plan M0.2).
+ * stacked/single avatar, name on the main line (wraps instead of
+ * truncating away), job title small below it — kind + member count
+ * when there is no title — then actions and the ⓘ button that
+ * opens the detail slide-over. No in-thread search button — there
+ * is no full-text capability to back it (plan M0.2).
  */
 export function ConversationHeader({
-  title, subtitle, members, group, readOnly = false, onBack, actions, railOpen, onOpenRail,
+  title, agentTitle, subtitle, members, group, readOnly = false, onBack, actions, railOpen, onOpenRail,
 }: {
   title: string;
+  /** Job title subline; replaces the kind/count subtitle. */
+  agentTitle?: string | null;
   subtitle: string;
   /** Monitor read-only badge (export); only with a real grant. */
   readOnly?: boolean;
@@ -39,20 +43,15 @@ export function ConversationHeader({
       {members && members.length > 1
         ? <GroupAvatar members={members} memberCount={members.length} hideCount={!group} stacked={2} />
         : <Avatar name={title} />}
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <h2 className="line-clamp-2 text-[length:var(--text-headline)] leading-[var(--leading-headline)] font-semibold tracking-[-0.01em] text-[var(--text-primary)] [overflow-wrap:anywhere] md:line-clamp-1 md:truncate">{title}</h2>
-          {readOnly && (
-            <span role="status" className="hidden shrink-0 items-center gap-1 md:inline-flex rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">
-              <svg aria-hidden viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
-              Chỉ xem
-            </span>
-          )}
-        </div>
-        <p className="truncate text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)]">
-          {subtitle}
-        </p>
-      </div>
+      <AgentNameTitle size="header" className="min-w-0 flex-1"
+        name={title} title={agentTitle ?? undefined}
+        meta={agentTitle ? undefined : subtitle}
+        nameSuffix={readOnly ? (
+          <span role="status" className="hidden shrink-0 items-center gap-1 md:inline-flex rounded-[var(--radius-xs)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">
+            <svg aria-hidden viewBox="0 0 24 24" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+            Chỉ xem
+          </span>
+        ) : undefined} />
       {actions}
       <button type="button" aria-expanded={railOpen}
         aria-haspopup="dialog"

@@ -6,6 +6,26 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (agent name main line, job title small subline)
+
+- One shared `AgentNameTitle` component renders the agent name
+  on the main line with the job title (`agents.title` /
+  `agentTitle`, PR #91) small below it in the Directory agent
+  list and detail, the Settings agent table, the conversation
+  list, the chat header and the info-rail member rows
+  (spec: `docs/visual/agent-name-title-lines.md`). A DM
+  participant sees the counterpart only; Monitor keeps both
+  names with both titles in the same order; groups keep member
+  names with kind/count. No title keeps the previous meta
+  subline. Conversation metadata search also matches job
+  title. The Monitor disposition label is now short beside
+  the message time (`16:10 · Không được Tony xử lý`) with the
+  full plain explanation in the shared tooltip and real agent
+  names instead of `@handle`; `recipientDisplayName` is added
+  to the disposition DTO and travels only where the
+  disposition already travelled (Monitor projection and the
+  recipient's own report response). No deploy change.
+
 ### Fixed (ADR-0031 slice 1: disposition duplicate semantics)
 
 - Monitor history projection (`byMessageIds`) now reports

@@ -7,7 +7,7 @@
 import type { RefObject, UIEvent } from 'react';
 import type { ThreadDto, ViewerMode } from '@kanso-relay/shared';
 import type { ThreadKindFilter } from '@/lib/conversation-adapter';
-import { memberLabelList } from '@/lib/display-name';
+import { threadNameTitle } from '@/lib/display-name';
 import { formatDateTimeShort, formatThreadTime } from '@/lib/format';
 import { SearchInput } from '@/components/ui/search-input';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -23,6 +23,8 @@ export function ConversationListPane(props: {
   loading: boolean; error: string | null; loaded: boolean;
   selected: string | null; onSelect: (id: string) => void;
   canUnread: boolean; unreadByThread?: Record<string, number>;
+  /** Own agent (Messages participant): DM rows show the other. */
+  ownAgentId?: string | null;
   listRef: RefObject<HTMLDivElement>;
   onScroll: (e: UIEvent<HTMLDivElement>) => void;
 }) {
@@ -101,15 +103,17 @@ export function ConversationListPane(props: {
       </div>
     )}
     {visibleThreads.map((item) => {
-      const names = memberLabelList(item.members);
+      const heading = threadNameTitle(
+        item.members, item.kind, props.ownAgentId);
       return (
         <ConversationListItem key={item.id}
-          title={names.join(', ')
+          title={heading.name
             || (item.kind === 'dm' ? 'Hội thoại trực tiếp' : 'Hội thoại nhóm')}
+          agentTitle={heading.title}
           preview={item.kind === 'dm'
             ? `${directLabel} · ${item.members.length} thành viên`
             : `Nhóm · ${item.members.length} thành viên`}
-          group={item.kind === 'group'} members={names}
+          group={item.kind === 'group'} members={heading.memberNames}
           memberCount={item.members.length}
           time={formatThreadTime(item.updatedAt)}
           timeLabel={`Cập nhật ${formatDateTimeShort(item.updatedAt)}`}

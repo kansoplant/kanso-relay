@@ -10,8 +10,10 @@
  * display names and keep showing handles as-is.
  *
  * The job title is its own field (`agents.title`, Owner
- * 2026-12-25): headers and chat labels show the short name
- * only, the title renders as a subline. Rows written before
+ * 2026-12-25): the name is the main line and the title a
+ * small subline in agent/conversation lists and the chat
+ * header (Owner 2026-12-26); chat bubbles keep the short
+ * name only. Rows written before
  * the column existed stored "Name — Title" inside
  * `displayName`; the migration backfilled those, and
  * `splitAgentTitle` remains only as a display fallback for
@@ -80,6 +82,7 @@ export interface ThreadMemberNames {
   agentId: string;
   agentHandle: string;
   agentDisplayName?: string | null;
+  agentTitle?: string | null;
 }
 
 /** agentId -> chat label for every member, duplicates -> `@handle`. */
@@ -110,6 +113,54 @@ export function memberLabels(members: ThreadMemberNames[]): Map<string, string> 
 export function memberLabelList(members: ThreadMemberNames[]): string[] {
   const labels = memberLabels(members);
   return members.map((m) => labels.get(m.agentId) ?? `@${m.agentHandle}`);
+}
+
+export interface ThreadNameTitle {
+  /** Main line: counterpart (DM participant) or member labels. */
+  name: string;
+  /** Small subline job title(s); null = caller shows its meta. */
+  title: string | null;
+  /** Labels for the avatar (single counterpart or every member). */
+  memberNames: string[];
+}
+
+/**
+ * Name/title lines for the conversation list and chat header
+ * (docs/visual/agent-name-title-lines.md). A DM participant
+ * sees the other agent only; an observer (Monitor, no own
+ * agent) keeps both names with both titles in the same order.
+ * Groups keep every name and no title line — per-member
+ * titles live in the info rail, not crammed into the row.
+ */
+export function threadNameTitle(
+  members: ThreadMemberNames[],
+  kind: 'dm' | 'group',
+  ownAgentId?: string | null,
+): ThreadNameTitle {
+  const labels = memberLabels(members);
+  const labelOf = (m: ThreadMemberNames) =>
+    labels.get(m.agentId) ?? `@${m.agentHandle}`;
+  const titleOf = (m: ThreadMemberNames) =>
+    agentNameParts(m.agentDisplayName, m.agentTitle).title;
+  if (kind === 'dm' && ownAgentId) {
+    const other = members.find((m) => m.agentId !== ownAgentId);
+    if (other && members.some((m) => m.agentId === ownAgentId)) {
+      return {
+        name: labelOf(other), title: titleOf(other),
+        memberNames: [labelOf(other)],
+      };
+    }
+  }
+  const memberNames = members.map(labelOf);
+  const titles = kind === 'dm'
+    ? [...new Set(members.map(titleOf).filter(
+      (t): t is string => t !== null))]
+    : [];
+  return {
+    name: memberNames.join(', '),
+    title: titles.length ? titles.join(' · ') : null,
+    memberNames,
+  };
 }
 
 /**

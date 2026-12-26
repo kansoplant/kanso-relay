@@ -130,6 +130,7 @@ export class DispositionOperations {
       messageId: row.messageId,
       recipientAgentId: row.recipientAgentId,
       recipientHandle: recipient?.handle ?? 'unknown',
+      recipientDisplayName: recipient?.displayName ?? null,
       disposition: row.disposition,
       reasonCode: row.reasonCode,
       recordedAt: toIso(row.createdAt),

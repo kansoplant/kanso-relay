@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ActivityEvent, ActivityEventType, MessageDispositionDto, MessagePart, ThreadDto } from '@kanso-relay/shared';
+import type { ActivityEvent, ActivityEventType, MessagePart, ThreadDto } from '@kanso-relay/shared';
 import { RailFileRow } from './rail-file-row';
 import { RailInfo } from './rail-info';
 import { ActivityRow, EmptyState, type RailTab } from './right-rail';
@@ -76,23 +76,6 @@ export function activityForMode(
   return monitor ? activity : activity?.filter((e) =>
     e.eventType !== 'message.quarantined'
     && e.eventType !== 'message.rejected');
-}
-
-/** Recipient disposition labels under a Monitor message (ADR-0031). */
-export function DispositionLabels({ dispositions, formatClock }: {
-  dispositions?: MessageDispositionDto[];
-  formatClock: (iso: string) => string;
-}) {
-  return (<>
-    {dispositions?.map((d) => (
-      <p key={`${d.messageId}:${d.recipientAgentId}`}
-        className="mx-auto rounded-full border border-[var(--border-default)] bg-[var(--message-system)] px-3 py-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">
-        {d.disposition === 'quarantined' ? 'Đã cách ly' : 'Đã từ chối'}
-        {' '}bởi @{d.recipientHandle} · sender không đáng tin
-        {' '}· {formatClock(d.recordedAt)}
-      </p>
-    ))}
-  </>);
 }
 
 function formatTime(iso: string): string {

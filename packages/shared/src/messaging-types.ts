@@ -38,6 +38,13 @@ export interface MessageDispositionDto {
   messageId: string;
   recipientAgentId: string;
   recipientHandle: string;
+  /**
+   * Recipient display name for the Monitor label (real name
+   * instead of `@handle`); `null` when unset. Travels only
+   * where the disposition itself travels: the Monitor
+   * projection and the recipient's own report response.
+   */
+  recipientDisplayName?: string | null;
   disposition: MessageDisposition;
   reasonCode: DispositionReasonCode;
   recordedAt: string;

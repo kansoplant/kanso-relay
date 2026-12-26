@@ -11,7 +11,7 @@ import type { ViewerMode } from '@kanso-relay/shared';
 import type {
   ConversationDataAdapter, OwnerObserverManager,
 } from '@/lib/conversation-adapter';
-import { memberLabelList, senderLabel } from '@/lib/display-name';
+import { memberLabelList, senderLabel, threadNameTitle } from '@/lib/display-name';
 import {
   activityForMode, Avatar, ConversationRailContent, DispositionLabels,
   documentsFromMessages, EmptyState, MessageBubble,
@@ -72,40 +72,37 @@ export function ConversationWorkspace(props: {
     setQueryState({ key: '', query: '' });
   }
   const query = queryState.key === queryKey ? queryState.query : '';
-  const setQuery = (next: string) =>
-    setQueryState({ key: queryKey, query: next });
-  // Search matches display label, display name and handle, so
-  // "muse-peter" finds Peter even when the label is "Peter".
+  const setQuery = (next: string) => setQueryState({ key: queryKey, query: next });
+  // Search matches label, display name, job title and handle,
+  // so "muse-peter" finds Peter even when the label is "Peter".
   const visibleThreads = filterThreadsByQuery(
     state.threads, query, (t) => [
       ...memberLabelList(t.members),
-      ...t.members.flatMap((m) => [m.agentHandle,
-        `@${m.agentHandle}`, m.agentDisplayName ?? '']),
+      ...t.members.flatMap((m) => [m.agentHandle, `@${m.agentHandle}`,
+        m.agentDisplayName ?? '', m.agentTitle ?? '']),
     ]);
   const [addObserverOpen, setAddObserverOpen] = useState(false);
   const timelineRef = useRef<HTMLDivElement>(null);
   const { listRef, onScroll } = useListScroll(
     props.identityKey, mode, ws.contextEpoch, state.loaded);
-  const active = ws.conversation?.thread.id === state.selected
-    ? ws.conversation : null;
+  const active = ws.conversation?.thread.id === state.selected ? ws.conversation : null;
   const thread = state.threads.find((t) => t.id === state.selected);
   const members = thread?.members ?? active?.thread.members ?? [];
-  const documents = active ? documentsFromMessages(
-    active.messages.data.map((m) => ({
-      ...m, senderLabel: senderLabel(m, members),
-    }))) : [];
-  const directLabel = mode === 'monitor' ? 'Trực tiếp' : 'Cá nhân';
-  const canObserve = mode === 'monitor'
-    && !!capabilities?.observerManagement && !!props.observerManager;
+  const documents = active ? documentsFromMessages(active.messages.data
+    .map((m) => ({ ...m, senderLabel: senderLabel(m, members) }))) : [];
+  const directLabel = mode === 'monitor' ? 'Trực tiếp' : 'Cá nhân'; const canObserve = mode === 'monitor' && !!capabilities?.observerManagement
+    && !!props.observerManager;
   const visibleActivity = activityForMode(ws.activity, mode === 'monitor');
+  const threadKind = thread?.kind ?? active?.thread.kind ?? 'dm';
+  const nameOwnAgentId = mode === 'messages' ? props.ownAgentId : null;
+  const heading = threadNameTitle(members, threadKind, nameOwnAgentId);
 
   useEffect(() => {
     const el = timelineRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [active, state.selected, mode]);
 
-  useEffect(() => { setAddObserverOpen(false); },
-    [mode, state.selected, props.identityKey, props.accessKey]);
+  useEffect(() => { setAddObserverOpen(false); }, [mode, state.selected, props.identityKey, props.accessKey]);
   // Access loss (401/403/404/identity): close the slide-over and
   // nested dialog immediately — no exit animation, no focus
   // restore to a stale opener; content/URL clear in the hook.
@@ -126,7 +123,7 @@ export function ConversationWorkspace(props: {
         query={query} onQuery={setQuery} loading={ws.loading}
         error={ws.error} loaded={state.loaded}
         selected={state.selected} onSelect={(id) => ws.select(id)}
-        canUnread={!!capabilities?.unread}
+        canUnread={!!capabilities?.unread} ownAgentId={nameOwnAgentId}
         unreadByThread={props.unreadByThread}
         listRef={listRef} onScroll={onScroll} />
       <section aria-label="Conversation"
@@ -134,12 +131,12 @@ export function ConversationWorkspace(props: {
         {state.selected ? (
           <>
             <ConversationHeader
-              title={memberLabelList(members).join(', ') || 'Hội thoại'}
-              subtitle={`${(thread?.kind ?? active?.thread.kind) === 'group' ? 'Nhóm' : directLabel} · ${members.length} thành viên`}
+              title={heading.name || 'Hội thoại'}
+              agentTitle={heading.title}
+              subtitle={`${threadKind === 'group' ? 'Nhóm' : directLabel} · ${members.length} thành viên`}
               readOnly={mode === 'monitor'}
-              members={memberLabelList(members)}
-              group={thread?.kind === 'group'
-                || active?.thread.kind === 'group'}
+              members={heading.memberNames}
+              group={threadKind === 'group'}
               onBack={() => ws.select(null)}
               railOpen={railOpen} onOpenRail={openRail}
               actions={canObserve && ws.viewersState.canManageViewers
@@ -171,6 +168,11 @@ export function ConversationWorkspace(props: {
                   <MessageBubble
                     sender={senderLabel(message, members)}
                     time={formatClockTime(message.createdAt)}
+                    meta={mode === 'monitor' && message.dispositions?.length
+                      ? <DispositionLabels dispositions={message.dispositions}
+                          senderName={senderLabel(message, members)} members={members}
+                          align={side === 'right' ? 'end' : 'start'} />
+                      : undefined}
                     showSender={!(mode === 'messages' && side === 'right')}
                     side={side}>
                     {message.contentError
@@ -183,8 +185,6 @@ export function ConversationWorkspace(props: {
                               key={`${state.selected}:${message.id}:${index}`}
                               part={part} onDownload={ws.downloadAsset} />)}
                   </MessageBubble>
-                  {mode === 'monitor' && <DispositionLabels
-                    dispositions={message.dispositions} formatClock={formatClockTime} />}
                   </div>
                 );
               })}

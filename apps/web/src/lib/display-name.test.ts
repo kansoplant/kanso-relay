@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   agentNameParts, memberLabelList, memberLabels, personLabel,
-  senderLabel, splitAgentTitle,
+  senderLabel, splitAgentTitle, threadNameTitle,
 } from './display-name';
 
-const member = (agentId: string, agentHandle: string, agentDisplayName?: string | null) =>
-  ({ agentId, agentHandle, agentDisplayName });
+const member = (
+  agentId: string, agentHandle: string,
+  agentDisplayName?: string | null, agentTitle?: string | null,
+) => ({ agentId, agentHandle, agentDisplayName, agentTitle });
 
 describe('display names (M8.6 PR2)', () => {
   it('shows the friendly name instead of the handle', () => {
@@ -96,5 +98,44 @@ describe('display names (M8.6 PR2)', () => {
     expect(personLabel({ handle: 'muse-hanah', displayName: 'Hanah' }, ['hanah']))
       .toBe('@muse-hanah');
     expect(personLabel({ handle: 'muse-hanah', displayName: null })).toBe('@muse-hanah');
+  });
+
+  it('DM participant sees the counterpart name + title subline', () => {
+    const members = [
+      member('a1', 'muse-hanah', 'Hanah', 'Chief Agent'),
+      member('a2', 'muse-peter', 'Peter', 'Content Marketing Specialist'),
+    ];
+    expect(threadNameTitle(members, 'dm', 'a1')).toEqual({
+      name: 'Peter',
+      title: 'Content Marketing Specialist',
+      memberNames: ['Peter'],
+    });
+    // Observer (Monitor): both names, both titles, same order.
+    expect(threadNameTitle(members, 'dm', null)).toEqual({
+      name: 'Hanah, Peter',
+      title: 'Chief Agent · Content Marketing Specialist',
+      memberNames: ['Hanah', 'Peter'],
+    });
+    // Own id not a member: observer form, never a guessed side.
+    expect(threadNameTitle(members, 'dm', 'a9').name)
+      .toBe('Hanah, Peter');
+  });
+
+  it('group keeps every name and no title line; legacy titles split', () => {
+    const members = [
+      member('a1', 'muse-hanah', 'Hanah — Chief Agent'),
+      member('a2', 'muse-peter', 'Peter', 'Content'),
+      member('a3', 'muse-ethan', 'Ethan', null),
+    ];
+    expect(threadNameTitle(members, 'group', 'a1')).toEqual({
+      name: 'Hanah, Peter, Ethan', title: null,
+      memberNames: ['Hanah', 'Peter', 'Ethan'],
+    });
+    expect(threadNameTitle(members.slice(0, 2), 'dm', 'a2'))
+      .toEqual({
+        name: 'Hanah', title: 'Chief Agent', memberNames: ['Hanah'],
+      });
+    expect(threadNameTitle([], 'dm', 'a1'))
+      .toEqual({ name: '', title: null, memberNames: [] });
   });
 });

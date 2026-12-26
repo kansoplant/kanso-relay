@@ -1,5 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
+import { AgentNameTitle } from './agent-name';
 import { Avatar, GroupAvatar } from './avatar';
 
 /**
@@ -45,14 +46,18 @@ export function FilterTabs<T extends string>({ tabs, value, onChange, label }: {
 
 /**
  * Conversation row (mobile export): stacked group avatar or single
- * avatar, title, kind + real member count line, short updated
- * time. No last-message preview, presence or seen state — those
- * have no authorised source and stay hidden (V0 contract §3).
- * Unread badge renders only when the caller passes a real count
- * (kv_ notifications); cookie entries pass 0.
+ * avatar, name on the main line, job title small below it (kind +
+ * real member count when there is no title), short updated time.
+ * No last-message preview, presence or seen state — those have no
+ * authorised source and stay hidden (V0 contract §3). Unread badge
+ * renders only when the caller passes a real count (kv_
+ * notifications); cookie entries pass 0.
  */
-export function ConversationListItem({ title, preview, time, timeLabel, unread, selected, group, members, memberCount, onSelect }: {
-  title: string; preview?: string; time?: string;
+export function ConversationListItem({ title, agentTitle, preview, time, timeLabel, unread, selected, group, members, memberCount, onSelect }: {
+  title: string;
+  /** Job title subline; replaces the kind/count preview. */
+  agentTitle?: string | null;
+  preview?: string; time?: string;
   /** Accessible name for the time (e.g. thread updated-at source). */
   timeLabel?: string;
   unread?: number; selected?: boolean;
@@ -66,12 +71,11 @@ export function ConversationListItem({ title, preview, time, timeLabel, unread, 
       className={cn('flex w-full items-start gap-3 border-b border-[var(--border-default)] px-4 py-3 text-left [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)]',
         selected && 'bg-[var(--bg-selected)] hover:bg-[var(--bg-selected)]')}>
       <span className="mt-0.5 shrink-0">{group || (members && members.length > 1) ? <GroupAvatar members={members ?? [title]} memberCount={memberCount ?? members?.length ?? 0} hideCount={!group} stacked={2} /> : <Avatar name={title} />}</span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline justify-between gap-2">
-          <strong className="min-w-0 truncate text-[length:var(--text-subheadline)] leading-[var(--leading-subheadline)] font-semibold text-[var(--text-primary)]">{title}</strong>
-          {time ? <time aria-label={timeLabel} className="shrink-0 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-secondary)]">{time}</time> : null}
-        </span>
-        {preview ? <span className="mt-0.5 block truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">{preview}</span> : null}
+      <span className="flex min-w-0 flex-1 items-start gap-2">
+        <AgentNameTitle className="min-w-0 flex-1" name={title}
+          title={agentTitle ?? undefined}
+          meta={agentTitle ? undefined : preview} />
+        {time ? <time aria-label={timeLabel} className="shrink-0 pt-0.5 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-secondary)]">{time}</time> : null}
       </span>
       {unread ? <span aria-label={`${unread} tin chưa đọc`} className="mt-0.5 grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-[var(--action-primary)] px-1.5 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-inverse)]">{unread}</span> : null}
     </button>
@@ -88,8 +92,10 @@ export type BubbleSide = 'left' | 'right' | 'group';
  * `showSender=false` hides the name on the viewer's own messages
  * only — never a fake seen state.
  */
-export function MessageBubble({ sender, role, time, side, showSender = true, children }: {
+export function MessageBubble({ sender, role, time, meta, side, showSender = true, children }: {
   sender: string; role?: string; time?: string; side: BubbleSide;
+  /** Short status beside the time, e.g. a Monitor disposition. */
+  meta?: ReactNode;
   showSender?: boolean; children: ReactNode;
 }) {
   const right = side === 'right';
@@ -113,18 +119,20 @@ export function MessageBubble({ sender, role, time, side, showSender = true, chi
             </header>
           )}
           <div className="min-w-0 [overflow-wrap:anywhere]">{children}</div>
-          {time ? (
+          {time && !meta ? (
             <time className={cn('mt-1 block text-right text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] md:hidden',
               right ? 'text-[var(--message-outgoing-meta)]' : 'text-[var(--text-muted)]')}>
               {time}
             </time>
           ) : null}
         </div>
-        {time ? (
-          <time className={cn('hidden px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums md:block',
+        {time || meta ? (
+          <span className={cn('px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums',
+            meta ? 'block' : 'hidden md:block',
             right ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]')}>
-            {time}
-          </time>
+            {time ? <time>{time}</time> : null}
+            {meta}
+          </span>
         ) : null}
       </div>
     </article>
