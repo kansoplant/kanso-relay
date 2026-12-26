@@ -299,6 +299,65 @@ describe('AgentsPage', () => {
     expect(listSettingsAgents).toHaveBeenCalledTimes(3);
   });
 
+  it('refresh past 100 loaded agents keeps the whole window', async () => {
+    // Simulated server: 120 agents, `limit` clamped to 100 like
+    // the real API, so one oversized refresh request would
+    // shrink the loaded window back to the first 100.
+    let tailCount = 2;
+    const listSettingsAgents = vi.fn(
+      async ({ limit, offset }: { limit: number; offset: number }) => {
+        const all = Array.from({ length: 120 }, (_, i) => ({
+          ...AGENT, id: `agent-${i}`, handle: `agent-${i}`,
+          displayName: `Agent ${i}`, title: null,
+          activeTokenCount: i === 119 ? tailCount : 2,
+        }));
+        const effective = Math.min(limit, 100);
+        return {
+          data: all.slice(offset, offset + effective),
+          total: all.length, limit: effective, offset,
+        };
+      });
+    const api = fakeApi({
+      listSettingsAgents,
+      listSettingsAgentTokens: vi.fn(async () => ({
+        data: [{ ...TOKEN, agentId: 'agent-0' }],
+        total: 1, limit: 50, offset: 0,
+      })),
+      issueSettingsAgentToken: vi.fn(async () => ({
+        token: 'kr_issuedplaintext', tokenId: 'token-2',
+        agentId: 'agent-0',
+        tokenPrefix: 'kr_issu', scope: 'messaging' as const,
+        expiresAt: null,
+      })),
+    });
+    render(<AgentsPage api={api} />);
+    fireEvent.click(await screen.findByRole('button', {
+      name: 'Tải thêm agent (50/120)',
+    }));
+    fireEvent.click(await screen.findByRole('button', {
+      name: 'Tải thêm agent (100/120)',
+    }));
+    expect(await screen.findByText('@agent-119 · 2 mã hiệu lực'))
+      .toBeInTheDocument();
+    // Issue a code for the first agent; the parent refresh must
+    // reload all 120 (page by page), not clamp to 100.
+    fireEvent.click(screen.getByRole('button', {
+      name: 'Chi tiết agent agent-0',
+    }));
+    await screen.findByText('kr_ab12…');
+    tailCount = 3;
+    fireEvent.click(screen.getByRole('button', { name: 'Cấp mã mới' }));
+    expect(await screen.findByText(
+      'kr_issuedplaintext', {}, { timeout: 10000 },
+    )).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(
+      '@agent-119 · 3 mã hiệu lực',
+    )).toBeInTheDocument(), { timeout: 10000 });
+    const calls = listSettingsAgents.mock.calls.map(([arg]) => arg);
+    expect(calls.every((c) => c.limit <= 100)).toBe(true);
+    expect(calls.some((c) => c.offset === 100)).toBe(true);
+  });
+
   it('admin token: no rotate offered, legacy note, revoke remains', async () => {
     const adminToken: SettingsAgentToken = {
       ...TOKEN, id: 'token-admin', tokenPrefix: 'kr_adm1',

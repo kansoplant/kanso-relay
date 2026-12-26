@@ -55,7 +55,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   suspended (spec: `docs/visual/settings-agents-cards.md`).
   Issuing, rotating or revoking a code in the detail dialog
   refreshes the parent agent list in place, so the card count
-  never goes stale behind the dialog.
+  never goes stale behind the dialog. The refresh reloads the
+  whole already-loaded window page by page, so a list loaded
+  past the API's 100-item page cap does not shrink back to the
+  first 100 agents.
 
 ### Fixed (agent name/title trial review after PR #97)
 
