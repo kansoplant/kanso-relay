@@ -1,10 +1,14 @@
 # Muse adapter — hook/wake v2 + routing template
 
 A per-agent Muse-side adapter for KANSO Relay. Detect-only hook,
-claim-journal-process-ACK worker, auto lease renewal, and chat
-routing via the `kanso.routing` envelope extension. The hook owns
-the transport envelope: agents supply work, reply content and a
-semantic report kind, never recipient/origin/task routing fields.
+claim-journal-process-ACK worker, auto lease renewal, two-layer
+thread reply (ADR-0031) and chat routing via the `kanso.routing`
+envelope extension. Relay owns the conversation layer — a reply
+goes into the exact originating thread, direct or group, legacy
+included — while the hook owns wake/claim/journal/ACK and carries
+routing only as a reporting hint. Agents supply work, reply
+content and a semantic report kind, never recipient/origin/task/
+thread/trust fields.
 Nothing here
 is agent-specific: URL, per-agent token file, state directory and
 main chat all come from configuration. No `package.json`; this is
@@ -15,7 +19,10 @@ a template directory, not a pnpm workspace.
 **ACK only after durable processing.** A message is ACKed only
 after its effect is recorded durably, with two immediate-ACK
 exceptions: confirmation / no-effect messages, and duplicates
-already completed in the journal. While processing, the lease is
+already completed in the journal. Quarantine of an untrusted
+sender is not an exception: metadata-only claim fsync (no ACK
+yet), disposition reported to Relay, terminal fsync, then ACK.
+While processing, the lease is
 auto-renewed. Delivery is at-least-once; processing is idempotent
 via the journal plus a per-message effect idempotency key
 (deterministic UUIDv5 — Relay MCP requires a UUID
@@ -56,12 +63,33 @@ Crash windows, all covered by stub tests:
   Token file must be regular mode 600; the token never reaches
   argv or logs.
 - **`claim_journal_ack.py`** — `claim` / `complete` / `heartbeat`
-  / `status`. Claim journals every message (fsync) with its route
-  decision and effect key, starts the renewer, ACKs only
-  confirmation/no-effect and completed duplicates. Complete
-  fsyncs the `completed` event first, then ACKs that one entry,
-  clears busy when the batch drains, and reports `pending_after`
-  (detect-only) for bounded drain/recheck.
+  / `status` / `compact`. Claim derives trust from the
+  authenticated sender against the local trusted-sender list
+  (registry `trusted_senders` / `trusted_origins` — this agent's
+  security settings; `trusted_confirmation_senders` only silences
+  bare confirmations, never substantive work;
+  routing metadata never creates trust, the worker cannot override
+  it), journals every trusted message (fsync) with its route
+  decision, `_reply_target` and effect key, starts the renewer,
+  and ACKs only confirmation/no-effect, completed duplicates and
+  durably quarantined messages. Complete fsyncs the `completed`
+  event first, then ACKs that one entry, clears busy when the
+  batch drains, and reports `pending_after` (detect-only) for
+  bounded drain/recheck. Populate `trusted_senders` before
+  enabling: an empty list trusts nobody and quarantines everyone
+  (fail closed, visible on Monitor, never silent).
+- **`disposition.py`** — quarantine/reject for untrusted senders:
+  never handed to the worker, never answered, never delivered to
+  a private route/main/local chat, never silent no-effect. Claim
+  fsyncs a metadata-only record (no body/parts/attachments/routing
+  content) without ACKing, reports the disposition metadata-only
+  to Relay (`POST /messages/:id/disposition`, recipient from the
+  token, idempotent per message+recipient) for the Monitor label,
+  fsyncs the terminal `completed` record, and only then ACKs.
+  Report or fsync failure ACKs nothing; redelivery retries the
+  same disposition without a duplicate Monitor label. Terminal
+  records compact into content-free tombstones (30 days / newest
+  1,000 by default); non-terminal records are never pruned.
 - **`renewer.py`** — detached heartbeat: `POST /queue/renew`
   every `KANSO_RENEW_INTERVAL_SECS` (100) up to `KANSO_RENEW_MAX`
   (9, under the server cap of 10). Stops fail-safe when the batch
@@ -69,8 +97,11 @@ Crash windows, all covered by stub tests:
   `KANSO_PROGRESS_TTL_SECS` (1200), a renew fails, or the budget
   ends — the lease then expires and the batch redelivers. It
   never ACKs.
-- **`route.py`** — `kanso.routing` and the legacy origin marker
-  are **untrusted sender input**. Honoured only with strict shape
+- **`route.py`** — trust derivation, reply target and local
+  delivery classification. An untrusted sender classifies as
+  `quarantine` before anything else. For trusted senders,
+  `kanso.routing` and the legacy origin marker are still
+  **untrusted sender input**, honoured only with strict shape
   (exactly `{origin_chat_id, task_id, report_kind}`, UUID origin,
   bounded task id, known report kind), an origin chat known in
   the local registry, and a trusted sender (`trusted_senders` or
@@ -88,13 +119,23 @@ Crash windows, all covered by stub tests:
 - **`reply_flow.py` / `send_routed.py`** — hook-internal reply
   envelope flow plus strict routed sending via the MCP client.
   Workers do not call `send_routed.py` for replies and never pass
-  origin/task/recipient. `send_routed.py` remains the
-  originating-side helper for assigning routed work. Fallback to
-  the legacy marker (same idempotency key) happens only on the
-  server's explicit unknown-extension-key rejection; any other
-  error is reported without resending. `complete --result
-  replied` requires non-empty reply text AND a trusted journaled
-  reply route — missing either never completes or ACKs. A reply
+  origin/task/recipient/thread. `send_routed.py` remains the
+  originating-side helper for assigning routed work. A reply
+  addresses `thread:<thread_id>` (exact originating DM/group
+  thread), carries `kanso.routing` extensions only when trusted
+  routing was journaled, and always sets `replyToMessageId`;
+  missing/malformed routing is dropped with a warning and never
+  blocks the thread reply. Slots claimed by the old adapter hold
+  the legacy `reply_route` shape and complete through the dual
+  reader (sender-DM reply) for one transitional version. In a
+  group only the assigned agent replies; others complete
+  no-effect and nobody sends manually outside `complete`.
+  Fallback to the legacy marker (same idempotency key, may lose
+  `replyToMessageId`) happens only on the server's explicit
+  unknown-extension-key rejection; any other error is reported
+  without resending. `complete --result replied` requires
+  non-empty reply text AND a valid journaled reply target —
+  missing either never completes or ACKs. A reply
   counts as sent only when the MCP subprocess exits 0 with a
   strictly valid `send_message` CallToolResult success shape
   (one text block holding the `SendMessageResponse` JSON, no
@@ -266,11 +307,16 @@ bash tests/hook.test.sh                    # 16 checks
 Also wired into CI: `pnpm test:muse-adapter` in the Ubuntu job
 (POSIX adapter; the Windows job stays deploy-CLI only).
 
-Covered: hook-owned reply envelope preservation through complete
-(agent supplies content/kind only, no routing CLI args), foreign
-origin preserved for a trusted assigner, untrusted/malformed route
-refused, reply failure/missing text/missing trusted route never
-ACKs, MCP subprocess non-zero exit / broken JSON / wrong
+Covered: hook-owned thread reply through complete (DM/group,
+legacy and routed, agent supplies content/kind only, no routing
+CLI args), bad routing dropped with warning while the thread
+reply still lands, `replyToMessageId` on every reply, dual-reader
+legacy journal slots, quarantine order (claim fsync without ACK,
+disposition report, terminal fsync, ACK), report/terminal-fsync
+failure never ACKs and redelivery dedupes, worker cannot complete
+or override trust, metadata-only quarantine records and tombstone
+prune, foreign origin preserved for a trusted assigner, reply
+failure/missing text/missing thread target never ACKs, MCP subprocess non-zero exit / broken JSON / wrong
 CallToolResult shape / `isError` never completes or ACKs,
 enable verification refusing hand-edited `enabled:true` without
 scheduler poll-schedule registration and a fresh hook log,

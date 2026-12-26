@@ -3080,6 +3080,40 @@ ADR-0018.
   implementation (policy + constant only).** See
   `docs/recovery/recovery-verification.md` §1–§4.
 
+### Added (ADR-0031 slice 2: adapter thread reply, optional routing, quarantine)
+
+- Muse adapter replies into the exact originating thread
+  (`thread:<thread_id>`, DM and group, legacy included) via the
+  journaled `_reply_target`; `kanso.routing` is carried only when
+  strict-shaped and from a trusted sender, and missing/malformed
+  routing is dropped with a warning without blocking the thread
+  reply. Every reply sets `replyToMessageId`; only the explicit
+  extension-rejection legacy fallback may lose it. Slots claimed
+  by the old adapter complete through a one-version dual reader
+  (legacy `reply_route` shape, sender-DM reply).
+- Trust is derived at claim from the authenticated sender against
+  the receiving agent's local trusted-sender list (registry
+  `trusted_senders` / `trusted_origins`) and journaled;
+  `trusted_confirmation_senders` only silences a whole bare
+  confirmation and never grants work trust, so substantive work
+  from a confirmation-only sender is quarantined. Routing metadata
+  never creates trust and the worker cannot override it. An
+  untrusted sender is quarantined: never handed to the worker,
+  never answered, never delivered to a private route/main/local
+  chat, never silent no-effect. Disposition follows ADR-0029
+  process-then-ACK with no early-ACK exception — metadata-only
+  claim fsync, metadata-only disposition report to Relay for the
+  Monitor label, terminal fsync, then ACK; failure ACKs nothing
+  and redelivery retries the same idempotent disposition.
+  Quarantine records hold minimal metadata only and compact into
+  content-free tombstones (30 days / newest 1,000 by default);
+  non-terminal records are never retention-pruned.
+- Hook prompt and adapter docs updated: group replies only by the
+  assigned agent, no manual sends outside `complete`, quarantined
+  messages never reach the worker. Adapter not installed on any
+  agent by this change; Relay deploy and per-agent install remain
+  separate Owner approvals (slice 4).
+
 ## [Unreleased] — v0.1.0-M2 (Milestone 2: Core Messaging)
 
 ### Added (Milestone 2 — Worker A: auth, agents, tokens, audit, policy)

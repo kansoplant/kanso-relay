@@ -13,22 +13,25 @@ import renewer  # noqa: E402
 ORIGIN = "00000000-0000-4000-8000-000000000002"
 REGISTRY = {
     "main_chat_id": "00000000-0000-4000-8000-000000000001",
-    "trusted_senders": ["muse-hanah"],
+    "trusted_senders": ["muse-hanah", "muse-b"],
     "trusted_origins": [{"agent": "muse-hanah", "chat_id": ORIGIN}],
     "routes": [], "outbound_origins": [],
 }
 
 
-def route_fn(message):
+THREAD = "00000000-0000-4000-8000-000000000011"
+
+
+def route_fn(message, registry=None):
     import route as route_module
 
-    return route_module.route(message, REGISTRY)
+    return route_module.route(message, registry or REGISTRY)
 
 
-def reply_route_fn(message):
+def reply_target_fn(message, registry=None):
     import route as route_module
 
-    return route_module.reply_route(message, REGISTRY)
+    return route_module.reply_target(message, registry or REGISTRY)
 
 
 FOREIGN_ORIGIN = "00000000-0000-4000-8000-000000000099"
@@ -51,6 +54,7 @@ def success_result(status="queued"):
 def assigned(mid="m1", sender="muse-hanah"):
     return message(
         mid, "do the work", sender=sender,
+        threadId=THREAD, threadKind="dm",
         extensions={"kanso.routing": {
             "origin_chat_id": FOREIGN_ORIGIN, "task_id": "job-1",
             "report_kind": "result"}})
@@ -82,6 +86,8 @@ class FakeRelay:
         self.calls = []
         self.acked = []
         self.fail_ack = False
+        self.fail_disposition = False
+        self.dispositions = {}  # message_id -> body
         self._seq = 0
 
     def __call__(self, method, path, body=None):
@@ -114,6 +120,19 @@ class FakeRelay:
                 raise RuntimeError("lease expired")
             return {"batchId": self.batch, "leaseSeconds": 300,
                     "renewed": list(self.claimed), "notRenewable": []}
+        if path.startswith("/messages/") \
+                and path.endswith("/disposition"):
+            if self.fail_disposition:
+                raise ConnectionError("disposition unreachable")
+            mid = path.split("/")[2]
+            prior = self.dispositions.get(mid)
+            if prior and prior["disposition"] != body["disposition"]:
+                raise RuntimeError("conflict")
+            self.dispositions[mid] = body
+            return {"messageId": mid,
+                    "disposition": body["disposition"],
+                    "reasonCode": body["reasonCode"],
+                    "duplicate": prior is not None}
         if path.startswith("/queue?"):
             return {"total": len(self.pending), "data": []}
         raise AssertionError(path)
@@ -135,7 +154,7 @@ class ClaimCompleteTest(unittest.TestCase):
     def claim(self, relay, **kw):
         return adapter.claim_batch(
             relay, self.state, route_fn=route_fn,
-            reply_route_fn=reply_route_fn, **kw)
+            reply_target_fn=reply_target_fn, registry=REGISTRY, **kw)
 
     def crash(self, relay):
         """Worker + renewer die: busy PID dead, lease expires."""
@@ -167,18 +186,27 @@ class ClaimCompleteTest(unittest.TestCase):
         self.assertEqual(result["counts"]["confirmations"], 1)
         self.assertEqual(result["pending_completion"], ["m2"])
 
-    def test_untrusted_confirmation_not_silenced_or_acked(self):
+    def test_untrusted_confirmation_quarantined_not_silent(self):
+        # ADR-0031: never silent/no-effect, never handed to the
+        # worker; ACK only after durable quarantine disposition.
         evil = message("m1", "received", sender="muse-evil",
+                       threadId=THREAD, threadKind="group",
                        extensions={"kanso.routing": {
                            "origin_chat_id": ORIGIN, "task_id": "t1",
                            "report_kind": "confirmation"}})
         relay = FakeRelay([evil])
         result = self.claim(relay)
-        self.assertEqual(relay.acked, [])
-        self.assertEqual(result["pending_completion"], ["m1"])
-        self.assertEqual(
-            result["new_messages"][0]["_route"]["routing_warning"],
-            "routing_sender_untrusted")
+        self.assertEqual(result["new_messages"], [])
+        self.assertEqual(result["pending_completion"], [])
+        self.assertEqual(result["quarantined"], ["m1"])
+        self.assertEqual(relay.acked, ["m1"])
+        self.assertEqual(relay.dispositions["m1"], {
+            "disposition": "quarantined",
+            "reasonCode": "untrusted_sender"})
+        journal = [json.loads(x) for x in
+                   (self.state / "journal.jsonl").read_text().splitlines()]
+        self.assertNotIn("received", json.dumps(journal))
+        self.assertEqual(journal[-1]["disposition"], "quarantined")
 
     def test_crash_after_journal_resumes_not_lost(self):
         relay = FakeRelay([message("m1")])
@@ -277,16 +305,20 @@ class ClaimCompleteTest(unittest.TestCase):
     def test_complete_reply_hook_owns_envelope(self):
         relay = FakeRelay([assigned()])
         claimed = self.claim(relay)["new_messages"][0]
-        self.assertEqual(claimed["_reply_route"]["to"], "muse-hanah")
+        self.assertEqual(claimed["_reply_target"]["thread_id"], THREAD)
+        self.assertEqual(claimed["_reply_target"]["thread_kind"], "dm")
         self.assertEqual(
-            claimed["_reply_route"]["origin_chat_id"], FOREIGN_ORIGIN)
+            claimed["_reply_target"]["routing"]["origin_chat_id"],
+            FOREIGN_ORIGIN)
         journal = [json.loads(x) for x in
                    (self.state / "journal.jsonl").read_text().splitlines()]
-        self.assertEqual(journal[0]["reply_route"]["task_id"], "job-1")
+        self.assertEqual(
+            journal[0]["reply_target"]["routing"]["task_id"], "job-1")
+        self.assertEqual(journal[0]["trust"], "trusted")
         sent = []
 
-        def sender(route, text, kind, key):
-            sent.append((route, text, kind, key))
+        def sender(route, text, kind, key, message_id):
+            sent.append((route, text, kind, key, message_id))
             self.assertEqual(relay.acked, [])  # ACK only after reply
             return {"fallback": False, "result": success_result()}
 
@@ -294,9 +326,12 @@ class ClaimCompleteTest(unittest.TestCase):
             relay, self.state, "m1", "replied",
             reply_text="finished", report_kind="result",
             send_reply_fn=sender)
-        self.assertEqual(sent[0][0]["origin_chat_id"], FOREIGN_ORIGIN)
+        self.assertEqual(sent[0][0]["thread_id"], THREAD)
+        self.assertEqual(
+            sent[0][0]["routing"]["origin_chat_id"], FOREIGN_ORIGIN)
         self.assertEqual(sent[0][1:], (
-            "finished", "result", claimed["_effect_idempotency_key"]))
+            "finished", "result", claimed["_effect_idempotency_key"],
+            "m1"))
         self.assertEqual(relay.acked, ["m1"])
         self.assertFalse(done["reply_fallback"])
         raw = (self.state / "journal.jsonl").read_text()
@@ -309,7 +344,7 @@ class ClaimCompleteTest(unittest.TestCase):
             adapter.complete_message(relay, self.state, "m1", "replied")
         keys = []
 
-        def failing(route, text, kind, key):
+        def failing(route, text, kind, key, message_id):
             keys.append(key)
             return {"fallback": False, "result": {
                 "content": [{"type": "text", "text": json.dumps(
@@ -325,7 +360,7 @@ class ClaimCompleteTest(unittest.TestCase):
             '"event":"completed"',
             (self.state / "journal.jsonl").read_text())
 
-        def succeeding(route, text, kind, key):
+        def succeeding(route, text, kind, key, message_id):
             keys.append(key)
             return {"fallback": True, "result": success_result()}
 
@@ -336,20 +371,21 @@ class ClaimCompleteTest(unittest.TestCase):
         self.assertTrue(done["reply_fallback"])
         self.assertEqual(relay.acked, ["m1"])
 
-    def test_untrusted_reply_route_cannot_complete_as_reply(self):
+    def test_untrusted_cannot_complete_as_reply(self):
         relay = FakeRelay([assigned(sender="muse-evil")])
-        claimed = self.claim(relay)["new_messages"][0]
-        self.assertIsNone(claimed["_reply_route"])
-        self.assertEqual(claimed["_reply_route_warning"],
-                         "routing_sender_untrusted")
-        with self.assertRaises(ValueError):
-            adapter.complete_message(
-                relay, self.state, "m1", "replied", reply_text="done",
-                send_reply_fn=lambda *a: {"fallback": False,
-                                           "result": success_result()})
-        self.assertEqual(relay.acked, [])
+        result = self.claim(relay)
+        self.assertEqual(result["new_messages"], [])
+        self.assertEqual(result["quarantined"], ["m1"])
+        # Already terminal: replay complete sends nothing.
+        sent = []
+        done = adapter.complete_message(
+            relay, self.state, "m1", "replied", reply_text="done",
+            send_reply_fn=lambda *a: sent.append(a) or {
+                "fallback": False, "result": success_result()})
+        self.assertTrue(done["already_completed"])
+        self.assertEqual(sent, [])
 
-    def test_replied_requires_text_and_trusted_route(self):
+    def test_replied_requires_text_and_thread_target(self):
         # No trusted route (unrouted message) and no text: the
         # P2 hole completed+ACKed without sending anything.
         relay = FakeRelay([message("m1")])
@@ -361,7 +397,7 @@ class ClaimCompleteTest(unittest.TestCase):
                     reply_text=text,
                     send_reply_fn=lambda *a: {
                         "fallback": False, "result": success_result()})
-        with self.assertRaises(ValueError):  # text but no route
+        with self.assertRaises(ValueError):  # text but no thread target
             adapter.complete_message(
                 relay, self.state, "m1", "replied", reply_text="done",
                 send_reply_fn=lambda *a: {

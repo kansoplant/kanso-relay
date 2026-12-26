@@ -1,70 +1,41 @@
 #!/usr/bin/env python3
 """Claim -> journal -> process (lease auto-renewed) -> ACK.
 
-ACK only after durable processing. Claim journals every message
-(fsync), starts the renewer, and ACKs immediately only strict
-confirmation/no-effect messages and already-completed duplicates.
-Complete fsyncs `completed`, then ACKs; crash replay reuses the
-per-message UUID effect key (at-least-once, bounded duplicates).
-For a reply the worker supplies only `--reply-text` and
-`--report-kind`: this hook-owned flow reads the journaled
-`_reply_route`, preserves recipient/origin/task, sends canonical
-extensions (legacy only on explicit extension rejection), then
-records completion and ACKs. Agents never choose envelope fields.
-Heartbeat/status/compact are bounded local operations. State:
-journal.jsonl (sensitive), metrics.jsonl (bounded IDs only),
-busy.json, worker.lock under KANSO_ADAPTER_STATE_DIR.
+ACK only after durable processing (ADR-0029): claim journals every
+message (fsync), starts the renewer, ACKs immediately only strict
+confirmation/no-effect and already-completed duplicates; complete
+fsyncs `completed`, then ACKs. Crash replay reuses the per-message
+UUID effect key (at-least-once, bounded duplicates).
+
+Two layers (ADR-0031): a trusted reply goes into the exact
+originating thread (`_reply_target`, DM/group/legacy), routing
+carried only when valid and trusted, dropped with a warning
+otherwise. Trust is derived at claim from the authenticated sender
+against the local trusted-sender list and journaled; the worker
+supplies only reply content/report kind, never envelope or trust.
+An untrusted sender is never handed to the worker: metadata-only
+claim fsync (no ACK yet), quarantine disposition reported to Relay
+for Monitor, terminal fsync, then ACK — no early-ACK exception.
+State under KANSO_ADAPTER_STATE_DIR: journal.jsonl (sensitive),
+metrics.jsonl (bounded IDs), busy.json, worker.lock.
 """
 import argparse
 import fcntl
 import json
 import os
 import pathlib
-import stat
 import sys
-import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import adapter_state as st  # noqa: E402
 import config  # noqa: E402
+import disposition as disposition_module  # noqa: E402
 import reply_flow  # noqa: E402
-from route import reply_route as _reply_route  # noqa: E402
-from route import route as _route  # noqa: E402
+import route as route_module  # noqa: E402
+from relay_rest import check_token_file, make_req  # noqa: E402,F401
 
 RESULT_KINDS = ("effect", "delivered", "replied", "no_effect")
 
-
-def make_req(url=None, token_path=None):
-    base = (url or config.relay_url()).rstrip("/")
-    token_file = token_path or config.token_file()
-
-    def req(method, path, body=None):
-        token = pathlib.Path(token_file).read_text(
-            encoding="utf-8"
-        ).strip()
-        request = urllib.request.Request(
-            base + path,
-            method=method,
-            data=json.dumps(body).encode() if body is not None else None,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/json",
-                "User-Agent": "muse-kanso-relay-adapter/2",
-            },
-        )
-        with urllib.request.urlopen(request, timeout=15) as response:
-            return json.loads(response.read() or b"{}")
-
-    return req
-
-
-def check_token_file(token_path=None):
-    """Refuse a token file readable by group/other or a symlink."""
-    path = pathlib.Path(token_path or config.token_file()).expanduser()
-    info = path.lstat()
-    if stat.S_ISLNK(info.st_mode) or info.st_mode & 0o077:
-        raise PermissionError("token file must be a regular mode-600 file")
-    return path
 
 
 def _ack(req, batch_id, entry_ids):
@@ -82,10 +53,18 @@ def _is_no_effect(decision):
     )
 
 
-def claim_batch(req, state, route_fn=_route,
-                reply_route_fn=_reply_route, spawn=None,
-                now_ms=st.now_ms):
-    """One claim/journal cycle. ACKs only no-effect/completed."""
+def claim_batch(req, state, route_fn=route_module.route,
+                reply_target_fn=route_module.reply_target,
+                disposition_fn=disposition_module.perform_disposition,
+                registry=None, spawn=None, now_ms=st.now_ms):
+    """One claim/journal cycle.
+
+    ACKs only no-effect, completed duplicates, and quarantined
+    messages whose disposition is durably terminal. Untrusted
+    messages are never returned in new_messages.
+    """
+    reg = registry if registry is not None \
+        else route_module.load_registry()
     state = pathlib.Path(state)
     state.mkdir(parents=True, exist_ok=True)
     t0 = now_ms()
@@ -106,7 +85,7 @@ def claim_batch(req, state, route_fn=_route,
             # A live worker owns a batch: claiming now would steal
             # its busy marker and stop its lease renewer.
             st.metric(state, "claim", "skipped_lock",
-                      batch_id=busy.get("batch_id"))
+                  batch_id=busy.get("batch_id"))
             return {"skipped": "worker_busy", "new_messages": [],
                     "pending_completion": []}
         st.clear_busy(state)  # stale: crashed worker, recover
@@ -141,7 +120,9 @@ def claim_batch(req, state, route_fn=_route,
         to_process, ack_now = [], []
         counts = {"claimed": len(messages), "new": 0, "resumed": 0,
                   "completed_duplicates": 0, "confirmations": 0,
+                  "quarantined": 0, "quarantine_failed": 0,
                   "anomalies": 0}
+        quarantined = []
         for message in messages:
             mid = message.get("id") if isinstance(message, dict) else None
             entry_id = entry_by_message.get(mid)
@@ -153,14 +134,32 @@ def claim_batch(req, state, route_fn=_route,
                 counts["completed_duplicates"] += 1
                 ack_now.append(entry_id)
                 continue
-            decision = route_fn(message)
-            reply, reply_warning = reply_route_fn(message)
+            decision = route_fn(message, reg)
+            trust = route_module.trust_of(message, reg)
+            # Confirmation-only bare confirmation: silent; else quarantine.
+            confirmation_only = (
+                trust == "untrusted" and _is_no_effect(decision)
+                and decision.get("trust") == "confirmation_only")
+            if trust == "untrusted" and not confirmation_only:
+                # Quarantine: ACK only after durable disposition.
+                if disposition_module.claim_quarantine(
+                        req, state, message, decision, batch_id,
+                        entry_id, disposition_fn=disposition_fn,
+                        now_ms=now_ms):
+                    counts["quarantined"] += 1
+                    quarantined.append(mid)
+                    ack_now.append(entry_id)
+                else:
+                    counts["quarantine_failed"] += 1
+                continue
+            journal_trust = trust if trust == "trusted" else "confirmation_only"
+            target, reply_warning = reply_target_fn(message, reg)
             resumed = bool(prior.get("message"))
             st.append_fsync(state / "journal.jsonl", {
                 "event": "claimed", "ts_ms": now_ms(),
                 "message_id": mid, "batch_id": batch_id,
                 "entry_id": entry_id, "route": decision,
-                "reply_route": reply,
+                "trust": journal_trust, "reply_target": target,
                 "message": message,
             })
             if _is_no_effect(decision):
@@ -168,6 +167,7 @@ def claim_batch(req, state, route_fn=_route,
                     "event": "no_effect", "ts_ms": now_ms(),
                     "message_id": mid, "batch_id": batch_id,
                     "entry_id": entry_id, "result": "no_effect",
+                    "trust": journal_trust,
                 })
                 counts["confirmations"] += 1
                 ack_now.append(entry_id)
@@ -175,9 +175,10 @@ def claim_batch(req, state, route_fn=_route,
             counts["resumed" if resumed else "new"] += 1
             routed = dict(message)
             routed["_route"] = decision
-            routed["_reply_route"] = reply
+            routed["_trust"] = "trusted"
+            routed["_reply_target"] = target
             if reply_warning:
-                routed["_reply_route_warning"] = reply_warning
+                routed["_reply_target_warning"] = reply_warning
             routed["_effect_idempotency_key"] = st.effect_key(mid)
             routed["_resumed"] = resumed
             to_process.append(routed)
@@ -217,8 +218,8 @@ def claim_batch(req, state, route_fn=_route,
         "renewer_pid": renewer_pid,
         "new_messages": to_process,
         "pending_completion": [m["id"] for m in to_process],
+        "quarantined": quarantined,
     }
-
 
 
 def complete_message(req, state, message_id, result_kind="effect",
@@ -248,6 +249,11 @@ def complete_message(req, state, message_id, result_kind="effect",
                   message_ids=[message_id])
         return {"message_id": message_id, "acked": acked,
                 "missing": missing, "already_completed": True}
+    if slot.get("trust") == "untrusted" or slot.get("disposition") \
+            or slot.get("quarantine"):
+        # Worker can never complete, reply to, or no-effect an
+        # untrusted message; disposition is adapter-owned.
+        raise PermissionError("untrusted_sender_quarantined")
     if not slot.get("message"):
         raise KeyError("message not journaled; claim first")
     reply_outcome = reply_flow.perform_reply(

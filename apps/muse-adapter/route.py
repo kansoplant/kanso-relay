@@ -1,56 +1,36 @@
 #!/usr/bin/env python3
 """Classify a journaled Relay message for Muse-side chat routing.
 
-`kanso.routing` and the legacy origin marker are UNTRUSTED sender
-input: any agent can put any chat id in them. They are honoured
-only when ALL of these hold, otherwise they are ignored entirely
-(never delivered to the supplied id, never silenced by them) and
-routing falls through to the safe defaults with a bounded
-`routing_warning` code on the decision:
+Trust boundary (ADR-0031): trust is a property of the authenticated
+sender, derived at claim time against this machine's local
+trusted-sender list (registry `trusted_senders` or a
+`trusted_origins` entry for that sender — the receiving agent's
+security settings). `trusted_confirmation_senders` is narrower: it
+only lets a whole bare confirmation be silent/no-effect and never
+grants work trust. Routing metadata never
+creates trust and the worker cannot override it. An untrusted
+sender gets only a visible quarantine disposition (disposition.py):
+no substantive processing, no reply, no private-route/main/local
+delivery, never silent no-effect — even for a bare confirmation or
+claimed urgency.
 
-- strict shape: exactly {origin_chat_id, task_id, report_kind},
-  origin a canonical UUID, task_id bounded [A-Za-z0-9._:-]{1,64},
-  report_kind in {result, confirmation, urgent, owner_decision};
-- origin_chat_id is a KNOWN chat in the local registry (main chat,
-  a route, an outbound origin or a trusted origin);
-- the sender is trusted for routing: listed in registry
-  `trusted_senders`, or a `trusted_origins` entry matches
-  (agent, chat_id) exactly.
+For a trusted sender, `kanso.routing` and the legacy origin marker
+are still untrusted sender input, honoured for local delivery only
+with strict shape {origin_chat_id, task_id, report_kind}, a known
+origin chat and a sender trusted for that origin; otherwise ignored
+entirely with a bounded `routing_warning`, then fall through strict
+trusted confirmation -> outbound origin -> urgent to main -> known
+route -> reuse_or_create (never main by default). A confirmation
+is silent only as a whole bare phrase, text parts only.
 
-Decision order (first match wins):
-1. Valid + trusted kanso.routing origin. A confirmation kind is
-   silent ONLY when the whole text is a strict confirmation (see
-   below); a mislabelled confirmation carrying work is delivered
-   to the origin chat instead of being silenced.
-2. Valid + trusted legacy origin_chat_id marker in text.
-3. Strict confirmation text from a sender explicitly listed in
-   registry `trusted_confirmation_senders` — silent, never wakes
-   a chat, ACKed as no-effect. Confirmation-looking text from any
-   other sender, or with any extra work in it ("OK, please
-   deploy the fix"), is ordinary work and is never silenced.
-4. Latest registered outbound origin for this agent/thread.
-5. Urgent / owner-decision text — the configured main chat.
-6. Known per-agent route from the registry.
-7. reuse_or_create. New work never lands in main by default.
-
-Strict confirmation: the entire message is one short phrase —
-da nhan / nhan duoc / ack / ok / da ro / xac nhan / received,
-optionally with a thanks and punctuation, text parts only, no
-attachments or other part types. Anything else is not a
-confirmation for silent/ACK purposes.
-
-Registry (KANSO_ROUTING_REGISTRY, see registry.example.json) is
-local owner configuration; entries are still shape-validated and
-invalid ones ignored. A missing registry is tolerated.
-
-Reply routing is separate from local delivery. When a trusted
-sender assigns work carrying valid `kanso.routing`, `reply_route()`
-preserves the sender as recipient plus `origin_chat_id` and
-`task_id` for the reply, without requiring that origin to be a
-known local chat: it is the sender's chat, and the sender's own
-adapter validates it again when the result returns. This never
-grants access or authority; an untrusted sender or malformed
-metadata produces no reply route.
+Reply addressing is the conversation layer, separate from local
+delivery: `reply_target()` journals the server-stamped originating
+thread {thread_id, thread_kind} for every trusted message, direct
+or group, legacy included, plus optional reporting routing only
+when `kanso.routing` is strict-shaped and the sender is trusted
+for it. Missing/malformed routing is dropped with a warning and
+the thread reply still works. The legacy pre-ADR-0031 reply-route
+shape lives in reply_flow.py for the transitional dual reader.
 """
 import json
 import re
@@ -197,49 +177,83 @@ def validate_routing(ext, sender, registry):
     return clean, None
 
 
-def reply_route(msg, registry=None):
-    """Metadata a worker must preserve when replying to this message.
 
-    Returns (route_dict, None), (None, warning), or (None, None)
-    when the message carries no routing extension. The origin is
-    deliberately NOT required to be known locally: it belongs to
-    the sender, the reply recipient is that same sender, and the
-    sender's adapter re-validates the origin on return. Trust is
-    still required: the sender must be in `trusted_senders`, or
-    match a configured `trusted_origins` entry exactly.
+def sender_of(msg):
+    """Server-stamped sender handle, or "unknown" if malformed."""
+    return _sender(msg)
+
+
+def sender_trusted(sender, registry):
+    """Local trust decision for an authenticated sender handle.
+
+    Trusted only when explicitly listed in this machine's registry
+    `trusted_senders` or named by a `trusted_origins` entry.
+    `trusted_confirmation_senders` deliberately does not count: it
+    silences bare confirmations only, never substantive work.
+    Content and routing metadata play no part; an empty registry
+    trusts nobody (fail closed).
+    """
+    if not HANDLE_RE.match(sender or ""):
+        return False
+    listed = registry.get("trusted_senders") or []
+    if isinstance(listed, list) \
+            and sender in listed[:MAX_REGISTRY_ENTRIES]:
+        return True
+    return any(
+        row.get("agent") == sender and _uuid(row.get("chat_id"))
+        for row in _entries(registry, "trusted_origins")
+    )
+
+
+def trust_of(msg, registry=None):
+    reg = registry if registry is not None else load_registry()
+    return "trusted" if sender_trusted(_sender(msg), reg) else "untrusted"
+
+
+def reply_target(msg, registry=None):
+    """Journaled reply target: originating thread + optional routing.
+
+    Returns (target, warning); target is None only when the
+    server-stamped threadId is missing/invalid, which fails a
+    thread reply closed without blocking local processing.
+    Reporting routing rides along only when strict-shaped and the
+    sender is trusted for that origin; otherwise it is dropped
+    with a warning and the thread reply is unaffected.
     """
     reg = registry if registry is not None else load_registry()
     sender = _sender(msg)
+    thread_id = _uuid(msg.get("threadId"))
+    kind = msg.get("threadKind")
+    routing, warning = None, None
     extensions = msg.get("extensions")
     ext = (
         extensions.get("kanso.routing")
         if isinstance(extensions, dict) else None
     )
-    if ext is None:
-        return None, None
-    clean, warning = _validate_routing_shape(ext, sender)
-    if not clean:
-        return None, warning
-    if not _sender_trusted(sender, clean["origin_chat_id"], reg):
-        return None, "routing_sender_untrusted"
+    if ext is not None:
+        clean, warning = _validate_routing_shape(ext, sender)
+        if clean and not _sender_trusted(
+                sender, clean["origin_chat_id"], reg):
+            clean, warning = None, "routing_sender_untrusted"
+        if clean:
+            routing = {
+                "origin_chat_id": clean["origin_chat_id"],
+                "task_id": clean["task_id"],
+                "inbound_report_kind": clean["report_kind"],
+            }
+    if not thread_id:
+        return None, warning or "thread_id_invalid"
     return {
-        "to": sender,
-        "origin_chat_id": clean["origin_chat_id"],
-        "task_id": clean["task_id"],
-        # A substantive reply is a result by default. The worker
-        # may explicitly choose confirmation only for a bare
-        # no-report confirmation, or urgent/owner_decision when
-        # the reply itself escalates.
-        "report_kind": "result",
-        "inbound_report_kind": clean["report_kind"],
-    }, None
+        "thread_id": thread_id,
+        "thread_kind": kind if kind in ("dm", "group") else None,
+        "routing": routing,
+    }, warning
 
 
 def _text(msg):
-    text = ""
-    for part in msg.get("parts") or []:
-        if isinstance(part, dict):
-            text += str(part.get("text") or "")
+    text = "".join(
+        str(part.get("text") or "")
+        for part in msg.get("parts") or [] if isinstance(part, dict))
     return text or str(msg.get("text") or msg.get("content") or "")
 
 
@@ -255,6 +269,40 @@ def route(msg, registry=None):
     reg = registry if registry is not None else load_registry()
     text, sender = _text(msg), _sender(msg)
     warning = None
+    if not sender_trusted(sender, reg):
+        # Confirmation-only senders may silence a whole bare
+        # confirmation, nothing else: any work, attachment or
+        # routing claim falls through to quarantine below.
+        extensions = msg.get("extensions")
+        if (not (isinstance(extensions, dict)
+                 and extensions.get("kanso.routing") is not None)
+                and _confirmation_trusted(sender, reg)
+                and is_strict_confirmation(msg, text)):
+            return {
+                "action": "silent", "chat_id": None,
+                "reason": "trusted strict confirmation",
+                "sender": sender, "trust": "confirmation_only",
+                "report_kind": "confirmation",
+            }
+        # Quarantine only: never deliver (private/main/local),
+        # never silent, whatever the content claims. The claim
+        # flow performs the disposition; this decision is the
+        # journaled record and carries no routing task/origin.
+        ext = (
+            extensions.get("kanso.routing")
+            if isinstance(extensions, dict) else None
+        )
+        if ext is not None:
+            _, warning = validate_routing(ext, sender, reg)
+        decision = {
+            "action": "quarantine", "chat_id": None,
+            "reason": "untrusted sender", "sender": sender,
+            "trust": "untrusted", "disposition": "quarantined",
+            "reason_code": "untrusted_sender",
+        }
+        if warning:
+            decision["routing_warning"] = warning
+        return decision
 
     extensions = msg.get("extensions")
     ext = (
@@ -265,7 +313,7 @@ def route(msg, registry=None):
         clean, warning = validate_routing(ext, sender, reg)
         if clean:
             base = {
-                "sender": sender,
+                "sender": sender, "trust": "trusted",
                 "task_id": clean["task_id"],
                 "report_kind": clean["report_kind"],
             }
@@ -293,12 +341,14 @@ def route(msg, registry=None):
             and _sender_trusted(sender, origin, reg)
         ):
             return {"action": "deliver", "chat_id": origin,
-                    "reason": "explicit origin_chat_id", "sender": sender}
+                    "reason": "explicit origin_chat_id", "sender": sender,
+                    "trust": "trusted"}
         warning = warning or "marker_untrusted"
 
     def decision(action, chat_id, reason, **extra):
         out = {"action": action, "chat_id": chat_id,
-               "reason": reason, "sender": sender, **extra}
+               "reason": reason, "sender": sender,
+               "trust": "trusted", **extra}
         if warning:
             out["routing_warning"] = warning
         return out
