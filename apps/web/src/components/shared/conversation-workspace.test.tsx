@@ -124,7 +124,7 @@ describe.each(['viewer-token', 'human-cookie'] as const)(
   'parity workspace (%s)', (transport) => {
     it('FilterTabs, rail tabs, server order, bubble sides, docs/activity', async () => {
       const adapter = fakeAdapter(transport);
-      renderWs(adapter, { unreadByThread: { t1: 3 } });
+      renderWs(adapter, { unreadByThread: { t1: 3 }, ownAgentId: 'a1' });
       expect(await screen.findByText('Việc mới nhất')).toBeInTheDocument();
       for (const label of ['Tất cả', 'Trực tiếp', 'Nhóm',
         'Thông tin', 'File', 'Hoạt động']) {

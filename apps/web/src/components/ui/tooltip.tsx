@@ -124,7 +124,7 @@ export function Tooltip({
           }
         }}
         className={triggerText
-          ? cn('rounded-[var(--radius-xs)] underline decoration-dotted underline-offset-2 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]', triggerClassName)
+          ? cn('coarse-touch-target inline-flex min-h-11 min-w-11 items-center justify-center rounded-[var(--radius-xs)] px-1 underline md:min-h-0 md:min-w-0 md:px-0 decoration-dotted underline-offset-2 hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]', triggerClassName)
           : 'grid size-9 place-items-center rounded-[var(--radius-sm)] text-[var(--icon-color)] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]'}
       >
         {triggerText ?? (

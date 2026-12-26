@@ -39,6 +39,9 @@ describe('disposition label (Owner wording 2026-12-26)', () => {
     expect(label.closest('[data-disposition-label]')?.parentElement?.textContent)
       .toBe('16:10 · Không được Tony xử lý');
     expect(screen.queryByText(/@muse-tony/)).toBeNull();
+    expect(label.className).toContain('coarse-touch-target');
+    expect(label.className).toContain('min-h-11');
+    expect(label.className).toContain('min-w-11');
     fireEvent.mouseEnter(label);
     expect(await screen.findByRole('tooltip')).toHaveTextContent(
       'Tony không xử lý tin này vì Ethan và Tony chưa được '

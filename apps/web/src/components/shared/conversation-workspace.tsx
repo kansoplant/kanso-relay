@@ -90,12 +90,12 @@ export function ConversationWorkspace(props: {
   const members = thread?.members ?? active?.thread.members ?? [];
   const documents = active ? documentsFromMessages(active.messages.data
     .map((m) => ({ ...m, senderLabel: senderLabel(m, members) }))) : [];
-  const directLabel = mode === 'monitor' ? 'Trực tiếp' : 'Cá nhân';
-  const canObserve = mode === 'monitor' && !!capabilities?.observerManagement
+  const directLabel = mode === 'monitor' ? 'Trực tiếp' : 'Cá nhân'; const canObserve = mode === 'monitor' && !!capabilities?.observerManagement
     && !!props.observerManager;
   const visibleActivity = activityForMode(ws.activity, mode === 'monitor');
   const threadKind = thread?.kind ?? active?.thread.kind ?? 'dm';
-  const heading = threadNameTitle(members, threadKind, props.ownAgentId);
+  const nameOwnAgentId = mode === 'messages' ? props.ownAgentId : null;
+  const heading = threadNameTitle(members, threadKind, nameOwnAgentId);
 
   useEffect(() => {
     const el = timelineRef.current;
@@ -123,7 +123,7 @@ export function ConversationWorkspace(props: {
         query={query} onQuery={setQuery} loading={ws.loading}
         error={ws.error} loaded={state.loaded}
         selected={state.selected} onSelect={(id) => ws.select(id)}
-        canUnread={!!capabilities?.unread} ownAgentId={props.ownAgentId}
+        canUnread={!!capabilities?.unread} ownAgentId={nameOwnAgentId}
         unreadByThread={props.unreadByThread}
         listRef={listRef} onScroll={onScroll} />
       <section aria-label="Conversation"
