@@ -6,6 +6,35 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (Messenger composer covered by floating mobile menu)
+
+- On narrow viewports the in-flow Messenger composer reserved
+  only `8px + safe-area` at the bottom of the `h-dvh` frame, so
+  the floating `MobileBottomNav` pill (fixed `12px + safe-area`
+  from the bottom, measured height `--mobile-menu-height`)
+  overlapped the input, attach and send controls. The composer
+  now reserves the same stack the read-only footer floats over:
+  mobile bottom padding
+  `calc(12px + env(safe-area-inset-bottom) + var(--mobile-menu-height, 64px) + 8px)`
+  (`COMPOSER_BOTTOM_PADDING_CLASS`), desktop from `md` unchanged
+  (`md:pb-3`); the menu stays visible, no z-index change, and
+  the timeline simply shrinks above the composer.
+- `useMeasuredHeightVar` now measures synchronously in the
+  layout phase (`useLayoutEffect`, client-only SPA) instead of
+  `useEffect`, so `--mobile-menu-height` /
+  `--readonly-footer-height` carry the real height — including
+  >64px at 200% text zoom — in the first painted frame; the
+  64px/44px `tokens.css` values remain only a safety net for
+  the unmeasured state. `ResizeObserver` updates, zero-height
+  no-publish and unmount cleanup are unchanged. Plan:
+  `docs/plans/composer-mobile-nav-overlap-v0.1.md` (PR #106).
+  Simulated coverage: first-frame layout-phase publish probe
+  and read-only-footer regression in
+  `apps/web/src/components/layout/app-shell-frame.test.tsx`;
+  clearance formula/geometry (360/375/390px, menu 64/96px,
+  safe-area) and tall-composer states in
+  `apps/web/src/components/shared/message-composer.test.tsx`.
+
 ### Changed (human chat new conversation v0.1: Owner-only thread creation)
 
 - `POST /human/threads` is Owner-only in v0.1, enforced

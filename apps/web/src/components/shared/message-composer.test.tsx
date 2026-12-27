@@ -7,7 +7,10 @@
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { MessageComposer } from './message-composer';
+import {
+  COMPOSER_BOTTOM_PADDING_CLASS, COMPOSER_TIMELINE_END_PADDING_CLASS,
+  MessageComposer,
+} from './message-composer';
 import { ConversationFooter } from './conversation-footer';
 import { ApiError } from '@/lib/api';
 import type { ConversationDataAdapter } from '@/lib/conversation-adapter';
@@ -28,6 +31,8 @@ function renderComposer(overrides: {
   send?: SendFn & ReturnType<typeof vi.fn<SendFn>>;
   upload?: UploadFn & ReturnType<typeof vi.fn<UploadFn>>;
   threadId?: string; contextKey?: string;
+  replyTo?: { id: string; label: string } | null;
+  onCancelReply?: () => void;
   onSent?: () => void;
   onAccessLost?: (err: unknown) => void;
 } = {}) {
@@ -37,6 +42,8 @@ function renderComposer(overrides: {
     <MessageComposer threadId={overrides.threadId ?? 't1'}
       contextKey={overrides.contextKey ?? 'ctx-1'}
       threadTitle="Hanah" send={send} upload={upload}
+      replyTo={overrides.replyTo}
+      onCancelReply={overrides.onCancelReply}
       onSent={overrides.onSent}
       onAccessLost={overrides.onAccessLost} />);
   const input = screen.getByLabelText('Nhập tin nhắn');
@@ -193,5 +200,122 @@ describe('conversation footer switch (simulated)', () => {
       .not.toBeInTheDocument();
     expect(screen.getByText(/Chỉ xem — chưa gửi tin được/))
       .toBeInTheDocument();
+  });
+});
+
+describe('composer mobile bottom clearance (simulated geometry)', () => {
+  // jsdom does no layout, so geometry is proven arithmetically:
+  // the numeric terms are parsed out of the rendered class, then
+  // combined with simulated menu heights / safe-area insets.
+  const MOBILE_PB =
+    'pb-[calc(12px+env(safe-area-inset-bottom)'
+    + '+var(--mobile-menu-height,64px)+8px)]';
+
+  function composerFooter(container: HTMLElement) {
+    return container.querySelector('[data-message-composer]')!;
+  }
+
+  it('mobile padding follows the read-only footer stack; md:pb-3 kept', () => {
+    const { container } = renderComposer();
+    const footer = composerFooter(container);
+    expect(COMPOSER_BOTTOM_PADDING_CLASS).toBe(`${MOBILE_PB} md:pb-3`);
+    expect(footer.className).toContain(MOBILE_PB);
+    expect(footer.className).toContain('md:pb-3');
+    // In flow (not fixed) and no z-index fight with the menu.
+    expect(footer.className).not.toContain('fixed');
+    expect(footer.className).not.toMatch(/\bz-/);
+    // Timeline end padding is unchanged by the clearance fix.
+    expect(COMPOSER_TIMELINE_END_PADDING_CLASS).toBe('pb-4 md:pb-5');
+  });
+
+  it('composer content sits 8px above the pill at 360/375/390px', () => {
+    const { container } = renderComposer();
+    const match = composerFooter(container).className.match(
+      /pb-\[calc\((\d+)px\+env\(safe-area-inset-bottom\)\+var\(--mobile-menu-height,(\d+)px\)\+(\d+)px\)\]/);
+    expect(match).not.toBeNull();
+    const [, insetPx, fallbackPx, gapPx] = match!.map(Number);
+    // Same constants as the floating pill: 12px bottom inset,
+    // 64px fallback (= pill minimum), 8px gap above the pill.
+    expect(insetPx).toBe(12);
+    expect(fallbackPx).toBe(64);
+    expect(gapPx).toBe(8);
+
+    const viewportHeight = 740;
+    for (const width of [360, 375, 390]) {
+      // Pill is inset-x-3, so it spans width-24 and horizontally
+      // overlaps the full-width in-flow composer: only the
+      // vertical clearance keeps the composer uncovered.
+      expect(width - 24).toBeGreaterThan(0);
+      for (const menuHeight of [64, 96]) {
+        for (const safeArea of [20, 34]) {
+          // Reserved clearance under the composer content row.
+          const clearance = insetPx + safeArea + menuHeight + gapPx;
+          expect(clearance).toBe(12 + safeArea + menuHeight + 8);
+          // Pill occupies [12+safe, 12+safe+menu] from the bottom.
+          const pillTopFromBottom = insetPx + safeArea + menuHeight;
+          // Composer is in flow at the frame bottom, so its
+          // content bottom edge is exactly `clearance` above the
+          // viewport bottom: 8px above the pill top, no overlap
+          // and no excess gap, even when the menu grows to 96px.
+          const contentBottomFromBottom = clearance;
+          expect(contentBottomFromBottom - pillTopFromBottom).toBe(8);
+          const contentBottomY = viewportHeight - contentBottomFromBottom;
+          const pillTopY = viewportHeight - pillTopFromBottom;
+          expect(contentBottomY).toBe(pillTopY - 8);
+          expect(contentBottomY).toBeLessThan(pillTopY);
+        }
+      }
+      // Unmeasured variable: the 64px fallback alone still
+      // clears a minimum-height pill by the same 8px.
+      const fallbackClearance = insetPx + 20 + fallbackPx + gapPx;
+      expect(fallbackClearance - (insetPx + 20 + 64)).toBe(8);
+    }
+  });
+
+  it('tall composer (reply + attachment + error/retry) keeps clearance and 44px targets', async () => {
+    const send = vi.fn<SendFn>(async () => {
+      throw new Error('Mạng chập chờn.');
+    });
+    const onCancelReply = vi.fn();
+    const { container, input } = renderComposer({
+      send,
+      replyTo: { id: 'm1', label: 'Tin gốc mô phỏng' },
+      onCancelReply,
+    });
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: {
+        files: [new File(['%PDF'], 'dac-ta.pdf',
+          { type: 'application/pdf' })],
+      },
+    });
+    expect(await screen.findByText('dac-ta.pdf')).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'Tin kèm tệp mô phỏng' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+    expect(await screen.findByRole('alert'))
+      .toHaveTextContent('Mạng chập chờn.');
+
+    // Reply bar, attachment chip and error row are all present,
+    // yet the bottom clearance class is exactly the mobile one.
+    expect(screen.getByText(/Trả lời: Tin gốc mô phỏng/))
+      .toBeInTheDocument();
+    const footer = composerFooter(container);
+    expect(footer.className).toContain(MOBILE_PB);
+    expect(footer.className).toContain('md:pb-3');
+
+    // Every touch control keeps a >=44px target (min-h-11 =
+    // 44px, min-w-11 = 44px) in the tall state.
+    for (const name of [
+      'Huỷ trả lời', 'Gỡ tệp dac-ta.pdf', 'Thử lại',
+      'Đính kèm tệp', 'Gửi tin nhắn',
+    ]) {
+      const button = screen.getByRole('button', { name });
+      expect(button.className).toContain('min-h-11');
+      expect(button.className).toContain('min-w-11');
+    }
+    expect(input.className).toContain('min-h-11');
+
+    // Cancel-reply behaviour is unchanged.
+    fireEvent.click(screen.getByRole('button', { name: 'Huỷ trả lời' }));
+    expect(onCancelReply).toHaveBeenCalledTimes(1);
   });
 });
