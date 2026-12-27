@@ -478,3 +478,52 @@ test('file and image asset parts are bounded to ten per message', () => {
     'too_many_assets',
   );
 });
+
+test('human sender envelope carries principal, never a fake agent id', () => {
+  const humanMetadata = {
+    ...METADATA,
+    senderAgentId: null,
+    senderPrincipalKind: 'human',
+    senderHumanUserId: 'user-sim-1',
+  };
+  const normalized = normalizeSendMessageInput(
+    {
+      schemaVersion: 1,
+      parts: [{ type: 'text', text: 'hello agent' }],
+      idempotencyKey: KEY,
+    },
+    humanMetadata,
+  );
+  assert.equal(normalized.envelope.senderAgentId, null);
+  assert.equal(normalized.envelope.senderPrincipalKind, 'human');
+  const decoded = decodeStoredMessageContent(
+    'canonical_v1', normalized.canonicalJson, humanMetadata);
+  assert.equal(decoded.senderHumanUserId, 'user-sim-1');
+  const projection = projectClaimMessage(decoded);
+  assert.equal(projection.senderAgentId, null);
+  assert.equal(projection.senderPrincipalKind, 'human');
+  assert.equal(projection.text, 'hello agent');
+  // Mismatched row metadata (agent row, human envelope) is rejected.
+  assertCode(
+    () => decodeStoredMessageContent(
+      'canonical_v1', normalized.canonicalJson, METADATA),
+    'envelope_metadata_mismatch',
+  );
+  // Human kind with an agent id, or without a user id, is invalid.
+  assertCode(
+    () => validateMessageEnvelope(envelope({
+      senderPrincipalKind: 'human', senderHumanUserId: 'user-sim-1',
+    })),
+    'invalid_envelope',
+  );
+  assertCode(
+    () => validateMessageEnvelope(envelope({
+      senderAgentId: null, senderPrincipalKind: 'human',
+    })),
+    'invalid_envelope',
+  );
+  // Agent envelopes keep the legacy shape exactly (no principal fields).
+  const agent = validateMessageEnvelope(envelope());
+  assert.equal(agent.senderPrincipalKind, undefined);
+  assert.equal(agent.senderHumanUserId, undefined);
+});

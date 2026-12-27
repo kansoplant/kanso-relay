@@ -102,14 +102,25 @@ export class Message {
   @JoinColumn({ name: 'thread_id' })
   thread!: Thread;
 
-  @Column({ name: 'sender_agent_id', type: 'uuid' })
-  senderAgentId!: string;
+  /** Sender principal (ADR-0033): exactly one of agent/human id set. */
+  @Column({ name: 'sender_principal_kind', type: 'varchar', length: 16, default: 'agent' })
+  senderPrincipalKind!: 'agent' | 'human';
+
+  @Column({ name: 'sender_agent_id', type: 'uuid', nullable: true })
+  senderAgentId!: string | null;
+
+  @Column({ name: 'sender_human_user_id', type: 'text', nullable: true })
+  senderHumanUserId!: string | null;
+
+  /** Human display-name snapshot at send time. */
+  @Column({ name: 'sender_display_name', type: 'varchar', length: 128, nullable: true })
+  senderDisplayName!: string | null;
 
   @ManyToOne(() => Agent, (agent) => agent.sentMessages, {
-    onDelete: 'CASCADE',
+    onDelete: 'CASCADE', nullable: true,
   })
   @JoinColumn({ name: 'sender_agent_id' })
-  sender!: Agent;
+  sender!: Agent | null;
 
   /**
    * Khóa idempotency do client tự sinh (UUID), bắt buộc khi gửi.
@@ -178,8 +189,12 @@ export class Message {
    * Hạn purge. Mặc định `createdAt + 7 ngày`; khi ack xong, retention job
    * đặt lại thành `ackedAt + 24 giờ`; dead-letter: `createdAt + 14 ngày`.
    */
-  @Column({ name: 'expires_at', type: 'timestamptz' })
-  expiresAt!: Date;
+  /**
+   * NULL = shared conversation retention (human-participant thread):
+   * agent queue TTL/ACK/dead-letter never purges it (ADR-0033).
+   */
+  @Column({ name: 'expires_at', type: 'timestamptz', nullable: true })
+  expiresAt!: Date | null;
 
   /**
    * When retention marked this message `expired` (Review V2 6.4).

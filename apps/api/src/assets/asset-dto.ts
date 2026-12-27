@@ -1,6 +1,7 @@
 import { UnprocessableEntityException } from '@nestjs/common';
 import { ASSET_LIMITS, AssetDto, CreateAssetUploadInput } from '@kanso-relay/shared';
 import { Asset } from '../database/entities/asset.entity';
+import { ownerPrincipalDto } from './asset-owner';
 
 /** Validate an upload declaration; returns the effective chunk size. */
 export function validateUploadInput(input: CreateAssetUploadInput): number {
@@ -28,7 +29,9 @@ export function validateUploadInput(input: CreateAssetUploadInput): number {
 export function toAssetDto(asset: Asset): AssetDto {
   return {
     id: asset.id,
+    owner: ownerPrincipalDto(asset),
     ownerAgentId: asset.ownerAgentId,
+    ownerUserId: asset.ownerHumanUserId ?? null,
     filename: asset.filename,
     mimeType: asset.declaredMimeType,
     detectedMimeType: asset.detectedMimeType,

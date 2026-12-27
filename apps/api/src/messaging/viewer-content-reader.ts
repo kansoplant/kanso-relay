@@ -44,7 +44,7 @@ export class ViewerContentReader {
       skip: offset,
       take: limit,
     });
-    const senders = await this.agents.findByIds(rows.map((row) => row.senderAgentId));
+    const senders = await this.agents.findByIds(rows.map((row) => row.senderAgentId).filter((id): id is string => Boolean(id)));
     const thread = await this.dataSource
       .getRepository(Thread)
       .findOne({ where: { id: threadId }, select: { id: true, kind: true } });
@@ -61,7 +61,7 @@ export class ViewerContentReader {
       data: [...rows].reverse().map((row) =>
         this.project(
           row,
-          senders.get(row.senderAgentId),
+          row.senderAgentId ? senders.get(row.senderAgentId) : undefined,
           thread?.kind,
           dispositions?.get(row.id),
         )),
@@ -78,9 +78,13 @@ export class ViewerContentReader {
     dispositions?: MessageDispositionDto[],
   ): ViewerMessage {
     const metadata = {
-      ...toMessageDto(message, sender?.handle, threadKind),
-      senderDisplayName: sender?.displayName ?? null,
-      senderTitle: sender?.title ?? null,
+      ...toMessageDto(message, sender?.handle, threadKind, sender),
+      senderDisplayName: message.senderPrincipalKind === 'human'
+        ? (message.senderDisplayName ?? null)
+        : (sender?.displayName ?? null),
+      senderTitle: message.senderPrincipalKind === 'human'
+        ? null
+        : (sender?.title ?? null),
       ...(dispositions ? { dispositions } : {}),
     };
     try {

@@ -59,7 +59,7 @@ describe('ActivityService', () => {
     expect(page.data.find((e) => e.eventType === 'message.acked')?.actorName).toBe('Me');
     expect(JSON.stringify(page)).not.toContain('content');
     expect(messages.find).toHaveBeenCalledWith(expect.objectContaining({
-      select: { id: true, threadId: true, senderAgentId: true, createdAt: true },
+      select: { id: true, threadId: true, senderAgentId: true, senderPrincipalKind: true, senderHumanUserId: true, senderDisplayName: true, createdAt: true },
     }));
     expect(queue.find).toHaveBeenCalledWith(expect.objectContaining({
       select: expect.objectContaining({ message: { id: true, threadId: true } }),

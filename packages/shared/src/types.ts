@@ -1,3 +1,4 @@
+export * from './principal-types';
 export * from './identity-types';
 export * from './messaging-types';
 export * from './admin-types';

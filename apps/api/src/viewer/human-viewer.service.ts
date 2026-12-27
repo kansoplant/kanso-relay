@@ -14,16 +14,14 @@
  *   members, which cannot exist yet (thread_members is agent-only,
  *   so every current thread is agent–agent). Every Monitor open
  *   is audited before content is read; audit failure denies.
- * - Messages: member threads only. Human thread membership does
- *   not exist until the principal model (Slice 5/6), so the list
- *   is empty by construction and conversation reads are 404 —
- *   fail-closed, no authority invented from grants or role.
- *   Monitor role may not open Messages at all (403).
- * - Read-only: no send/mutation surface here (Slice 5).
+ * - Messages: threads the human is a member of (ADR-0033) —
+ *   no authority invented from grants or role. Monitor role may
+ *   not open Messages at all (403).
+ * - Read-only here: sending lives in HumanChatController.
  */
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, MoreThan, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import type {
   ActivityEvent,
   ActivityPage,
@@ -33,6 +31,7 @@ import type {
 import { ActivityService } from '../activity/activity.service';
 import { AuditService } from '../audit/audit.service';
 import { ViewerAssetsAccess } from '../assets/viewer-assets-access.service';
+import { AssetsService } from '../assets/assets.service';
 import { NotFoundError, ValidationError } from '../common/errors';
 import { normalizePagination } from '../common/pagination';
 import { HumanThreadGrant } from '../database/entities/human-thread-grant.entity';
@@ -42,7 +41,7 @@ import { InviteError } from '../identity/invite.types';
 import { MessagingService } from '../messaging/messaging.service';
 import { ViewerContentReader } from '../messaging/viewer-content-reader';
 
-type MonitorAccess = 'owner-default' | 'grant';
+import { HumanViewerAccess } from './human-viewer-access';
 
 @Injectable()
 export class HumanViewerService {
@@ -56,7 +55,12 @@ export class HumanViewerService {
     private readonly assets: ViewerAssetsAccess,
     private readonly audit: AuditService,
     private readonly activity: ActivityService,
-  ) {}
+    @Optional() private readonly assetsService?: AssetsService,
+  ) {
+    this.access = new HumanViewerAccess(threads, grants, messaging);
+  }
+
+  private readonly access: HumanViewerAccess;
 
   listMessagesThreads(
     principal: HumanPrincipal,
@@ -69,11 +73,11 @@ export class HumanViewerService {
         'Monitor role cannot open Messages',
       );
     }
-    const { limit, offset } = normalizePagination(query);
-    parseThreadKind(query.kind);
-    // No human thread membership exists yet (principal model is
-    // Slice 5/6): empty by construction, never grant-derived.
-    return { data: [], total: 0, limit, offset };
+    const kind = parseThreadKind(query.kind);
+    return this.messaging.listHumanThreads(
+      principal,
+      { ...normalizePagination(query), kind },
+    );
   }
 
   async listMonitorThreads(
@@ -87,7 +91,17 @@ export class HumanViewerService {
       .where('thread.tenant_id = :tenantId', {
         tenantId: principal.organizationId,
       });
-    if (principal.role !== 'owner') {
+    if (principal.role === 'owner') {
+      // Owner default is agent-agent only (ADR-0024 q.4): a thread
+      // with any human participant needs membership or a grant.
+      qb.andWhere(
+        `NOT EXISTS (
+          SELECT 1 FROM thread_members human_member
+           WHERE human_member.thread_id = thread.id
+             AND human_member.principal_kind = 'human'
+        )`,
+      );
+    } else {
       qb.andWhere(
         `EXISTS (
           SELECT 1 FROM human_thread_grants grant_row
@@ -134,10 +148,16 @@ export class HumanViewerService {
           'Monitor role cannot open Messages',
         );
       }
-      // Not a thread member (no human membership model yet).
-      throw new NotFoundError('Thread not found');
+      const thread = await this.access.participantThread(principal, threadId);
+      return {
+        thread,
+        mode,
+        // Participant read: no dispositions (Monitor-only metadata).
+        messages: await this.content.readThread(
+          threadId, normalizePagination(query)),
+      };
     }
-    const found = await this.monitorAccess(principal, threadId);
+    const found = await this.access.monitorAccess(principal, threadId);
     if (!found) throw new NotFoundError('Thread not found');
     const { access } = found;
     const thread = await this.messaging.getGrantedThread(threadId);
@@ -186,9 +206,17 @@ export class HumanViewerService {
           'Monitor role cannot open Messages',
         );
       }
-      throw new NotFoundError('Thread not found');
+      const dto = await this.access.participantThread(principal, threadId);
+      const row = await this.threads.findOne({
+        where: { id: threadId, tenantId: principal.organizationId },
+        select: { id: true, tenantId: true, createdByAgentId: true, createdByPrincipalKind: true, createdByHumanUserId: true, createdAt: true },
+      });
+      if (!row) throw new NotFoundError('Thread not found');
+      void dto;
+      return this.activity.project(
+        row, principal.organizationId, [], limit, offset, false);
     }
-    const found = await this.monitorAccess(principal, threadId);
+    const found = await this.access.monitorAccess(principal, threadId);
     if (!found) throw new NotFoundError('Thread not found');
     const { access, thread } = found;
     // Audit before projection: audit failure denies, and no
@@ -243,9 +271,32 @@ export class HumanViewerService {
   }
 
   async downloadAsset(principal: HumanPrincipal, assetId: string) {
+    if (principal.role !== 'monitor' && this.assetsService) {
+      try {
+        const result = await this.assetsService.downloadHumanStream(principal, assetId);
+        try {
+          await this.audit.record({
+            actor: `human:${principal.userId}`,
+            action: 'human.asset.download',
+            targetType: 'asset',
+            targetId: assetId,
+            metadata: { role: principal.role, access: 'participant' },
+            tenantId: principal.organizationId,
+          });
+        } catch (err) {
+          result.stream.destroy();
+          throw err;
+        }
+        return result;
+      } catch (err) {
+        if (!(err instanceof NotFoundError) &&
+            (err as { status?: number }).status !== 404) throw err;
+        // Not a participant asset: fall through to Monitor authority.
+      }
+    }
     const threadIds = await this.assets.linkedThreadIds(assetId);
     for (const threadId of threadIds) {
-      const found = await this.monitorAccess(principal, threadId);
+      const found = await this.access.monitorAccess(principal, threadId);
       if (!found) continue;
       const { access } = found;
       await this.audit.record({
@@ -261,45 +312,6 @@ export class HumanViewerService {
     throw new NotFoundError('Asset not found');
   }
 
-  /**
-   * Monitor authority for one thread, tenant-bound. Null covers
-   * missing thread, cross-tenant thread and missing/expired/
-   * revoked grant identically (no existence leak).
-   */
-  private async monitorAccess(
-    principal: HumanPrincipal,
-    threadId: string,
-  ): Promise<{ access: MonitorAccess; thread: Thread } | null> {
-    const thread = await this.threads.findOne({
-      where: { id: threadId, tenantId: principal.organizationId },
-      select: {
-        id: true, tenantId: true, createdByAgentId: true, createdAt: true,
-      },
-    });
-    if (!thread) return null;
-    if (principal.role === 'owner') {
-      return { access: 'owner-default', thread };
-    }
-    const grant = await this.grants.findOne({
-      where: [
-        {
-          organizationId: principal.organizationId,
-          userId: principal.userId,
-          threadId,
-          revokedAt: IsNull(),
-          expiresAt: IsNull(),
-        },
-        {
-          organizationId: principal.organizationId,
-          userId: principal.userId,
-          threadId,
-          revokedAt: IsNull(),
-          expiresAt: MoreThan(new Date()),
-        },
-      ],
-    });
-    return grant ? { access: 'grant', thread } : null;
-  }
 }
 
 function parseThreadKind(value: unknown): ThreadKind | undefined {

@@ -47,7 +47,7 @@ export class ActivityService {
     const [thread, members, grants] = await Promise.all([
       this.threads.findOne({
         where: { id: threadId, tenantId: user.tenantId },
-        select: { id: true, createdByAgentId: true, createdAt: true },
+        select: { id: true, createdByAgentId: true, createdByPrincipalKind: true, createdByHumanUserId: true, createdAt: true },
       }),
       this.members.find({
         where: { threadId },
@@ -92,7 +92,7 @@ export class ActivityService {
    * grant store so viewer-token and human grants never mix.
    */
   async project(
-    thread: { id: string; createdByAgentId: string | null; createdAt: Date },
+    thread: { id: string; createdByAgentId: string | null; createdByPrincipalKind?: string | null; createdByHumanUserId?: string | null; createdAt: Date },
     tenantId: string,
     grantEvents: ActivityEvent[],
     limit = 50,
@@ -106,7 +106,7 @@ export class ActivityService {
         // id tie-breaker before the cap: tied cutoff rows must
         // select deterministically (see human grant query).
         order: { createdAt: 'DESC', id: 'DESC' }, take: MAX_ROWS,
-        select: { id: true, threadId: true, senderAgentId: true, createdAt: true },
+        select: { id: true, threadId: true, senderAgentId: true, senderPrincipalKind: true, senderHumanUserId: true, senderDisplayName: true, createdAt: true },
       }),
       this.queue.find({
         where: { message: { threadId } }, relations: { message: true },
@@ -151,8 +151,15 @@ export class ActivityService {
       actorName: id ? (name.get(id) ?? id) : fallback,
     });
     const out: ActivityEvent[] = [];
+    const creatorMember = members.find((m) =>
+      thread.createdByPrincipalKind === 'human'
+        ? m.humanUserId === thread.createdByHumanUserId
+        : m.agentId === thread.createdByAgentId);
     out.push({
-      eventType: 'thread.created', ...actor(thread.createdByAgentId),
+      eventType: 'thread.created',
+      ...(thread.createdByPrincipalKind === 'human' && thread.createdByHumanUserId
+        ? { actorId: thread.createdByHumanUserId, actorName: creatorMember?.humanDisplayName ?? thread.createdByHumanUserId }
+        : actor(thread.createdByAgentId)),
       threadId, objectId: thread.id, occurredAt: thread.createdAt.toISOString(),
     });
     // Membership lifecycle comes from the audit trail: current member
@@ -196,13 +203,19 @@ export class ActivityService {
         .sort((a, b) => b.row.createdAt.getTime() - a.row.createdAt.getTime())[0];
       if (latest?.added && latest.row.createdAt >= m.joinedAt) continue;
       out.push({
-        eventType: 'thread.member_added', ...actor(m.agentId),
+        eventType: 'thread.member_added',
+        ...(m.principalKind === 'human' && m.humanUserId
+          ? { actorId: m.humanUserId, actorName: m.humanDisplayName ?? m.humanUserId }
+          : actor(m.agentId)),
         threadId, objectId: m.id, occurredAt: m.joinedAt.toISOString(),
       });
     }
     for (const m of messages) {
       out.push({
-        eventType: 'message.queued', ...actor(m.senderAgentId),
+        eventType: 'message.queued',
+        ...(m.senderPrincipalKind === 'human' && m.senderHumanUserId
+          ? { actorId: m.senderHumanUserId, actorName: m.senderDisplayName ?? m.senderHumanUserId }
+          : actor(m.senderAgentId)),
         threadId, objectId: m.id, occurredAt: m.createdAt.toISOString(),
       });
     }

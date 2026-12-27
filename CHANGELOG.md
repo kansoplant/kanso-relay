@@ -6,6 +6,28 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (human chat backend: unified principal, ADR-0033)
+
+- Humans are real thread principals: `POST /human/threads` (DM
+  reopen by principal pair, group with agents/humans),
+  `POST /human/threads/:threadId/messages`, and human asset
+  upload/chunk/complete/metadata on the same canonical envelope,
+  encrypted chunked asset path, idempotency and audit core agents
+  use. Same-thread policy: human↔agent and human↔human only as
+  active members of one thread in one tenant; agents reply
+  in-thread and never open a new thread with a human; agent–agent
+  allowlist unchanged. Queue entries go to agent recipients only.
+- Expand-only migration `HumanChatPrincipal20261227160000` adds
+  principal kind/identity beside nullable legacy agent columns with
+  CHECK + composite tenant FKs; `down` refuses once human data
+  exists. Messages in human-participant threads carry
+  `expiresAt: null` (shared-conversation retention pending Owner
+  policy) so agent ACK/dead-letter never purges the timeline.
+  Monitor stays read-only; Owner default no longer opens
+  human-participant threads. Shared DTOs expose `PrincipalDto`;
+  legacy agent fields are nullable for human principals (web UI
+  adaptation is a separate slice).
+
 ### Added (MCP phase 1: queue-lifecycle tools, inbox offset, file/image send schema)
 
 - MCP grows from 8 to 10 tools (ADR-0032): `claim_messages` and

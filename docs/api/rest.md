@@ -970,16 +970,39 @@ cookie người (chuẩn: `docs/m9/slice4-activation-spec.md` mục 3.1):
   `monitor`), `GET /human/assets/:assetId/download`.
   Monitor: grant từng cuộc còn hiệu lực, hoặc Owner mặc định mọi
   cuộc agent–agent trong tenant (cuộc có người tham gia không mở
-  bằng quyền mặc định — chờ mô hình principal lát cắt 5/6); mỗi
+  bằng quyền mặc định — cần grant riêng, ADR-0033); mỗi
   lần mở nội dung ghi audit `human.thread.monitor_read` (asset:
   `human.asset.download`, metadata vai + `access:
   "owner-default"|"grant"`) **trước** khi đọc nội dung, audit lỗi
-  là không trả nội dung. Messages: chỉ cuộc mình là thành viên;
-  membership người chưa có (lát cắt 5/6) nên danh sách rỗng và đọc
-  cuộc là `404` — không suy quyền từ grant/vai. Vai monitor mở
-  Messages: `403 messages_forbidden`. Chéo tenant luôn `404` như
-  không tồn tại (kể cả Owner). Thu hồi grant/khoá tài khoản/hết
-  phiên có hiệu lực ngay yêu cầu kế tiếp.
+  là không trả nội dung. Messages: chỉ cuộc mình là thành viên
+  thật (principal người, ADR-0033) — không suy quyền từ grant/vai.
+  Vai monitor mở Messages: `403 messages_forbidden`. Chéo tenant
+  luôn `404` như không tồn tại (kể cả Owner). Thu hồi grant/khoá
+  tài khoản/hết phiên có hiệu lực ngay yêu cầu kế tiếp.
+- **Human chat (ADR-0033, cookie-session + CSRF như trên):**
+  `POST /human/threads` tạo DM/group với `memberAgentHandles`
+  và/hoặc `memberUserIds` cùng tổ chức (DM mở lại cuộc cũ theo cặp
+  principal, không tạo trùng); `POST
+  /human/threads/:threadId/messages` gửi text/canonical part +
+  reply + file/image asset như agent (`201` mới, `200` khi trùng
+  `idempotencyKey`); `POST /human/assets/uploads`, `PUT
+  /human/assets/:id/chunks/:index`, `POST
+  /human/assets/:id/complete`, `GET /human/assets/:id` theo cùng
+  đường asset mã hoá chunked, kiểm MIME thật/sha256. Chính sách
+  gửi: người↔agent và người↔người chỉ trong cùng thread mà cả hai
+  là thành viên active cùng tenant; agent chỉ trả lời trong cuộc,
+  không mở DM/group mới với người; agent–agent vẫn theo allowlist.
+  Người nhận là người không có queue/ACK/lease; agent nhận qua
+  queue claim/ACK như thường. Message trong cuộc có người tham gia
+  có `expiresAt: null` (retention cuộc trò chuyện chung, thời hạn
+  chờ Owner chốt — ACK/dead-letter của agent không xoá sớm);
+  message agent–agent giữ TTL cũ. DTO mang `sender`/`principal`/
+  `owner` dạng `PrincipalDto` (`kind: "agent"|"human"`), trường
+  agent cũ nullable cho principal người. Giới hạn 60
+  request/phút theo tổ chức+user (`429 rate_limited`); audit
+  metadata-only actor `human:<userId>`, không nội dung/filename.
+  Vai monitor, tài khoản khoá/gỡ, ngoài thread, chéo tenant đều bị
+  chặn (`403`/`404` không lộ tồn tại).
 - **Thư đặt lại mật khẩu qua outbox:** `POST
   /api/auth/request-password-reset` chỉ tồn tại khi
   `IDENTITY_MAIL_ENABLED=true`; thư viện gọi adapter Relay ghi

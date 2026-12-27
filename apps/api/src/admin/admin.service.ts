@@ -134,7 +134,7 @@ export class AdminService {
         .getRepository(QueueEntry)
         .find({ where: { messageId, tenantId: actor.tenantId }, order: { createdAt: 'ASC' } });
       const first = entries[0];
-      const sender = await this.agents.findById(message.senderAgentId);
+      const sender = message.senderAgentId ? await this.agents.findById(message.senderAgentId) : null;
       const contentFormat =
         message.contentFormat ?? MessageContentFormat.LegacyText;
       const queueStatus = first?.status ?? 'pending';
@@ -164,8 +164,19 @@ export class AdminService {
         messageId: message.id,
         threadId: message.threadId,
         threadKind: thread?.kind ?? ThreadKind.Direct,
+        sender: {
+          kind: message.senderPrincipalKind === 'human' ? 'human' as const : 'agent' as const,
+          id: message.senderHumanUserId ?? message.senderAgentId ?? 'unknown',
+          agentId: message.senderAgentId,
+          userId: message.senderHumanUserId ?? null,
+          handle: sender?.handle ?? null,
+          // Admin inspect is metadata-only: no display names.
+          displayName: null,
+          title: null,
+        },
         senderAgentId: message.senderAgentId,
-        senderHandle: sender?.handle ?? 'unknown',
+        senderHandle: sender?.handle ?? null,
+        senderUserId: message.senderHumanUserId ?? null,
         status: message.status,
         contentSizeBytes: message.contentSizeBytes,
         contentFormat,
@@ -174,7 +185,7 @@ export class AdminService {
         replyToMessageId: message.replyToMessageId ?? null,
         createdAt: message.createdAt.toISOString(),
         ackedAt: message.ackedAt?.toISOString() ?? null,
-        expiresAt: message.expiresAt.toISOString(),
+        expiresAt: message.expiresAt?.toISOString() ?? null,
         queueEntryId: first?.id ?? '',
         queueStatus,
         contentRedacted: true,
