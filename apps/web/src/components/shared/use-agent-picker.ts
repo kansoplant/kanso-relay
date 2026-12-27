@@ -4,11 +4,12 @@
  *
  * The Settings agents endpoint has limit/offset only, so the
  * hook loads EVERY page first (loadAllSettingsAgents:
- * limit=100, offset by records received, de-duplicated by
- * id) and only then searches client-side over the complete
- * list by display name, handle and job title. An incomplete
- * load (empty page before total, changing total, any page
- * error) is an error state with retry and creation locked —
+ * limit=100, offset by records received, unique ids must
+ * reach total) and only then searches client-side over the
+ * complete list by display name, handle and job title. An
+ * incomplete load (empty page before total, changing total,
+ * duplicate row displacing an agent, any page error) is an
+ * error state with retry and creation locked —
  * a truncated list is never offered as complete. Only active
  * agents are selectable; suspended agents never appear in
  * the results. One selected agent creates a DM, several

@@ -1,7 +1,7 @@
 /**
  * New conversation (human-chat v0.1, Owner-only) simulated
  * tests: Owner gate, picker search/select/deselect over the
- * complete paginated agent list (>100, de-duplicated),
+ * complete paginated agent list (>100 unique ids),
  * incomplete-load lock + retry, suspended exclusion, create
  * navigation/list reload/composer focus, create-error
  * selection retention, mobile touch/overflow classes.
@@ -291,14 +291,14 @@ describe('new conversation picker', () => {
       }));
   });
 
-  it('agent beyond position 100 is findable by name/handle/title, de-duplicated', async () => {
+  it('agent beyond position 100 is findable by name/handle/title', async () => {
     const fillers = Array.from({ length: 100 }, (_, i) => agent(
       `f${i + 1}`, `muse-filler-${i + 1}`,
       `Agent ${String(i + 1).padStart(3, '0')}`));
     const target = agent(
       'target', 'muse-target-101', 'Đích Đến', 'Chuyên gia đích');
     const agents = [
-      ...fillers, target, fillers[0],
+      ...fillers, target,
       agent('f101', 'muse-filler-101', 'Agent 101'),
     ];
     const manager = pagedManager(agents);
@@ -310,7 +310,6 @@ describe('new conversation picker', () => {
       { limit: 100, offset: 0 });
     expect(manager.listAgents).toHaveBeenCalledWith(
       { limit: 100, offset: 100 });
-    // Duplicate id across pages renders exactly once.
     expect(screen.getAllByRole(
       'checkbox', { name: 'Chọn Agent 001' })).toHaveLength(1);
 

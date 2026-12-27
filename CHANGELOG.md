@@ -35,6 +35,14 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   denial, demoted membership, cross-tenant/suspended agents,
   participant send unchanged). API contract: `docs/api/rest.md`
   (human chat).
+- Agent picker completeness is fail-closed on unique ids, not
+  raw rows: `loadAllSettingsAgents` now rejects as an
+  incomplete load when de-duplicated ids do not reach `total`
+  (a repeated row under offset pagination can displace another
+  agent while `total` is unchanged), instead of returning a
+  silently short list. ADR-0033 decision 10 records the v0.1
+  Owner-only creation rule separately from in-thread send
+  authorization (decision 2).
 
 ### Added (human chat: unified principal, Messenger composer, ADR-0033)
 

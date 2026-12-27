@@ -82,11 +82,15 @@ export interface SettingsAgentsApi {
  * the complete list first and search it client-side.
  * Completeness contract: request limit=100 pages, advancing
  * offset by the number of records actually received, until
- * `total` records have arrived; de-duplicate by id. An empty
- * page before `total`, a `total` that changes mid-load, a
- * malformed page, or any page error fails loudly as an
- * incomplete load — a truncated list is never returned as if
- * it were complete.
+ * `total` records have arrived; de-duplicate by id, and the
+ * unique ids must also reach `total` — offset pagination
+ * over a concurrently changing list can repeat one row and
+ * displace another while `total` stays the same, so raw row
+ * count alone never proves completeness. An empty page
+ * before `total`, a `total` that changes mid-load, fewer
+ * unique ids than `total`, a malformed page, or any page
+ * error fails loudly as an incomplete load — a truncated
+ * list is never returned as if it were complete.
  */
 export async function loadAllSettingsAgents(
   list: SettingsAgentsApi['listSettingsAgents'],
@@ -116,6 +120,9 @@ export async function loadAllSettingsAgents(
         agents.push(agent);
       }
     }
+  }
+  if (total === null || agents.length !== total) {
+    throw incomplete();
   }
   return agents;
 }
