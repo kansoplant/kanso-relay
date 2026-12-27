@@ -1,6 +1,6 @@
 # Kế hoạch màn hình chat cho người dùng (human chat) v0.1
 
-Trạng thái: **bản nháp đã cập nhật theo review của Codex và hai quyết định của Owner ngày 2026-12-27 (human gửi cho agent và agent trả lời human, đều strictly trong cùng thread), chờ Codex review lại**. Chưa code,
+Trạng thái: **bản nháp đã cập nhật theo review của Codex và hai quyết định của Owner ngày 2026-12-27 (human gửi cho agent và agent trả lời human, đều strictly trong cùng thread), chờ Codex review lại bản cập nhật này**. Chưa code,
 chưa merge, chưa deploy. Sau khi Codex review đạt và Owner chốt phạm vi, đội
 Hanah mới triển khai (song song ở phần an toàn), Hanah QC trên dữ liệu mô
 phỏng rồi bàn giao Codex một lần trọn gói — không gửi lắt nhắt.
