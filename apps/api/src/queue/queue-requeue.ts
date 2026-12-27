@@ -192,9 +192,13 @@ export class QueueRequeue {
     const message = await messageRepo.findOne({ where: { id: messageId } });
     if (!message || message.status === MessageStatus.DeadLetter) return;
     message.status = MessageStatus.DeadLetter;
-    const deadLetterExpiry = addDays(message.createdAt, DEAD_LETTER_TTL_DAYS);
-    if (message.expiresAt < deadLetterExpiry) {
-      message.expiresAt = deadLetterExpiry;
+    // Dead-letter is a queue outcome, not shared-retention expiry:
+    // human-participant messages (expiresAt null) stay retained.
+    if (message.expiresAt) {
+      const deadLetterExpiry = addDays(message.createdAt, DEAD_LETTER_TTL_DAYS);
+      if (message.expiresAt < deadLetterExpiry) {
+        message.expiresAt = deadLetterExpiry;
+      }
     }
     await messageRepo.save(message);
   }

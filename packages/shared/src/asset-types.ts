@@ -16,7 +16,9 @@ export type AssetStatus =
 
 export interface AssetDto {
   id: string;
-  ownerAgentId: string;
+  owner: import('./principal-types').PrincipalDto;
+  ownerAgentId: string | null;
+  ownerUserId: string | null;
   filename: string;
   mimeType: string;
   detectedMimeType: string | null;

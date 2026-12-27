@@ -6,6 +6,7 @@ import { OneTimeTokenBanner } from '@/components/OneTimeTokenBanner';
 import { describeApiError } from '@/lib/api';
 import type { IssuedViewerTokenDto, ViewerGrantDto, ViewerRelayApiClient, ViewerTokenDto } from '@/lib/viewer-api';
 import { useApi } from '@/lib/auth';
+import { memberLabelList } from '@/lib/display-name';
 
 export interface MonitorGrantsPageProps {
   client?: Pick<ViewerRelayApiClient, 'listAgents' | 'listAdminThreads' | 'listViewerTokens' | 'issueViewerToken' | 'revokeViewerToken' | 'listViewerGrants' | 'grantViewerThread' | 'revokeViewerGrant'>;
@@ -14,7 +15,7 @@ const active = (x: { revokedAt: string | null; expiresAt: string | null }) =>
   !x.revokedAt && (!x.expiresAt || new Date(x.expiresAt) > new Date());
 const labelCls = 'text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]';
 const inputCls = 'mt-[var(--space-1)] w-full rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-[var(--space-2)] text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-primary)]';
-const label = (t: ThreadDto) => `${t.kind === 'group' ? 'Nhóm' : 'Trực tiếp'}: ${t.members.map((m) => m.agentHandle).join(', ') || t.id}`;
+const label = (t: ThreadDto) => `${t.kind === 'group' ? 'Nhóm' : 'Trực tiếp'}: ${memberLabelList(t.members).join(', ') || t.id}`;
 
 /** Settings — Owner-only Monitor grants (M8.5 slice 6a, existing backend).
  * Admin delegation (ADR-0023 / slice 6b) is NOT enabled: backend OwnerGuard

@@ -32,6 +32,12 @@ có route chưa phân loại, trùng, hoặc action nhạy cảm lệch decorato
 | GET | `/human/assets/:assetId/download` | session | — |
 | GET | `/human/messages` | session | — |
 | GET | `/human/monitor` | session | — |
+| POST | `/human/threads` | session | — |
+| POST | `/human/threads/:threadId/messages` | session | — |
+| POST | `/human/assets/uploads` | session | — |
+| PUT | `/human/assets/:id/chunks/:index` | session | — |
+| POST | `/human/assets/:id/complete` | session | — |
+| GET | `/human/assets/:id` | session | — |
 | POST | `/identity/active-organization` | session | — |
 | GET | `/identity/capabilities` | session | — |
 | GET | `/identity/invites` | session | — |

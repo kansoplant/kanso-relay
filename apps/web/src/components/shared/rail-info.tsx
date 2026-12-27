@@ -3,6 +3,7 @@ import { AgentNameTitle } from './agent-name';
 import { Avatar, GroupAvatar } from './avatar';
 import {
   agentNameParts, memberLabelList, memberLabels,
+  memberPrincipalKey,
 } from '@/lib/display-name';
 
 /**
@@ -15,7 +16,7 @@ import {
 export function RailInfo({ thread, permission, formatTime, sideLabels }: {
   thread: ThreadDto; permission: string;
   formatTime: (iso: string) => string;
-  /** agentId -> Trái/Phải from the timeline rule; absent = no label. */
+  /** Principal key -> Trái/Phải; absent = no label. */
   sideLabels?: Record<string, 'Trái' | 'Phải'>;
 }) {
   const names = memberLabelList(thread.members);
@@ -33,7 +34,7 @@ export function RailInfo({ thread, permission, formatTime, sideLabels }: {
           {names.join(', ') || 'Conversation'}
         </p>
         <p className="mt-1 text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--text-secondary)]">
-          {direct ? `Hội thoại trực tiếp giữa ${names.length} agent` : `Nhóm · ${names.length} thành viên`}
+          {direct ? `Hội thoại trực tiếp giữa ${names.length} thành viên` : `Nhóm · ${names.length} thành viên`}
         </p>
         <span className="mt-2 inline-flex items-center gap-1 rounded-[var(--radius-xs)] bg-[var(--status-success-bg)] px-2 py-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--primary-900)]">
           <span aria-hidden className="size-1.5 rounded-full bg-[var(--status-success)]" />
@@ -48,18 +49,29 @@ export function RailInfo({ thread, permission, formatTime, sideLabels }: {
           {thread.members.map((member) => (
             <li key={member.id} className="flex items-center justify-between gap-3">
               <span className="flex min-w-0 items-center gap-3">
-                <Avatar name={labels.get(member.agentId) ?? member.agentHandle} />
+                <Avatar name={labels.get(memberPrincipalKey(member))
+                  ?? 'Người dùng'} />
                 <AgentNameTitle size="compact" className="min-w-0 flex-1"
-                  name={labels.get(member.agentId) ?? member.agentHandle}
+                  name={labels.get(memberPrincipalKey(member))
+                    ?? 'Người dùng'}
                   title={agentNameParts(
-                    member.agentDisplayName, member.agentTitle).title
-                    ?? undefined}
-                  meta={`${member.agentDisplayName
-                    ? `@${member.agentHandle} · ` : ''}tham gia ${formatTime(member.joinedAt)}`} />
+                    member.principal?.displayName
+                      ?? member.agentDisplayName,
+                    member.principal?.title
+                      ?? member.agentTitle).title ?? undefined}
+                  meta={`${member.principal?.handle
+                    && member.principal?.displayName
+                    ? `@${member.principal.handle} · `
+                    : member.principal?.kind === 'human'
+                      ? 'Người dùng · ' : ''}tham gia ${formatTime(member.joinedAt)}`} />
               </span>
-              {sideLabels?.[member.agentId] && (
+              {(sideLabels?.[memberPrincipalKey(member)]
+                ?? (member.agentId
+                  ? sideLabels?.[member.agentId] : undefined)) && (
                 <span className="shrink-0 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium text-[var(--text-secondary)]">
-                  {sideLabels[member.agentId]}
+                  {sideLabels?.[memberPrincipalKey(member)]
+                    ?? (member.agentId
+                      ? sideLabels?.[member.agentId] : undefined)}
                 </span>
               )}
             </li>

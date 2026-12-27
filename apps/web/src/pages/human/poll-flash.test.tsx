@@ -37,18 +37,25 @@ function routing(
   return {
     userId: 'u1', email: 'owner@example.test', displayName: 'Owner',
     organizationId: 'org-1', role: 'owner', gate: 'ok',
-    landing: 'messages', canMessages: true, canMonitor: true,
+    landing: 'messages', canMessages: true, canSendMessage: true, canMonitor: true,
     monitorScope: 'agent-agent-default', ...overrides,
   };
 }
 
 const member = (agentId: string, name: string) => ({
-  id: `m-${agentId}`, threadId: 't1', agentId,
-  agentHandle: name.toLowerCase(), agentDisplayName: name,
+  id: `m-${agentId}`, threadId: 't1',
+  principal: {
+    kind: 'agent' as const, id: agentId, agentId, userId: null,
+    handle: name.toLowerCase(), displayName: name, title: null,
+  },
+  agentId, agentHandle: name.toLowerCase(), userId: null,
+  agentDisplayName: name,
   joinedAt: '2026-12-20T00:00:00Z',
 });
 const dm: ThreadDto = {
   id: 't1', kind: 'dm', createdByAgentId: 'a1',
+  createdBy: member('a1', 'Hanah').principal,
+  hasHumanParticipant: false,
   members: [member('a1', 'Hanah'), member('a2', 'Peter')],
   createdAt: '2026-12-20T00:00:00Z', updatedAt: '2026-12-21T02:00:00Z',
 };
@@ -58,8 +65,10 @@ function conversationWith(text: string): ViewerConversationDto {
     thread: dm, mode: 'monitor',
     messages: {
       data: [{
-        id: 'm1', threadId: 't1', threadKind: 'dm', senderAgentId: 'a1',
-        senderHandle: 'hanah', status: 'acked', contentSizeBytes: 5,
+        id: 'm1', threadId: 't1', threadKind: 'dm',
+        sender: member('a1', 'Hanah').principal,
+        senderAgentId: 'a1', senderHandle: 'hanah',
+        senderUserId: null, status: 'acked', contentSizeBytes: 5,
         contentFormat: 'canonical_v1', contentSchemaVersion: 1,
         correlationId: null, replyToMessageId: null,
         createdAt: '2026-12-21T01:00:00Z', ackedAt: null,
@@ -86,7 +95,7 @@ const workspaceCaps: WorkspaceCapabilities = {
   monitorScope: 'agent-agent-default', activity: true,
   searchMetadata: false, searchNavigation: false, directory: false,
   presence: false, unread: false, notifications: false,
-  observerManagement: true, readOnly: true,
+  observerManagement: true, canSendMessage: false, readOnly: true,
 };
 
 function fakeAdapter(
@@ -131,7 +140,8 @@ describe('Layer 2 adapter identity', () => {
       rerender({ r: routing({ displayName: 'Renamed', gate: 'ok' }) });
       expect(result.current).toBe(base);
       const changes: Array<Partial<HumanRoutingCapabilityDto>> = [
-        { canMessages: false }, { canMonitor: false },
+        { canMessages: false }, { canSendMessage: false },
+        { canMonitor: false },
         { monitorScope: 'granted' }, { role: 'admin' },
         { role: null },
       ];

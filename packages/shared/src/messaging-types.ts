@@ -16,8 +16,11 @@ export interface MessageDto {
   threadId: string;
   /** Server-stamped thread kind (ADR-0031); clients cannot declare it. */
   threadKind: 'dm' | 'group';
-  senderAgentId: string;
-  senderHandle: string;
+  /** Unified sender principal (ADR-0033). */
+  sender: import('./principal-types').PrincipalDto;
+  senderAgentId: string | null;
+  senderHandle: string | null;
+  senderUserId: string | null;
   status: MessageStatus;
   /** Kích thước plaintext (byte) — metadata, không phải nội dung. */
   contentSizeBytes: number;
@@ -27,7 +30,9 @@ export interface MessageDto {
   replyToMessageId: string | null;
   createdAt: string;
   ackedAt: string | null;
-  expiresAt: string;
+  /** Null = shared conversation retention (human-participant thread);
+   *  agent queue TTL never deletes such a message (ADR-0033). */
+  expiresAt: string | null;
 }
 
 export type MessageDisposition = 'quarantined' | 'rejected';
@@ -82,7 +87,7 @@ export interface SendMessageResponse {
   contentFormat: MessageContentFormat;
   contentSchemaVersion: number | null;
   createdAt: string;
-  expiresAt: string;
+  expiresAt: string | null;
 }
 
 /**

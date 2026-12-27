@@ -169,7 +169,26 @@
       "const": 1
     },
     "senderAgentId": {
-      "$ref": "#/$defs/uuid"
+      "anyOf": [
+        {
+          "$ref": "#/$defs/uuid"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "senderHumanUserId": {
+      "maxLength": 255,
+      "minLength": 1,
+      "type": "string"
+    },
+    "senderPrincipalKind": {
+      "enum": [
+        "agent",
+        "human"
+      ],
+      "type": "string"
     },
     "threadId": {
       "$ref": "#/$defs/uuid"
@@ -184,5 +203,61 @@
     "parts"
   ],
   "title": "KANSO Relay canonical message envelope v1",
-  "type": "object"
+  "type": "object",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "senderPrincipalKind": {
+            "const": "human"
+          }
+        },
+        "required": [
+          "senderPrincipalKind"
+        ]
+      },
+      "then": {
+        "required": [
+          "senderHumanUserId"
+        ],
+        "properties": {
+          "senderAgentId": {
+            "type": "null"
+          },
+          "senderHumanUserId": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "not": {
+          "properties": {
+            "senderPrincipalKind": {
+              "const": "human"
+            }
+          },
+          "required": [
+            "senderPrincipalKind"
+          ]
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "senderHumanUserId"
+          ]
+        },
+        "properties": {
+          "senderAgentId": {
+            "$ref": "#/$defs/uuid"
+          },
+          "senderHumanUserId": false
+        }
+      }
+    }
+  ]
 }

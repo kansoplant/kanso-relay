@@ -25,9 +25,10 @@ function principal(role: OrganizationRole): HumanPrincipal {
 }
 
 describe('HumanViewerService', () => {
-  let threads: { findOne: jest.Mock; createQueryBuilder: jest.Mock };
+  let threads: { findOne: jest.Mock; createQueryBuilder: jest.Mock; manager: { getRepository: jest.Mock } };
+  let memberRepo: { count: jest.Mock; findOne: jest.Mock };
   let grants: { findOne: jest.Mock };
-  let messaging: { getGrantedThread: jest.Mock };
+  let messaging: { getGrantedThread: jest.Mock; listHumanThreads: jest.Mock };
   let content: { readThread: jest.Mock };
   let assets: { linkedThreadIds: jest.Mock; download: jest.Mock };
   let audit: { record: jest.Mock };
@@ -36,14 +37,21 @@ describe('HumanViewerService', () => {
   const threadRow = { id: THREAD, tenantId: ORG, kind: 'dm' };
 
   beforeEach(() => {
+    memberRepo = {
+      count: jest.fn().mockResolvedValue(0),
+      findOne: jest.fn().mockResolvedValue(null),
+    };
     threads = {
       findOne: jest.fn().mockResolvedValue(threadRow),
       createQueryBuilder: jest.fn(),
+      manager: { getRepository: jest.fn(() => memberRepo) },
     };
     grants = { findOne: jest.fn().mockResolvedValue(null) };
     messaging = {
       getGrantedThread: jest.fn().mockResolvedValue(
         { id: THREAD, kind: 'dm', members: [] }),
+      listHumanThreads: jest.fn().mockResolvedValue(
+        { data: [], total: 0, limit: 50, offset: 0 }),
     };
     content = {
       readThread: jest.fn().mockResolvedValue(
@@ -119,18 +127,41 @@ describe('HumanViewerService', () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it('monitor role cannot open Messages; others get empty list', async () => {
+  it('monitor role cannot open Messages; participant list is membership-bound', async () => {
     expect(() => service.listMessagesThreads(principal('monitor'), {}))
       .toThrow(expect.objectContaining({ status: 403 }));
     await expect(service.getConversation(
       principal('monitor'), 'messages', THREAD, {}))
       .rejects.toMatchObject({ status: 403 });
-    // No human membership model yet: empty, and conversation 404.
-    expect(service.listMessagesThreads(principal('participant'), {}))
-      .toEqual({ data: [], total: 0, limit: 50, offset: 0 });
+    await expect(service.listMessagesThreads(principal('participant'), {}))
+      .resolves.toEqual({ data: [], total: 0, limit: 50, offset: 0 });
+    expect(messaging.listHumanThreads).toHaveBeenCalled();
+    // Non-member participant conversation is a non-disclosing 404.
     await expect(service.getConversation(
       principal('participant'), 'messages', THREAD, {}))
       .rejects.toMatchObject({ status: 404 });
+    // Member participant reads without dispositions.
+    memberRepo.findOne.mockResolvedValue({ id: 'member-1' });
+    const result = await service.getConversation(
+      principal('participant'), 'messages', THREAD, {});
+    expect(result.mode).toBe('messages');
+    expect(content.readThread).toHaveBeenCalledWith(
+      THREAD, { limit: 50, offset: 0 });
+  });
+
+  it('owner Monitor default does not open a human-participant thread', async () => {
+    memberRepo.count.mockResolvedValue(1);
+    await expect(service.getConversation(
+      principal('owner'), 'monitor', THREAD, {}))
+      .rejects.toMatchObject({ status: 404 });
+    expect(content.readThread).not.toHaveBeenCalled();
+    grants.findOne.mockResolvedValue({ id: 'grant-1' });
+    const result = await service.getConversation(
+      principal('owner'), 'monitor', THREAD, {});
+    expect(result.mode).toBe('monitor');
+    expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({
+      metadata: expect.objectContaining({ access: 'grant' }),
+    }));
   });
 
   it('monitor list is tenant-bound; grant filter only for non-owner', async () => {

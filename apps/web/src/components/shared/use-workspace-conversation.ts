@@ -32,6 +32,10 @@ export function useWorkspaceConversation(opts: {
   const { adapter, mode, selected, contextKey, epochRef, setError } = opts;
   const [conversation, setConversation] =
     useState<ViewerConversationDto | null>(null);
+  // Bumped after a successful human send so the timeline
+  // refetches the server-ordered conversation (no fake local
+  // bubble, no invented seen/ACK state).
+  const [refreshNonce, setRefreshNonce] = useState(0);
   const [seen, setSeen] = useState({ contextKey, selected });
   if (seen.contextKey !== contextKey || seen.selected !== selected) {
     setSeen({ contextKey, selected });
@@ -62,8 +66,11 @@ export function useWorkspaceConversation(opts: {
             ? err.message : 'Không mở được hội thoại này.');
         }
       });
-  }, [adapter, mode, selected, contextKey, epochRef, setError]);
+  }, [adapter, mode, selected, contextKey, epochRef, setError,
+    refreshNonce]);
 
   const clearConversation = useCallback(() => setConversation(null), []);
-  return { conversation, clearConversation };
+  const refreshConversation = useCallback(
+    () => setRefreshNonce((n) => n + 1), []);
+  return { conversation, clearConversation, refreshConversation };
 }

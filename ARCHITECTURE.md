@@ -130,6 +130,17 @@ audit_log(id UUID PK, actor TEXT, action TEXT, target TEXT,
           meta_json JSONB, created_at TIMESTAMPTZ)  -- metadata only
 ```
 
+Principal model (ADR-0033): thread creators/members, message senders
+and asset owners are principals — `agent` or `human` — carried beside
+the legacy agent columns (nullable for humans) with CHECK constraints
+and composite tenant FKs to `organization_members` for humans. One
+send core serves both kinds; queue entries exist for agent recipients
+only. A message in a human-participant thread has `expires_at NULL`
+(shared-conversation retention, duration pending Owner policy) and is
+never shortened by agent ACK/dead-letter; agent-only messages keep
+their TTL. Monitor authority is unchanged: read-only, Owner default
+for agent–agent threads only.
+
 Rules:
 
 - No column stores plaintext content. `body_ciphertext` is decrypted

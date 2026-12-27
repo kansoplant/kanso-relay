@@ -11,7 +11,7 @@ import type { ViewerMode } from '@kanso-relay/shared';
 import type {
   ConversationDataAdapter, OwnerObserverManager,
 } from '@/lib/conversation-adapter';
-import { memberLabelList, senderLabel, threadNameTitle } from '@/lib/display-name';
+import { memberLabelList, memberPrincipalKey, senderLabel, threadNameTitle } from '@/lib/display-name';
 import {
   activityForMode, Avatar, ConversationRailContent, DispositionLabels,
   documentsFromMessages, EmptyState, MessageBubble,
@@ -26,10 +26,11 @@ import {
 } from './use-conversation-workspace';
 import { useListScroll } from './use-list-scroll';
 import { ConversationListPane } from './conversation-list-pane';
-import {
-  CHAT_TIMELINE_END_PADDING_CLASS, ReadOnlyChatFooter,
-} from './read-only-chat-footer';
-import { memberSideLabels, timelineSide } from './conversation-side';
+import { CHAT_TIMELINE_END_PADDING_CLASS } from './read-only-chat-footer';
+import { COMPOSER_TIMELINE_END_PADDING_CLASS } from './message-composer';
+import { canCompose, ConversationFooter } from './conversation-footer';
+import { useWorkspaceSearch } from './use-workspace-search';
+import { memberSideLabels, senderPrincipalKey, timelineSide } from './conversation-side';
 import { formatClockTime, formatDayLabel } from '@/lib/format';
 import { filterThreadsByQuery } from './workspace-mode-state';
 
@@ -44,6 +45,7 @@ export function ConversationWorkspace(props: {
   openRequest?: OpenThreadRequest | null;
   unreadByThread?: Record<string, number>;
   ownAgentId?: string | null;
+  ownUserId?: string | null; // own human principal; Monitor ignores it
   selfName: string;
   selfRole: string;
   onIdentityLost?: () => void;
@@ -59,43 +61,34 @@ export function ConversationWorkspace(props: {
   const rail = useRailSlideover(
     [mode, state.selected, props.identityKey, props.accessKey]);
   const { railOpen, openRail, forceClose } = rail;
-  // Metadata search, loaded scope only (M0.2): keyed by
-  // mode/identity/context epoch, so it survives opening a thread
-  // and coming back, but clears on mode, entry, identity or
-  // access-loss change (security exception).
-  const queryKey = `${mode}:${props.identityKey}:${props.accessKey ?? ''}:${ws.contextEpoch}`;
-  const [queryState, setQueryState] = useState({ key: '', query: '' });
-  // Drop the stored query as soon as the context key changes, so
-  // switching mode/identity (or losing access) and coming back can
-  // never resurrect a previous context's search text.
-  if (queryState.key !== '' && queryState.key !== queryKey) {
-    setQueryState({ key: '', query: '' });
-  }
-  const query = queryState.key === queryKey ? queryState.query : '';
-  const setQuery = (next: string) => setQueryState({ key: queryKey, query: next });
+  // Metadata search (loaded scope only): clears on mode, entry,
+  // identity or access-loss change — see use-workspace-search.
+  const { query, setQuery } = useWorkspaceSearch(
+    `${mode}:${props.identityKey}:${props.accessKey ?? ''}:${ws.contextEpoch}`);
   // Search matches label, display name, job title and handle,
   // so "muse-peter" finds Peter even when the label is "Peter".
   const visibleThreads = filterThreadsByQuery(
     state.threads, query, (t) => [
       ...memberLabelList(t.members),
-      ...t.members.flatMap((m) => [m.agentHandle, `@${m.agentHandle}`,
-        m.agentDisplayName ?? '', m.agentTitle ?? '']),
+      ...t.members.flatMap((m) => [m.principal?.handle ?? m.agentHandle ?? '',
+        m.principal?.displayName ?? '', m.agentDisplayName ?? '',
+        m.agentTitle ?? '']),
     ]);
   const [addObserverOpen, setAddObserverOpen] = useState(false);
   const timelineRef = useRef<HTMLDivElement>(null);
-  const { listRef, onScroll } = useListScroll(
-    props.identityKey, mode, ws.contextEpoch, state.loaded);
+  const { listRef, onScroll } = useListScroll(props.identityKey, mode, ws.contextEpoch, state.loaded);
   const active = ws.conversation?.thread.id === state.selected ? ws.conversation : null;
   const thread = state.threads.find((t) => t.id === state.selected);
   const members = thread?.members ?? active?.thread.members ?? [];
-  const documents = active ? documentsFromMessages(active.messages.data
-    .map((m) => ({ ...m, senderLabel: senderLabel(m, members) }))) : [];
+  const documents = active ? documentsFromMessages(active.messages.data.map((m) => ({ ...m, senderLabel: senderLabel(m, members) }))) : [];
   const directLabel = mode === 'monitor' ? 'Trực tiếp' : 'Cá nhân'; const canObserve = mode === 'monitor' && !!capabilities?.observerManagement
     && !!props.observerManager;
   const visibleActivity = activityForMode(ws.activity, mode === 'monitor');
   const threadKind = thread?.kind ?? active?.thread.kind ?? 'dm';
   const nameOwnAgentId = mode === 'messages' ? props.ownAgentId : null;
-  const heading = threadNameTitle(members, threadKind, nameOwnAgentId);
+  const nameOwnUserId = mode === 'messages' ? props.ownUserId : null;
+  const heading = threadNameTitle(members, threadKind, nameOwnAgentId, nameOwnUserId);
+  const composing = canCompose({ mode, capabilities, adapter: props.adapter });
 
   useEffect(() => {
     const el = timelineRef.current;
@@ -107,10 +100,7 @@ export function ConversationWorkspace(props: {
   // nested dialog immediately — no exit animation, no focus
   // restore to a stale opener; content/URL clear in the hook.
   useEffect(() => {
-    if (ws.contextEpoch > 0) {
-      forceClose();
-      setAddObserverOpen(false);
-    }
+    if (ws.contextEpoch > 0) { forceClose(); setAddObserverOpen(false); }
   }, [ws.contextEpoch, forceClose]);
 
   return (
@@ -124,7 +114,7 @@ export function ConversationWorkspace(props: {
         error={ws.error} loaded={state.loaded}
         selected={state.selected} onSelect={(id) => ws.select(id)}
         canUnread={!!capabilities?.unread} ownAgentId={nameOwnAgentId}
-        unreadByThread={props.unreadByThread}
+        ownUserId={nameOwnUserId} unreadByThread={props.unreadByThread}
         listRef={listRef} onScroll={onScroll} />
       <section aria-label="Conversation"
         className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-canvas)] ${state.selected ? 'flex' : 'hidden md:flex'}`}>
@@ -144,15 +134,17 @@ export function ConversationWorkspace(props: {
                     onClick={() => setAddObserverOpen(true)} />
                 : undefined} />
             <div ref={timelineRef} aria-live="polite"
-              className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-4 md:gap-4 md:px-6 md:pt-5 ${CHAT_TIMELINE_END_PADDING_CLASS}`}>
+              className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-4 md:gap-4 md:px-6 md:pt-5 ${composing ? COMPOSER_TIMELINE_END_PADDING_CLASS : CHAT_TIMELINE_END_PADDING_CLASS}`}>
               {!active && !ws.error
                 && <p role="status">Đang tải tin nhắn…</p>}
               {active?.messages.data.map((message, index) => {
                 const side = timelineSide({
                   mode, kind: active.thread.kind,
                   createdByAgentId: active.thread.createdByAgentId,
+                  createdByUserId: active.thread.createdBy?.userId,
                   ownAgentId: props.ownAgentId,
-                  senderAgentId: message.senderAgentId,
+                  ownUserId: props.ownUserId,
+                  senderPrincipalKey: senderPrincipalKey(message),
                 });
                 const day = formatDayLabel(message.createdAt);
                 const prevDay = index > 0
@@ -191,7 +183,12 @@ export function ConversationWorkspace(props: {
               {active && active.messages.data.length === 0
                 && <EmptyState title="Hội thoại chưa có tin nhắn." />}
             </div>
-            <ReadOnlyChatFooter mode={mode} />
+            <ConversationFooter mode={mode} capabilities={capabilities}
+              adapter={props.adapter} threadId={state.selected}
+              contextKey={`${props.identityKey}:${props.accessKey ?? ''}:${ws.contextEpoch}`}
+              threadTitle={heading.name || 'hội thoại này'}
+              onSent={ws.refreshConversation}
+              onAccessLost={(err) => ws.handleFailure(err, state.selected ?? undefined)} />
           </>
         ) : (
           <EmptyState title="Chọn một hội thoại"
@@ -203,8 +200,8 @@ export function ConversationWorkspace(props: {
         onTabChange={ws.setRailTab}>
           <ConversationRailContent tab={ws.railTab}
             thread={active?.thread ?? thread ?? null}
-            permission={mode === 'monitor'
-              ? 'Chỉ xem · Được cấp Monitor' : 'Tham gia · Chỉ xem'}
+            permission={mode === 'monitor' ? 'Chỉ xem · Được cấp Monitor'
+              : composing ? 'Tham gia · Gửi được' : 'Tham gia · Chỉ xem'}
             documents={documents}
             activity={visibleActivity}
             activityState={ws.activityState}
@@ -212,8 +209,9 @@ export function ConversationWorkspace(props: {
             sideLabels={memberSideLabels({ mode,
               kind: (active?.thread ?? thread)?.kind ?? 'dm',
               createdByAgentId: (active?.thread ?? thread)?.createdByAgentId,
-              ownAgentId: props.ownAgentId,
-              memberAgentIds: members.map((m) => m.agentId) })}
+              createdByUserId: (active?.thread ?? thread)?.createdBy?.userId,
+              ownAgentId: props.ownAgentId, ownUserId: props.ownUserId,
+              memberPrincipalKeys: members.map(memberPrincipalKey) })}
             onDownload={ws.downloadAsset} />
           {canObserve && ws.railTab === 'info' && props.observerManager && (
             <div className="mx-5 border-t border-[var(--border-default)] py-4">

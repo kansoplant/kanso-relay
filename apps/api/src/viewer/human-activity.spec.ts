@@ -32,7 +32,7 @@ function principal(
 }
 
 describe('human Activity endpoint (Phase 1)', () => {
-  let threads: { findOne: jest.Mock };
+  let threads: { findOne: jest.Mock; manager: { getRepository: jest.Mock } };
   let grants: { findOne: jest.Mock; find: jest.Mock };
   let audit: { record: jest.Mock };
   let activity: { project: jest.Mock };
@@ -56,7 +56,13 @@ describe('human Activity endpoint (Phase 1)', () => {
   ];
 
   beforeEach(() => {
-    threads = { findOne: jest.fn().mockResolvedValue(threadRow) };
+    threads = {
+      findOne: jest.fn().mockResolvedValue(threadRow),
+      manager: { getRepository: jest.fn(() => ({
+        count: jest.fn().mockResolvedValue(0),
+        findOne: jest.fn().mockResolvedValue(null),
+      })) },
+    };
     grants = {
       findOne: jest.fn().mockResolvedValue(null),
       find: jest.fn().mockResolvedValue(grantRows),

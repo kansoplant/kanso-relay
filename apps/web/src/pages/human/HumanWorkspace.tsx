@@ -193,6 +193,7 @@ export function HumanWorkspace() {
               identityKey={`human-cookie:${routing.userId}:${routing.organizationId ?? ''}:${routing.role ?? ''}`}
               accessKey={humanAccessFingerprint(routing)}
               observerManager={observerManager}
+              ownUserId={routing.userId}
               selfName={name}
               selfRole={routing.role ? ROLE_LABELS[routing.role] : 'Human'}
               onIdentityLost={() => void refresh()} />

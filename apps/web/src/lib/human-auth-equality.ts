@@ -47,6 +47,7 @@ const routingComparators: FieldComparators<HumanRoutingCapabilityDto> = {
   gate: samePrimitive,
   landing: samePrimitive,
   canMessages: samePrimitive,
+  canSendMessage: samePrimitive,
   canMonitor: samePrimitive,
   monitorScope: samePrimitive,
 };
@@ -64,6 +65,8 @@ export function humanRoutingEqual(
     && routingComparators.gate(a.gate, b.gate)
     && routingComparators.landing(a.landing, b.landing)
     && routingComparators.canMessages(a.canMessages, b.canMessages)
+    && routingComparators.canSendMessage(
+      a.canSendMessage, b.canSendMessage)
     && routingComparators.canMonitor(a.canMonitor, b.canMonitor)
     && routingComparators.monitorScope(a.monitorScope, b.monitorScope);
 }
