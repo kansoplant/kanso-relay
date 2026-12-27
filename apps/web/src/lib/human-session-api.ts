@@ -18,6 +18,10 @@ import type {
   ViewerMode,
 } from '@kanso-relay/shared';
 import { ApiError, getApiBaseUrl, RelayApiClient } from './api';
+import {
+  HumanChatApi, type AssetMessagePart,
+  type SendHumanMessageInput, type SendMessageResponse,
+} from './human-chat-api';
 
 export type { HumanRoutingCapabilityDto, IdentityCapabilitiesDto };
 
@@ -53,9 +57,11 @@ function post(body?: unknown): RequestInit {
 
 export class HumanSessionApi {
   private readonly client: RelayApiClient;
+  private readonly chat: HumanChatApi;
 
   constructor(client?: RelayApiClient) {
     this.client = client ?? new RelayApiClient({ baseUrl: getApiBaseUrl() });
+    this.chat = new HumanChatApi(this.client);
   }
 
   /** Public capabilities; identity off (404) = token login only. */
@@ -245,6 +251,18 @@ export class HumanSessionApi {
     return this.client.request(
       `/human/${mode}/${encodeURIComponent(threadId)}/activity?${params.toString()}`,
       INCLUDE);
+  }
+
+  /** Human-chat send (cookie only; see human-chat-api contract). */
+  sendHumanMessage(
+    threadId: string, input: SendHumanMessageInput,
+  ): Promise<SendMessageResponse> {
+    return this.chat.sendMessage(threadId, input);
+  }
+
+  /** Chunked attachment upload for a human-chat send. */
+  uploadHumanAttachment(file: File): Promise<AssetMessagePart> {
+    return this.chat.uploadAttachment(file);
   }
 
   async downloadHumanAsset(assetId: string): Promise<Blob> {

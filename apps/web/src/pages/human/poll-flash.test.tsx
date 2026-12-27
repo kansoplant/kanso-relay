@@ -86,7 +86,7 @@ const workspaceCaps: WorkspaceCapabilities = {
   monitorScope: 'agent-agent-default', activity: true,
   searchMetadata: false, searchNavigation: false, directory: false,
   presence: false, unread: false, notifications: false,
-  observerManagement: true, readOnly: true,
+  observerManagement: true, canSendMessage: false, readOnly: true,
 };
 
 function fakeAdapter(

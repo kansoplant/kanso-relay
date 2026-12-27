@@ -6,6 +6,32 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (human chat slice 2: Messenger composer UI)
+
+- Messenger gains a separate composer component
+  (`message-composer.tsx` + `use-message-composer.ts` hook,
+  ES-21/ES-22; `conversation-workspace.tsx` stays under its
+  250-line ceiling after splitting out the search state and
+  footer switch): multi-line input, Enter sends /
+  Shift+Enter newline on desktop, explicit round send button
+  on mobile, attachment chips with upload state, and
+  sending/error/retry states that keep the draft. A retry of
+  the unchanged payload reuses the same idempotency key.
+- The composer renders only when the server routing
+  capability allows this human session to send
+  (`canSendMessage`); Monitor and the `kv_` viewer token keep
+  the read-only footer — no fake composer before the backend
+  capability lands. Switching thread or losing access clears
+  the draft immediately.
+- Cookie-only write client (`human-chat-api.ts`): canonical
+  v1 parts with a client UUID idempotency key and optional
+  `replyToMessageId` to `POST /human/threads/:threadId/messages`;
+  file/image parts reference assets uploaded through the
+  chunked `/human/assets/*` flow (same verification gate as
+  agent assets, binary never inside the message). After a
+  successful send the timeline refetches server order; no
+  local fake bubble or seen state is invented.
+
 ### Added (MCP phase 1: queue-lifecycle tools, inbox offset, file/image send schema)
 
 - MCP grows from 8 to 10 tools (ADR-0032): `claim_messages` and

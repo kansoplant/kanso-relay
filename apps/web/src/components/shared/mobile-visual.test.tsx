@@ -280,7 +280,7 @@ const caps: WorkspaceCapabilities = {
   monitorScope: 'agent-agent-default', activity: true,
   searchMetadata: false, searchNavigation: false, directory: false,
   presence: false, unread: false, notifications: false,
-  observerManagement: true, readOnly: true,
+  observerManagement: true, canSendMessage: false, readOnly: true,
 };
 
 describe('M1 workspace search UI', () => {

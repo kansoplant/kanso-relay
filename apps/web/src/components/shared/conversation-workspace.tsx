@@ -26,9 +26,10 @@ import {
 } from './use-conversation-workspace';
 import { useListScroll } from './use-list-scroll';
 import { ConversationListPane } from './conversation-list-pane';
-import {
-  CHAT_TIMELINE_END_PADDING_CLASS, ReadOnlyChatFooter,
-} from './read-only-chat-footer';
+import { CHAT_TIMELINE_END_PADDING_CLASS } from './read-only-chat-footer';
+import { COMPOSER_TIMELINE_END_PADDING_CLASS } from './message-composer';
+import { canCompose, ConversationFooter } from './conversation-footer';
+import { useWorkspaceSearch } from './use-workspace-search';
 import { memberSideLabels, timelineSide } from './conversation-side';
 import { formatClockTime, formatDayLabel } from '@/lib/format';
 import { filterThreadsByQuery } from './workspace-mode-state';
@@ -59,20 +60,10 @@ export function ConversationWorkspace(props: {
   const rail = useRailSlideover(
     [mode, state.selected, props.identityKey, props.accessKey]);
   const { railOpen, openRail, forceClose } = rail;
-  // Metadata search, loaded scope only (M0.2): keyed by
-  // mode/identity/context epoch, so it survives opening a thread
-  // and coming back, but clears on mode, entry, identity or
-  // access-loss change (security exception).
-  const queryKey = `${mode}:${props.identityKey}:${props.accessKey ?? ''}:${ws.contextEpoch}`;
-  const [queryState, setQueryState] = useState({ key: '', query: '' });
-  // Drop the stored query as soon as the context key changes, so
-  // switching mode/identity (or losing access) and coming back can
-  // never resurrect a previous context's search text.
-  if (queryState.key !== '' && queryState.key !== queryKey) {
-    setQueryState({ key: '', query: '' });
-  }
-  const query = queryState.key === queryKey ? queryState.query : '';
-  const setQuery = (next: string) => setQueryState({ key: queryKey, query: next });
+  // Metadata search (loaded scope only): clears on mode, entry,
+  // identity or access-loss change — see use-workspace-search.
+  const { query, setQuery } = useWorkspaceSearch(
+    `${mode}:${props.identityKey}:${props.accessKey ?? ''}:${ws.contextEpoch}`);
   // Search matches label, display name, job title and handle,
   // so "muse-peter" finds Peter even when the label is "Peter".
   const visibleThreads = filterThreadsByQuery(
@@ -96,6 +87,8 @@ export function ConversationWorkspace(props: {
   const threadKind = thread?.kind ?? active?.thread.kind ?? 'dm';
   const nameOwnAgentId = mode === 'messages' ? props.ownAgentId : null;
   const heading = threadNameTitle(members, threadKind, nameOwnAgentId);
+  const composing = canCompose(
+    { mode, capabilities, adapter: props.adapter });
 
   useEffect(() => {
     const el = timelineRef.current;
@@ -144,7 +137,7 @@ export function ConversationWorkspace(props: {
                     onClick={() => setAddObserverOpen(true)} />
                 : undefined} />
             <div ref={timelineRef} aria-live="polite"
-              className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-4 md:gap-4 md:px-6 md:pt-5 ${CHAT_TIMELINE_END_PADDING_CLASS}`}>
+              className={`flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-4 md:gap-4 md:px-6 md:pt-5 ${composing ? COMPOSER_TIMELINE_END_PADDING_CLASS : CHAT_TIMELINE_END_PADDING_CLASS}`}>
               {!active && !ws.error
                 && <p role="status">Đang tải tin nhắn…</p>}
               {active?.messages.data.map((message, index) => {
@@ -191,7 +184,12 @@ export function ConversationWorkspace(props: {
               {active && active.messages.data.length === 0
                 && <EmptyState title="Hội thoại chưa có tin nhắn." />}
             </div>
-            <ReadOnlyChatFooter mode={mode} />
+            <ConversationFooter mode={mode} capabilities={capabilities}
+              adapter={props.adapter} threadId={state.selected}
+              contextKey={`${props.identityKey}:${props.accessKey ?? ''}:${ws.contextEpoch}`}
+              threadTitle={heading.name || 'hội thoại này'}
+              onSent={ws.refreshConversation}
+              onAccessLost={(err) => ws.handleFailure(err, state.selected ?? undefined)} />
           </>
         ) : (
           <EmptyState title="Chọn một hội thoại"

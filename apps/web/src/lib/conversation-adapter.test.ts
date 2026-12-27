@@ -39,6 +39,34 @@ describe('conversation adapters', () => {
     });
     expect(adapter.searchMetadata).toBeUndefined();
     expect('listThreadViewers' in adapter).toBe(false);
+    // No server send capability yet: no composer send path.
+    expect(caps.canSendMessage).toBe(false);
+    expect(caps.readOnly).toBe(true);
+    expect(adapter.sendMessage).toBeUndefined();
+    expect(adapter.uploadAttachment).toBeUndefined();
+  });
+
+  it('human with server send capability exposes send/upload only', async () => {
+    const adapter = humanCookieAdapter(new HumanSessionApi(), {
+      ...routing, canSendMessage: true,
+    });
+    const caps = await adapter.capabilities();
+    expect(caps.canSendMessage).toBe(true);
+    expect(caps.readOnly).toBe(false);
+    expect(adapter.sendMessage).toBeTypeOf('function');
+    expect(adapter.uploadAttachment).toBeTypeOf('function');
+    // Send capability never grants Monitor/search/unread.
+    expect(caps.searchMetadata).toBe(false);
+    expect(caps.unread).toBe(false);
+  });
+
+  it('send capability without Messenger access stays read-only', async () => {
+    const adapter = humanCookieAdapter(new HumanSessionApi(), {
+      ...routing, canMessages: false, canSendMessage: true,
+    });
+    const caps = await adapter.capabilities();
+    expect(caps.canSendMessage).toBe(false);
+    expect(adapter.sendMessage).toBeUndefined();
   });
 
   it('viewer download 401: onUnauthorized only for current credential/context', async () => {
