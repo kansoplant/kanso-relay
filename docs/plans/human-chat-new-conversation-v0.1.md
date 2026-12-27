@@ -8,10 +8,13 @@ Human chat đã triển khai gửi/trả lời trong cuộc trò chuyện có s�
 
 ## Mục tiêu
 
-Người dùng đã đăng nhập bấm “Cuộc trò chuyện mới”, chọn một hoặc nhiều agent, hệ thống tạo hoặc mở đúng cuộc trò chuyện, rồi hiện composer để gửi tin/file/hình ngay.
+Owner bấm “Cuộc trò chuyện mới”, chọn một hoặc nhiều agent, hệ thống tạo hoặc mở đúng cuộc trò chuyện, rồi hiện composer để gửi tin/file/hình ngay.
 
-## Phạm vi
+## Phạm vi v0.1 — chỉ Owner tạo cuộc trò chuyện
 
+- Bản đầu chỉ Owner được tạo cuộc trò chuyện mới; thành viên thường, Monitor-only và người chưa đăng nhập không thấy nút tạo và bị máy chủ từ chối nếu gọi trực tiếp.
+- Danh sách agent trong hộp chọn lấy từ API cài đặt hiện có `GET /identity/settings/agents`, vốn chỉ dành cho Owner và đã giới hạn theo tổ chức của Owner; không thêm directory API mới trong v0.1.
+- Mở cho thành viên thường là phạm vi sau, cần hợp đồng danh bạ theo tổ chức riêng và Owner chốt trước khi làm.
 - Nút tạo mới ở cột danh sách Messenger, dùng được desktop và mobile.
 - Hộp chọn thành viên: tìm kiếm, chọn một agent cho DM hoặc nhiều agent cho nhóm, hiện tên chính và chức danh nhỏ, trạng thái chọn rõ ràng.
 - Dùng lại backend tạo thread và quyền thành viên hiện có; không mở quyền ngoài thread, không suy ra quyền từ Monitor.
@@ -28,6 +31,8 @@ Người dùng đã đăng nhập bấm “Cuộc trò chuyện mới”, chọn
 ## Kiểm tra mô phỏng bắt buộc
 
 - Tạo DM mới, mở lại DM cũ không trùng, tạo nhóm nhiều agent.
+- Quyền theo vai trò: Owner tạo được; thành viên thường, Monitor-only và chưa đăng nhập không thấy nút, không lấy được danh sách agent qua API cài đặt và bị từ chối khi gọi tạo thread trực tiếp.
+- Cách ly tổ chức: Owner chỉ thấy và chọn được agent cùng tổ chức; agent thuộc tổ chức khác không xuất hiện trong hộp chọn và bị từ chối nếu gửi mã trực tiếp.
 - Tìm không kết quả, bỏ chọn, gửi lỗi quyền/mạng và thử lại.
 - Mobile 360–390px: nút, hộp chọn, danh sách và composer không tràn, chạm tối thiểu 44px.
 - Agent trả lời người cùng thread; người ngoài thread không gửi/đọc được.
@@ -35,5 +40,5 @@ Người dùng đã đăng nhập bấm “Cuộc trò chuyện mới”, chọn
 
 ## Cổng quyết định
 
-- Owner duyệt kế hoạch và phạm vi trước khi code.
+- Owner đã chốt v0.1 chỉ Owner tạo cuộc trò chuyện ngày 2026-12-27.
 - Merge/deploy bản thử cần Owner duyệt riêng sau Codex review đạt.
