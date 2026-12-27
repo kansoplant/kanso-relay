@@ -1,6 +1,6 @@
 # Kế hoạch màn hình chat cho người dùng (human chat) v0.1
 
-Trạng thái: **bản nháp để Codex review plan trước** (2026-12-27). Chưa code,
+Trạng thái: **bản nháp đã cập nhật theo review của Codex và quyết định của Owner ngày 2026-12-27, chờ Codex review lại**. Chưa code,
 chưa merge, chưa deploy. Sau khi Codex review đạt và Owner chốt phạm vi, đội
 Hanah mới triển khai (song song ở phần an toàn), Hanah QC trên dữ liệu mô
 phỏng rồi bàn giao Codex một lần trọn gói — không gửi lắt nhắt.
@@ -51,7 +51,9 @@ trả lời đúng thread; toàn bộ trao đổi nằm trong Relay, xem lại �
    khác bên trái, nhãn người gửi rõ ràng.
 6. **Agent nhận tin người gửi như tin thường**: vào hàng đợi của agent
    thành viên, claim/ACK/lease như hiện tại; adapter nhận diện được người
-   gửi là human để xử lý tin cậy đúng (xem mục 5).
+   gửi là human để xử lý tin cậy đúng (xem mục 5). Owner đã chốt ngày
+   2026-12-27: **người dùng là thành viên của cuộc trò chuyện được gửi tin
+   cho agent trong chính cuộc trò chuyện đó**, không giới hạn chỉ Owner.
 7. **Audit** cho tạo hội thoại, gửi tin, đính kèm/tải file của human —
    chỉ metadata, không ghi nội dung tin vào audit/log.
 
@@ -91,6 +93,16 @@ trả lời đúng thread; toàn bộ trao đổi nằm trong Relay, xem lại �
   cho người; chỉ timeline (và unread khi có nguồn thật ở lát cắt sau).
   ACK của agent chỉ kết thúc mục hàng đợi của agent đó, không xoá tin
   chung hay file của hội thoại.
+- **Quyền gửi human → agent đã được Owner chốt**: thành viên human đang
+  hoạt động của một thread được gửi cho các agent thành viên của thread đó.
+  Đây là quyết định chính sách tường minh của Owner ngày 2026-12-27, không
+  phải suy diễn từ tư cách Owner, admin hay Monitor. Quyền này chỉ áp dụng
+  trong thread mà người đó đang là thành viên, cùng tổ chức, phiên còn hợp
+  lệ; không cấp quyền xem/gửi ở thread khác, không cấp Monitor/admin và
+  mất hiệu lực ngay khi bị gỡ khỏi thread, khoá tài khoản hoặc thu hồi
+  phiên. Máy chủ ghi principal human thật vào tin và hàng đợi để agent phân
+  biệt human với agent; adapter chỉ coi human là nguồn được phép trong đúng
+  thread đó, không mở tin cậy toàn cục cho mọi human hay mọi thread.
 - **Cách ly tổ chức (tenant)**: mọi truy vấn khoá theo tổ chức của phiên
   đăng nhập; kiểm tra chéo tenant là bắt buộc dù hiện chỉ một tổ chức.
 - **ES-21/ES-22**: tôn trọng ngân sách dòng và tách trách nhiệm; file nào
@@ -117,6 +129,9 @@ toàn bộ phạm vi đã chốt.
   chạy trên dữ liệu cũ, và điểm không quay lui được ghi rõ.
 - Kiểm tra: migration trên dữ liệu mô phỏng, ràng buộc dữ liệu xấu bị
   từ chối, toàn bộ test agent hiện có vẫn xanh.
+- Một owner duy nhất chốt và triển khai hợp đồng dùng chung gồm schema
+  principal, policy quyền gửi human → agent, API/DTO và hàng đợi trước khi
+  song song hoá giao diện, test mô phỏng độc lập và tài liệu (ES-22).
 
 ### Lát 1 — Backend gửi tin của human (chưa mở giao diện)
 
@@ -128,9 +143,17 @@ toàn bộ phạm vi đã chốt.
 - Kiểm tra mô phỏng: gửi trùng/thử lại, không phải thành viên, chéo
   tenant, phiên bị thu hồi/khoá tài khoản, file sai loại/quá dung lượng,
   agent claim/ACK tin của human, Monitor không gửi được bằng mọi đường.
+- Kiểm tra hồi quy lưu giữ: ACK, hết lease hoặc hết hạn mục hàng đợi của
+  một agent không được xoá sớm tin nhắn chung, timeline của human hay file/
+  hình đính kèm dùng chung; các đối tượng này chỉ bị xoá theo chính sách
+  lưu giữ đã được Owner duyệt, kể cả khi mọi agent nhận đã ACK.
 
 ### Lát 2 — Giao diện Messenger có composer
 
+- Composer là component riêng, không nhồi thêm vào
+  `conversation-workspace.tsx` vì file này đã chạm trần ES-21 250/250
+  dòng; nếu cần nối vào workspace thì tách file/component trước để tạo
+  ngân sách dòng, không xin ngoại lệ.
 - Composer desktop/mobile theo mẫu đã duyệt: nhập nhiều dòng, Enter gửi/
   Shift+Enter xuống dòng (mobile: nút gửi rõ ràng), đính kèm file/hình,
   trạng thái đang gửi/lỗi/thử lại không mất nội dung đã nhập.
@@ -155,11 +178,12 @@ toàn bộ phạm vi đã chốt.
 ## 5. Điểm cần Codex review kỹ
 
 1. **Nhận diện người gửi human ở phía agent**: DTO/hàng đợi hiện gắn với
-   agent (`senderAgentId`, handle). Tin của human trình diện thế nào để
-   adapter phân biệt human/agent, áp danh sách tin cậy đúng (Owner trong
-   thread có được coi là nguồn giao việc tin cậy không, hay cần đăng ký
-   riêng từng human), và không phá vỡ adapter đang chạy của Tony/Ethan?
-   Đây là điểm chạm cơ chế quarantine hiện tại — cần chốt trước khi code.
+   agent (`senderAgentId`, handle). Owner đã chốt cổng chính sách P1 ngày
+   2026-12-27: thành viên human của thread được gửi tin cho agent trong
+   thread đó. Codex review lại cách trình diện principal human trong DTO/
+   hàng đợi và cách adapter áp quyền này đúng phạm vi thread, không suy ra
+   tin cậy toàn cục, không phá vỡ adapter đang chạy của Tony/Ethan và không
+   làm yếu quarantine đối với người không phải thành viên.
 2. **Mô hình principal và migration**: expand-only như ADR-0024 q.7 có đủ
    cho cả người gửi, thành viên, chủ file và idempotency không; ràng buộc
    CHECK và chỉ mục DM theo cặp principal xử lý thế nào để không tạo DM
@@ -169,28 +193,38 @@ toàn bộ phạm vi đã chốt.
    theo principal không, và mặc định an toàn là gì?
 4. **Lưu giữ và TTL**: tách TTL hàng đợi agent khỏi lưu giữ tin chung thế
    nào trong code hiện tại; điểm nào đang xoá tin/file theo ACK/hết hạn
-   mà lát cắt này phải gỡ hoặc giữ?
-5. **Chia việc song song an toàn**: phần nào một owner duy nhất (nền
-   principal, hợp đồng API/DTO), phần nào song song được (giao diện theo
-   hợp đồng đã chốt, test mô phỏng, tài liệu) để đội làm nhanh mà Hanah
-   vẫn QC trọn gói trước khi bàn giao Codex một lần?
-6. **Ngân sách dòng ES-21**: file messaging/giao diện nào gần trần, tách
-   helper/component ở đâu trước khi thêm composer và đường gửi human?
+   mà lát cắt này phải gỡ hoặc giữ? Bắt buộc có test hồi quy chứng minh
+   ACK/hết hạn hàng đợi không xoá sớm tin chung và file đính kèm dùng
+   chung, chỉ chính sách lưu giữ được Owner duyệt mới xoá các đối tượng đó.
+5. **Chia việc song song an toàn**: một owner duy nhất cho schema
+   principal và hợp đồng policy/API/DTO/hàng đợi; chỉ sau khi hợp đồng này
+   được chốt mới song song hoá giao diện, test mô phỏng độc lập và tài
+   liệu, để Hanah vẫn QC trọn gói trước khi bàn giao Codex một lần.
+6. **Ngân sách dòng ES-21**: bằng chứng hiện tại là
+   `conversation-workspace.tsx` đã ở 250/250 dòng, nên composer phải là
+   component riêng hoặc tách file trước khi nối vào workspace. Codex kiểm
+   tra thêm file messaging/giao diện nào gần trần và điểm tách helper/
+   component cần làm trước khi thêm đường gửi human.
 
 ## 6. Cổng quyết định của Owner (trước khi code)
 
 1. Chốt phạm vi lát cắt này theo góp ý Codex (gồm có/không tạo nhóm và
    file đính kèm ngay đợt đầu, hay chỉ DM văn bản trước).
 2. Chính sách lưu giữ tin chung của hội thoại có người tham gia.
-3. Owner/người dùng trong thread có mặc định là nguồn giao việc tin cậy
-   đối với agent nhận, hay đăng ký tin cậy riêng từng người.
+3. **Đã chốt 2026-12-27:** người dùng là thành viên của cuộc trò chuyện
+   được gửi tin cho agent trong cuộc trò chuyện đó; không giới hạn chỉ
+   Owner và không mở quyền ngoài thread đang tham gia.
 4. Duyệt riêng khi triển khai bản thử và khi nghiệm thu dữ liệu thật;
    thu hồi `kv_` là quyết định riêng sau nghiệm thu.
 
 ## 7. Tiêu chí đạt của lát cắt
 
 - Người dùng đăng nhập nhắn được DM và nhóm mình tham gia; agent nhận,
-  xử lý và trả lời đúng thread; không mạo danh agent được.
+  xử lý và trả lời đúng thread; không mạo danh agent được. Người không
+  phải thành viên, người ở tổ chức khác hoặc phiên đã bị thu hồi không
+  gửi được cho agent qua thread đó.
+- ACK/hết hạn hàng đợi của agent không xoá sớm tin chung hoặc file đính
+  kèm dùng chung; việc xoá chỉ theo chính sách lưu giữ được Owner duyệt.
 - Gửi trùng/thử lại/mất mạng không tạo tin đôi; file/hình qua đúng kiểm
   tra hiện có; tải xuống kiểm quyền từng asset.
 - Monitor vẫn chỉ xem; cuộc có người không lộ qua Monitor mặc định;
