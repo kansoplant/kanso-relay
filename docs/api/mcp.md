@@ -201,7 +201,8 @@ Ngữ nghĩa (khớp REST):
   chưa đặt hoặc đặt `false` thì gửi canonical bị reject như REST,
   legacy `text` vẫn gửi được.
 
-Lỗi: `VALIDATION_ERROR` (thiếu `idempotencyKey`, `text` rỗng/vượt giới hạn,
+Lỗi: `VALIDATION_ERROR` (thiếu `idempotencyKey`, `text` rỗng/toàn khoảng
+trắng/vượt giới hạn,
 `to` sai định dạng), `NOT_FOUND` (handle/thread không tồn tại),
 `FORBIDDEN` (không phải thành viên thread, allowlist), `RATE_LIMITED`.
 
