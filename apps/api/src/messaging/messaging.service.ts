@@ -28,6 +28,7 @@ import {
 } from './messaging.types';
 import { ThreadLookup } from './thread-lookup';
 import { ThreadOperations } from './thread-operations';
+import { CreateHumanThreadInput, HumanCreator, HumanThreadOperations } from './human-thread-operations';
 
 export type {
   ListMessagesQuery,
@@ -53,6 +54,7 @@ export class MessagingService {
   private readonly threads: ThreadOperations;
   private readonly messages: MessageOperations;
   private readonly dispositions: DispositionOperations;
+  private readonly humanThreads: HumanThreadOperations;
 
   constructor(
     dataSource: DataSource,
@@ -83,6 +85,7 @@ export class MessagingService {
         this.threads.createThread(creatorAgentId, kind, memberHandles),
     );
     this.dispositions = new DispositionOperations(dataSource, agents);
+    this.humanThreads = new HumanThreadOperations(dataSource, agents, audit, this.logger, lookup);
   }
 
   createThread(
@@ -160,6 +163,28 @@ export class MessagingService {
     input: SendMessageInput,
   ): Promise<SendMessageResponse> {
     return this.messages.sendMessageInput(senderAgentId, threadId, input);
+  }
+
+  createHumanThread(
+    creator: HumanCreator,
+    input: CreateHumanThreadInput,
+  ): Promise<ThreadDto> {
+    return this.humanThreads.createThread(creator, input);
+  }
+
+  listHumanThreads(
+    creator: HumanCreator,
+    query: ListQuery & { kind?: ThreadKind },
+  ): Promise<Paginated<ThreadDto>> {
+    return this.humanThreads.listThreads(creator, query);
+  }
+
+  sendHumanMessageInput(
+    creator: HumanCreator,
+    threadId: string,
+    input: SendMessageInput,
+  ): Promise<SendMessageResponse> {
+    return this.messages.sendHumanMessageInput(creator, threadId, input);
   }
 
   sendToRecipient(

@@ -29,7 +29,7 @@ function routing(
   return {
     userId: 'u1', email: 'owner@example.test', displayName: 'Owner',
     organizationId: 'org-1', role: 'owner', gate: 'ok',
-    landing: 'monitor', canMessages: true, canMonitor: true,
+    landing: 'monitor', canMessages: true, canSendMessage: true, canMonitor: true,
     monitorScope: 'agent-agent-default', ...overrides,
   };
 }
@@ -114,7 +114,8 @@ describe('exhaustive DTO comparators', () => {
       { role: 'admin' }, { role: null },
       { gate: 'session_locked_inactivity' },
       { landing: 'messages' }, { landing: null },
-      { canMessages: false }, { canMonitor: false },
+      { canMessages: false }, { canSendMessage: false },
+      { canMonitor: false },
       { monitorScope: 'granted' },
     ];
     for (const change of routingChanges) {
@@ -274,7 +275,8 @@ describe('gate transitions', () => {
     // last known access so the workspace stays mounted covered.
     h.setRouting(async () => routing({
       gate: 'session_locked_inactivity', landing: null,
-      canMessages: false, canMonitor: false, monitorScope: 'none',
+      canMessages: false, canSendMessage: false,
+      canMonitor: false, monitorScope: 'none',
     }));
     await act(async () => { await h.auth().refresh(); });
     expect(screen.getByText(

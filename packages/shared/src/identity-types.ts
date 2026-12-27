@@ -123,8 +123,11 @@ export interface RotateTokenResponse extends TokenIssueResponse {
 export interface ThreadMemberDto {
   id: string;
   threadId: string;
-  agentId: string;
-  agentHandle: string;
+  /** Unified principal (ADR-0033); legacy fields below are null for humans. */
+  principal: import('./principal-types').PrincipalDto;
+  agentId: string | null;
+  agentHandle: string | null;
+  userId: string | null;
   /**
    * Friendly display name (M8.6 PR2). Projected ONLY on participant /
    * granted-viewer responses; admin metadata-only responses omit the
@@ -140,6 +143,9 @@ export interface ThreadDto {
   id: string;
   kind: ThreadKind;
   createdByAgentId: string | null;
+  createdBy: import('./principal-types').PrincipalDto | null;
+  /** True when any member is human (Monitor owner-default must not open it). */
+  hasHumanParticipant: boolean;
   members: ThreadMemberDto[];
   createdAt: string;
   updatedAt: string;

@@ -100,7 +100,7 @@ describe('App', () => {
       if (url.endsWith('/me')) return { status: 200, body: adminMe({ scope: 'viewer', handle: 'owner-monitor-viewer' }) };
       if (url.includes('/viewer/monitor/t1/messages')) {
         return { status: 200, body: { thread, mode: 'monitor', messages: {
-          data: [{ id: 'm1', threadId: 't1', senderAgentId: 'a1', senderHandle: 'muse-hanah', senderDisplayName: 'Hanah', status: 'delivered', contentSizeBytes: 5, contentFormat: 'canonical_v1', contentSchemaVersion: 1, correlationId: null, replyToMessageId: null, createdAt: '2026-12-19T01:00:00.000Z', ackedAt: null, expiresAt: '2027-01-01T00:00:00.000Z', parts: [{ type: 'text', text: 'hello' }] }],
+          data: [{ id: 'm1', threadId: 't1', sender: { kind: 'agent', id: 'a1', agentId: 'a1', userId: null, handle: 'muse-hanah', displayName: 'Hanah', title: null }, senderAgentId: 'a1', senderHandle: 'muse-hanah', senderUserId: null, senderDisplayName: 'Hanah', status: 'delivered', contentSizeBytes: 5, contentFormat: 'canonical_v1', contentSchemaVersion: 1, correlationId: null, replyToMessageId: null, createdAt: '2026-12-19T01:00:00.000Z', ackedAt: null, expiresAt: '2027-01-01T00:00:00.000Z', parts: [{ type: 'text', text: 'hello' }] }],
           total: 1, limit: 50, offset: 0 } } };
       }
       if (url.includes('/viewer/monitor')) return { status: 200, body: { data: [thread], total: 1, limit: 50, offset: 0 } };

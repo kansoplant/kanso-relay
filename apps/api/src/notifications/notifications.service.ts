@@ -44,7 +44,7 @@ export class NotificationsService {
     const [messages, dead, agents, readRows] = await Promise.all([
       threadIds.length ? this.messages.find({
         where: { threadId: In(threadIds), tenantId: user.tenantId }, order: { createdAt: 'DESC' }, take: MAX_EVENTS,
-        select: { id: true, threadId: true, senderAgentId: true, createdAt: true },
+        select: { id: true, threadId: true, senderAgentId: true, senderPrincipalKind: true, senderHumanUserId: true, senderDisplayName: true, createdAt: true },
       }) : Promise.resolve([] as Message[]),
       // Metadata projection only: never load message content columns
       // for dead-letter notifications (viewer scope gets none at all).
@@ -65,7 +65,10 @@ export class NotificationsService {
       if (!monitor && m.senderAgentId === user.agentId) continue;
       const id = `message.queued:${m.id}`;
       out.push({ id, eventType: 'message.queued', category: monitor ? 'monitor' : 'messages',
-        actorId: m.senderAgentId, actorName: name.get(m.senderAgentId) ?? m.senderAgentId,
+        actorId: m.senderHumanUserId ?? m.senderAgentId ?? 'system',
+        actorName: m.senderPrincipalKind === 'human'
+          ? (m.senderDisplayName ?? m.senderHumanUserId ?? 'Human')
+          : (name.get(m.senderAgentId ?? '') ?? m.senderAgentId ?? 'Relay'),
         threadId: m.threadId, objectId: m.id, occurredAt: m.createdAt.toISOString(), readAt: readAt.get(id) ?? null });
     }
     for (const g of myGrants) {

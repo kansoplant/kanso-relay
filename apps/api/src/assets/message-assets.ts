@@ -6,7 +6,7 @@ import { MessageAsset } from '../database/entities/message-asset.entity';
 
 export async function attachMessageAssets(
   manager: EntityManager,
-  senderAgentId: string,
+  sender: string | { kind: 'agent'; agentId: string } | { kind: 'human'; userId: string; organizationId: string },
   messageId: string,
   parts: AssetMessagePart[],
   now: Date,
@@ -22,7 +22,14 @@ export async function attachMessageAssets(
   const byId = new Map(assets.map((asset) => [asset.id, asset]));
   for (const part of parts) {
     const asset = byId.get(part.assetId);
-    if (!asset || asset.ownerAgentId !== senderAgentId || asset.status !== AssetStatus.Ready) {
+    const owned = typeof sender === 'string'
+      ? asset?.ownerPrincipalKind !== 'human' && asset?.ownerAgentId === sender
+      : sender.kind === 'agent'
+        ? asset?.ownerPrincipalKind !== 'human' && asset?.ownerAgentId === sender.agentId
+        : asset?.ownerPrincipalKind === 'human' &&
+          asset?.ownerHumanUserId === sender.userId &&
+          asset?.tenantId === sender.organizationId;
+    if (!asset || !owned || asset.status !== AssetStatus.Ready) {
       throw new UnprocessableEntityException('asset is not ready for this sender');
     }
     if (asset.expiresAt && asset.expiresAt <= now && !asset.attachedAt) {

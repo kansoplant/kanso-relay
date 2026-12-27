@@ -130,10 +130,11 @@ export function useConversationWorkspace(opts: {
 
   const failureRef = useRef<
     (err: unknown, threadId?: string) => boolean>(() => false);
-  const { conversation, clearConversation } = useWorkspaceConversation({
+  const conv = useWorkspaceConversation({
     adapter, mode, selected: state.selected, contextKey, epochRef,
     setError, onFailure: (err, threadId) => failureRef.current(err, threadId),
   });
+  const { conversation, clearConversation } = conv;
 
   const { clearContext, handleFailure } = useWorkspaceFailure({
     mode, bumpEpoch, clearConversation, setByMode, setError,
@@ -190,10 +191,10 @@ export function useConversationWorkspace(opts: {
     adapter, identityKey, accessKey, mode, threadId: state.selected,
     epochRef, onFailure: handleFailure,
   });
-
   return {
     capabilities, state, patch, select, conversation, loading, error,
     railTab, setRailTab, activity, activityState, activityError,
-    viewersState, downloadAsset, clearContext, contextEpoch,
+    viewersState, downloadAsset, clearContext, contextEpoch, handleFailure,
+    refreshConversation: conv.refreshConversation,
   };
 }

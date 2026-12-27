@@ -20,10 +20,19 @@
  * backfilled the em-dash rows, and `splitAgentTitle`
  * remains only as a display fallback for any legacy joined
  * value that still arrives, never as the storage format.
+ *
+ * Human principals (ADR-0033) have no handle: their label is
+ * the display name the server projected, or a generic
+ * "Người dùng" when the projection carries none (admin
+ * metadata view strips it). A human is never labelled with a
+ * fabricated `@handle`.
  */
+import type { PrincipalDto } from '@kanso-relay/shared';
+
 export interface NamedPerson {
   agentId?: string;
-  handle: string;
+  /** Null for human principals (ADR-0033). */
+  handle: string | null;
   displayName?: string | null;
 }
 
@@ -81,26 +90,61 @@ function shortName(displayName?: string | null): string | null {
 /** Label for one person given the display names used by their peers. */
 export function personLabel(person: NamedPerson, peerNames: Iterable<string> = []): string {
   const name = shortName(person.displayName);
-  if (!name) return `@${person.handle}`;
+  if (!name) return person.handle ? `@${person.handle}` : 'Người dùng';
   const key = name.toLocaleLowerCase();
   for (const peer of peerNames) {
-    if (peer.trim().toLocaleLowerCase() === key) return `@${person.handle}`;
+    if (peer.trim().toLocaleLowerCase() === key) {
+      return person.handle ? `@${person.handle}` : name;
+    }
   }
   return name;
 }
 
 export interface ThreadMemberNames {
-  agentId: string;
-  agentHandle: string;
+  /** Unified principal (ADR-0033); absent only in legacy fixtures. */
+  principal?: PrincipalDto;
+  agentId?: string | null;
+  agentHandle?: string | null;
+  userId?: string | null;
   agentDisplayName?: string | null;
   agentTitle?: string | null;
 }
 
-/** agentId -> chat label for every member, duplicates -> `@handle`. */
+/** Stable principal key: `agent:<id>` / `human:<userId>`. */
+export function memberPrincipalKey(member: ThreadMemberNames): string {
+  if (member.principal) {
+    return `${member.principal.kind}:${member.principal.id}`;
+  }
+  if (member.userId) return `human:${member.userId}`;
+  return `agent:${member.agentId ?? ''}`;
+}
+
+function memberDisplayName(member: ThreadMemberNames): string | null {
+  return member.principal?.displayName ?? member.agentDisplayName ?? null;
+}
+
+function memberHandle(member: ThreadMemberNames): string | null {
+  return member.principal?.handle ?? member.agentHandle ?? null;
+}
+
+function memberFallbackLabel(member: ThreadMemberNames): string {
+  const handle = memberHandle(member);
+  if (!handle) return 'Người dùng';
+  // Field absent = admin metadata projection: keep the plain
+  // handle. Field present but null/duplicate = `@handle`.
+  return 'agentDisplayName' in member ? `@${handle}` : handle;
+}
+
+/**
+ * Principal key -> chat label for every member, duplicates ->
+ * `@handle` (agents) or the shared name (humans, no handle).
+ * Agent members also keep their bare agentId as an alias key
+ * for disposition lookups by recipientAgentId.
+ */
 export function memberLabels(members: ThreadMemberNames[]): Map<string, string> {
   const counts = new Map<string, number>();
   for (const member of members) {
-    const name = shortName(member.agentDisplayName);
+    const name = shortName(memberDisplayName(member));
     if (name) {
       const key = name.toLocaleLowerCase();
       counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -108,14 +152,14 @@ export function memberLabels(members: ThreadMemberNames[]): Map<string, string> 
   }
   const labels = new Map<string, string>();
   for (const member of members) {
-    const name = shortName(member.agentDisplayName);
+    const name = shortName(memberDisplayName(member));
     const duplicate = name !== null
       && (counts.get(name.toLocaleLowerCase()) ?? 0) > 1;
-    // Field absent = admin metadata projection: keep the plain handle.
-    // Field present but null/duplicate = viewer fallback `@handle`.
-    labels.set(member.agentId, name && !duplicate
-      ? name
-      : 'agentDisplayName' in member ? `@${member.agentHandle}` : member.agentHandle);
+    const label = name && (!duplicate || !memberHandle(member))
+      ? name : memberFallbackLabel(member);
+    labels.set(memberPrincipalKey(member), label);
+    const agentId = member.principal?.agentId ?? member.agentId;
+    if (agentId) labels.set(agentId, label);
   }
   return labels;
 }
@@ -123,7 +167,8 @@ export function memberLabels(members: ThreadMemberNames[]): Map<string, string> 
 /** Ordered member labels for a conversation title / avatar stack. */
 export function memberLabelList(members: ThreadMemberNames[]): string[] {
   const labels = memberLabels(members);
-  return members.map((m) => labels.get(m.agentId) ?? `@${m.agentHandle}`);
+  return members.map((m) =>
+    labels.get(memberPrincipalKey(m)) ?? memberFallbackLabel(m));
 }
 
 export interface ThreadNameTitle {
@@ -138,26 +183,34 @@ export interface ThreadNameTitle {
 /**
  * Name/title lines for the conversation list and chat header
  * (docs/visual/agent-name-title-lines.md). A DM participant
- * sees the other agent only; an observer (Monitor, no own
- * agent) keeps both names, and the subline pairs each title
- * with its owner ("Hanah: Chief Agent · Peter: Content…")
- * so a lone title can never be read as the other agent's.
- * Groups keep every name and no title line — per-member
- * titles live in the info rail, not crammed into the row.
+ * (agent via ownAgentId, human via ownUserId) sees the other
+ * member only; an observer (Monitor, no own principal) keeps
+ * both names, and the subline pairs each title with its owner
+ * ("Hanah: Chief Agent · Peter: Content…") so a lone title
+ * can never be read as the other member's. Groups keep every
+ * name and no title line — per-member titles live in the
+ * info rail, not crammed into the row.
  */
 export function threadNameTitle(
   members: ThreadMemberNames[],
   kind: 'dm' | 'group',
   ownAgentId?: string | null,
+  ownUserId?: string | null,
 ): ThreadNameTitle {
   const labels = memberLabels(members);
   const labelOf = (m: ThreadMemberNames) =>
-    labels.get(m.agentId) ?? `@${m.agentHandle}`;
+    labels.get(memberPrincipalKey(m)) ?? memberFallbackLabel(m);
   const titleOf = (m: ThreadMemberNames) =>
-    agentNameParts(m.agentDisplayName, m.agentTitle).title;
-  if (kind === 'dm' && ownAgentId) {
-    const other = members.find((m) => m.agentId !== ownAgentId);
-    if (other && members.some((m) => m.agentId === ownAgentId)) {
+    agentNameParts(
+      memberDisplayName(m),
+      m.principal?.title ?? m.agentTitle).title;
+  const ownKey = ownUserId ? `human:${ownUserId}`
+    : ownAgentId ? `agent:${ownAgentId}` : null;
+  if (kind === 'dm' && ownKey) {
+    const other = members.find(
+      (m) => memberPrincipalKey(m) !== ownKey);
+    if (other && members.some(
+      (m) => memberPrincipalKey(m) === ownKey)) {
       return {
         name: labelOf(other), title: titleOf(other),
         memberNames: [labelOf(other)],
@@ -184,13 +237,32 @@ export function threadNameTitle(
  * display name against member names for the duplicate fallback.
  */
 export function senderLabel(
-  sender: { senderAgentId: string; senderHandle: string; senderDisplayName?: string | null },
+  sender: {
+    sender?: PrincipalDto;
+    senderAgentId?: string | null;
+    senderHandle?: string | null;
+    senderUserId?: string | null;
+    senderDisplayName?: string | null;
+  },
   members: ThreadMemberNames[],
 ): string {
-  const member = members.find((m) => m.agentId === sender.senderAgentId);
-  if (member) return memberLabels(members).get(member.agentId) ?? `@${member.agentHandle}`;
+  const senderKey = sender.sender
+    ? `${sender.sender.kind}:${sender.sender.id}`
+    : sender.senderUserId ? `human:${sender.senderUserId}`
+      : `agent:${sender.senderAgentId ?? ''}`;
+  const member = members.find(
+    (m) => memberPrincipalKey(m) === senderKey);
+  if (member) {
+    return memberLabels(members).get(memberPrincipalKey(member))
+      ?? memberFallbackLabel(member);
+  }
   return personLabel(
-    { handle: sender.senderHandle, displayName: sender.senderDisplayName },
-    members.map((m) => shortName(m.agentDisplayName)).filter((n): n is string => n !== null),
+    {
+      handle: sender.sender?.handle ?? sender.senderHandle ?? null,
+      displayName: sender.senderDisplayName
+        ?? sender.sender?.displayName,
+    },
+    members.map((m) => shortName(memberDisplayName(m)))
+      .filter((n): n is string => n !== null),
   );
 }

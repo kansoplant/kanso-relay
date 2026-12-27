@@ -33,6 +33,12 @@ export function projectStoredMessageContent(
     messageId: message.id,
     threadId: message.threadId,
     senderAgentId: message.senderAgentId,
+    ...(message.senderPrincipalKind === 'human' && message.senderHumanUserId
+      ? {
+          senderPrincipalKind: 'human' as const,
+          senderHumanUserId: message.senderHumanUserId,
+        }
+      : {}),
     createdAt: new Date(message.createdAt).toISOString(),
   };
   const contentFormat =

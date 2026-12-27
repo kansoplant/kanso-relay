@@ -48,7 +48,14 @@ export type MessagePart =
 export interface MessageEnvelopeMetadata {
   messageId: string;
   threadId: string;
-  senderAgentId: string;
+  /**
+   * Legacy agent sender. Agent envelopes keep exactly this field (no
+   * principal fields) so deployed adapters keep reading them; human
+   * envelopes carry `senderAgentId: null` plus the two fields below.
+   */
+  senderAgentId: string | null;
+  senderPrincipalKind?: 'agent' | 'human';
+  senderHumanUserId?: string;
   /** Fixed UTC format: YYYY-MM-DDTHH:mm:ss.sssZ. */
   createdAt: string;
 }

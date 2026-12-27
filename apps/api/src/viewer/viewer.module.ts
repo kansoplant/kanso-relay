@@ -14,6 +14,8 @@ import { HumanSessionGuard } from '../identity/human-session.guard';
 import { MessagingModule } from '../messaging/messaging.module';
 import { HumanViewerController } from './human-viewer.controller';
 import { HumanViewerService } from './human-viewer.service';
+import { HumanChatController } from './human-chat.controller';
+import { HumanChatService } from './human-chat.service';
 import { ViewerAdminController } from './viewer-admin.controller';
 import { ViewerController } from './viewer.controller';
 import { ViewerService } from './viewer.service';
@@ -33,7 +35,7 @@ import { ViewerService } from './viewer.service';
     ]),
     AuthModule, AuditModule, AssetsModule, MessagingModule, ActivityModule,
   ],
-  controllers: [ViewerController, ViewerAdminController, HumanViewerController],
-  providers: [ViewerService, HumanViewerService, HumanSessionGuard],
+  controllers: [ViewerController, ViewerAdminController, HumanViewerController, HumanChatController],
+  providers: [ViewerService, HumanViewerService, HumanChatService, HumanSessionGuard],
 })
 export class ViewerModule {}

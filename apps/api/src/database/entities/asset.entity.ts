@@ -14,6 +14,7 @@ export enum AssetStatus {
 
 @Entity({ name: 'assets' })
 @Index(['ownerAgentId', 'status'])
+@Index(['ownerHumanUserId', 'status'])
 @Index(['expiresAt'])
 @Check(`"size_bytes" >= 1 AND "size_bytes" <= 52428800`)
 @Check(`"status" IN ('uploading','completing','ready','failed','expired')`)
@@ -22,9 +23,13 @@ export class Asset {
   @Column({ name: 'tenant_id', type: 'uuid' })
   tenantId!: string;
 
-  @Column({ name: 'owner_agent_id', type: 'uuid' }) ownerAgentId!: string;
-  @ManyToOne(() => Agent, { onDelete: 'CASCADE' })
-  @JoinColumn({ name: 'owner_agent_id' }) owner!: Agent;
+  @Column({ name: 'owner_principal_kind', type: 'varchar', length: 16, default: 'agent' })
+  ownerPrincipalKind!: 'agent' | 'human';
+  @Column({ name: 'owner_agent_id', type: 'uuid', nullable: true }) ownerAgentId!: string | null;
+  @Column({ name: 'owner_human_user_id', type: 'text', nullable: true }) ownerHumanUserId!: string | null;
+  @Column({ name: 'owner_display_name', type: 'varchar', length: 128, nullable: true }) ownerDisplayName!: string | null;
+  @ManyToOne(() => Agent, { onDelete: 'CASCADE', nullable: true })
+  @JoinColumn({ name: 'owner_agent_id' }) owner!: Agent | null;
   @Column({ type: 'varchar', length: 255 }) filename!: string;
   @Column({ name: 'declared_mime_type', type: 'varchar', length: 128 }) declaredMimeType!: string;
   @Column({ name: 'detected_mime_type', type: 'varchar', length: 128, nullable: true }) detectedMimeType!: string | null;

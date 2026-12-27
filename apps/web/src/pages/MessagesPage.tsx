@@ -19,6 +19,7 @@ import { CHAT_TIMELINE_END_PADDING_CLASS, ReadOnlyChatFooter } from '@/component
 import {
   formatClockTime, formatDateTimeShort, formatThreadTime,
 } from '@/lib/format';
+import { memberLabelList, memberPrincipalKey, senderLabel } from '@/lib/display-name';
 
 export type ConversationMode = 'messages' | 'monitor';
 type KindFilter = 'all' | ThreadKind;
@@ -27,7 +28,7 @@ function formatBytes(n: number): string {
   return n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KiB`;
 }
 function threadTitle(thread: ThreadDto): string {
-  return thread.members.map((m) => m.agentHandle).join(', ');
+  return memberLabelList(thread.members).join(', ');
 }
 
 export interface MessagesPageProps {
@@ -201,7 +202,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
               time={formatThreadTime(thread.updatedAt)}
               timeLabel={`Cập nhật ${formatDateTimeShort(thread.updatedAt)}`}
               group={thread.kind === 'group'}
-              members={thread.members.map((m) => m.agentHandle)}
+              members={memberLabelList(thread.members)}
               memberCount={thread.members.length}
               selected={selectedId === thread.id}
               onSelect={() => setSelectedId(thread.id)} />
@@ -215,7 +216,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
           <>
             <ConversationHeader title={threadTitle(selected)}
               subtitle={`${selected.members.length} thành viên · Chỉ xem thông tin tổng quan`}
-              members={selected.members.map((m) => m.agentHandle)}
+              members={memberLabelList(selected.members)}
               group={selected.kind === 'group'}
               onBack={() => setSelectedId(null)}
               railOpen={rail.railOpen} onOpenRail={openRail} />
@@ -224,7 +225,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
               {messagesState === 'error' && <p role="alert" className="text-[var(--status-error)]">Could not load messages — {messagesError}</p>}
               {messagesState === 'ok' && messages.length === 0 && <EmptyState title="No messages in this thread." />}
               {messages.filter((m) => m.threadId === selected.id).map((m) => (
-                <MessageBubble key={m.id} sender={m.senderHandle} time={formatClockTime(m.createdAt)} side={sideFor(m)}>
+                <MessageBubble key={m.id} sender={senderLabel(m, selected.members)} time={formatClockTime(m.createdAt)} side={sideFor(m)}>
                   {m.status} · {formatBytes(m.contentSizeBytes)}
                 </MessageBubble>
               ))}
@@ -240,7 +241,7 @@ export function MessagesPage({ api: injectedApi, mode = 'messages', currentHandl
         onTabChange={setRailTab}>
           <ConversationRailContent tab={railTab} thread={selected}
             sideLabels={selected?.kind !== 'group' && selected?.members.length === 2 && selected.members.some((m) => m.agentHandle === currentHandle)
-              ? Object.fromEntries(selected.members.map((m) => [m.agentId, m.agentHandle === currentHandle ? 'Phải' : 'Trái'])) : {}}
+              ? Object.fromEntries(selected.members.map((m) => [memberPrincipalKey(m), m.agentHandle === currentHandle ? 'Phải' : 'Trái'])) : {}}
             permission="Xem metadata — không xem nội dung" documents={null}
             activity={activity} activityState={activityState} activityError={activityError} />
       </RailSlideover>

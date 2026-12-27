@@ -261,12 +261,20 @@ describe('M1 search + time formatting', () => {
 });
 
 const member = (agentId: string, name: string) => ({
-  id: `m-${agentId}`, threadId: 't1', agentId,
-  agentHandle: `muse-${name.toLowerCase()}`, agentDisplayName: name,
+  id: `m-${agentId}`, threadId: 't1',
+  principal: {
+    kind: 'agent' as const, id: agentId, agentId, userId: null,
+    handle: `muse-${name.toLowerCase()}`, displayName: name,
+    title: null,
+  },
+  agentId, agentHandle: `muse-${name.toLowerCase()}`, userId: null,
+  agentDisplayName: name,
   joinedAt: '2026-12-20T00:00:00Z',
 });
 const dm: ThreadDto = {
   id: 't1', kind: 'dm', createdByAgentId: 'a1',
+  createdBy: member('a1', 'Hanah').principal,
+  hasHumanParticipant: false,
   members: [member('a1', 'Hanah'), member('a2', 'Peter')],
   createdAt: '2026-12-20T00:00:00Z', updatedAt: '2026-12-21T02:00:00Z',
 };
@@ -280,7 +288,7 @@ const caps: WorkspaceCapabilities = {
   monitorScope: 'agent-agent-default', activity: true,
   searchMetadata: false, searchNavigation: false, directory: false,
   presence: false, unread: false, notifications: false,
-  observerManagement: true, readOnly: true,
+  observerManagement: true, canSendMessage: false, readOnly: true,
 };
 
 describe('M1 workspace search UI', () => {

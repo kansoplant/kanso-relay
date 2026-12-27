@@ -3,6 +3,7 @@ import { DataSource, EntityManager, In } from 'typeorm';
 import { MESSAGE_TTL_ACKED_HOURS } from '@kanso-relay/shared';
 import { Message, MessageStatus } from '../database/entities/message.entity';
 import { QueueEntry, QueueEntryStatus } from '../database/entities/queue-entry.entity';
+import { ThreadMember } from '../database/entities/thread-member.entity';
 import { AckResponse, UUID_RE, addHours } from './queue.types';
 
 /** Idempotent batch/message ack operations. */
@@ -160,7 +161,17 @@ export class QueueAck {
           const now = new Date();
           message.status = MessageStatus.Acked;
           message.ackedAt = now;
-          message.expiresAt = addHours(now, MESSAGE_TTL_ACKED_HOURS);
+          // ACK ends only this agent's queue entry (ADR-0033): a
+          // human-participant message keeps shared retention
+          // (expiresAt null) and is never shortened to acked+24h.
+          const humanMembers = await manager
+            .getRepository(ThreadMember)
+            .count({ where: { threadId: message.threadId, principalKind: 'human' } });
+          if (message.expiresAt && humanMembers === 0) {
+            message.expiresAt = addHours(now, MESSAGE_TTL_ACKED_HOURS);
+          } else if (humanMembers > 0) {
+            message.expiresAt = null;
+          }
           await messageRepo.save(message);
         }
       }

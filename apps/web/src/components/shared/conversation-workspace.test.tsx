@@ -16,12 +16,23 @@ import type {
 import { ConversationWorkspace } from './conversation-workspace';
 
 const member = (agentId: string, name: string, title?: string) => ({
-  id: `m-${agentId}`, threadId: 't1', agentId, agentHandle: name.toLowerCase(),
+  id: `m-${agentId}`, threadId: 't1',
+  principal: {
+    kind: 'agent' as const, id: agentId, agentId, userId: null,
+    handle: name.toLowerCase(), displayName: name,
+    title: title ?? null,
+  },
+  agentId, agentHandle: name.toLowerCase(), userId: null,
   agentDisplayName: name, agentTitle: title ?? null,
   joinedAt: '2026-12-20T00:00:00Z',
 });
+const sender = (agentId: string, name: string) => ({
+  kind: 'agent' as const, id: agentId, agentId, userId: null,
+  handle: name, displayName: null, title: null,
+});
 const dm: ThreadDto = {
   id: 't1', kind: 'dm', createdByAgentId: 'a1',
+  createdBy: sender('a1', 'hanah'), hasHumanParticipant: false,
   members: [member('a1', 'Hanah', 'Chief Agent'),
     member('a2', 'Peter', 'Content Marketing Specialist')],
   createdAt: '2026-12-20T00:00:00Z', updatedAt: '2026-12-21T02:00:00Z',
@@ -36,16 +47,20 @@ const conversation: ViewerConversationDto = {
   messages: {
     data: [
       {
-        id: 'm1', threadId: 't1', threadKind: 'dm', senderAgentId: 'a1',
-        senderHandle: 'hanah', status: 'acked', contentSizeBytes: 5,
+        id: 'm1', threadId: 't1', threadKind: 'dm',
+        sender: sender('a1', 'hanah'),
+        senderAgentId: 'a1', senderHandle: 'hanah', senderUserId: null,
+        status: 'acked', contentSizeBytes: 5,
         contentFormat: 'canonical_v1', contentSchemaVersion: 1,
         correlationId: null, replyToMessageId: null,
         createdAt: '2026-12-21T01:00:00Z', ackedAt: null,
         expiresAt: '2026-12-28T00:00:00Z', parts: [{ type: 'text', text: 'Việc mới nhất' }],
       },
       {
-        id: 'm2', threadId: 't1', threadKind: 'dm', senderAgentId: 'a2',
-        senderHandle: 'peter', status: 'acked', contentSizeBytes: 5,
+        id: 'm2', threadId: 't1', threadKind: 'dm',
+        sender: sender('a2', 'peter'),
+        senderAgentId: 'a2', senderHandle: 'peter', senderUserId: null,
+        status: 'acked', contentSizeBytes: 5,
         contentFormat: 'canonical_v1', contentSchemaVersion: 1,
         correlationId: null, replyToMessageId: null,
         createdAt: '2026-12-21T02:00:00Z', ackedAt: null,
@@ -79,7 +94,7 @@ function caps(
     monitorScope: human ? 'agent-agent-default' : 'granted',
     activity: true, searchMetadata: !human, searchNavigation: !human,
     directory: false, presence: false, unread: !human,
-    notifications: !human, observerManagement: human, readOnly: true,
+    notifications: !human, observerManagement: human, canSendMessage: false, readOnly: true,
   };
 }
 
@@ -405,7 +420,9 @@ describe('disposition visibility (ADR-0031)', () => {
       messages: {
         data: [{
           id: 'g1', threadId: 't2', threadKind: 'group',
+          sender: sender('a3', 'ethan'),
           senderAgentId: 'a3', senderHandle: 'ethan',
+          senderUserId: null,
           status: 'acked', contentSizeBytes: 5,
           contentFormat: 'canonical_v1', contentSchemaVersion: 1,
           correlationId: null, replyToMessageId: null,

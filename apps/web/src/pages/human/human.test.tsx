@@ -27,7 +27,7 @@ function routing(
   return {
     userId: 'u1', email: 'owner@example.test', displayName: 'Owner',
     organizationId: 'org-1', role: 'owner', gate: 'ok',
-    landing: 'messages', canMessages: true, canMonitor: true,
+    landing: 'messages', canMessages: true, canSendMessage: true, canMonitor: true,
     monitorScope: 'agent-agent-default', ...overrides,
   };
 }
@@ -195,7 +195,8 @@ describe('HumanWorkspace landing', () => {
     const api = fakeApi({
       routing: vi.fn(async () => routing({
         role: 'monitor', landing: 'monitor',
-        canMessages: false, monitorScope: 'granted',
+        canMessages: false, canSendMessage: false,
+        monitorScope: 'granted',
       })),
     });
     wrap(api, <HumanWorkspace />);

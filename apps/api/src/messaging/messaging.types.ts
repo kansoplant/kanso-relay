@@ -2,12 +2,17 @@ import { UnprocessableEntityException } from '@nestjs/common';
 import { MAX_CLAIM_LIMIT } from '@kanso-relay/shared';
 import { MessageContentFormat, MessageStatus } from '../database/entities/message.entity';
 import { ThreadKind } from '../database/entities/thread.entity';
+import type { PrincipalDto } from './principal';
+
+export type { PrincipalDto };
 
 export interface ThreadMemberDto {
   id: string;
   threadId: string;
-  agentId: string;
-  agentHandle: string;
+  principal: PrincipalDto;
+  agentId: string | null;
+  agentHandle: string | null;
+  userId: string | null;
   /** Viewer/participant projection only (M8.6 PR2); omitted for admin. */
   agentDisplayName?: string | null;
   /** Job title, same opt-in projection as `agentDisplayName`. */
@@ -25,6 +30,8 @@ export interface ThreadDto {
   id: string;
   kind: ThreadKind;
   createdByAgentId: string | null;
+  createdBy: PrincipalDto | null;
+  hasHumanParticipant: boolean;
   members: ThreadMemberDto[];
   createdAt: string;
   updatedAt: string;
@@ -35,8 +42,10 @@ export interface MessageDto {
   id: string;
   threadId: string;
   threadKind: ThreadKind;
-  senderAgentId: string;
-  senderHandle: string;
+  sender: PrincipalDto;
+  senderAgentId: string | null;
+  senderHandle: string | null;
+  senderUserId: string | null;
   status: MessageStatus;
   contentSizeBytes: number;
   contentFormat: MessageContentFormat;
@@ -45,7 +54,7 @@ export interface MessageDto {
   replyToMessageId: string | null;
   createdAt: string;
   ackedAt: string | null;
-  expiresAt: string;
+  expiresAt: string | null;
 }
 
 /** Mirrors `SendMessageResponse` in `@kanso-relay/shared`. */
@@ -57,7 +66,7 @@ export interface SendMessageResponse {
   contentFormat: MessageContentFormat;
   contentSchemaVersion: number | null;
   createdAt: string;
-  expiresAt: string;
+  expiresAt: string | null;
 }
 
 export type MessageDispositionKind = 'quarantined' | 'rejected';
@@ -99,7 +108,10 @@ export function addDays(date: Date, days: number): Date {
   return new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
 }
 
-export function toIso(d: Date | string): string {
+export function toIso(d: Date | string): string;
+export function toIso(d: Date | string | null): string | null;
+export function toIso(d: Date | string | null): string | null {
+  if (!d) return null;
   return d instanceof Date ? d.toISOString() : new Date(d).toISOString();
 }
 

@@ -21,6 +21,9 @@ import type {
 } from '@kanso-relay/shared';
 import { ApiError } from './api';
 import type { HumanSessionApi } from './human-session-api';
+import type {
+  AssetMessagePart, SendHumanMessageInput, SendMessageResponse,
+} from './human-chat-api';
 import type { IdentityApi, ThreadViewer } from './identity-api';
 import {
   downloadViewerAsset, getViewerConversation, listThreadActivity,
@@ -46,7 +49,13 @@ export interface WorkspaceCapabilities {
   notifications: boolean;
   /** kv_: false. Human: true only with the cookie Owner manager. */
   observerManagement: boolean;
-  readOnly: true;
+  /**
+   * Human-cookie Messenger only, and only when the server
+   * routing capability says this session may send. Monitor
+   * and the kv_ viewer token are always read-only.
+   */
+  canSendMessage: boolean;
+  readOnly: boolean;
 }
 
 export interface ConversationDataAdapter {
@@ -73,6 +82,15 @@ export interface ConversationDataAdapter {
   ): Promise<ActivityPage>;
   /** Token adapter only; absent on the human adapter (deferred). */
   searchMetadata?(q: string, limit: number): Promise<SearchPage>;
+  /**
+   * Human-cookie adapter only, present only when the server
+   * capability allows sending; absent = no composer, no dead
+   * send path on Monitor or the kv_ viewer token.
+   */
+  sendMessage?(
+    threadId: string, input: SendHumanMessageInput,
+  ): Promise<SendMessageResponse>;
+  uploadAttachment?(file: File): Promise<AssetMessagePart>;
   // Deliberately no listThreadViewers/canManageViewers here.
 }
 
@@ -113,6 +131,7 @@ export function viewerTokenAdapter(
       unread: true,
       notifications: true,
       observerManagement: false,
+      canSendMessage: false,
       readOnly: true,
     }),
     listThreads: (mode, q) => listViewerThreads(api, mode, {
@@ -135,7 +154,8 @@ export function viewerTokenAdapter(
  */
 export type HumanAdapterAccess = Pick<
   HumanRoutingCapabilityDto,
-  'canMessages' | 'canMonitor' | 'monitorScope' | 'role'
+  'canMessages' | 'canSendMessage' | 'canMonitor'
+  | 'monitorScope' | 'role'
 >;
 
 /**
@@ -149,6 +169,7 @@ export function humanAccessFingerprint(
   return [
     access.canMessages, access.canMonitor,
     access.monitorScope, access.role ?? '',
+    access.canSendMessage,
   ].join(':');
 }
 
@@ -157,6 +178,8 @@ export function humanCookieAdapter(
   api: HumanSessionApi,
   access: HumanAdapterAccess,
 ): ConversationDataAdapter {
+  const canSendMessage = access.canMessages
+    && access.canSendMessage;
   return {
     capabilities: async () => ({
       transport: 'human-cookie',
@@ -171,7 +194,8 @@ export function humanCookieAdapter(
       unread: false,
       notifications: false,
       observerManagement: access.role === 'owner',
-      readOnly: true,
+      canSendMessage,
+      readOnly: !canSendMessage,
     }),
     listThreads: (mode, q) => api.listHumanThreads(mode, {
       kind: q.kind === 'all' ? undefined : q.kind,
@@ -183,6 +207,12 @@ export function humanCookieAdapter(
     listActivity: (mode, threadId, q) =>
       api.listHumanActivity(mode, threadId, q),
     // searchMetadata absent: deferred, no dead control.
+    ...(canSendMessage ? {
+      sendMessage: (threadId: string, input: SendHumanMessageInput) =>
+        api.sendHumanMessage(threadId, input),
+      uploadAttachment: (file: File) =>
+        api.uploadHumanAttachment(file),
+    } : {}),
   };
 }
 

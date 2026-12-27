@@ -1,8 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
-  ForbiddenException, HttpException, HttpStatus, Inject, Injectable,
-  NotFoundException, PayloadTooLargeException, UnprocessableEntityException,
+  ForbiddenException, Inject, Injectable, NotFoundException,
+  PayloadTooLargeException, UnprocessableEntityException,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ASSET_LIMITS, AssetDto, CreateAssetUploadInput } from '@kanso-relay/shared';
@@ -11,23 +11,28 @@ import { Message } from '../database/entities/message.entity';
 import { MessageAsset } from '../database/entities/message-asset.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
 import { Agent } from '../database/entities/agent.entity';
+import { OrganizationMember } from '../database/entities/organization-member.entity';
 import { assertAgentTenant } from '../identity/identity-tenant';
+import type { HumanPrincipal } from '../identity/human-principal';
 import { AssetCryptoService } from './asset-crypto.service';
 import { ASSET_STORAGE, AssetStorageAdapter } from './asset-storage';
-import { detectMime, mimeMatches } from './mime-detector';
 import { toAssetDto, validateUploadInput } from './asset-dto';
+import { AssetCleanupResult, cleanupExpiredAssets, deleteAssetChunks } from './asset-cleanup';
+import { AssetOwnerRef, assetOwnedBy } from './asset-owner';
 import {
-  AssetCleanupResult, cleanupExpiredAssets, deleteAssetChunks,
-} from './asset-cleanup';
+  AssetStreamLimiter, chunkKey, decryptAssetStream, encryptChunkStream,
+  expectedChunkBytes, verifyAssetChunks,
+} from './asset-transfer';
 
-const PREFIX_BYTES = 1024 * 1024;
-const ZIP_MARKERS = ['[Content_Types].xml', 'word/', 'xl/', 'ppt/'];
-
+/**
+ * AssetsService — encrypted chunked uploads owned by an agent or a
+ * human principal (ADR-0033). Transfer/verification mechanics live in
+ * asset-transfer.ts (ES-21 split); this service owns ownership,
+ * tenant and thread-participant authorization.
+ */
 @Injectable()
 export class AssetsService {
-  private activeStreams = 0;
-  private readonly maxStreams = Math.min(32, Math.max(1,
-    Number(process.env.ASSET_MAX_CONCURRENT_STREAMS ?? 4) || 4));
+  private readonly streams = new AssetStreamLimiter();
 
   constructor(
     private readonly dataSource: DataSource,
@@ -36,28 +41,53 @@ export class AssetsService {
   ) {}
 
   private repo() { return this.dataSource.getRepository(Asset); }
-  private chunkKey(id: string, index: number) { return `uploads/${id}/${index}`; }
-  private provisionalChunkKey(id: string, index: number) {
-    return `uploads/${id}/provisional-${index}-${randomUUID()}`; }
 
-  private acquireStream(): () => void {
-    if (this.activeStreams >= this.maxStreams) {
-      throw new HttpException('too many concurrent asset streams', HttpStatus.TOO_MANY_REQUESTS);
-    }
-    this.activeStreams += 1;
-    let released = false;
-    return () => {
-      if (!released) { released = true; this.activeStreams -= 1; }
-    };
+  private humanRef(principal: HumanPrincipal): AssetOwnerRef {
+    return { kind: 'human', userId: principal.userId,
+      organizationId: principal.organizationId, displayName: principal.displayName };
   }
 
   async createUpload(ownerAgentId: string, input: CreateAssetUploadInput): Promise<AssetDto> {
+    return this.createUploadFor({ kind: 'agent', agentId: ownerAgentId }, input);
+  }
+
+  async createHumanUpload(
+    principal: HumanPrincipal,
+    input: CreateAssetUploadInput,
+  ): Promise<AssetDto> {
+    if (principal.role === 'monitor') {
+      throw new ForbiddenException('Monitor role cannot upload assets');
+    }
+    return this.createUploadFor(this.humanRef(principal), input);
+  }
+
+  private async createUploadFor(
+    owner: AssetOwnerRef,
+    input: CreateAssetUploadInput,
+  ): Promise<AssetDto> {
     const chunkSizeBytes = validateUploadInput(input);
-    const owner = await this.dataSource.getRepository(Agent).findOne({ where: { id: ownerAgentId } });
-    if (!owner) throw new NotFoundException('Agent not found');
+    let tenantId: string;
+    if (owner.kind === 'agent') {
+      const agent = await this.dataSource.getRepository(Agent)
+        .findOne({ where: { id: owner.agentId } });
+      if (!agent) throw new NotFoundException('Agent not found');
+      tenantId = agent.tenantId;
+    } else {
+      // Re-check live membership: a locked/removed/monitor human must
+      // not start an upload even with a still-valid session cookie.
+      const member = await this.dataSource.getRepository(OrganizationMember)
+        .findOne({ where: { organizationId: owner.organizationId, userId: owner.userId } });
+      if (!member || member.status !== 'active' || member.role === 'monitor') {
+        throw new ForbiddenException('Human cannot upload assets');
+      }
+      tenantId = owner.organizationId;
+    }
     const asset = await this.repo().save(this.repo().create({
-      ownerAgentId,
-      tenantId: owner.tenantId,
+      ownerPrincipalKind: owner.kind,
+      ownerAgentId: owner.kind === 'agent' ? owner.agentId : null,
+      ownerHumanUserId: owner.kind === 'human' ? owner.userId : null,
+      ownerDisplayName: owner.kind === 'human' ? owner.displayName : null,
+      tenantId,
       filename: input.filename,
       declaredMimeType: input.mimeType.toLowerCase(),
       detectedMimeType: null,
@@ -78,24 +108,23 @@ export class AssetsService {
     return this.toDto(asset);
   }
 
-  private async owned(ownerAgentId: string, id: string): Promise<Asset> {
+  private async owned(owner: AssetOwnerRef, id: string): Promise<Asset> {
     const asset = await this.repo().findOne({ where: { id } });
     if (!asset) throw new NotFoundException('Asset not found');
-    if (asset.ownerAgentId !== ownerAgentId) {
+    if (!assetOwnedBy(asset, owner)) {
+      // Human cross-tenant/foreign assets are a non-disclosing 404.
+      if (owner.kind === 'human') throw new NotFoundException('Asset not found');
       throw new ForbiddenException('Asset is not owned by this agent');
     }
-    const owner = await this.dataSource.getRepository(Agent).findOne({ where: { id: ownerAgentId } });
-    if (owner) { try { assertAgentTenant(asset.tenantId, owner.tenantId); } catch { throw new NotFoundException('Asset not found'); } }
-    return asset;
-  }
-
-  private expectedChunkBytes(asset: Asset, index: number): number {
-    if (!Number.isSafeInteger(index) || index < 0 || index >= asset.totalChunks) {
-      throw new UnprocessableEntityException('chunk index is out of range');
+    if (owner.kind === 'agent') {
+      const agent = await this.dataSource.getRepository(Agent)
+        .findOne({ where: { id: owner.agentId } });
+      if (agent) {
+        try { assertAgentTenant(asset.tenantId, agent.tenantId); }
+        catch { throw new NotFoundException('Asset not found'); }
+      }
     }
-    return index === asset.totalChunks - 1
-      ? Number(asset.sizeBytes) - asset.chunkSizeBytes * index
-      : asset.chunkSizeBytes;
+    return asset;
   }
 
   async putChunk(ownerAgentId: string, id: string, index: number, bytes: Buffer): Promise<AssetDto> {
@@ -109,40 +138,43 @@ export class AssetsService {
     input: AsyncIterable<Buffer>,
     contentLength?: number,
   ): Promise<AssetDto> {
-    const asset = await this.owned(ownerAgentId, id);
+    return this.putChunkFor({ kind: 'agent', agentId: ownerAgentId }, id, index, input, contentLength);
+  }
+
+  async putHumanChunkStream(
+    principal: HumanPrincipal,
+    id: string,
+    index: number,
+    input: AsyncIterable<Buffer>,
+    contentLength?: number,
+  ): Promise<AssetDto> {
+    return this.putChunkFor(this.humanRef(principal), id, index, input, contentLength);
+  }
+
+  private async putChunkFor(
+    owner: AssetOwnerRef,
+    id: string,
+    index: number,
+    input: AsyncIterable<Buffer>,
+    contentLength?: number,
+  ): Promise<AssetDto> {
+    const asset = await this.owned(owner, id);
     if (asset.status !== AssetStatus.Uploading) {
       throw new UnprocessableEntityException('asset is not uploading');
     }
-    const expected = this.expectedChunkBytes(asset, index);
+    const expected = expectedChunkBytes(asset, index);
     if (contentLength !== undefined &&
         (!Number.isSafeInteger(contentLength) || contentLength !== expected)) {
       throw new PayloadTooLargeException(`chunk must be ${expected} bytes`);
     }
-    const provisionalKey = this.provisionalChunkKey(id, index);
+    const provisionalKey = `uploads/${id}/provisional-${index}-${randomUUID()}`;
     let promoted = false;
-    const release = this.acquireStream();
+    const release = this.streams.acquire();
     try {
-      const { header, cipher, authTag } = this.crypto.createChunkCipher(id, index);
-      let received = 0;
-      const encrypted = async function* (): AsyncGenerator<Buffer> {
-        yield header;
-        for await (const part of input) {
-          const bytes = Buffer.isBuffer(part) ? part : Buffer.from(part);
-          received += bytes.length;
-          if (received > expected) {
-            throw new PayloadTooLargeException(`chunk must be ${expected} bytes`);
-          }
-          const ciphertext = cipher.update(bytes);
-          if (ciphertext.length) yield ciphertext;
-        }
-        if (received !== expected) {
-          throw new UnprocessableEntityException(`chunk must be ${expected} bytes`);
-        }
-        const final = cipher.final();
-        if (final.length) yield final;
-        yield authTag();
-      };
-      await this.storage.putStream(provisionalKey, encrypted());
+      await this.storage.putStream(
+        provisionalKey,
+        encryptChunkStream(this.crypto, id, index, input, expected),
+      );
       // Promote only under complete()'s row lock/status gate, so a slow
       // stream cannot overwrite a verified ready chunk.
       return await this.dataSource.transaction(async (manager) => {
@@ -150,11 +182,11 @@ export class AssetsService {
         const locked = await repo.findOne({
           where: { id }, lock: { mode: 'pessimistic_write' },
         });
-        if (!locked || locked.ownerAgentId !== ownerAgentId ||
+        if (!locked || !assetOwnedBy(locked, owner) ||
             locked.status !== AssetStatus.Uploading) {
           throw new UnprocessableEntityException('asset is not uploading');
         }
-        await this.storage.promote(provisionalKey, this.chunkKey(id, index));
+        await this.storage.promote(provisionalKey, chunkKey(id, index));
         promoted = true;
         locked.receivedChunks = [...new Set([...locked.receivedChunks, index])]
           .sort((a, b) => a - b);
@@ -167,145 +199,141 @@ export class AssetsService {
   }
 
   async complete(ownerAgentId: string, id: string): Promise<AssetDto> {
-    const release = this.acquireStream();
+    return this.completeFor({ kind: 'agent', agentId: ownerAgentId }, id);
+  }
+
+  async completeHuman(principal: HumanPrincipal, id: string): Promise<AssetDto> {
+    return this.completeFor(this.humanRef(principal), id);
+  }
+
+  private async completeFor(owner: AssetOwnerRef, id: string): Promise<AssetDto> {
+    const release = this.streams.acquire();
     try {
-      return await this.completeClaimed(ownerAgentId, id);
+      const claimed = await this.dataSource.transaction(async (manager) => {
+        const repo = manager.getRepository(Asset);
+        const asset = await repo.findOne({
+          where: { id }, lock: { mode: 'pessimistic_write' },
+        });
+        if (!asset) throw new NotFoundException('Asset not found');
+        if (!assetOwnedBy(asset, owner)) {
+          if (owner.kind === 'human') throw new NotFoundException('Asset not found');
+          throw new ForbiddenException('Asset is not owned by this agent');
+        }
+        if (asset.status === AssetStatus.Ready) return asset;
+        if (asset.status !== AssetStatus.Uploading) {
+          throw new UnprocessableEntityException('asset cannot be completed');
+        }
+        if (asset.receivedChunks.length !== asset.totalChunks) {
+          throw new UnprocessableEntityException('upload is incomplete');
+        }
+        asset.status = AssetStatus.Completing;
+        return repo.save(asset);
+      });
+      if (claimed.status === AssetStatus.Ready) return this.toDto(claimed);
+      try {
+        const verified = await verifyAssetChunks(this.storage, this.crypto, claimed);
+        claimed.detectedMimeType = verified.mimeType;
+        claimed.width = verified.width;
+        claimed.height = verified.height;
+        claimed.storageKey = `uploads/${id}`;
+        claimed.encryptionKeyId = null;
+        claimed.encryptionNonce = null;
+        claimed.status = AssetStatus.Ready;
+        return this.toDto(await this.repo().save(claimed));
+      } catch (error) {
+        if (claimed.status === AssetStatus.Completing) {
+          claimed.status = AssetStatus.Failed;
+          claimed.receivedChunks = [];
+          claimed.storageKey = null;
+          await deleteAssetChunks(this.storage, claimed).catch(() => undefined);
+          await this.repo().save(claimed).catch(() => undefined);
+        }
+        throw error;
+      }
     } finally {
       release();
     }
   }
 
-  private async completeClaimed(ownerAgentId: string, id: string): Promise<AssetDto> {
-    const claimed = await this.dataSource.transaction(async (manager) => {
-      const repo = manager.getRepository(Asset);
-      const asset = await repo.findOne({
-        where: { id }, lock: { mode: 'pessimistic_write' },
-      });
-      if (!asset) throw new NotFoundException('Asset not found');
-      if (asset.ownerAgentId !== ownerAgentId) {
-        throw new ForbiddenException('Asset is not owned by this agent');
-      }
-      if (asset.status === AssetStatus.Ready) return asset;
-      if (asset.status !== AssetStatus.Uploading) {
-        throw new UnprocessableEntityException('asset cannot be completed');
-      }
-      if (asset.receivedChunks.length !== asset.totalChunks) {
-        throw new UnprocessableEntityException('upload is incomplete');
-      }
-      asset.status = AssetStatus.Completing;
-      return repo.save(asset);
-    });
-    if (claimed.status === AssetStatus.Ready) return this.toDto(claimed);
-
-    try {
-      const hash = createHash('sha256');
-      const prefix: Buffer[] = [];
-      let prefixBytes = 0;
-      let total = 0;
-      const markers = new Set<string>();
-      let overlap = '';
-      for (let index = 0; index < claimed.totalChunks; index += 1) {
-        const encoded = await this.storage.get(this.chunkKey(id, index));
-        const bytes = this.crypto.decryptChunk(encoded, id, index);
-        if (bytes.length !== this.expectedChunkBytes(claimed, index)) {
-          throw new UnprocessableEntityException('asset chunk size mismatch');
-        }
-        total += bytes.length;
-        hash.update(bytes);
-        if (prefixBytes < PREFIX_BYTES) {
-          const part = bytes.subarray(0, PREFIX_BYTES - prefixBytes);
-          prefix.push(Buffer.from(part));
-          prefixBytes += part.length;
-        }
-        const searchable = overlap + bytes.toString('latin1');
-        for (const marker of ZIP_MARKERS) {
-          if (searchable.includes(marker)) markers.add(marker);
-        }
-        overlap = searchable.slice(-32);
-      }
-      const detected = detectMime(Buffer.concat(prefix), claimed.filename, markers);
-      const failure = total !== Number(claimed.sizeBytes)
-        ? 'asset size mismatch'
-        : hash.digest('hex') !== claimed.sha256
-          ? 'asset sha256 mismatch'
-          : !detected || !mimeMatches(claimed.declaredMimeType, detected.mimeType)
-            ? 'asset MIME type does not match file content'
-            : null;
-      if (failure || !detected) {
-        await deleteAssetChunks(this.storage, claimed);
-        claimed.status = AssetStatus.Failed;
-        claimed.receivedChunks = [];
-        claimed.storageKey = null;
-        await this.repo().save(claimed);
-        throw new UnprocessableEntityException(failure ?? 'asset verification failed');
-      }
-      claimed.detectedMimeType = detected.mimeType;
-      claimed.width = detected.width ?? null;
-      claimed.height = detected.height ?? null;
-      claimed.storageKey = `uploads/${id}`;
-      claimed.encryptionKeyId = null;
-      claimed.encryptionNonce = null;
-      claimed.status = AssetStatus.Ready;
-      return this.toDto(await this.repo().save(claimed));
-    } catch (error) {
-      if (claimed.status === AssetStatus.Completing) {
-        claimed.status = AssetStatus.Failed;
-        claimed.receivedChunks = [];
-        claimed.storageKey = null;
-        await deleteAssetChunks(this.storage, claimed).catch(() => undefined);
-        await this.repo().save(claimed).catch(() => undefined);
-      }
-      throw error;
-    }
+  async getMetadata(agentId: string, id: string): Promise<AssetDto> {
+    return this.toDto(await this.authorisedAgent(agentId, id));
   }
 
-  async getMetadata(agentId: string, id: string): Promise<AssetDto> {
-    return this.toDto(await this.authorised(agentId, id));
+  async getHumanMetadata(principal: HumanPrincipal, id: string): Promise<AssetDto> {
+    return this.toDto(await this.authorisedHuman(principal, id));
   }
 
   async downloadStream(
     agentId: string,
     id: string,
   ): Promise<{ asset: Asset; stream: Readable }> {
-    const asset = await this.authorised(agentId, id);
+    return this.download(await this.authorisedAgent(agentId, id));
+  }
+
+  async downloadHumanStream(
+    principal: HumanPrincipal,
+    id: string,
+  ): Promise<{ asset: Asset; stream: Readable }> {
+    return this.download(await this.authorisedHuman(principal, id));
+  }
+
+  private download(asset: Asset): { asset: Asset; stream: Readable } {
     if (asset.status !== AssetStatus.Ready || !asset.storageKey) {
       throw new UnprocessableEntityException('asset is not ready');
     }
-    const release = this.acquireStream();
-    const chunks = async function* (
-      service: AssetsService,
-    ): AsyncGenerator<Buffer> {
-      try {
-        for (let index = 0; index < asset.totalChunks; index += 1) {
-          const encoded = await service.storage.get(service.chunkKey(id, index));
-          const bytes = service.crypto.decryptChunk(encoded, id, index);
-          if (bytes.length !== service.expectedChunkBytes(asset, index)) {
-            throw new Error('asset chunk size mismatch');
-          }
-          yield bytes;
-        }
-      } finally {
-        release();
-      }
+    const release = this.streams.acquire();
+    return {
+      asset,
+      stream: Readable.from(decryptAssetStream(this.storage, this.crypto, asset, release)),
     };
-    return { asset, stream: Readable.from(chunks(this)) };
   }
 
-  private async authorised(agentId: string, id: string): Promise<Asset> {
+  private async authorisedAgent(agentId: string, id: string): Promise<Asset> {
     const asset = await this.repo().findOne({ where: { id } });
     if (!asset) throw new NotFoundException('Asset not found');
-    if (asset.ownerAgentId === agentId) return asset;
-    const links = await this.dataSource.getRepository(MessageAsset).find({ where: { assetId: id } });
-    for (const link of links) {
-      const message = await this.dataSource.getRepository(Message)
-        .findOne({ where: { id: link.messageId } });
-      if (!message) continue;
+    if (asset.ownerPrincipalKind !== 'human' && asset.ownerAgentId === agentId) return asset;
+    const threadIds = await this.linkedThreadIds(id);
+    for (const threadId of threadIds) {
       const member = await this.dataSource.getRepository(ThreadMember).findOne({
-        where: { threadId: message.threadId, agentId },
+        where: { threadId, agentId },
       });
       if (member) return asset;
     }
     throw new ForbiddenException('Agent cannot access this asset');
+  }
+
+  /**
+   * Human participant access: own asset, or an asset attached to a
+   * message in a thread the human currently belongs to (same tenant).
+   * Monitor grants are a separate path (ViewerAssetsAccess) and never
+   * widen this one; foreign/cross-tenant assets are a plain 404.
+   */
+  private async authorisedHuman(principal: HumanPrincipal, id: string): Promise<Asset> {
+    const asset = await this.repo().findOne({
+      where: { id, tenantId: principal.organizationId },
+    });
+    if (!asset) throw new NotFoundException('Asset not found');
+    if (assetOwnedBy(asset, this.humanRef(principal))) return asset;
+    const threadIds = await this.linkedThreadIds(id);
+    for (const threadId of threadIds) {
+      const member = await this.dataSource.getRepository(ThreadMember).findOne({
+        where: { threadId, principalKind: 'human', humanUserId: principal.userId },
+      });
+      if (member) return asset;
+    }
+    throw new NotFoundException('Asset not found');
+  }
+
+  private async linkedThreadIds(assetId: string): Promise<string[]> {
+    const links = await this.dataSource.getRepository(MessageAsset)
+      .find({ where: { assetId } });
+    const threadIds: string[] = [];
+    for (const link of links) {
+      const message = await this.dataSource.getRepository(Message)
+        .findOne({ where: { id: link.messageId } });
+      if (message) threadIds.push(message.threadId);
+    }
+    return [...new Set(threadIds)];
   }
 
   async cleanupExpired(now = new Date(), tenantId?: string): Promise<AssetCleanupResult> {

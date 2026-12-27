@@ -16,6 +16,7 @@ export function validateSendInput(
   senderAgentId: string,
   threadId: string,
   input: SendMessageInput,
+  senderHumanUserId?: string,
 ): boolean {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new ValidationError('send input must be an object', {
@@ -54,9 +55,14 @@ export function validateSendInput(
   normalizeCanonical(input, {
     messageId: randomUUID(),
     threadId: UUID_RE.test(threadId) ? threadId : randomUUID(),
-    senderAgentId: UUID_RE.test(senderAgentId)
-      ? senderAgentId
-      : randomUUID(),
+    senderAgentId: senderHumanUserId
+      ? null
+      : UUID_RE.test(senderAgentId)
+        ? senderAgentId
+        : randomUUID(),
+    ...(senderHumanUserId
+      ? { senderPrincipalKind: 'human' as const, senderHumanUserId }
+      : {}),
     createdAt: new Date().toISOString(),
   });
   return false;
@@ -68,7 +74,9 @@ export function normalizeCanonical(
   metadata: {
     messageId: string;
     threadId: string;
-    senderAgentId: string;
+    senderAgentId: string | null;
+    senderPrincipalKind?: 'agent' | 'human';
+    senderHumanUserId?: string;
     createdAt: string;
   },
 ) {

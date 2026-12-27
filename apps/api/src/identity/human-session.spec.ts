@@ -194,13 +194,15 @@ describe('landing capability', () => {
     for (const role of ['participant', 'admin', 'owner'] as const) {
       const cap = routingCapability(session(), resolved(role));
       expect(cap).toMatchObject({
-        landing: 'messages', canMessages: true, canMonitor: true,
+        landing: 'messages', canMessages: true, canSendMessage: true,
+        canMonitor: true,
         organizationId: ORG, gate: 'ok',
       });
     }
     expect(routingCapability(session(), resolved('monitor')))
       .toMatchObject({
-        landing: 'monitor', canMessages: false, canMonitor: true,
+        landing: 'monitor', canMessages: false, canSendMessage: false,
+        canMonitor: true,
         monitorScope: 'granted',
       });
     expect(routingCapability(session(), resolved('owner')).monitorScope)
@@ -214,10 +216,14 @@ describe('landing capability', () => {
       session(), resolved('owner', 'step_up_required'));
     expect(cap).toMatchObject({
       landing: 'messages', gate: 'step_up_required',
-      canMessages: false, canMonitor: false, monitorScope: 'none',
+      canMessages: false, canSendMessage: false,
+      canMonitor: false, monitorScope: 'none',
     });
     expect(routingCapability(session(), resolved(null, 'no_membership')))
-      .toMatchObject({ landing: null, role: null, organizationId: null });
+      .toMatchObject({
+        landing: null, role: null, organizationId: null,
+        canSendMessage: false,
+      });
   });
 });
 

@@ -59,11 +59,22 @@ describe('shared UI components (M8.5 Slice 1)', () => {
   });
 
   it('right rail info shows real thread, permission and members', () => {
+    const agentMember = (id: string, agentId: string, handle: string) => ({
+      id, threadId: 't1',
+      principal: {
+        kind: 'agent' as const, id: agentId, agentId, userId: null,
+        handle, displayName: null, title: null,
+      },
+      agentId, agentHandle: handle, userId: null,
+      joinedAt: '2026-12-17T01:00:00Z',
+    });
     const thread = { id: 't1', kind: 'group' as const, createdByAgentId: 'a1',
+      createdBy: agentMember('m1', 'a1', 'Hanah').principal,
+      hasHumanParticipant: false,
       createdAt: '2026-12-17T01:00:00Z', updatedAt: '2026-12-17T02:00:00Z',
       members: [
-        { id: 'm1', threadId: 't1', agentId: 'a1', agentHandle: 'Hanah', joinedAt: '2026-12-17T01:00:00Z' },
-        { id: 'm2', threadId: 't1', agentId: 'a2', agentHandle: 'Peter', joinedAt: '2026-12-17T01:05:00Z' },
+        agentMember('m1', 'a1', 'Hanah'),
+        agentMember('m2', 'a2', 'Peter'),
       ] };
     render(<ConversationRailContent tab="info" thread={thread}
       permission="Chỉ xem · Được cấp Monitor" documents={[]} />);
@@ -83,6 +94,7 @@ describe('shared UI components (M8.5 Slice 1)', () => {
     ]);
     expect(docs.map((d) => d.kind)).toEqual(['video', 'image', 'link']);
     const thread = { id: 't1', kind: 'dm' as const, createdByAgentId: null,
+      createdBy: null, hasHumanParticipant: false,
       createdAt: '2026-12-17T01:00:00Z', updatedAt: '2026-12-17T02:00:00Z', members: [] };
     render(<ConversationRailContent tab="documents" thread={thread} permission="Tham gia"
       documents={docs} onDownload={async () => new Blob()} />);
@@ -96,6 +108,7 @@ describe('shared UI components (M8.5 Slice 1)', () => {
   });
   it('activity tab renders recorded Relay events only', () => {
     const thread = { id: 't1', kind: 'dm' as const, createdByAgentId: null,
+      createdBy: null, hasHumanParticipant: false,
       createdAt: '2026-12-17T01:00:00Z', updatedAt: '2026-12-17T02:00:00Z', members: [] };
     render(<ConversationRailContent tab="activity" thread={thread} permission="Tham gia"
       documents={[]} activity={[
@@ -107,6 +120,7 @@ describe('shared UI components (M8.5 Slice 1)', () => {
   });
   it('admin metadata view never lists documents', () => {
     const thread = { id: 't1', kind: 'dm' as const, createdByAgentId: null,
+      createdBy: null, hasHumanParticipant: false,
       createdAt: '2026-12-17T01:00:00Z', updatedAt: '2026-12-17T02:00:00Z', members: [] };
     render(<ConversationRailContent tab="documents" thread={thread}
       permission="Metadata only" documents={null} />);

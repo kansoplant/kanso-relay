@@ -31,6 +31,7 @@ function fakeHumanApi() {
       displayName: 'Anh Trần', organizationId: 'org-1',
       role: 'owner' as const, gate: 'ok' as const,
       landing: 'messages' as const, canMessages: true,
+      canSendMessage: true,
       canMonitor: true, monitorScope: 'agent-agent-default' as const,
     })),
     stepUp: vi.fn(async () => undefined),

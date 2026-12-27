@@ -154,4 +154,49 @@ describe('display names (M8.6 PR2)', () => {
     expect(threadNameTitle([], 'dm', 'a1'))
       .toEqual({ name: '', title: null, memberNames: [] });
   });
+
+  it('human principal: name label, no fabricated handle (ADR-0033)', () => {
+    const human = {
+      principal: {
+        kind: 'human' as const, id: 'u1', agentId: null,
+        userId: 'u1', handle: null, displayName: 'Anh Trần',
+        title: null,
+      },
+      agentId: null, agentHandle: null, userId: 'u1',
+      agentDisplayName: null, agentTitle: null,
+    };
+    const agent = {
+      principal: {
+        kind: 'agent' as const, id: 'a1', agentId: 'a1',
+        userId: null, handle: 'muse-hanah', displayName: 'Hanah',
+        title: 'Chief Agent',
+      },
+      agentId: 'a1', agentHandle: 'muse-hanah', userId: null,
+      agentDisplayName: 'Hanah', agentTitle: 'Chief Agent',
+    };
+    expect(memberLabelList([human, agent]))
+      .toEqual(['Anh Trần', 'Hanah']);
+    // Human DM participant sees the agent counterpart only.
+    expect(threadNameTitle([human, agent], 'dm', null, 'u1'))
+      .toEqual({
+        name: 'Hanah', title: 'Chief Agent',
+        memberNames: ['Hanah'],
+      });
+    expect(senderLabel({
+      sender: human.principal, senderAgentId: null,
+      senderHandle: null, senderUserId: 'u1',
+      senderDisplayName: 'Anh Trần',
+    }, [human, agent])).toBe('Anh Trần');
+    // No projected name (admin strip / unset): generic label,
+    // never `@null` or a fabricated handle.
+    const unnamed = {
+      ...human,
+      principal: { ...human.principal, displayName: null },
+    };
+    expect(memberLabelList([unnamed])).toEqual(['Người dùng']);
+    expect(senderLabel({
+      senderAgentId: null, senderHandle: null,
+      senderUserId: 'u9', senderDisplayName: null,
+    }, [agent])).toBe('Người dùng');
+  });
 });

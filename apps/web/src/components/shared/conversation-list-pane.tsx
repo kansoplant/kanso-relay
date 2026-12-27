@@ -25,6 +25,8 @@ export function ConversationListPane(props: {
   canUnread: boolean; unreadByThread?: Record<string, number>;
   /** Own agent (Messages participant): DM rows show the other. */
   ownAgentId?: string | null;
+  /** Own human principal (Messages participant). */
+  ownUserId?: string | null;
   listRef: RefObject<HTMLDivElement>;
   onScroll: (e: UIEvent<HTMLDivElement>) => void;
 }) {
@@ -107,7 +109,7 @@ export function ConversationListPane(props: {
     )}
     {visibleThreads.map((item) => {
       const heading = threadNameTitle(
-        item.members, item.kind, props.ownAgentId);
+        item.members, item.kind, props.ownAgentId, props.ownUserId);
       return (
         <ConversationListItem key={item.id}
           title={heading.name

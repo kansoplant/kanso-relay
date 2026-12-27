@@ -51,6 +51,23 @@ export class Thread {
   @Column({ name: 'created_by_agent_id', type: 'uuid', nullable: true })
   createdByAgentId!: string | null;
 
+  /** Creator principal (ADR-0033); null kind = system/legacy unknown. */
+  @Column({ name: 'created_by_principal_kind', type: 'varchar', length: 16, nullable: true })
+  createdByPrincipalKind!: 'agent' | 'human' | null;
+
+  @Column({ name: 'created_by_human_user_id', type: 'text', nullable: true })
+  createdByHumanUserId!: string | null;
+
+  /**
+   * DM principal pair keys (`agent:<uuid>` / `human:<userId>`, sorted).
+   * NULL for groups and for agent DMs written by a pre-principal writer.
+   */
+  @Column({ name: 'dm_principal_a_key', type: 'text', nullable: true })
+  dmPrincipalAKey!: string | null;
+
+  @Column({ name: 'dm_principal_b_key', type: 'text', nullable: true })
+  dmPrincipalBKey!: string | null;
+
   /**
    * DM pair in canonical order (`dm_agent_a_id` < `dm_agent_b_id`):
    * the two member ids of a DM thread, NULL for group threads.

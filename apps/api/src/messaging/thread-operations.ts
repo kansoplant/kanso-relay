@@ -26,6 +26,7 @@ import {
 } from './messaging.types';
 import { assertAgentTenant } from '../identity/identity-tenant';
 import { ThreadLookup } from './thread-lookup';
+import { dmPrincipalPair } from './principal';
 
 /** Thread creation, listing and membership operations. */
 export class ThreadOperations {
@@ -94,6 +95,11 @@ export class ThreadOperations {
         ? ([creatorAgentId, members[0].id].sort() as [string, string])
         : [null, null];
     const [dmAgentAId, dmAgentBId] = dmPair;
+    const [dmPrincipalAKey, dmPrincipalBKey] = kind === ThreadKind.Direct
+      ? dmPrincipalPair(
+          { kind: 'agent', id: creatorAgentId },
+          { kind: 'agent', id: members[0].id })
+      : [null, null];
 
     let created: Thread;
     try {
@@ -102,15 +108,23 @@ export class ThreadOperations {
           manager.getRepository(Thread).create({
             kind,
             createdByAgentId: creatorAgentId,
+            createdByPrincipalKind: 'agent',
+            createdByHumanUserId: null,
             dmAgentAId,
             dmAgentBId,
+            dmPrincipalAKey,
+            dmPrincipalBKey,
             tenantId: creator.tenantId,
           }),
         );
         const memberRows = [creator, ...members].map((a) =>
           manager.getRepository(ThreadMember).create({
             threadId: thread.id,
+            tenantId: creator.tenantId,
+            principalKind: 'agent' as const,
             agentId: a.id,
+            humanUserId: null,
+            humanDisplayName: null,
           }),
         );
         await manager.getRepository(ThreadMember).save(memberRows);
@@ -250,6 +264,7 @@ export class ThreadOperations {
         'Cannot add members to a DM thread',
       );
     }
+    await this.assertAgentOnlyThread(threadId);
     const agent = await this.agents.findByHandle(agentHandle);
     if (!agent) {
       throw new UnprocessableEntityException(
@@ -273,7 +288,11 @@ export class ThreadOperations {
       .save(
         this.dataSource.getRepository(ThreadMember).create({
           threadId,
+          tenantId: thread.tenantId,
+          principalKind: 'agent' as const,
           agentId: agent.id,
+          humanUserId: null,
+          humanDisplayName: null,
         }),
       );
     await auditMessagingBestEffort(this.audit, this.logger, {
@@ -288,8 +307,13 @@ export class ThreadOperations {
     return {
       id: row.id,
       threadId,
+      principal: {
+        kind: 'agent', id: agent.id, agentId: agent.id, userId: null,
+        handle: agent.handle, displayName: null, title: null,
+      },
       agentId: agent.id,
       agentHandle: agent.handle,
+      userId: null,
       joinedAt: toIso(row.joinedAt),
     };
   }
@@ -305,6 +329,7 @@ export class ThreadOperations {
         'Cannot remove members from a DM thread',
       );
     }
+    await this.assertAgentOnlyThread(threadId);
     const deleted = await this.dataSource
       .getRepository(ThreadMember)
       .delete({ threadId, agentId: memberAgentId });
@@ -323,4 +348,17 @@ export class ThreadOperations {
     return { removed: true };
   }
 
+
+  /**
+   * Membership management for human-participant threads is out of
+   * scope for this slice (plan §2): agents must not add/remove
+   * members there; composition is fixed at human creation time.
+   */
+  private async assertAgentOnlyThread(threadId: string): Promise<void> {
+    const members = await this.lookup.membersOf(threadId);
+    if (members.some((m) => m.principalKind === 'human')) {
+      throw new ForbiddenException(
+        'Membership of a human-participant thread cannot be changed here');
+    }
+  }
 }

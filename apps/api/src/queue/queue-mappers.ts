@@ -8,6 +8,7 @@ import { Thread, ThreadKind } from '../database/entities/thread.entity';
 import { projectStoredMessageContent } from '../messaging/message-content';
 import { IAgentResolver } from '../ports/policy-audit.port';
 import { InboxMessageDto, QueueEntryDto, toIso } from './queue.types';
+import { senderPrincipal } from '../messaging/message-mappers';
 
 /** Queue entry/inbox DTO mapping and recipient-only content projection. */
 export class QueueMappers {
@@ -56,8 +57,8 @@ export class QueueMappers {
       .getRepository(Message)
       .find({ where: { id: In(entries.map((e) => e.messageId)) } });
     const byId = new Map(messages.map((m) => [m.id, m]));
-    const senderHandles = await this.loadHandles(
-      messages.map((m) => m.senderAgentId),
+    const senderAgents = await this.agents.findByIds(
+      messages.map((m) => m.senderAgentId).filter((id): id is string => Boolean(id)),
     );
     const threadIds = [...new Set(messages.map((m) => m.threadId))];
     const threads = threadIds.length
@@ -75,8 +76,15 @@ export class QueueMappers {
         id: message.id,
         threadId: message.threadId,
         threadKind: kindByThread.get(message.threadId) ?? ThreadKind.Direct,
+        sender: senderPrincipal(
+          message,
+          message.senderAgentId ? senderAgents.get(message.senderAgentId) : undefined,
+        ),
         senderAgentId: message.senderAgentId,
-        senderHandle: senderHandles.get(message.senderAgentId) ?? 'unknown',
+        senderHandle: message.senderAgentId
+          ? (senderAgents.get(message.senderAgentId)?.handle ?? 'unknown')
+          : null,
+        senderUserId: message.senderHumanUserId ?? null,
         status: message.status,
         contentSizeBytes: message.contentSizeBytes,
         contentFormat:
@@ -86,7 +94,7 @@ export class QueueMappers {
         replyToMessageId: message.replyToMessageId ?? null,
         createdAt: toIso(message.createdAt) ?? '',
         ackedAt: toIso(message.ackedAt),
-        expiresAt: toIso(message.expiresAt) ?? '',
+        expiresAt: toIso(message.expiresAt),
         queueEntryId: entry.id,
         queueStatus: entry.status,
       };

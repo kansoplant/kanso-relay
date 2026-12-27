@@ -89,6 +89,12 @@ export const ENDPOINT_MATRIX: readonly EndpointMatrixEntry[] = [
     ['GET', '/human/:mode/:threadId/messages'],
     ['GET', '/human/:mode/:threadId/activity'],
     ['GET', '/human/assets/:assetId/download'],
+    ['POST', '/human/threads'],
+    ['POST', '/human/threads/:threadId/messages'],
+    ['POST', '/human/assets/uploads'],
+    ['PUT', '/human/assets/:id/chunks/:index'],
+    ['POST', '/human/assets/:id/complete'],
+    ['GET', '/human/assets/:id'],
   ]),
   ...rows('sensitive', [
     // Issuing the Gate B confirmation itself: Gate A + code entry.

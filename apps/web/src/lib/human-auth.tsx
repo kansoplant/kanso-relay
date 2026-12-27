@@ -120,6 +120,7 @@ export function HumanAuthProvider({
                   ...routing,
                   landing: prev.routing.landing,
                   canMessages: prev.routing.canMessages,
+                  canSendMessage: prev.routing.canSendMessage,
                   canMonitor: prev.routing.canMonitor,
                   monitorScope: prev.routing.monitorScope,
                 }

@@ -120,14 +120,14 @@ export class ProfileSearchService {
       visible.length ? this.threads.find({ where: { id: In(visible), tenantId: user.tenantId },
         select: { id: true, kind: true, createdAt: true, updatedAt: true } }) : Promise.resolve([] as Thread[]),
       visible.length ? this.members.find({ where: { threadId: In(visible) },
-        select: { threadId: true, agentId: true } }) : Promise.resolve([] as ThreadMember[]),
+        select: { threadId: true, agentId: true, principalKind: true, humanUserId: true, humanDisplayName: true } }) : Promise.resolve([] as ThreadMember[]),
     ]);
     const agents = await this.agents.find({ where: { tenantId: user.tenantId }, select: { id: true, handle: true, displayName: true, tenantId: true } });
     const name = new Map(agents.filter((a) => a.tenantId === user.tenantId).map((a) => [a.id, a.displayName ?? a.handle]));
     const out: SearchResult[] = directory.map((e) => ({ kind: 'directory' as const, id: e.id,
       title: e.displayName, subtitle: e.kind === 'department' ? `Departments · ${e.code}` : `${e.kind} · ${e.handle ?? ''}` }));
     for (const t of threads) {
-      const names = members.filter((m) => m.threadId === t.id).map((m) => name.get(m.agentId) ?? m.agentId);
+      const names = members.filter((m) => m.threadId === t.id).map((m) => m.principalKind === 'human' ? (m.humanDisplayName ?? m.humanUserId ?? 'Human') : (name.get(m.agentId ?? '') ?? m.agentId ?? 'Agent'));
       const title = names.join(', ') || t.id;
       const subtitle = `${monitor.has(t.id) ? 'Monitor' : 'Messages'} · ${t.kind === 'group' ? 'Nhóm' : 'Cá nhân'} · ${names.length} thành viên`;
       if ([title, subtitle, t.id].join(' ').toLowerCase().includes(q))

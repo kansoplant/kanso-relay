@@ -9,7 +9,9 @@ import { ValidationError } from '../common/errors';
 interface CanonicalMessageMetadata {
   messageId: string;
   threadId: string;
-  senderAgentId: string;
+  senderAgentId: string | null;
+  senderPrincipalKind?: 'agent' | 'human';
+  senderHumanUserId?: string;
   createdAt: string;
 }
 

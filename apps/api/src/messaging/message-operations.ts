@@ -8,6 +8,9 @@ import { QueueEntry } from '../database/entities/queue-entry.entity';
 import { Thread } from '../database/entities/thread.entity';
 import { ThreadKind } from '../database/entities/thread.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
+import { OrganizationMember } from '../database/entities/organization-member.entity';
+import { assertRecipientsAllowed } from './send-policy-check';
+import type { SenderPrincipal } from './principal';
 import { IAuditLogger, IAgentResolver, IPolicyChecker } from '../ports/policy-audit.port';
 import { assertCanonicalWriteAllowed } from './canonical-write-gate';
 import { auditMessagingBestEffort } from './messaging-audit';
@@ -44,41 +47,87 @@ export class MessageOperations {
   }
 
   /**
-   * Send legacy or canonical typed content (M6). Exactly one shape is
-   * accepted; canonical content is validated/canonicalised by the
-   * shared envelope code with server-assigned metadata before
-   * encryption. Membership, allowlist, idempotency, queue rows, TTL
-   * and ack semantics are unchanged.
+   * Send legacy or canonical typed content (M6) as an agent. Exactly
+   * one shape is accepted; see sendAsPrincipal for the shared core.
    */
   async sendMessageInput(
     senderAgentId: string,
     threadId: string,
     input: SendMessageInput,
   ): Promise<SendMessageResponse> {
-    const isLegacy = validateSendInput(senderAgentId, threadId, input);
+    return this.sendAsPrincipal({ kind: 'agent', agentId: senderAgentId }, threadId, input);
+  }
+
+  /** Send as the signed-in human member of this exact thread (ADR-0033). */
+  async sendHumanMessageInput(
+    principal: { userId: string; organizationId: string; displayName: string | null; role: string },
+    threadId: string,
+    input: SendMessageInput,
+  ): Promise<SendMessageResponse> {
+    return this.sendAsPrincipal({ kind: 'human', ...principal }, threadId, input);
+  }
+
+  /**
+   * One send core for both principals (ES-22): membership, thread
+   * policy, idempotency, canonical validation, asset attach, queue
+   * rows for agent recipients only, audit and retention are decided
+   * here once. Human recipients get no queue entry/ACK/TTL; a thread
+   * with any human participant retains its shared message
+   * (expiresAt = null) until the Owner retention policy lands.
+   */
+  private async sendAsPrincipal(
+    sender: SenderPrincipal,
+    threadId: string,
+    input: SendMessageInput,
+  ): Promise<SendMessageResponse> {
+    const isLegacy = validateSendInput(
+      sender.kind === 'agent' ? sender.agentId : '',
+      threadId,
+      input,
+      sender.kind === 'human' ? sender.userId : undefined,
+    );
     assertCanonicalWriteAllowed(this.canonicalWritesEnabled, isLegacy);
-    const thread = await this.lookup.requireMember(senderAgentId, threadId);
-
-    const existing = await this.dataSource
-      .getRepository(Message)
-      .findOne({
-        where: { senderAgentId, idempotencyKey: input.idempotencyKey },
-      });
-    if (existing) return toSendResponse(existing, true);
-
-    const members = await this.dataSource
-      .getRepository(ThreadMember)
-      .find({ where: { threadId } });
-    const recipientIds = members
-      .map((m) => m.agentId)
-      .filter((id) => id !== senderAgentId);
-    for (const recipientId of recipientIds) {
-      if (!(await this.policy.canMessage(senderAgentId, recipientId))) {
-        throw new ForbiddenException(
-          'Allowlist does not permit messaging a thread member',
-        );
+    let thread: Thread;
+    if (sender.kind === 'agent') {
+      thread = await this.lookup.requireMember(sender.agentId, threadId);
+    } else {
+      if (sender.role === 'monitor') {
+        throw new ForbiddenException('Monitor role cannot send messages');
+      }
+      thread = await this.lookup.requireHumanMember(
+        sender.userId, sender.organizationId, threadId);
+      const membership = await this.dataSource
+        .getRepository(OrganizationMember)
+        .findOne({ where: { organizationId: sender.organizationId, userId: sender.userId } });
+      if (!membership || membership.status !== 'active' || membership.role === 'monitor') {
+        throw new ForbiddenException('Human cannot send messages');
       }
     }
+
+    const idempotencyWhere = sender.kind === 'agent'
+      ? { senderAgentId: sender.agentId, idempotencyKey: input.idempotencyKey }
+      : {
+          tenantId: thread.tenantId,
+          senderPrincipalKind: 'human' as const,
+          senderHumanUserId: sender.userId,
+          idempotencyKey: input.idempotencyKey,
+        };
+    const existing = await this.dataSource
+      .getRepository(Message)
+      .findOne({ where: idempotencyWhere });
+    if (existing) return toSendResponse(existing, true);
+
+    const members = await this.lookup.membersOf(threadId);
+    const isSender = (m: ThreadMember) => sender.kind === 'agent'
+      ? m.agentId === sender.agentId
+      : m.principalKind === 'human' && m.humanUserId === sender.userId;
+    const recipients = members.filter((m) => !isSender(m));
+    await assertRecipientsAllowed(
+      this.dataSource, this.policy, this.agents, sender, thread.tenantId, recipients);
+    const recipientAgentIds = recipients
+      .map((m) => m.agentId)
+      .filter((id): id is string => Boolean(id));
+    const hasHumanParticipant = members.some((m) => m.principalKind === 'human');
 
     // Allocate row identity/timestamp on the server first: canonical
     // envelope metadata must match the persisted row exactly.
@@ -100,7 +149,10 @@ export class MessageOperations {
       const normalized = normalizeCanonical(input, {
         messageId,
         threadId,
-        senderAgentId,
+        senderAgentId: sender.kind === 'agent' ? sender.agentId : null,
+        ...(sender.kind === 'human'
+          ? { senderPrincipalKind: 'human' as const, senderHumanUserId: sender.userId }
+          : {}),
         createdAt: now.toISOString(),
       });
       plaintext = normalized.canonicalJson;
@@ -111,8 +163,20 @@ export class MessageOperations {
       sizeBytes = normalized.contentSizeBytes;
       assetParts = normalized.envelope.parts.filter((part): part is import('@kanso-relay/shared').AssetMessagePart => part.type === 'file' || part.type === 'image');
     }
+    if (replyToMessageId) {
+      const replied = await this.dataSource.getRepository(Message).findOne({
+        where: { id: replyToMessageId, threadId, tenantId: thread.tenantId },
+        select: { id: true },
+      });
+      if (!replied) {
+        throw new UnprocessableEntityException(
+          'replyToMessageId must reference a message in this thread');
+      }
+    }
     const encrypted = this.crypto.encrypt(plaintext);
-    const expiresAt = addDays(now, MESSAGE_TTL_UNACKED_DAYS);
+    const expiresAt = hasHumanParticipant
+      ? null
+      : addDays(now, MESSAGE_TTL_UNACKED_DAYS);
 
     let saved: Message;
     try {
@@ -121,7 +185,10 @@ export class MessageOperations {
           manager.getRepository(Message).create({
             id: messageId,
             threadId,
-            senderAgentId,
+            senderPrincipalKind: sender.kind,
+            senderAgentId: sender.kind === 'agent' ? sender.agentId : null,
+            senderHumanUserId: sender.kind === 'human' ? sender.userId : null,
+            senderDisplayName: sender.kind === 'human' ? sender.displayName : null,
             tenantId: thread.tenantId,
             idempotencyKey: input.idempotencyKey,
             contentCiphertext: encrypted.ciphertext,
@@ -137,9 +204,17 @@ export class MessageOperations {
             expiresAt,
           }),
         );
-        await attachMessageAssets(manager, senderAgentId, message.id, assetParts, now);
-        if (recipientIds.length > 0) {
-          const entries = recipientIds.map((recipientAgentId) =>
+        await attachMessageAssets(
+          manager,
+          sender.kind === 'agent'
+            ? { kind: 'agent', agentId: sender.agentId }
+            : { kind: 'human', userId: sender.userId, organizationId: thread.tenantId },
+          message.id,
+          assetParts,
+          now,
+        );
+        if (recipientAgentIds.length > 0) {
+          const entries = recipientAgentIds.map((recipientAgentId) =>
             manager.getRepository(QueueEntry).create({
               messageId: message.id,
               recipientAgentId,
@@ -156,21 +231,27 @@ export class MessageOperations {
       if (err instanceof QueryFailedError && (err as { code?: string }).code === '23505') {
         const winner = await this.dataSource
           .getRepository(Message)
-          .findOne({
-            where: { senderAgentId, idempotencyKey: input.idempotencyKey },
-          });
+          .findOne({ where: idempotencyWhere });
         if (winner) return toSendResponse(winner, true);
       }
       throw err;
     }
     await auditMessagingBestEffort(this.audit, this.logger, {
-      actor:
-        (await this.agents.findById(senderAgentId))?.handle ?? 'system',
-      actorAgentId: senderAgentId,
+      actor: sender.kind === 'agent'
+        ? (await this.agents.findById(sender.agentId))?.handle ?? 'system'
+        : `human:${sender.userId}`,
+      actorAgentId: sender.kind === 'agent' ? sender.agentId : null,
       action: 'message.send',
       targetType: 'message',
       targetId: saved.id,
-      metadata: { threadId, contentSizeBytes: sizeBytes, contentFormat },
+      metadata: {
+        threadId,
+        senderKind: sender.kind,
+        sizeBytes,
+        format: contentFormat,
+        assetIds: assetParts.map((part) => part.assetId),
+        recipientAgentCount: recipientAgentIds.length,
+      },
       tenantId: thread.tenantId,
     });
     return toSendResponse(saved, false);
@@ -256,13 +337,14 @@ export class MessageOperations {
       .getRepository(Thread)
       .findOne({ where: { id: threadId, tenantId: query.tenantId } });
     if (!thread) throw new NotFoundException('Thread not found');
-    return this.listMessagesInThread(threadId, query);
+    return this.listMessagesInThread(threadId, query, true);
   }
 
   /** Shared message-metadata listing once access has been established. */
   private async listMessagesInThread(
     threadId: string,
     query: ListMessagesQuery,
+    stripSenderDisplayName = false,
   ): Promise<Paginated<MessageDto>> {
     const { limit, offset } = normalizePaging(query);
     const where: { threadId: string; tenantId?: string; status?: MessageStatus } = { threadId, ...(query.tenantId ? { tenantId: query.tenantId } : {}) };
@@ -280,7 +362,8 @@ export class MessageOperations {
       .findOne({ where: { id: threadId }, select: { id: true, kind: true } });
     return {
       data: [...rows].reverse().map((r) =>
-        toMessageDto(r, handles.get(r.senderAgentId), thread?.kind)),
+        toMessageDto(r, r.senderAgentId ? handles.get(r.senderAgentId) : undefined,
+          thread?.kind, undefined, { stripSenderDisplayName })),
       total,
       limit,
       offset,
@@ -294,7 +377,7 @@ export class MessageOperations {
       .findOne({ where: { id: messageId } });
     if (!message) throw new NotFoundException('Message not found');
     const thread = await this.lookup.requireMember(agentId, message.threadId);
-    const sender = await this.agents.findById(message.senderAgentId);
+    const sender = message.senderAgentId ? await this.agents.findById(message.senderAgentId) : null;
     return toMessageDto(message, sender?.handle, thread.kind);
   }
 

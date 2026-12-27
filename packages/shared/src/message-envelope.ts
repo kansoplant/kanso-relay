@@ -42,6 +42,8 @@ export function validateMessageEnvelope(
     'messageId',
     'threadId',
     'senderAgentId',
+    'senderPrincipalKind',
+    'senderHumanUserId',
     'createdAt',
     'parts',
     'extensions',
@@ -251,6 +253,10 @@ export function decodeStoredMessageContent(
     envelope.messageId !== validMetadata.messageId ||
     envelope.threadId !== validMetadata.threadId ||
     envelope.senderAgentId !== validMetadata.senderAgentId ||
+    (envelope.senderPrincipalKind ?? 'agent') !==
+      (validMetadata.senderPrincipalKind ?? 'agent') ||
+    (envelope.senderHumanUserId ?? null) !==
+      (validMetadata.senderHumanUserId ?? null) ||
     envelope.createdAt !== validMetadata.createdAt
   ) {
     fail(
@@ -273,6 +279,12 @@ export function projectClaimMessage(
     messageId: valid.messageId,
     threadId: valid.threadId,
     senderAgentId: valid.senderAgentId,
+    ...(valid.senderPrincipalKind
+      ? {
+          senderPrincipalKind: valid.senderPrincipalKind,
+          senderHumanUserId: valid.senderHumanUserId,
+        }
+      : {}),
     createdAt: valid.createdAt,
     parts: valid.parts,
     extensions: valid.extensions ?? {},

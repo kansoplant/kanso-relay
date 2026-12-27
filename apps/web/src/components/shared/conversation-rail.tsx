@@ -29,7 +29,7 @@ const URL_RE = /https?:\/\/[^\s<>"')\]]+/g;
 /** Extract documents from authorised viewer messages (newest first). */
 export function documentsFromMessages(
   messages: {
-    id: string; senderHandle: string; senderLabel?: string;
+    id: string; senderHandle: string | null; senderLabel?: string;
     createdAt: string; parts: MessagePart[];
   }[],
 ): RailDocument[] {
@@ -41,14 +41,18 @@ export function documentsFromMessages(
           : part.mimeType.startsWith('video/') ? 'video' : 'file';
         docs.push({
           key: `${message.id}:${index}:${part.assetId}`, kind,
-          sender: message.senderLabel ?? `@${message.senderHandle}`,
+          sender: message.senderLabel
+            ?? (message.senderHandle
+              ? `@${message.senderHandle}` : 'Người dùng'),
           createdAt: message.createdAt, part,
         });
       } else if (part.type === 'text') {
         for (const url of part.text.match(URL_RE) ?? []) {
           docs.push({
             key: `${message.id}:${index}:${url}`, kind: 'link',
-            sender: message.senderLabel ?? `@${message.senderHandle}`,
+            sender: message.senderLabel
+            ?? (message.senderHandle
+              ? `@${message.senderHandle}` : 'Người dùng'),
             createdAt: message.createdAt, url,
           });
         }
@@ -130,7 +134,7 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
   activity?: ActivityEvent[] | null;
   activityState?: 'loading' | 'error' | 'ok';
   activityError?: string;
-  /** Trái/Phải per agentId from the timeline rule (R4). */
+  /** Trái/Phải per principal key from the timeline rule (R4). */
   sideLabels?: Record<string, 'Trái' | 'Phải'>;
 }) {
   const [filter, setFilter] = useState<DocFilter>('all');

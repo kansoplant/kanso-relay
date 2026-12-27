@@ -56,7 +56,7 @@ export function toHumanPrincipal(
  * Gate A blocks (enroll / assurance missing / account locked /
  * inactivity soft lock) so the UI can route to the right screen;
  * content routes still enforce the gate, and
- * canMessages/canMonitor stay false until it passes.
+ * canMessages/canMonitor/canSendMessage stay false until it passes.
  */
 export function routingCapability(
   session: IdentitySession,
@@ -74,6 +74,9 @@ export function routingCapability(
     gate: gate.code as HumanGateCode,
     landing: role ? humanLandingForRole(role) : null,
     canMessages: authorized && role !== 'monitor',
+    // Same gate as the human-chat mutations: the monitor role
+    // is read-only even in a thread it can view (ADR-0033).
+    canSendMessage: authorized && role !== 'monitor',
     canMonitor: authorized,
     monitorScope: !authorized
       ? 'none'

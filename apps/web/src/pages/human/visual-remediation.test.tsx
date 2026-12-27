@@ -59,18 +59,25 @@ function routing(
   return {
     userId: 'u1', email: 'owner@example.test', displayName: 'Owner',
     organizationId: 'org-1', role: 'owner', gate: 'ok',
-    landing: 'monitor', canMessages: true, canMonitor: true,
+    landing: 'monitor', canMessages: true, canSendMessage: true, canMonitor: true,
     monitorScope: 'agent-agent-default', ...overrides,
   };
 }
 
 const member = (agentId: string, name: string) => ({
-  id: `m-${agentId}`, threadId: 't1', agentId,
-  agentHandle: name.toLowerCase(), agentDisplayName: name,
+  id: `m-${agentId}`, threadId: 't1',
+  principal: {
+    kind: 'agent' as const, id: agentId, agentId, userId: null,
+    handle: name.toLowerCase(), displayName: name, title: null,
+  },
+  agentId, agentHandle: name.toLowerCase(), userId: null,
+  agentDisplayName: name,
   joinedAt: '2026-12-20T00:00:00Z',
 });
 const thread = (id: string, name: string): ThreadDto => ({
   id, kind: 'dm', createdByAgentId: 'a1',
+  createdBy: member('a1', 'Hanah').principal,
+  hasHumanParticipant: false,
   members: [member('a1', 'Hanah'), member('a2', name)],
   createdAt: '2026-12-20T00:00:00Z', updatedAt: '2026-12-21T02:00:00Z',
 });
@@ -92,8 +99,10 @@ function fakeApi(
       mode: 'monitor',
       messages: {
         data: [{
-          id: `msg-${id}`, threadId: id, senderAgentId: 'a2',
-          senderHandle: 'peter', status: 'acked', contentSizeBytes: 5,
+          id: `msg-${id}`, threadId: id,
+          sender: member('a2', 'Peter').principal,
+          senderAgentId: 'a2', senderHandle: 'peter',
+          senderUserId: null, status: 'acked', contentSizeBytes: 5,
           contentFormat: 'canonical_v1', contentSchemaVersion: 1,
           correlationId: null, replyToMessageId: null,
           createdAt: '2026-12-21T01:00:00Z', ackedAt: null,

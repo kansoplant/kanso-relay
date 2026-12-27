@@ -1,12 +1,14 @@
 /**
  * Human cookie adapter identity (30s-flash fix Layer 2): the
- * adapter is rebuilt only when the api or one of the four
- * access primitives it captures actually changes. A 30s poll
+ * adapter is rebuilt only when the api or one of the access
+ * primitives it captures actually changes. A 30s poll
  * returning a fresh routing object with the same values keeps
  * the previous adapter, so workspace list/conversation/activity
  * effects do not re-run and the open conversation stays put.
  * Any primitive change (canMessages/canMonitor/monitorScope/
- * role) is a new access context and gets a new adapter.
+ * role/canSendMessage) is a new access context and gets a new
+ * adapter. canSendMessage is the server routing capability
+ * (ADR-0033); no send capability is inferred from role.
  */
 import { useMemo } from 'react';
 import type { HumanRoutingCapabilityDto } from '@kanso-relay/shared';
@@ -23,13 +25,16 @@ export function useHumanCookieAdapter(
   const canMonitor = routing?.canMonitor;
   const monitorScope = routing?.monitorScope;
   const role = routing?.role;
+  const canSendMessage = routing?.canSendMessage;
   return useMemo(() => {
-    if (canMessages === undefined || canMonitor === undefined ||
-        monitorScope === undefined || role === undefined) {
+    if (canMessages === undefined || canSendMessage === undefined ||
+        canMonitor === undefined || monitorScope === undefined ||
+        role === undefined) {
       return null;
     }
     return humanCookieAdapter(api, {
-      canMessages, canMonitor, monitorScope, role,
+      canMessages, canMonitor, monitorScope, role, canSendMessage,
     });
-  }, [api, canMessages, canMonitor, monitorScope, role]);
+  }, [api, canMessages, canMonitor, monitorScope, role,
+    canSendMessage]);
 }

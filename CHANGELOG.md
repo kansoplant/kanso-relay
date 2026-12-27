@@ -6,6 +6,54 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (human chat: unified principal, Messenger composer, ADR-0033)
+
+- Humans are real thread principals: `POST /human/threads` (DM
+  reopen by principal pair, group with agents/humans),
+  `POST /human/threads/:threadId/messages`, and human asset
+  upload/chunk/complete/metadata on the same canonical envelope,
+  encrypted chunked asset path, idempotency and audit core agents
+  use. Same-thread policy: human↔agent and human↔human only as
+  active members of one thread in one tenant; agents reply
+  in-thread and never open a new thread with a human; agent–agent
+  allowlist unchanged. Queue entries go to agent recipients only.
+- Expand-only migration `HumanChatPrincipal20261227160000` adds
+  principal kind/identity beside nullable legacy agent columns with
+  CHECK + composite tenant FKs; `down` refuses once human data
+  exists. Messages in human-participant threads carry
+  `expiresAt: null` (shared-conversation retention pending Owner
+  policy) so agent ACK/dead-letter never purges the timeline.
+  Monitor stays read-only; Owner default no longer opens
+  human-participant threads. Shared DTOs expose `PrincipalDto`;
+  legacy agent fields are nullable for human principals.
+- Messenger gains a separate composer component
+  (`message-composer.tsx` + `use-message-composer.ts` hook,
+  ES-21/ES-22; `conversation-workspace.tsx` stays under its
+  250-line ceiling after splitting out the search state and
+  footer switch): multi-line input, Enter sends /
+  Shift+Enter newline on desktop, explicit round send button
+  on mobile, attachment chips with upload state, and
+  sending/error/retry states that keep the draft. A retry of
+  the unchanged payload reuses the same idempotency key.
+- The composer renders only when the server routing
+  capability allows this human session to send
+  (`canSendMessage` on `GET /identity/routing`: authorized,
+  non-monitor); Monitor and the `kv_` viewer token keep the
+  read-only footer. Switching thread or losing access clears
+  the draft immediately.
+- Cookie-only write client (`human-chat-api.ts`): canonical
+  v1 parts with a client UUID idempotency key and optional
+  `replyToMessageId` to `POST /human/threads/:threadId/messages`;
+  file/image parts reference assets uploaded through the
+  chunked `/human/assets/*` flow (same verification gate as
+  agent assets, binary never inside the message). After a
+  successful send the timeline refetches server order; no
+  local fake bubble or seen state is invented.
+- The parity/retention/authorization case matrix
+  (`apps/api/test/human-chat-cases.ts`, HC-A/P/R) and its
+  contract guard land with the feature; ADR-0033 is the single
+  merged decision record.
+
 ### Added (MCP phase 1: queue-lifecycle tools, inbox offset, file/image send schema)
 
 - MCP grows from 8 to 10 tools (ADR-0032): `claim_messages` and

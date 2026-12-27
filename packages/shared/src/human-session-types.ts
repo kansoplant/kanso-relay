@@ -52,8 +52,15 @@ export interface HumanRoutingCapabilityDto {
   gate: HumanGateCode;
   /** Server-decided landing workspace; null when no membership. */
   landing: HumanLandingMode | null;
-  /** May open Messages (member threads; sending is Slice 5). */
+  /** May open Messages (threads the human is a member of). */
   canMessages: boolean;
+  /**
+   * May send in Messenger threads they are a member of
+   * (ADR-0033): authorized session, non-monitor role. The
+   * server still checks membership/tenant on every send;
+   * Monitor and viewer tokens never carry this capability.
+   */
+  canSendMessage: boolean;
   /** May open Monitor (granted threads, or Owner default scope). */
   canMonitor: boolean;
   monitorScope: HumanMonitorScope;

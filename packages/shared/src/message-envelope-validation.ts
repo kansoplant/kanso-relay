@@ -363,6 +363,31 @@ export function validateMessageEnvelopeMetadata(
   if (!isRecord(rawMetadata)) {
     fail('invalid_envelope', 'message envelope metadata must be an object');
   }
+  const kind = rawMetadata.senderPrincipalKind;
+  if (kind !== undefined && kind !== 'agent' && kind !== 'human') {
+    fail('invalid_envelope', 'senderPrincipalKind must be agent or human');
+  }
+  const humanUserId = rawMetadata.senderHumanUserId;
+  if (kind === 'human') {
+    if (rawMetadata.senderAgentId !== null) {
+      fail('invalid_envelope', 'human sender must have senderAgentId null');
+    }
+    if (typeof humanUserId !== 'string' || humanUserId.length === 0 ||
+        humanUserId.length > 255) {
+      fail('invalid_envelope', 'senderHumanUserId is required for a human sender');
+    }
+    return {
+      messageId: requiredUuid(rawMetadata.messageId, 'messageId'),
+      threadId: requiredUuid(rawMetadata.threadId, 'threadId'),
+      senderAgentId: null,
+      senderPrincipalKind: 'human',
+      senderHumanUserId: humanUserId,
+      createdAt: validateCreatedAt(rawMetadata.createdAt),
+    };
+  }
+  if (humanUserId !== undefined) {
+    fail('invalid_envelope', 'senderHumanUserId requires a human sender');
+  }
   return {
     messageId: requiredUuid(rawMetadata.messageId, 'messageId'),
     threadId: requiredUuid(rawMetadata.threadId, 'threadId'),
