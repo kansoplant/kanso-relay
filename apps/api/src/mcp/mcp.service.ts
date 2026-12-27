@@ -1,18 +1,22 @@
 /**
- * McpService — the 7 MCP tools (docs/api/mcp.md §3) on top of the
- * official MCP TypeScript SDK's low-level `Server` + Streamable HTTP
- * transport (see ADR-0010 for why the low-level API is used instead of
- * `McpServer`: the high-level API needs zod shapes, and zod is not a
- * declared dependency of this package).
+ * McpService — the 10 MCP tools (docs/api/mcp.md §3, ADR-0032) on
+ * top of the official MCP TypeScript SDK's low-level `Server` +
+ * Streamable HTTP transport (see ADR-0010 for why the low-level API
+ * is used instead of `McpServer`: the high-level API needs zod
+ * shapes, and zod is not a declared dependency of this package).
  *
  * Design:
  * - `createServer(agent)` builds a fresh, stateless `Server` per HTTP
  *   request, bound to the already-authenticated agent. No session, no
  *   cookie: every request carries its own Bearer token (mcp.md §2).
  * - `dispatch(agent, toolName, args)` is transport-independent and
- *   unit-testable: it validates arguments by hand against the schemas
- *   in `tools.ts` and calls the same services the REST controllers
- *   call, so REST and MCP share semantics exactly.
+ *   unit-testable: it validates argument shape by hand against the
+ *   schemas in `tools.ts` (helpers in `mcp-args.ts`) and calls the
+ *   same services the REST controllers call, so REST and MCP share
+ *   semantics exactly — `claim_messages`/`renew_lease` are shells
+ *   over `QueueService.claim`/`renew`, and `send_message` forwards
+ *   the whole input to the shared envelope validator, the canonical
+ *   write gate and `attachMessageAssets` via MessagingService.
  * - Business errors are returned as `isError: true` with a text block
  *   containing the Relay error JSON (`{code, message, details?}` —
  *   same codes as rest.md §3). They are NOT JSON-RPC errors: a tool
@@ -20,7 +24,7 @@
  *   failures are JSON-RPC errors (unknown tool -> -32601
  *   `Method not found`, handled by the SDK for unknown methods).
  * - Admin tokens (`scope = admin`) may use `whoami` only; the other
- *   six tools are agent tools (mcp.md §2) and return FORBIDDEN.
+ *   nine tools are agent tools (mcp.md §2) and return FORBIDDEN.
  */
 import { Injectable } from '@nestjs/common';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
@@ -31,7 +35,12 @@ import {
   McpError,
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
-import type { McpToolName, SendMessageInput } from '@kanso-relay/shared';
+import {
+  MAX_CLAIM_LIMIT,
+  MAX_PAGE_LIMIT,
+  type McpToolName,
+  type SendMessageInput,
+} from '@kanso-relay/shared';
 import type { AuthenticatedAgent } from '../auth/authenticated-agent';
 import { ForbiddenError, ValidationError } from '../common/errors';
 import { toRelayError } from '../common/relay-error';
@@ -42,6 +51,14 @@ import { ThreadKind } from '../database/entities/thread.entity';
 import { MessagingService } from '../messaging/messaging.service';
 import { PolicyService } from '../policy/policy.service';
 import { QueueService } from '../queue/queue.service';
+import {
+  assertKnownArgs,
+  optionalEnum,
+  optionalInt,
+  requireString,
+  requireStringArray,
+  requireUuid,
+} from './mcp-args';
 import { MCP_TOOLS } from './tools';
 
 function okResult(payload: unknown): CallToolResult {
@@ -50,7 +67,11 @@ function okResult(payload: unknown): CallToolResult {
   };
 }
 
-function errorResult(code: string, message: string, details?: Record<string, unknown>): CallToolResult {
+function errorResult(
+  code: string,
+  message: string,
+  details?: Record<string, unknown>,
+): CallToolResult {
   return {
     content: [
       {
@@ -64,80 +85,6 @@ function errorResult(code: string, message: string, details?: Record<string, unk
     ],
     isError: true,
   };
-}
-
-function requireString(
-  args: Record<string, unknown>,
-  field: string,
-): string {
-  const value = args[field];
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new ValidationError(`Invalid ${field}: must be a non-empty string`, {
-      field,
-    });
-  }
-  return value;
-}
-
-function requireUuid(args: Record<string, unknown>, field: string): string {
-  const value = args[field];
-  if (!isUuid(value)) {
-    throw new ValidationError(`Invalid ${field}: must be a UUID`, { field });
-  }
-  return value;
-}
-
-function optionalInt(
-  args: Record<string, unknown>,
-  field: string,
-  fallback: number,
-): number {
-  const value = args[field];
-  if (value === undefined) {
-    return fallback;
-  }
-  if (typeof value !== 'number' || !Number.isInteger(value)) {
-    throw new ValidationError(`Invalid ${field}: must be an integer`, {
-      field,
-    });
-  }
-  return value;
-}
-
-function requireStringArray(
-  args: Record<string, unknown>,
-  field: string,
-): string[] {
-  const value = args[field];
-  if (
-    !Array.isArray(value) ||
-    value.length === 0 ||
-    value.some((item) => typeof item !== 'string')
-  ) {
-    throw new ValidationError(
-      `Invalid ${field}: must be a non-empty array of strings`,
-      { field },
-    );
-  }
-  return value as string[];
-}
-
-function optionalEnum<T extends string>(
-  args: Record<string, unknown>,
-  field: string,
-  allowed: readonly T[],
-): T | undefined {
-  const value = args[field];
-  if (value === undefined) {
-    return undefined;
-  }
-  if (typeof value !== 'string' || !(allowed as readonly string[]).includes(value)) {
-    throw new ValidationError(
-      `Invalid ${field}: must be one of ${allowed.join(', ')}`,
-      { field },
-    );
-  }
-  return value as T;
 }
 
 @Injectable()
@@ -180,14 +127,12 @@ export class McpService {
     args: Record<string, unknown>,
   ): Promise<CallToolResult> {
     try {
-      if (
-        agent.scope === TokenScope.Admin &&
-        toolName !== 'whoami'
-      ) {
+      if (agent.scope === TokenScope.Admin && toolName !== 'whoami') {
         throw new ForbiddenError(
           'Admin tokens cannot use messaging tools; use the REST admin endpoints',
         );
       }
+      assertKnownArgs(toolName, args);
       switch (toolName as McpToolName) {
         case 'whoami': {
           return okResult({
@@ -203,7 +148,12 @@ export class McpService {
           const to = requireString(args, 'to');
           const idempotencyKey = requireUuid(args, 'idempotencyKey');
           // Forward every remaining field so the shared validator
-          // rejects unknown/mixed shapes exactly as REST does.
+          // rejects unknown/mixed shapes exactly as REST does. File/
+          // image parts ride through untouched: MessagingService
+          // applies the canonical write gate, shared envelope
+          // validation and attachMessageAssets (asset owner/status/
+          // metadata), so MCP grants no new asset rights and carries
+          // no binary.
           const input = { ...args };
           delete input.to;
           return okResult(
@@ -214,17 +164,30 @@ export class McpService {
           );
         }
         case 'inbox': {
-          const limit = optionalInt(args, 'limit', 50);
+          const limit = optionalInt(args, 'limit', 50, {
+            min: 1,
+            max: MAX_PAGE_LIMIT,
+          });
+          const offset = optionalInt(args, 'offset', 0, { min: 0 });
           const status =
             optionalEnum(args, 'status', Object.values(QueueEntryStatus)) ??
             QueueEntryStatus.Pending;
           return okResult(
-            await this.queue.inbox(agent.agentId, {
-              limit,
-              offset: 0,
-              status,
-            }),
+            await this.queue.inbox(agent.agentId, { limit, offset, status }),
           );
+        }
+        case 'claim_messages': {
+          // Absent limit forwards as undefined: QueueService applies
+          // the REST default (all pending, capped at MAX_CLAIM_LIMIT).
+          const limit = optionalInt(args, 'limit', undefined, {
+            min: 1,
+            max: MAX_CLAIM_LIMIT,
+          });
+          return okResult(await this.queue.claim(agent.agentId, limit));
+        }
+        case 'renew_lease': {
+          const batchId = requireUuid(args, 'batchId');
+          return okResult(await this.queue.renew(agent.agentId, batchId));
         }
         case 'ack': {
           const messageIds = requireStringArray(args, 'messageIds');
@@ -247,8 +210,11 @@ export class McpService {
           );
         }
         case 'list_peers': {
-          const limit = optionalInt(args, 'limit', 50);
-          const offset = optionalInt(args, 'offset', 0);
+          const limit = optionalInt(args, 'limit', 50, {
+            min: 1,
+            max: MAX_PAGE_LIMIT,
+          });
+          const offset = optionalInt(args, 'offset', 0, { min: 0 });
           return okResult(
             await this.policy.listAllowedRecipients(agent.agentId, {
               limit,
@@ -257,13 +223,12 @@ export class McpService {
           );
         }
         case 'list_threads': {
-          const kind = optionalEnum(
-            args,
-            'kind',
-            Object.values(ThreadKind),
-          );
-          const limit = optionalInt(args, 'limit', 50);
-          const offset = optionalInt(args, 'offset', 0);
+          const kind = optionalEnum(args, 'kind', Object.values(ThreadKind));
+          const limit = optionalInt(args, 'limit', 50, {
+            min: 1,
+            max: MAX_PAGE_LIMIT,
+          });
+          const offset = optionalInt(args, 'offset', 0, { min: 0 });
           return okResult(
             await this.messaging.listThreads(agent.agentId, {
               limit,

@@ -1,7 +1,7 @@
 /**
  * PolicyService — allowlist: ai được phép nhắn cho ai (ADR-0009).
  *
- * Contract: rest.md §2, §5.5; specification §3.2 FR-A3; mcp.md §3.6
+ * Contract: rest.md §2, §5.5; specification §3.2 FR-A3; mcp.md §3.8
  * (`list_peers` chỉ trả agent nằm trong allowlist của caller).
  *
  * Ngữ nghĩa mặc định (quyết định M2, xem ADR-0009):

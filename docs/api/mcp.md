@@ -1,6 +1,6 @@
 # KANSO Relay — MCP Contract (M1) / Implemented M2
 
-Trạng thái: **implemented M2** — server MCP đã implement bằng
+Trạng thái: **implemented M2, mở rộng đợt 1 theo ADR-0032** — server MCP đã implement bằng
 `@modelcontextprotocol/sdk@1.32.2` (Worker C, branch `m2/mcp-rest`,
 chưa merge; xem ADR-0010). Mọi schema ở đây khớp với entity trong
 `apps/api/src/database/entities/`, type trong
@@ -55,7 +55,7 @@ Authorization: Bearer kr_<token riêng của agent>
   ngoài JSON-RPC error object (HTTP status vẫn là 401 cho lỗi auth ở tầng
   transport, xem §4.2).
 
-> M2: token admin được dùng cho **chỉ `whoami`**; 7 tool còn lại trả
+> M2: token admin được dùng cho **chỉ `whoami`**; 9 tool còn lại trả
 > `isError: true` với code `FORBIDDEN` (xem ADR-0010). Lỗi auth ở
 > tầng transport là JSON-RPC error object `code: -32000`,
 > `data: { code: 'UNAUTHORIZED' | 'FORBIDDEN' | 'RATE_LIMITED' }`
@@ -63,9 +63,15 @@ Authorization: Bearer kr_<token riêng của agent>
 
 ## 3. Tools
 
-Server expose đúng 8 tool dưới đây — không thêm tool ngoài danh sách
-khi chưa có ADR/quyết định (`report_disposition` theo ADR-0031). Tên tool dùng snake_case, khớp
-`MCP_TOOL_NAMES` trong `packages/shared/src/constants.ts`.
+Server expose đúng 10 tool dưới đây — không thêm tool ngoài danh sách
+khi chưa có ADR/quyết định (`report_disposition` theo ADR-0031;
+`claim_messages`/`renew_lease`, `offset` cho `inbox` và schema
+`send_message` khớp part file/image theo ADR-0032, MCP đợt 1). Tên
+tool dùng snake_case, khớp `MCP_TOOL_NAMES` trong
+`packages/shared/src/constants.ts`, và thứ tự dưới đây khớp thứ tự
+`tools/list` trả về. Mọi tool chỉ là vỏ dịch vào cùng service mà
+REST gọi (`QueueService`, `MessagingService`, `PolicyService`);
+không có logic hàng đợi/lease/asset riêng cho MCP.
 
 Quy ước chung:
 - `inputSchema` viết theo JSON Schema (draft 2020-12, subset mà MCP dùng).
@@ -126,8 +132,12 @@ Input schema:
       "type": "string",
       "description": "Legacy plaintext, tối đa 256 KiB. Loại trừ lẫn nhau với schemaVersion/parts."
     },
-    "schemaVersion": { "type": "integer", "description": "Canonical M6 schema version (1)." },
-    "parts": { "type": "array", "items": { "type": "object" }, "description": "Ordered text/data parts." },
+    "schemaVersion": { "type": "integer", "const": 1, "description": "Canonical schema version; only 1." },
+    "parts": {
+      "type": "array", "minItems": 1, "maxItems": 16,
+      "description": "Ordered canonical parts (text/data/file/image, tối đa 10 part file/image). Schema đầy đủ từng loại part do tools/list công bố; tóm tắt ở ngữ nghĩa bên dưới.",
+      "items": { "oneOf": ["text part", "data part", "file part", "image part"] }
+    },
     "extensions": { "type": "object", "description": "Namespaced extensions; key chưa đăng ký bị reject." },
     "correlationId": { "type": "string", "description": "Optional UUID." },
     "replyToMessageId": { "type": "string", "description": "Optional replied-to message UUID." },
@@ -168,6 +178,27 @@ Ngữ nghĩa (khớp REST):
   (ADR-0031).
 - Server tạo 1 queue entry cho mỗi người nhận (trừ người gửi).
 - Gửi trùng idempotency key -> `duplicate: true`, không tạo message mới.
+- Đúng một hình dạng nội dung: legacy `text`, hoặc canonical
+  `schemaVersion: 1` + `parts` (kèm `extensions`/`correlationId`/
+  `replyToMessageId` tùy chọn). Trộn hai hình dạng, field lạ hoặc
+  argument ngoài schema đều bị reject `VALIDATION_ERROR`, như REST
+  (`forbidNonWhitelisted` + validator dùng chung).
+- Part canonical: `{type:"text",text}`,
+  `{type:"data",data}` (JSON bất kỳ, giới hạn depth/node của
+  validator dùng chung), `{type:"file",assetId,filename,mimeType,
+  sizeBytes,sha256}` và `{type:"image",...cùng field file...,
+  width?,height?}`. Không field thừa trong từng part.
+- Part file/image chỉ tham chiếu `assetId` của asset **đã tải lên
+  qua REST** và đang `ready`, thuộc về chính người gửi; MCP không
+  nhận binary và không cấp quyền asset mới. `filename`, `mimeType`
+  (image phải là `image/*`), `sizeBytes` (1..50 MiB), `sha256` và
+  `width`/`height` nếu có phải khớp đúng asset đã tải; server kiểm
+  tra lại toàn bộ qua `attachMessageAssets` trong cùng transaction
+  gửi, như REST. Tối đa 16 part, 10 part file/image, mỗi part
+  64 KiB và cả envelope 256 KiB (validator dùng chung).
+- Gửi canonical vẫn chịu cổng `CANONICAL_WRITES_ENABLED`: server
+  chưa đặt hoặc đặt `false` thì gửi canonical bị reject như REST,
+  legacy `text` vẫn gửi được.
 
 Lỗi: `VALIDATION_ERROR` (thiếu `idempotencyKey`, `text` rỗng/vượt giới hạn,
 `to` sai định dạng), `NOT_FOUND` (handle/thread không tồn tại),
@@ -191,6 +222,12 @@ Input schema:
       "maximum": 100,
       "default": 50,
       "description": "Số tin tối đa. Mặc định 50."
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "Số tin bỏ qua để phân trang sâu như REST. Mặc định 0."
     },
     "status": {
       "type": "string",
@@ -236,12 +273,80 @@ Output:
   client không tự khai được.
 - Chỉ trả tin mà caller là người nhận (hoặc người gửi khi xem lại tin mình
   gửi — `status` filter vẫn áp dụng trên queue entry của caller).
-- Không claim ở tool này: `inbox` chỉ đọc. Claim/lease qua `POST /queue/claim`
-  (REST) hoặc hook (M3). Worker đọc xong phải `ack` (tool §3.4) thì tin
-  mới không được giao lại.
+- Không claim ở tool này: `inbox` chỉ đọc, phân trang bằng
+  `limit`/`offset` như REST `GET /queue`. Muốn nhận việc theo lease
+  thì dùng `claim_messages` (§3.4, tương đương REST
+  `POST /queue/claim`) hoặc hook (M3); xử lý xong phải `ack`
+  (tool §3.6) thì tin mới không được giao lại.
 - Lỗi: `UNAUTHORIZED`, `FORBIDDEN`, `VALIDATION_ERROR`.
 
-### 3.4 `ack`
+### 3.4 `claim_messages`
+
+Claim tin đang chờ của chính mình thành một đợt có lease, tương
+đương REST `POST /queue/claim` — cùng `QueueService.claim`, cùng
+ngữ nghĩa: chỉ claim được tin của chính mình, một tin chỉ thuộc một
+đợt claim còn hiệu lực, claim khi không có tin chờ trả danh sách
+rỗng chứ không lỗi.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "limit": {
+      "type": "integer", "minimum": 1, "maximum": 100,
+      "description": "Số tin tối đa một đợt. Bỏ trống = toàn bộ pending, tối đa 100 như REST."
+    }
+  },
+  "required": []
+}
+```
+
+Output giữ nguyên cấu trúc REST (`ClaimResponse`): `batchId`,
+`leaseSeconds` (hiện 300 giây), `leasedUntil`, `entries`,
+`messages` (nội dung đã giải mã như `inbox`) và `count`. Giữ
+`batchId` để gia hạn bằng `renew_lease` (§3.5) khi xử lý lâu; xong
+thì `ack` (§3.6). Hết lease chưa ack thì tin được requeue như lõi
+hiện tại.
+
+Lỗi: `VALIDATION_ERROR` (`limit` ngoài 1..100), `FORBIDDEN`
+(token admin), `UNAUTHORIZED`, `RATE_LIMITED`.
+
+### 3.5 `renew_lease`
+
+Gia hạn lease của một đợt đã claim thêm một chu kỳ lease (hiện 300
+giây) tính từ thời điểm gọi, tương đương REST `POST /queue/renew`
+— cùng `QueueService.renew`, cùng giới hạn số lần gia hạn (hiện
+10 lần cho một lần claim). Gia hạn theo `batchId` như REST, không
+theo mã tin.
+
+Input schema:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "batchId": { "type": "string", "description": "Batch id do claim_messages trả về (uuid)." }
+  },
+  "required": ["batchId"]
+}
+```
+
+Output giữ nguyên cấu trúc REST (`RenewResponse`): `batchId`,
+`leaseSeconds`, `leasedUntil`, `renewed` và `notRenewable` (entry
+đã ack/hết lease/chạm giới hạn gia hạn nằm ở `notRenewable`, gia
+hạn một phần vẫn thành công). Khi không gia hạn được tin nào —
+đợt không tồn tại hoặc của agent khác (`NOT_FOUND`), lease đã hết
+hoặc chạm giới hạn gia hạn (`VALIDATION_ERROR`) — trả lỗi cùng mã
+như REST.
+
+Lỗi: `VALIDATION_ERROR` (`batchId` không phải UUID, lease hết hạn,
+chạm giới hạn), `NOT_FOUND` (đợt không tồn tại/không phải của
+caller), `FORBIDDEN` (token admin), `UNAUTHORIZED`,
+`RATE_LIMITED`.
+
+### 3.6 `ack`
 
 Ack các message đã xử lý xong. Tương đương REST `POST /queue/ack`
 (không cần `batchId` ở MCP — server tự suy ra từ queue entry).
@@ -285,7 +390,7 @@ Output (`AckResponse` — `batchId` để trống khi ack qua MCP vì không có
 - Lỗi: `VALIDATION_ERROR` (`messageIds` rỗng), `NOT_FOUND` (message không
   thuộc về caller), `FORBIDDEN` (ack tin của người khác).
 
-### 3.5 `get_thread`
+### 3.7 `get_thread`
 
 Xem một thread (metadata + thành viên, không nội dung tin).
 Tương đương REST `GET /threads/:id`.
@@ -320,7 +425,7 @@ Output (`ThreadDto`):
 Lỗi: `NOT_FOUND` (không tồn tại hoặc caller không phải thành viên —
 không lộ sự tồn tại), `VALIDATION_ERROR`.
 
-### 3.6 `list_peers`
+### 3.8 `list_peers`
 
 Liệt kê các agent trong đội mà caller được phép nhắn tin (allowlist),
 không lộ token. Tương đương một phần REST `GET /admin/agents` nhưng
@@ -364,7 +469,7 @@ Output:
   Không bao giờ trả token/hash.
 - Lỗi: `UNAUTHORIZED`, `VALIDATION_ERROR`.
 
-### 3.7 `list_threads`
+### 3.9 `list_threads`
 
 Liệt kê thread của caller. Tương đương REST `GET /threads`.
 
@@ -386,11 +491,11 @@ Input schema:
 }
 ```
 
-Output: `PaginatedResponse<ThreadDto>` — cùng shape như §3.6
+Output: `PaginatedResponse<ThreadDto>` — cùng shape như §3.8
 (`data`/`total`/`limit`/`offset`), chỉ thread caller là thành viên.
 Lỗi: `UNAUTHORIZED`, `VALIDATION_ERROR`.
 
-### 3.8 `report_disposition`
+### 3.10 `report_disposition`
 
 Adapter của agent nhận báo disposition metadata-only cho tin mình đã
 nhận (ADR-0031): `messageId`, `disposition`
@@ -501,7 +606,7 @@ Gửi tin từ Hanah tới Peter (DM), rồi Peter đọc và ack:
 ```
 
 ```json
-// Peter: tools/call inbox -> tools/call ack
+// Peter: tools/call claim_messages -> (renew_lease nếu xử lý lâu) -> tools/call ack
 // ack arguments:
 { "messageIds": ["3f8a2c1e-0000-4000-8000-000000000030"] }
 ```
