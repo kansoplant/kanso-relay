@@ -1,6 +1,6 @@
 # Đặc tả nâng cấp MCP đợt 1 — khép vòng đời hàng đợi cho agent
 
-Trạng thái: ĐÃ TIẾP THU 3 góp ý của Codex và chốt phạm vi ngày 2026-12-27; chưa code, chưa duyệt gộp, chưa duyệt triển khai, chưa duyệt chạy thử trên bản dùng thử.
+Trạng thái: ĐÃ TIẾP THU 3 góp ý của Codex, chốt phạm vi và code xong ngày 2026-12-27 (PR #101); chưa duyệt gộp, chưa duyệt triển khai, chưa duyệt chạy thử trên bản dùng thử.
 Ngày soạn: 2026-12-25, sửa theo góp ý Codex ngày 2026-12-27. Người soạn: Hanah. Căn cứ: bảng đối chiếu REST và MCP ngày 2026-12-25, mã nguồn tại `main` `67834a1` (PR #99 đã gộp) và bản nháp đặc tả tại PR #100 `89c63f2e`.
 Thứ tự thực hiện: đội Hanah code theo phạm vi chốt ở mục 2 (một owner cho bề mặt MCP, kiểm tra và tài liệu chạy song song theo mục 8), Hanah tự kiểm tra chất lượng trên dữ liệu mô phỏng, rồi bàn giao Codex review một lần trọn gói; anh Trần duyệt gộp và triển khai riêng, và việc chạy thử bằng dữ liệu mô phỏng trên bản dùng thử cũng cần anh Trần duyệt riêng.
 
