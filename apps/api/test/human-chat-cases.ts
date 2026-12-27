@@ -1,0 +1,338 @@
+/**
+ * Human-chat test matrix (plan PR #102, ADR-0033 draft).
+ *
+ * This file is the executable specification the backend contract
+ * owner wires to integration tests at integration time: every case
+ * id below must map to a real simulated-data test (service or HTTP)
+ * before human writes are enabled, and `human-chat-contract.spec.ts`
+ * guards the matrix itself (unique ids, area coverage, and the
+ * invariants that no case allows sending outside the thread, across
+ * tenants, or through Monitor).
+ *
+ * It deliberately imports no production module: the human send path
+ * does not exist on main yet, and this branch must not guess the
+ * backend owner's route/DTO spellings. Semantics are pinned here;
+ * field names are the contract owner's to confirm (ADR-0033 §1, §4).
+ */
+
+export type HumanChatArea = 'authorization' | 'parity' | 'retention';
+
+/** allow = send/read succeeds; deny = rejected; invariant = state holds. */
+export type HumanChatDecision = 'allow' | 'deny' | 'invariant';
+
+export interface HumanChatCase {
+  id: string;
+  area: HumanChatArea;
+  title: string;
+  given: string;
+  when: string;
+  expect: string;
+  decision: HumanChatDecision;
+  /** True only for cases that send inside the actor's own thread. */
+  inThread: boolean;
+  /** True only when actor and thread share one tenant. */
+  sameTenant: boolean;
+  tags: readonly string[];
+}
+
+const auth = (
+  id: string,
+  title: string,
+  given: string,
+  when: string,
+  expect: string,
+  decision: HumanChatDecision,
+  tags: readonly string[],
+  scope: { inThread?: boolean; sameTenant?: boolean } = {},
+): HumanChatCase => ({
+  id,
+  area: 'authorization',
+  title,
+  given,
+  when,
+  expect,
+  decision,
+  inThread: scope.inThread ?? decision === 'allow',
+  sameTenant: scope.sameTenant ?? true,
+  tags,
+});
+
+const parity = (
+  id: string,
+  title: string,
+  given: string,
+  when: string,
+  expect: string,
+  decision: HumanChatDecision,
+  tags: readonly string[],
+): HumanChatCase => ({
+  id,
+  area: 'parity',
+  title,
+  given,
+  when,
+  expect,
+  decision,
+  inThread: true,
+  sameTenant: true,
+  tags,
+});
+
+const retention = (
+  id: string,
+  title: string,
+  given: string,
+  when: string,
+  expect: string,
+  tags: readonly string[],
+): HumanChatCase => ({
+  id,
+  area: 'retention',
+  title,
+  given,
+  when,
+  expect,
+  decision: 'invariant',
+  inThread: true,
+  sameTenant: true,
+  tags,
+});
+
+export const HUMAN_CHAT_CASES: readonly HumanChatCase[] = [
+  // --- Authorization: the two Owner decisions (2026-12-27) ---
+  auth('HC-A01', 'human member sends to agent in same thread',
+    'active human member of a DM/group with an agent member',
+    'the human sends a text message in that thread',
+    'send succeeds; sender principal is the human; one queue entry per agent member except the sender',
+    'allow', ['human-to-agent', 'queue']),
+  auth('HC-A02', 'agent member replies to human in same thread',
+    'active agent member of a thread with a human member',
+    'the agent sends/replies in that thread, no per-message Owner approval',
+    'send succeeds; human sees it on the timeline; no queue entry for the human',
+    'allow', ['agent-to-human', 'queue']),
+  auth('HC-A03', 'non-Owner participant may send in own thread',
+    'invited participant (not Owner/admin) who is a thread member',
+    'the participant sends to an agent member of that thread',
+    'send succeeds; authority comes from membership, not role',
+    'allow', ['human-to-agent', 'role']),
+  auth('HC-A04', 'human member sends to human member in same group',
+    'group with two human members and one agent member',
+    'one human sends in the group',
+    'send succeeds; only the agent member gets a queue entry',
+    'allow', ['human-to-human', 'queue']),
+
+  // --- Authorization: outside the thread / tenant ---
+  auth('HC-A05', 'non-member human cannot send into a thread',
+    'active human in the tenant who is not a member of the thread',
+    'the human posts to that thread id',
+    'rejected with the same not-found behaviour as agent non-members; thread existence is not leaked',
+    'deny', ['non-member', 'existence-leak'], { inThread: false }),
+  auth('HC-A06', 'cross-tenant human cannot send or read',
+    'human session bound to tenant B; thread lives in tenant A',
+    'the human sends to or reads the tenant A thread',
+    'rejected without leaking existence; no queue entry, no audit content',
+    'deny', ['cross-tenant'], { inThread: false, sameTenant: false }),
+  auth('HC-A07', 'agent cannot send off-thread to a human',
+    'agent shares thread T1 with a human; human is not a member of T2',
+    'the agent addresses the human via T2, a handle DM, or a new DM outside approved creation scope',
+    'rejected; no new thread is created and nothing is delivered',
+    'deny', ['agent-to-human', 'off-thread'], { inThread: false }),
+  auth('HC-A08', 'cross-tenant agent reply is rejected',
+    'agent in tenant A; human thread in tenant B',
+    'the agent sends into the tenant B thread',
+    'rejected without leaking existence',
+    'deny', ['cross-tenant', 'agent-to-human'],
+    { inThread: false, sameTenant: false }),
+  auth('HC-A09', 'group creation with a cross-tenant member fails whole',
+    'human creator in tenant A selects a member from tenant B',
+    'the human creates the group',
+    'creation rejected; no partial group and no member rows remain',
+    'deny', ['cross-tenant', 'thread-create'], { sameTenant: false }),
+  auth('HC-A10', 'concurrent DM creation yields one thread',
+    'human and agent open their DM at the same time from both sides',
+    'both create requests race',
+    'exactly one DM thread for the principal pair; both callers get that thread',
+    'invariant', ['thread-create', 'concurrency']),
+
+  // --- Authorization: Monitor / admin / role boundaries ---
+  auth('HC-A11', 'Monitor cannot send on any route or mode',
+    'Owner viewing an agent-agent thread in Monitor',
+    'a send/create is attempted through Monitor mode or routes',
+    'rejected; Monitor stays read-only and the open is audited as today',
+    'deny', ['monitor'], { inThread: false }),
+  auth('HC-A12', 'Owner non-member cannot send into a mixed thread',
+    'mixed human-agent thread the Owner is not a member of',
+    'the Owner sends into it relying on default Monitor view',
+    'rejected; default view is agent-agent read-only and grants no send',
+    'deny', ['monitor', 'owner'], { inThread: false }),
+  auth('HC-A13', 'admin non-member cannot send or read content',
+    'delegated admin who is not a thread member',
+    'the admin sends into the thread or opens its content',
+    'send/read rejected; admin inspect remains metadata-only',
+    'deny', ['admin'], { inThread: false }),
+  auth('HC-A14', 'monitor-only role cannot send in a viewed thread',
+    'monitor-only human with a view grant on the thread',
+    'the human attempts to send in that thread',
+    'rejected; view grant is not membership',
+    'deny', ['monitor', 'role'], { inThread: false }),
+
+  // --- Authorization: lifecycle ends authority immediately ---
+  auth('HC-A15', 'removed human member loses send on next request',
+    'human member removed from the thread after loading it',
+    'the human sends with the still-valid session',
+    'rejected on that request; no queue entry is created',
+    'deny', ['lifecycle', 'membership'], { inThread: false }),
+  auth('HC-A16', 'locked account / revoked session cannot send',
+    'human session revoked or account locked after sign-in',
+    'the human sends in a thread they belonged to',
+    'rejected on the next request; agent tokens are unaffected',
+    'deny', ['lifecycle', 'session'], { inThread: false }),
+  auth('HC-A17', 'suspended agent cannot reply to human',
+    'agent member suspended after receiving a human message',
+    'the agent sends a reply in the thread',
+    'rejected; the human message and timeline are unchanged',
+    'deny', ['lifecycle', 'agent-to-human'], { inThread: false }),
+  auth('HC-A18', 'human cannot send to a suspended agent member',
+    'thread whose only agent member is suspended',
+    'the human member sends in the thread',
+    'rejected or queued nowhere per contract owner decision, but never delivered to the suspended agent; behaviour pinned by test either way',
+    'deny', ['lifecycle', 'human-to-agent']),
+
+  // --- Authorization: identity cannot be forged or combined ---
+  auth('HC-A19', 'client-supplied sender fields are not authority',
+    'human session; body carries senderAgentId/handle/principal/tenant fields',
+    'the human sends with those fields set to an agent identity',
+    'rejected as undeclared fields, or ignored with the stored sender equal to the session human; never stored as the agent',
+    'deny', ['impersonation', 'validation']),
+  auth('HC-A20', 'dual credential (cookie + agent token) is rejected',
+    'request carries both a human cookie session and an agent Bearer token',
+    'a send is attempted on the human route',
+    'rejected; credential kinds never combine',
+    'deny', ['impersonation', 'session'], { inThread: false }),
+  auth('HC-A21', 'queue DTO stamps the human sender principal',
+    'human message queued for an agent member',
+    'the agent claims/inbox-reads the entry',
+    'payload carries sender kind=human and the stable human id plus thread id/kind; trust is never read from content or routing metadata',
+    'invariant', ['adapter-trust', 'queue']),
+  auth('HC-A22', 'server allow does not create global adapter trust',
+    'human authorized in thread T1 only',
+    'the same human appears in another thread or as a non-member sender',
+    'adapter trust/quarantine still applies per thread; no global trusted-sender inference',
+    'invariant', ['adapter-trust'], { inThread: false }),
+
+  // --- Authorization: allowlist interaction (ADR-0033 §4) ---
+  auth('HC-A23', 'agent allowlist still gates agent-to-agent in mixed group',
+    'mixed group; sender agent has a closed allowlist excluding an agent member',
+    'the agent sends in the group',
+    'whole send fails; no partial delivery to human members',
+    'deny', ['allowlist', 'fail-whole']),
+  auth('HC-A24', 'human presence does not widen agent allowlist',
+    'agent pair blocked by allowlist; both share a group with a human',
+    'the blocked agent sends in that group',
+    'still rejected under HC-A23; membership of a human grants no agent rights',
+    'deny', ['allowlist']),
+  auth('HC-A25', 'reply target must be in the same thread',
+    'human member of T1; replyToMessageId names a message in T2',
+    'the human sends the reply in T1',
+    'rejected; no cross-thread reply relation is stored',
+    'deny', ['reply', 'cross-thread'], { inThread: false }),
+  auth('HC-A26', 'asset download re-checks thread access',
+    'asset attached in a mixed thread; requester removed or cross-tenant',
+    'the requester downloads the asset by id',
+    'rejected without leaking existence; a current member download succeeds and is audited metadata-only',
+    'deny', ['asset', 'cross-tenant'], { inThread: false }),
+
+  // --- Parity with the agent send path ---
+  parity('HC-P01', 'canonical validation is identical for humans',
+    'human member sending canonical parts',
+    'whitespace-only text, both legacy+canonical shapes, or over-cap parts are sent',
+    'same validation error codes as the agent path; nothing is stored or queued',
+    'deny', ['validation', 'canonical']),
+  parity('HC-P02', 'idempotent retry creates one message and one queue row',
+    'human send succeeded but the response was lost',
+    'the human retries with the same idempotency key',
+    'existing message returned with duplicate=true; exactly one message and one queue entry per agent recipient',
+    'invariant', ['idempotency']),
+  parity('HC-P03', 'idempotency key is scoped to the sender principal',
+    'two different humans (or a human and an agent) use the same key',
+    'both send in threads they belong to',
+    'both sends are distinct messages; no cross-principal collision',
+    'invariant', ['idempotency', 'principal']),
+  parity('HC-P04', 'missing or non-UUID idempotency key is rejected',
+    'human send without a valid UUID key',
+    'the send is attempted',
+    'same 422 validation behaviour as the agent path',
+    'deny', ['idempotency', 'validation']),
+  parity('HC-P05', 'rate limiting applies to human sends',
+    'human member sending in a burst',
+    'the per-principal send limit is exceeded',
+    'same rate-limit error shape as agent sends; earlier accepted messages stay queued once',
+    'deny', ['rate-limit']),
+  parity('HC-P06', 'audit is metadata-only with human actor',
+    'human creates a thread, sends, attaches and downloads a file',
+    'audit rows are inspected',
+    'actor is human:<userId>, actions/targets recorded, and no message content or file bytes appear in audit or logs',
+    'invariant', ['audit']),
+  parity('HC-P07', 'asset rules are identical for human uploads',
+    'human uploads then attaches an asset',
+    'wrong real MIME, oversize, not-ready, or another principal\'s asset is attached',
+    'same rejection codes as agent assets; a valid own asset attaches in the send transaction',
+    'deny', ['asset', 'validation']),
+  parity('HC-P08', 'agent path regression: agent-only behaviour unchanged',
+    'existing agent DM/group, claim/ACK/lease and allowlist flows',
+    'the pre-human-chat agent test suites run',
+    'all pass unchanged; principal columns do not alter agent DTOs beyond additive fields',
+    'invariant', ['regression']),
+  parity('HC-P09', 'no fabricated presence/seen/typing/unread',
+    'mixed thread with human and agent members',
+    'thread/message DTOs are read before any such feature ships',
+    'no presence, seen, typing or unread field is emitted without a real server source; ACK is never labelled read/done',
+    'invariant', ['dto', 'honesty']),
+  parity('HC-P10', 'migration coexistence and rollback matrix',
+    'simulated pre-human data and expand-only principal migration',
+    'old code runs on new data, new code on old data, then rollback to the stated point',
+    'agent flows keep working in each cell; the point of no return is explicit and tested',
+    'invariant', ['migration', 'rollback']),
+
+  // --- Retention: shared history vs transport TTL (ADR-0033 §8) ---
+  retention('HC-R01', 'agent ACK does not delete the shared message',
+    'human message in a mixed thread, claimed by the agent member',
+    'the agent ACKs and time passes beyond the agent acked-TTL (24 h)',
+    'queue entry is complete, but the shared message remains on the human timeline until the Owner-approved shared retention policy purges it',
+    ['ack', 'timeline']),
+  retention('HC-R02', 'all agents ACKed still keeps shared history',
+    'group human message queued for two agent members',
+    'both agents ACK and the acked-TTL passes',
+    'message and timeline visibility remain; only transport state advanced',
+    ['ack', 'group']),
+  retention('HC-R03', 'lease expiry / dead-letter does not delete shared history',
+    'human message whose agent queue entry expires its lease repeatedly',
+    'the entry dead-letters and the dead-letter TTL passes',
+    'shared message remains for human members; dead-letter is transport bookkeeping only',
+    ['lease', 'dead-letter']),
+  retention('HC-R04', 'un-acked transport expiry does not hide the timeline',
+    'human message never claimed by the agent member',
+    'the un-acked transport window (7 days) passes and retention runs',
+    'message is not expired/hidden for human members before shared retention allows purge',
+    ['expiry', 'timeline']),
+  retention('HC-R05', 'attached assets survive agent ACK and transport TTLs',
+    'human message with an attached file/image in a mixed thread',
+    'agent ACKs, all transport TTLs pass, retention runs',
+    'asset remains downloadable by current members; it is deleted only with/after its last retained message link under shared retention',
+    ['asset', 'ack']),
+  retention('HC-R06', 'agent reply to human is retained as shared history',
+    'agent reply in a mixed thread, ACKed by another agent member',
+    'transport TTLs pass and retention runs',
+    'the reply remains on the human timeline under shared retention',
+    ['agent-to-human', 'timeline']),
+  retention('HC-R07', 'agent-only threads keep current TTL behaviour',
+    'agent-only thread with acked/un-acked/dead-letter messages past TTL',
+    'retention runs',
+    'existing purge behaviour is unchanged; the mixed-thread rule does not leak into agent-only threads',
+    ['regression', 'agent-only']),
+  retention('HC-R08', 'shared purge is tenant-scoped and audited',
+    'mixed threads in two tenants past the approved shared retention',
+    'retention runs for one tenant (or globally)',
+    'only due rows of the intended tenant purge; audit is metadata-only and no retained message loses a referenced asset',
+    ['cross-tenant', 'audit', 'asset']),
+];
