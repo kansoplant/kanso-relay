@@ -85,8 +85,8 @@ jobs:
           pnpm --filter @kanso-relay/api test
           pnpm --filter @kanso-relay/web test
 
-          - name: Web browser geometry tests serialized
-          run: pnpm test:browser
+      - name: Web browser geometry tests serialized
+        run: pnpm test:browser
 
       - name: Native hook and outbox tests (Linux + jq)
         run: |
