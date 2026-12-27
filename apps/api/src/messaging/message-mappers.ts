@@ -1,4 +1,4 @@
-import { Message, MessageContentFormat, MessageStatus } from '../database/entities/message.entity';
+import { Message, MessageContentFormat } from '../database/entities/message.entity';
 import { ThreadKind } from '../database/entities/thread.entity';
 import { MessageDto, SendMessageResponse, toIso } from './messaging.types';
 import { agentPrincipalDto, humanPrincipalDto, PrincipalDto } from './principal';
@@ -66,7 +66,7 @@ export function toSendResponse(
   return {
     messageId: message.id,
     threadId: message.threadId,
-    status: duplicate ? message.status : MessageStatus.Queued,
+    status: message.status,
     duplicate,
     contentFormat:
       message.contentFormat ?? MessageContentFormat.LegacyText,

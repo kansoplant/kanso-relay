@@ -16,7 +16,7 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   use. Same-thread policy: human↔agent and human↔human only as
   active members of one thread in one tenant; agents reply
   in-thread and never open a new thread with a human; agent–agent
-  allowlist unchanged. Queue entries go to agent recipients only.
+  allowlist unchanged. Queue entries go to agent recipients only; timeline-only sends with no agent recipient are `delivered`, not permanently `queued`.
 - Expand-only migration `HumanChatPrincipal20261227160000` adds
   principal kind/identity beside nullable legacy agent columns with
   CHECK + composite tenant FKs; `down` refuses once human data

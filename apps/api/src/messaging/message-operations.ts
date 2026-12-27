@@ -199,7 +199,7 @@ export class MessageOperations {
             contentSchemaVersion,
             correlationId,
             replyToMessageId,
-            status: MessageStatus.Queued,
+            status: recipientAgentIds.length > 0 ? MessageStatus.Queued : MessageStatus.Delivered,
             createdAt: now,
             expiresAt,
           }),

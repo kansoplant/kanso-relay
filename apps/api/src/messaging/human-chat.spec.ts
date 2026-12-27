@@ -79,6 +79,7 @@ describe('human chat messaging (simulated)', () => {
     });
     expect(result.duplicate).toBe(false);
     expect(result.expiresAt).toBeNull();
+    expect(result.status).toBe('queued');
     const saved = db.repoFor(Message).save.mock.calls[0][0];
     expect(saved).toMatchObject({
       senderPrincipalKind: 'human',
@@ -151,11 +152,12 @@ describe('human chat messaging (simulated)', () => {
       text: 'reply', idempotencyKey: randomUUID(),
     });
     expect(result.expiresAt).toBeNull();
+    expect(result.status).toBe('delivered');
     expect(db.repoFor(QueueEntry).save).not.toHaveBeenCalled();
     const saved = db.repoFor(Message).save.mock.calls[0][0];
     expect(saved).toMatchObject({
       senderPrincipalKind: 'agent', senderAgentId: HANAH.id,
-      senderHumanUserId: null, expiresAt: null,
+      senderHumanUserId: null, expiresAt: null, status: 'delivered',
     });
   });
 
