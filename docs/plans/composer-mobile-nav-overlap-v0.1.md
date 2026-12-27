@@ -46,8 +46,23 @@ nguyên bố cục hiện tại.
   phía trên nó về mặt hình học chứ không tranh lớp.
 - Không dùng chiều cao menu cố định 64px trong công thức: phải dùng
   `--mobile-menu-height` đã đo để menu cao hơn khi phóng chữ 200% vẫn không
-  che composer. Giá trị dự phòng của biến (nếu menu chưa đo xong ở khung
-  hình đầu tiên) phải đủ lớn để composer không nhảy vị trí thấy rõ.
+  che composer. Giá trị dự phòng trước khi đo được chốt rõ là **64px** —
+  bằng chiều cao tối thiểu của pill điều hướng và bằng giá trị dự phòng
+  hiện có trong `tokens.css` (`--mobile-menu-height: 64px`). Công thức
+  composer phải ghi dự phòng tường minh
+  `var(--mobile-menu-height, 64px)` để ngay khung hình đầu tiên, trước khi
+  `useMeasuredHeightVar` kịp đo và ghi biến inline, khoảng chừa đáy đã
+  bằng đúng chiều cao menu tối thiểu: composer không bị che và không nhảy
+  vị trí khi giá trị đo thực tế (64px ở cỡ chữ thường) được ghi vào. Khi
+  menu cao hơn 64px (phóng chữ 200%), giá trị đo ghi đè dự phòng và
+  composer dịch lên theo; khoảng dịch này là chấp nhận được vì chỉ xảy ra
+  một lần ngay sau khung hình đầu, nhưng kiểm tra khung hình đầu bên dưới
+  phải chứng minh composer không bị che ở cả hai thời điểm. Không được
+  đặt dự phòng nhỏ hơn 64px (composer bị che ở khung hình đầu) hay lớn
+  hơn chiều cao tối thiểu của menu (hở thừa rồi nhảy xuống khi đo xong);
+  nếu chiều cao tối thiểu của pill thay đổi, dự phòng trong `tokens.css`,
+  dự phòng tường minh trong công thức và test khung hình đầu phải đổi
+  cùng nhau.
 - Bàn phím ảo: khi ô nhập được focus và bàn phím mở, composer phải vẫn nhìn
   thấy và bấm được; kiểm tra với `h-dvh` hiện tại trên trình duyệt di động
   thật hoặc mô phỏng viewport có bàn phím, không thêm cơ chế đo bàn phím
@@ -89,6 +104,15 @@ nguyên bố cục hiện tại.
 - Menu cao bất thường: mô phỏng `--mobile-menu-height` lớn hơn 64px (phóng
   chữ 200%) và safe-area-inset-bottom khác 0; composer dịch lên theo đúng
   lượng tăng, không che và không hở thừa.
+- Khung hình đầu tiên (chưa đo menu): mô phỏng trạng thái biến
+  `--mobile-menu-height` chưa được ghi inline (chỉ còn dự phòng 64px trong
+  `tokens.css` và dự phòng tường minh `var(--mobile-menu-height, 64px)`
+  trong công thức) ở 360/375/390px — composer phải nằm trọn phía trên pill
+  điều hướng ngay từ khung hình đầu, không chờ hiệu ứng đo; sau khi giá
+  trị đo được ghi vào (64px ở cỡ chữ thường, lớn hơn khi phóng chữ 200%),
+  composer không bị che và ở cỡ chữ thường không dịch chuyển so với khung
+  hình đầu. Test phải khẳng định cả giá trị dự phòng 64px lẫn hình học ở
+  hai thời điểm, không chỉ kiểm tra class chứa tên biến.
 - Desktop từ `md` trở lên: composer, timeline và thanh bên giữ nguyên như
   trước khi sửa; không còn padding dành cho menu mobile.
 - Monitor và các màn hình chỉ xem: footer chỉ xem giữ nguyên vị trí phía
