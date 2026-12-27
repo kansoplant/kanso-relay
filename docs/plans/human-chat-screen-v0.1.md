@@ -53,7 +53,9 @@ trả lời đúng thread; toàn bộ trao đổi nằm trong Relay, xem lại �
    thành viên, claim/ACK/lease như hiện tại; adapter nhận diện được người
    gửi là human để xử lý tin cậy đúng (xem mục 5). Owner đã chốt ngày
    2026-12-27: **người dùng là thành viên của cuộc trò chuyện được gửi tin
-   cho agent trong chính cuộc trò chuyện đó**, không giới hạn chỉ Owner.
+   cho agent trong chính cuộc trò chuyện đó**, không giới hạn chỉ Owner;
+   đồng thời **agent được trả lời người cùng cuộc trò chuyện ngay trong
+   đúng thread đó** (Owner chốt bổ sung cùng ngày).
 7. **Audit** cho tạo hội thoại, gửi tin, đính kèm/tải file của human —
    chỉ metadata, không ghi nội dung tin vào audit/log.
 
@@ -93,7 +95,7 @@ trả lời đúng thread; toàn bộ trao đổi nằm trong Relay, xem lại �
   cho người; chỉ timeline (và unread khi có nguồn thật ở lát cắt sau).
   ACK của agent chỉ kết thúc mục hàng đợi của agent đó, không xoá tin
   chung hay file của hội thoại.
-- **Quyền gửi human → agent đã được Owner chốt**: thành viên human đang
+- **Quyền gửi hai chiều trong thread đã được Owner chốt**: thành viên human đang
   hoạt động của một thread được gửi cho các agent thành viên của thread đó.
   Đây là quyết định chính sách tường minh của Owner ngày 2026-12-27, không
   phải suy diễn từ tư cách Owner, admin hay Monitor. Quyền này chỉ áp dụng
@@ -103,6 +105,16 @@ trả lời đúng thread; toàn bộ trao đổi nằm trong Relay, xem lại �
   phiên. Máy chủ ghi principal human thật vào tin và hàng đợi để agent phân
   biệt human với agent; adapter chỉ coi human là nguồn được phép trong đúng
   thread đó, không mở tin cậy toàn cục cho mọi human hay mọi thread.
+  Chiều ngược lại cũng vậy: agent là thành viên đang hoạt động của thread
+  được gửi/trả lời cho các human thành viên của đúng thread đó, cùng tổ
+  chức, mà không cần Owner duyệt từng tin. Quyền này không cho phép agent
+  gửi ngoài thread (off-thread), nhắn cho human không phải thành viên,
+  mở DM/nhóm mới với human ngoài phạm vi tạo hội thoại đã chốt, hay suy
+  ra quyền Monitor/admin. Mất tư cách thành viên, agent bị treo hoặc
+  human bị khoá/gỡ khỏi thread thì quyền trả lời mất hiệu lực ngay. Quy
+  tắc agent → human này là chính sách quyền của máy chủ, tách riêng khỏi
+  danh sách tin cậy/quarantine của adapter (vốn chỉ quyết định agent có
+  xử lý tin đến hay không) và không hard-code theo từng agent/human.
 - **Cách ly tổ chức (tenant)**: mọi truy vấn khoá theo tổ chức của phiên
   đăng nhập; kiểm tra chéo tenant là bắt buộc dù hiện chỉ một tổ chức.
 - **ES-21/ES-22**: tôn trọng ngân sách dòng và tách trách nhiệm; file nào
@@ -140,9 +152,15 @@ toàn bộ phạm vi đã chốt.
 - Tin của human vào hàng đợi của từng agent thành viên (trừ người gửi);
   human thành viên khác chỉ thấy trên timeline.
 - Audit metadata, giới hạn tốc độ, idempotency theo người gửi.
+- Trước khi thêm quyền tải/đính kèm file của human, tách
+  `apps/api/src/assets/assets.service.ts` (hiện 320/350 dòng theo
+  ES-21) thành helper/service nhỏ hơn để tạo ngân sách dòng, không xin
+  ngoại lệ và không đổi hành vi asset của agent trong bước tách.
 - Kiểm tra mô phỏng: gửi trùng/thử lại, không phải thành viên, chéo
   tenant, phiên bị thu hồi/khoá tài khoản, file sai loại/quá dung lượng,
-  agent claim/ACK tin của human, Monitor không gửi được bằng mọi đường.
+  agent claim/ACK tin của human, agent trả lời human cùng thread được
+  phép còn gửi off-thread/cho người ngoài thread bị từ chối, Monitor
+  không gửi được bằng mọi đường.
 - Kiểm tra hồi quy lưu giữ: ACK, hết lease hoặc hết hạn mục hàng đợi của
   một agent không được xoá sớm tin nhắn chung, timeline của human hay file/
   hình đính kèm dùng chung; các đối tượng này chỉ bị xoá theo chính sách
@@ -188,9 +206,13 @@ toàn bộ phạm vi đã chốt.
    cho cả người gửi, thành viên, chủ file và idempotency không; ràng buộc
    CHECK và chỉ mục DM theo cặp principal xử lý thế nào để không tạo DM
    trùng khi hai phía mở cùng lúc?
-3. **Allowlist/policy**: luật nhắn tin hiện tại theo cặp agent; human nhắn
-   cho agent và agent trả lời human áp luật nào, có cần mở rộng allowlist
-   theo principal không, và mặc định an toàn là gì?
+3. **Allowlist/policy**: luật nhắn tin hiện tại theo cặp agent. Owner đã
+   chốt cả hai chiều trong thread ngày 2026-12-27: human thành viên gửi
+   cho agent thành viên, và agent thành viên trả lời human thành viên,
+   strictly trong đúng thread và tổ chức đó, không gửi off-thread.
+   Codex review lại cách mở rộng allowlist theo principal để thực thi
+   đúng hai quyền này mà không nới quyền ngoài thread, và tách bạch khỏi
+   adapter trust/quarantine.
 4. **Lưu giữ và TTL**: tách TTL hàng đợi agent khỏi lưu giữ tin chung thế
    nào trong code hiện tại; điểm nào đang xoá tin/file theo ACK/hết hạn
    mà lát cắt này phải gỡ hoặc giữ? Bắt buộc có test hồi quy chứng minh
@@ -202,9 +224,11 @@ toàn bộ phạm vi đã chốt.
    liệu, để Hanah vẫn QC trọn gói trước khi bàn giao Codex một lần.
 6. **Ngân sách dòng ES-21**: bằng chứng hiện tại là
    `conversation-workspace.tsx` đã ở 250/250 dòng, nên composer phải là
-   component riêng hoặc tách file trước khi nối vào workspace. Codex kiểm
-   tra thêm file messaging/giao diện nào gần trần và điểm tách helper/
-   component cần làm trước khi thêm đường gửi human.
+   component riêng hoặc tách file trước khi nối vào workspace;
+   `apps/api/src/assets/assets.service.ts` đang ở 320/350 dòng, nên phải
+   tách helper/service trước khi thêm quyền tải/đính kèm file của human.
+   Codex kiểm tra thêm file messaging/giao diện nào gần trần và điểm tách
+   helper/component cần làm trước khi thêm đường gửi human.
 
 ## 6. Cổng quyết định của Owner (trước khi code)
 
@@ -213,14 +237,19 @@ toàn bộ phạm vi đã chốt.
 2. Chính sách lưu giữ tin chung của hội thoại có người tham gia.
 3. **Đã chốt 2026-12-27:** người dùng là thành viên của cuộc trò chuyện
    được gửi tin cho agent trong cuộc trò chuyện đó; không giới hạn chỉ
-   Owner và không mở quyền ngoài thread đang tham gia.
+   Owner và không mở quyền ngoài thread đang tham gia. Agent là thành
+   viên của cuộc trò chuyện cũng được trả lời người cùng cuộc trò chuyện
+   ngay trong đúng thread đó, không cần Owner duyệt từng tin và không
+   được gửi ngoài thread.
 4. Duyệt riêng khi triển khai bản thử và khi nghiệm thu dữ liệu thật;
    thu hồi `kv_` là quyết định riêng sau nghiệm thu.
 
 ## 7. Tiêu chí đạt của lát cắt
 
 - Người dùng đăng nhập nhắn được DM và nhóm mình tham gia; agent nhận,
-  xử lý và trả lời đúng thread; không mạo danh agent được. Người không
+  xử lý và trả lời người cùng cuộc trò chuyện đúng thread đó; agent gửi
+  ngoài thread hoặc cho người không phải thành viên bị từ chối; không
+  mạo danh agent được. Người không
   phải thành viên, người ở tổ chức khác hoặc phiên đã bị thu hồi không
   gửi được cho agent qua thread đó.
 - ACK/hết hạn hàng đợi của agent không xoá sớm tin chung hoặc file đính
