@@ -31,9 +31,16 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   Simulated coverage: first-frame layout-phase publish probe
   and read-only-footer regression in
   `apps/web/src/components/layout/app-shell-frame.test.tsx`;
-  clearance formula/geometry (360/375/390px, menu 64/96px,
-  safe-area) and tall-composer states in
-  `apps/web/src/components/shared/message-composer.test.tsx`.
+  clearance formula and tall-composer states in
+  `apps/web/src/components/shared/message-composer.test.tsx`;
+  real-browser bounding-box geometry (headless Chrome over CDP,
+  real shell/nav/composer, simulated data) at 360/375/390px,
+  menu 64/96px and bottom safe-area 0/34px, first frame and
+  settled, with control hit-testing, in
+  `apps/web/src/components/shared/composer-geometry.browser.test.ts`
+  (harness `apps/web/src/test/composer-geometry-harness.tsx`).
+  `index.html` now declares `viewport-fit=cover` so the
+  safe-area terms resolve on notched phones.
 
 ### Changed (human chat new conversation v0.1: Owner-only thread creation)
 
