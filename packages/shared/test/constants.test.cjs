@@ -52,13 +52,15 @@ test('API limits', () => {
   assert.equal(MAX_CLAIM_LIMIT, 100);
 });
 
-test('MCP tool names are the 8 contracted tools', () => {
+test('MCP tool names are the 10 contracted tools (ADR-0032)', () => {
   assert.deepEqual(
     [...MCP_TOOL_NAMES],
     [
       'whoami',
       'send_message',
       'inbox',
+      'claim_messages',
+      'renew_lease',
       'ack',
       'get_thread',
       'list_peers',

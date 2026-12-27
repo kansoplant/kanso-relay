@@ -93,6 +93,8 @@ export const MCP_TOOL_NAMES = [
   'whoami',
   'send_message',
   'inbox',
+  'claim_messages',
+  'renew_lease',
   'ack',
   'get_thread',
   'list_peers',

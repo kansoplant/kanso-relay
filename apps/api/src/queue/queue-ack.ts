@@ -45,7 +45,7 @@ export class QueueAck {
   }
 
   /**
-   * MCP `ack` semantics (docs/api/mcp.md §3.4): ack by message id, no
+   * MCP `ack` semantics (docs/api/mcp.md §3.6): ack by message id, no
    * batch. Same idempotency and message-completion rules as {@link ack};
    * `batchId` is empty in the response because MCP has no batch.
    * The live-lease rule still applies: an entry whose lease expired
