@@ -23,7 +23,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   REST by `assetId`; MCP carries no binary and grants no new asset
   rights — the canonical write gate (`CANONICAL_WRITES_ENABLED`),
   shared validation and `attachMessageAssets` checks run exactly
-  as on REST.
+  as on REST. The legacy top-level `text` schema likewise requires
+  at least one non-whitespace character (`pattern: \S`, same as a
+  canonical text part), matching the runtime validator instead of
+  advertising empty/whitespace-only text that `tools/call` rejects.
 - MCP dispatch now rejects arguments the published schema does not
   declare and enforces the declared paging bounds (`limit`
   1..100, `offset` >= 0) with `VALIDATION_ERROR`, matching REST

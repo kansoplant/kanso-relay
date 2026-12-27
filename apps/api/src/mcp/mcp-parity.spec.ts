@@ -209,6 +209,27 @@ describe('MCP Phase-1 parity: tools/list count and schema', () => {
       expect(schema?.properties).not.toHaveProperty(field);
     }
   });
+
+  it('legacy text schema requires non-whitespace, like a canonical text part', () => {
+    const schema = byName.get('send_message')?.inputSchema;
+    const legacy = schema?.properties.text as
+      | { type?: string; pattern?: string }
+      | undefined;
+    expect(legacy).toMatchObject({ type: 'string', pattern: '\\S' });
+    // Same constraint the canonical text part publishes.
+    const parts = schema?.properties.parts as {
+      items?: { oneOf?: Array<Record<string, unknown>> };
+    };
+    const textPart = parts.items?.oneOf?.[0] as {
+      properties?: { text?: { pattern?: string } };
+    };
+    expect(textPart.properties?.text?.pattern).toBe(legacy?.pattern);
+    const re = new RegExp(legacy?.pattern ?? '');
+    for (const bad of ['', '   ', '\n\t ']) {
+      expect(re.test(bad)).toBe(false);
+    }
+    expect(re.test(' a ')).toBe(true);
+  });
 });
 
 describe('MCP Phase-1 parity: claim_messages', () => {
@@ -539,4 +560,23 @@ describe('MCP Phase-1 parity: send_message file/image references', () => {
     expect(toolText(result)).toMatchObject({ code: 'VALIDATION_ERROR' });
     expect(db.dataSource.transaction).not.toHaveBeenCalled();
   });
+
+  it.each(['', '   ', '\n\t '])(
+    'runtime rejects legacy text %p, matching the published schema pattern',
+    async (text) => {
+      const { svc, db, audit, agents } = buildRealMessaging();
+
+      const result = await svc.dispatch(AGENT, 'send_message', {
+        to: PEER.handle,
+        text,
+        idempotencyKey: KEY,
+      });
+
+      expect(result.isError).toBe(true);
+      expect(toolText(result)).toMatchObject({ code: 'VALIDATION_ERROR' });
+      expect(agents.findByHandle).not.toHaveBeenCalled();
+      expect(db.dataSource.transaction).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
+    },
+  );
 });

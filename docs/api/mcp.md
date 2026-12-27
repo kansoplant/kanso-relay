@@ -130,7 +130,8 @@ Input schema:
     },
     "text": {
       "type": "string",
-      "description": "Legacy plaintext, tối đa 256 KiB. Loại trừ lẫn nhau với schemaVersion/parts."
+      "pattern": "\\S",
+      "description": "Legacy plaintext, ít nhất một ký tự không phải khoảng trắng (cùng ràng buộc như text part canonical), tối đa 256 KiB. Loại trừ lẫn nhau với schemaVersion/parts."
     },
     "schemaVersion": { "type": "integer", "const": 1, "description": "Canonical schema version; only 1." },
     "parts": {

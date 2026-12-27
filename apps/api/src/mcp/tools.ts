@@ -176,7 +176,8 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         },
         text: {
           type: 'string',
-          description: `Legacy plaintext shape, non-empty, max ${MAX_MESSAGE_BYTES} bytes (256 KiB). Mutually exclusive with schemaVersion/parts/extensions/correlationId/replyToMessageId.`,
+          pattern: '\\S',
+          description: `Legacy plaintext shape, at least one non-whitespace character (same constraint as a canonical text part), max ${MAX_MESSAGE_BYTES} bytes (256 KiB). Mutually exclusive with schemaVersion/parts/extensions/correlationId/replyToMessageId.`,
         },
         schemaVersion: {
           type: 'integer',
