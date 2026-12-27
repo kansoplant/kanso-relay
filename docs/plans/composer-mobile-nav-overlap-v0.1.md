@@ -24,15 +24,18 @@ theo hợp đồng xếp lớp đó.
 ## Mục tiêu
 
 Ở mọi viewport hẹp, composer hiển thị trọn vẹn phía trên thanh điều hướng
-nổi, không bị che ở bất kỳ trạng thái nào (rỗng, nhiều dòng, có tệp đính
+nổi ngay từ khung hình vẽ đầu tiên — kể cả khi menu cao hơn 64px do phóng
+chữ 200% — không bị che ở bất kỳ trạng thái nào (rỗng, nhiều dòng, có tệp đính
 kèm, có lỗi gửi, đang trả lời một tin), và timeline cuộn được tới tin cuối
 cùng mà không bị composer hoặc menu che. Desktop (từ `md` trở lên) giữ
 nguyên bố cục hiện tại.
 
 ## Phạm vi sửa đề xuất
 
-- Chỉ sửa lớp trình bày phía web; không đổi backend, API, quyền gửi tin hay
-  hành vi gửi/đính kèm/thử lại của composer.
+- Chỉ sửa lớp trình bày phía web, gồm thời điểm đo đầu tiên của
+  `useMeasuredHeightVar` (đo trước paint, xem mục dưới); không đổi
+  backend, API, quyền gửi tin hay hành vi gửi/đính kèm/thử lại của
+  composer.
 - Phương án ưu tiên: composer chừa khoảng trống phía dưới bằng đúng chiều
   cao menu đã đo, theo cùng công thức với footer chỉ xem — padding đáy trên
   mobile là
@@ -46,21 +49,34 @@ nguyên bố cục hiện tại.
   phía trên nó về mặt hình học chứ không tranh lớp.
 - Không dùng chiều cao menu cố định 64px trong công thức: phải dùng
   `--mobile-menu-height` đã đo để menu cao hơn khi phóng chữ 200% vẫn không
-  che composer. Giá trị dự phòng trước khi đo được chốt rõ là **64px** —
-  bằng chiều cao tối thiểu của pill điều hướng và bằng giá trị dự phòng
-  hiện có trong `tokens.css` (`--mobile-menu-height: 64px`). Công thức
-  composer phải ghi dự phòng tường minh
-  `var(--mobile-menu-height, 64px)` để ngay khung hình đầu tiên, trước khi
-  `useMeasuredHeightVar` kịp đo và ghi biến inline, khoảng chừa đáy đã
-  bằng đúng chiều cao menu tối thiểu: composer không bị che và không nhảy
-  vị trí khi giá trị đo thực tế (64px ở cỡ chữ thường) được ghi vào. Khi
-  menu cao hơn 64px (phóng chữ 200%), giá trị đo ghi đè dự phòng và
-  composer dịch lên theo; khoảng dịch này là chấp nhận được vì chỉ xảy ra
-  một lần ngay sau khung hình đầu, nhưng kiểm tra khung hình đầu bên dưới
-  phải chứng minh composer không bị che ở cả hai thời điểm. Không được
-  đặt dự phòng nhỏ hơn 64px (composer bị che ở khung hình đầu) hay lớn
-  hơn chiều cao tối thiểu của menu (hở thừa rồi nhảy xuống khi đo xong);
-  nếu chiều cao tối thiểu của pill thay đổi, dự phòng trong `tokens.css`,
+  che composer.
+- **Chiều cao thật phải có trước khung hình vẽ đầu tiên (paint), không dựa
+  vào giá trị dự phòng.** Hiện `useMeasuredHeightVar`
+  (`apps/web/src/components/layout/use-measured-height-var.ts`) đo trong
+  `useEffect`, tức sau paint: ở khung hình đầu biến chỉ có dự phòng 64px
+  trong `tokens.css`, nên khi menu thật cao hơn 64px (phóng chữ 200%,
+  nhãn xuống dòng) pill vẫn che composer trong khung hình đầu rồi composer
+  mới nhảy lên khi hiệu ứng đo chạy. Dự phòng cố định không giải quyết
+  được việc này: chiều cao menu khi phóng chữ không có trần cố định đáng
+  tin cậy, đặt dự phòng lớn hơn 64px chỉ đổi lỗi che thành hở thừa rồi
+  nhảy xuống ở cỡ chữ thường. Vì vậy phạm vi sửa gồm đổi lần đo đầu tiên
+  của `useMeasuredHeightVar` sang đo đồng bộ trước paint — `useLayoutEffect`
+  (ứng dụng web là SPA phía client, không SSR; nếu cần giữ an toàn cho môi
+  trường không có DOM thì bọc điều kiện rõ ràng, không quay lại `useEffect`
+  cho lần đo đầu) — để `--mobile-menu-height` mang chiều cao thật ngay từ
+  khung hình đầu tiên người dùng nhìn thấy. `ResizeObserver` giữ nguyên cho
+  các thay đổi chiều cao sau đó (đổi cỡ chữ, xoay màn hình, nhãn xuống
+  dòng). Hành vi hiện có phải giữ: chiều cao 0 (desktop `display:none`,
+  jsdom) không ghi biến, gỡ biến inline khi unmount. Hook này dùng chung
+  cho footer chỉ xem (`--readonly-footer-height`) nên footer cũng được đo
+  trước paint; kiểm tra hồi quy footer bên dưới phải chứng minh không đổi
+  vị trí ngoài việc hết nhảy ở khung hình đầu.
+- Giá trị dự phòng 64px trong `tokens.css` và dự phòng tường minh
+  `var(--mobile-menu-height, 64px)` trong công thức composer chỉ còn vai
+  trò lưới an toàn cho trạng thái chưa chạy JavaScript hoặc chưa đo được
+  (chiều cao 0), không phải cơ chế chống che ở khung hình đầu và không
+  được viện dẫn để chấp nhận một khung hình bị che khi menu cao hơn 64px.
+  Nếu chiều cao tối thiểu của pill thay đổi, dự phòng trong `tokens.css`,
   dự phòng tường minh trong công thức và test khung hình đầu phải đổi
   cùng nhau.
 - Bàn phím ảo: khi ô nhập được focus và bàn phím mở, composer phải vẫn nhìn
@@ -68,7 +84,8 @@ nguyên bố cục hiện tại.
   thật hoặc mô phỏng viewport có bàn phím, không thêm cơ chế đo bàn phím
   riêng nếu bố cục hiện tại đã đáp ứng.
 - ES-21/ES-22: `message-composer.tsx` hiện 179 dòng, còn dưới trần 250;
-  thay đổi chỉ ở class padding và hằng số đi kèm, không dồn thêm logic vào
+  thay đổi chỉ ở class padding, hằng số đi kèm và thời điểm đo trong
+  `use-measured-height-var.ts` (hook, trần 200 dòng), không dồn thêm logic vào
   `conversation-workspace.tsx` (đang chạm trần 250/250). Nếu cần hằng số
   dùng chung cho công thức xếp lớp, đặt cạnh hằng số outlet/menu hiện có để
   footer chỉ xem, composer và outlet không lệch công thức về sau.
@@ -85,10 +102,12 @@ nguyên bố cục hiện tại.
 
 ## Cách chia việc song song an toàn
 
-1. Một owner chốt công thức padding đáy và vị trí hằng số dùng chung trước,
-   đối chiếu với công thức footer chỉ xem và outlet hiện có.
-2. Sau khi công thức chốt, sửa composer và viết test mô phỏng làm song song
-   ở file riêng; không ai sửa đồng thời cùng một file bố cục.
+1. Một owner chốt công thức padding đáy, vị trí hằng số dùng chung và hợp
+   đồng đo-trước-paint của `useMeasuredHeightVar` trước, đối chiếu với
+   công thức footer chỉ xem và outlet hiện có.
+2. Sau khi công thức chốt, sửa composer, sửa thời điểm đo trong hook và
+   viết test mô phỏng làm song song ở file riêng; không ai sửa đồng thời
+   cùng một file bố cục.
 3. Hanah tích hợp, QC dữ liệu mô phỏng ở viewport hẹp và desktop, chụp
    bằng chứng mô phỏng, gom một PR rồi bàn giao Codex một lần.
 
@@ -104,15 +123,21 @@ nguyên bố cục hiện tại.
 - Menu cao bất thường: mô phỏng `--mobile-menu-height` lớn hơn 64px (phóng
   chữ 200%) và safe-area-inset-bottom khác 0; composer dịch lên theo đúng
   lượng tăng, không che và không hở thừa.
-- Khung hình đầu tiên (chưa đo menu): mô phỏng trạng thái biến
-  `--mobile-menu-height` chưa được ghi inline (chỉ còn dự phòng 64px trong
-  `tokens.css` và dự phòng tường minh `var(--mobile-menu-height, 64px)`
-  trong công thức) ở 360/375/390px — composer phải nằm trọn phía trên pill
-  điều hướng ngay từ khung hình đầu, không chờ hiệu ứng đo; sau khi giá
-  trị đo được ghi vào (64px ở cỡ chữ thường, lớn hơn khi phóng chữ 200%),
-  composer không bị che và ở cỡ chữ thường không dịch chuyển so với khung
-  hình đầu. Test phải khẳng định cả giá trị dự phòng 64px lẫn hình học ở
-  hai thời điểm, không chỉ kiểm tra class chứa tên biến.
+- Khung hình đầu tiên với menu cao hơn 64px (ca bắt buộc): mô phỏng menu
+  cao hơn 64px (ví dụ 96px và một ca phóng chữ 200% thật) ở 360/375/390px
+  và khẳng định cả ba điểm: (1) `--mobile-menu-height` đã mang chiều cao
+  thật ngay sau lần render đầu, trước paint — test đơn vị cho
+  `useMeasuredHeightVar` phải chứng minh lần đo đầu chạy ở pha layout
+  (đồng bộ trước paint), không phải `useEffect` sau paint, ví dụ bằng cách
+  kiểm tra biến đã được ghi ngay khi render kết thúc mà chưa flush hiệu ứng
+  thường; (2) hình học ở khung hình vẽ đầu tiên (chụp/đo tại
+  `requestAnimationFrame` đầu tiên sau khi mount, bằng tọa độ hộp bao)
+  composer nằm trọn phía trên pill điều hướng, không bị che dù menu cao
+  hơn dự phòng 64px; (3) vị trí composer ở khung hình đầu và sau khi
+  `ResizeObserver` ổn định không lệch quá 1px — không nhảy vị trí rõ rệt.
+  Ca cỡ chữ thường (menu đúng 64px) cũng phải đạt cả ba điểm. Không chấp
+  nhận test chỉ kiểm tra class chứa tên biến hay chỉ đo sau khi hiệu ứng
+  đã chạy, vì cả hai đều bỏ sót đúng khung hình bị che mà ca này nhắm tới.
 - Desktop từ `md` trở lên: composer, timeline và thanh bên giữ nguyên như
   trước khi sửa; không còn padding dành cho menu mobile.
 - Monitor và các màn hình chỉ xem: footer chỉ xem giữ nguyên vị trí phía
@@ -126,7 +151,9 @@ nguyên bố cục hiện tại.
 
 - Codex review kế hoạch này trước khi code; điểm cần Codex xác nhận là
   phương án chừa khoảng trống dưới composer so với phương án xếp composer
-  nổi phía trên menu như footer chỉ xem.
+  nổi phía trên menu như footer chỉ xem, và việc đổi lần đo đầu tiên của
+  `useMeasuredHeightVar` sang trước paint (`useLayoutEffect`) thay cho dự
+  phòng cố định để menu cao hơn 64px không che composer ở khung hình đầu.
 - Merge/deploy bản thử cần Owner duyệt riêng sau khi Codex review đạt và
   Hanah QC mô phỏng xong; nghiệm thu cuối bằng mắt trên thiết bị thật của
   Owner.
