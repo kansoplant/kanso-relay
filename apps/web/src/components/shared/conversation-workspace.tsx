@@ -9,20 +9,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ViewerMode } from '@kanso-relay/shared';
 import type {
-  ConversationDataAdapter, OwnerObserverManager,
+  ConversationDataAdapter, OwnerNewConversationManager, OwnerObserverManager,
 } from '@/lib/conversation-adapter';
 import { memberLabelList, memberPrincipalKey, senderLabel, threadNameTitle } from '@/lib/display-name';
 import {
   activityForMode, Avatar, ConversationRailContent, DispositionLabels,
-  documentsFromMessages, EmptyState, MessageBubble,
-} from './index';
+  documentsFromMessages, EmptyState, MessageBubble } from './index';
 import { AttachmentCard } from './attachment-card';
 import { ConversationHeader, PeopleButton } from './conversation-header';
 import { RailSlideover, useRailSlideover } from './right-rail';
 import { AddObserverDialog, ThreadViewersPanel } from './thread-viewers-panel';
 import {
-  useConversationWorkspace, type OpenThreadRequest,
-  type SelectThreadOptions,
+  useConversationWorkspace, type OpenThreadRequest, type SelectThreadOptions,
 } from './use-conversation-workspace';
 import { useListScroll } from './use-list-scroll';
 import { ConversationListPane } from './conversation-list-pane';
@@ -33,6 +31,7 @@ import { useWorkspaceSearch } from './use-workspace-search';
 import { memberSideLabels, senderPrincipalKey, timelineSide } from './conversation-side';
 import { formatClockTime, formatDayLabel } from '@/lib/format';
 import { filterThreadsByQuery } from './workspace-mode-state';
+import { NewConversationControl } from './new-conversation-control';
 
 export type { OpenThreadRequest, SelectThreadOptions };
 
@@ -42,12 +41,13 @@ export function ConversationWorkspace(props: {
   identityKey: string;
   accessKey?: string; // fingerprint; change clears content at once
   observerManager?: OwnerObserverManager | null;
+  /** Owner-only new conversation (v0.1); absent = no entry. */
+  newConversationManager?: OwnerNewConversationManager | null;
   openRequest?: OpenThreadRequest | null;
   unreadByThread?: Record<string, number>;
   ownAgentId?: string | null;
   ownUserId?: string | null; // own human principal; Monitor ignores it
-  selfName: string;
-  selfRole: string;
+  selfName: string; selfRole: string;
   onIdentityLost?: () => void;
   /** Canonical URL selection (/messenger/<id>, /monitor/<id>). */
   selectedThreadId?: string | null;
@@ -58,13 +58,11 @@ export function ConversationWorkspace(props: {
   const { mode } = props;
   const ws = useConversationWorkspace(props);
   const { state, capabilities } = ws;
-  const rail = useRailSlideover(
-    [mode, state.selected, props.identityKey, props.accessKey]);
+  const rail = useRailSlideover([mode, state.selected, props.identityKey, props.accessKey]);
   const { railOpen, openRail, forceClose } = rail;
   // Metadata search (loaded scope only): clears on mode, entry,
   // identity or access-loss change — see use-workspace-search.
-  const { query, setQuery } = useWorkspaceSearch(
-    `${mode}:${props.identityKey}:${props.accessKey ?? ''}:${ws.contextEpoch}`);
+  const { query, setQuery } = useWorkspaceSearch(`${mode}:${props.identityKey}:${props.accessKey ?? ''}:${ws.contextEpoch}`);
   // Search matches label, display name, job title and handle,
   // so "muse-peter" finds Peter even when the label is "Peter".
   const visibleThreads = filterThreadsByQuery(
@@ -91,8 +89,7 @@ export function ConversationWorkspace(props: {
   const composing = canCompose({ mode, capabilities, adapter: props.adapter });
 
   useEffect(() => {
-    const el = timelineRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    const el = timelineRef.current; if (el) el.scrollTop = el.scrollHeight;
   }, [active, state.selected, mode]);
 
   useEffect(() => { setAddObserverOpen(false); }, [mode, state.selected, props.identityKey, props.accessKey]);
@@ -115,7 +112,12 @@ export function ConversationWorkspace(props: {
         selected={state.selected} onSelect={(id) => ws.select(id)}
         canUnread={!!capabilities?.unread} ownAgentId={nameOwnAgentId}
         ownUserId={nameOwnUserId} unreadByThread={props.unreadByThread}
-        listRef={listRef} onScroll={onScroll} />
+        listRef={listRef} onScroll={onScroll}
+        headerAction={mode === 'messages' && capabilities?.canCreateConversation && props.newConversationManager ? (
+          <NewConversationControl key={`${mode}:${props.identityKey}:${props.accessKey ?? ''}:${ws.contextEpoch}`}
+            manager={props.newConversationManager} selectedThreadId={state.selected}
+            onCreated={(thread) => { setQuery(''); ws.patch(mode, { kind: 'all' }); ws.select(thread.id); ws.refreshThreadList(); }} />
+        ) : undefined} />
       <section aria-label="Conversation"
         className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-canvas)] ${state.selected ? 'flex' : 'hidden md:flex'}`}>
         {state.selected ? (

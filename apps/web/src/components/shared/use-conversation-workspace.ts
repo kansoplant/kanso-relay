@@ -58,15 +58,14 @@ export function useConversationWorkspace(opts: {
   const contextKey = `${accessContextKey}|${mode}`;
   const callbacksRef = useRef(opts);
   callbacksRef.current = opts;
-  const [capabilities, setCapabilities] =
-    useState<WorkspaceCapabilities | null>(null);
+  const [capabilities, setCapabilities] = useState<WorkspaceCapabilities | null>(null);
   const [byMode, setByMode] = useState<Record<ViewerMode, ModeState>>(
     { messages: emptyMode(), monitor: emptyMode() });
+  const [listRefresh, setListRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [railTab, setRailTab] = useState<RailTab>('info');
-  // Bumped on identity/access loss: derived state/downloads drop.
-  const [contextEpoch, setContextEpoch] = useState(0);
+  const [contextEpoch, setContextEpoch] = useState(0); // identity/access loss
   const epochRef = useRef(0);
   const bumpEpoch = useCallback(() => {
     epochRef.current += 1;
@@ -173,7 +172,7 @@ export function useConversationWorkspace(opts: {
     adapter, mode, kind: state.kind, contextKey, epochRef, byModeRef,
     setByMode, setLoading, setError, onFailure: handleFailure,
     onSelectThread: callbacksRef.current.onSelectThread,
-    clearSignal: contextEpoch,
+    clearSignal: contextEpoch, refreshSignal: listRefresh,
   });
 
   const { activity, activityState, activityError } =
@@ -196,5 +195,6 @@ export function useConversationWorkspace(opts: {
     railTab, setRailTab, activity, activityState, activityError,
     viewersState, downloadAsset, clearContext, contextEpoch, handleFailure,
     refreshConversation: conv.refreshConversation,
+    refreshThreadList: () => setListRefresh((n) => n + 1),
   };
 }

@@ -984,7 +984,20 @@ cookie người (chuẩn: `docs/m9/slice4-activation-spec.md` mục 3.1):
 - **Human chat (ADR-0033, cookie-session + CSRF như trên):**
   `POST /human/threads` tạo DM/group với `memberAgentHandles`
   và/hoặc `memberUserIds` cùng tổ chức (DM mở lại cuộc cũ theo cặp
-  principal, không tạo trùng); `POST
+  principal, không tạo trùng; group nhiều agent luôn tạo cuộc mới).
+  **v0.1 chỉ Owner của tổ chức mới tạo được thread** — kiểm tra
+  phía server từ principal/phiên đã xác thực và membership trong
+  DB, không tin trường role/tenant client gửi (DTO không nhận các
+  trường đó; trường lạ bị ValidationPipe từ chối `400`). Delegated
+  admin, participant và monitor gọi trực tiếp đều bị `403
+  thread_create_forbidden`, chưa đăng nhập bị `401
+  human_session_required`, và mọi lần bị từ chối đều không tạo
+  thread/membership/message nào. Agent khác tenant bị từ chối
+  (`422` như handle không tồn tại), agent `suspended` bị từ chối
+  (`403`) kể cả khi gửi handle trực tiếp. Quyền gửi/trả lời trong
+  thread đã tồn tại không đổi: member thường vẫn gửi cho agent
+  cùng thread, agent trả lời human cùng thread, không gửi ngoài
+  thread. `POST
   /human/threads/:threadId/messages` gửi text/canonical part +
   reply + file/image asset như agent (`201` mới, `200` khi trùng
   `idempotencyKey`); `POST /human/assets/uploads`, `PUT

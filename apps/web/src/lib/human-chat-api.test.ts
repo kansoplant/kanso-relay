@@ -46,6 +46,22 @@ describe('human chat api (simulated)', () => {
       });
   });
 
+  it('creates a DM/group thread with kind + agent handles, cookie only', async () => {
+    const request = vi.fn(async () => ({ id: 't-new', kind: 'group' }));
+    const api = new HumanChatApi(clientWith(request));
+    await api.createThread({
+      kind: 'group',
+      memberAgentHandles: ['muse-hanah', 'muse-peter'],
+    });
+    expect(request).toHaveBeenCalledWith('/human/threads', {
+      method: 'POST', credentials: 'include',
+      body: JSON.stringify({
+        kind: 'group',
+        memberAgentHandles: ['muse-hanah', 'muse-peter'],
+      }),
+    });
+  });
+
   it('rejects an empty send before any request', async () => {
     const request = vi.fn(async () => ({}));
     const api = new HumanChatApi(clientWith(request));

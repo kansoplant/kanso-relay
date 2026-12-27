@@ -3,6 +3,9 @@
  * for agent members only, agent reply stays in-thread with no human
  * queue entry, shared retention (expiresAt null), idempotency,
  * membership/tenant/monitor denials, DM reopen and group creation.
+ * New-conversation v0.1: thread creation is Owner-only (admin /
+ * participant / monitor and demoted memberships create nothing),
+ * while participant send inside an existing thread is unchanged.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { CryptoService } from '../crypto/crypto.service';
@@ -26,13 +29,16 @@ const HUMAN = {
   displayName: 'Owner Sim', role: 'owner',
 };
 
-function build() {
+function build(
+  agents: { id: string; handle: string; tenantId?: string; status?: string }[] =
+    [HANAH, PETER],
+) {
   const db = createFakeDb();
   const service = new MessagingService(
     db.dataSource as never,
     new CryptoService(randomBytes(32).toString('hex')),
     createFakePolicy(true) as never,
-    createFakeAgents([HANAH, PETER]) as never,
+    createFakeAgents(agents as never) as never,
     createFakeAudit() as never,
   );
   db.repoFor(OrganizationMember).findOne.mockResolvedValue({
@@ -248,6 +254,83 @@ describe('human chat messaging (simulated)', () => {
     await expect(second.service.createHumanThread(HUMAN, {
       kind: ThreadKind.Group, memberUserIds: ['ghost'],
     })).rejects.toMatchObject({ status: 422 });
+  });
+
+  it('v0.1: only Owner creates; admin/participant/monitor create nothing', async () => {
+    for (const role of ['admin', 'participant', 'monitor']) {
+      for (const input of [
+        { kind: ThreadKind.Direct, memberAgentHandles: ['muse-hanah'] },
+        { kind: ThreadKind.Group, memberAgentHandles: ['muse-hanah', 'muse-peter'] },
+      ]) {
+        const { db, service } = build();
+        await expect(service.createHumanThread(
+          { ...HUMAN, userId: `user-${role}`, role }, input,
+        )).rejects.toMatchObject({ status: 403 });
+        expect(db.dataSource.transaction).not.toHaveBeenCalled();
+        expect(db.repoFor(Thread).save).not.toHaveBeenCalled();
+        expect(db.repoFor(ThreadMember).save).not.toHaveBeenCalled();
+        expect(db.repoFor(Message).save).not.toHaveBeenCalled();
+        expect(db.repoFor(QueueEntry).save).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it('v0.1: stale Owner principal with demoted membership creates nothing', async () => {
+    const { db, service } = build();
+    db.repoFor(OrganizationMember).findOne.mockResolvedValue({
+      organizationId: ORG, userId: HUMAN.userId,
+      role: 'participant', status: 'active',
+    });
+    await expect(service.createHumanThread(HUMAN, {
+      kind: ThreadKind.Direct, memberAgentHandles: ['muse-hanah'],
+    })).rejects.toMatchObject({ status: 403 });
+    expect(db.dataSource.transaction).not.toHaveBeenCalled();
+    expect(db.repoFor(Thread).save).not.toHaveBeenCalled();
+    expect(db.repoFor(ThreadMember).save).not.toHaveBeenCalled();
+  });
+
+  it('v0.1: cross-tenant and suspended agents are rejected, nothing created', async () => {
+    const foreign = {
+      id: '33333333-3333-4333-8333-333333333333',
+      handle: 'muse-foreign', tenantId: OTHER_ORG,
+    };
+    const suspended = {
+      id: '55555555-5555-4555-8555-555555555555',
+      handle: 'muse-suspended', status: 'suspended',
+    };
+    for (const [agent, status] of [[foreign, 422], [suspended, 403]] as const) {
+      const { db, service } = build([HANAH, agent]);
+      await expect(service.createHumanThread(HUMAN, {
+        kind: ThreadKind.Direct, memberAgentHandles: [agent.handle],
+      })).rejects.toMatchObject({ status });
+      // Group selection with the same handle is rejected too.
+      await expect(service.createHumanThread(HUMAN, {
+        kind: ThreadKind.Group,
+        memberAgentHandles: ['muse-hanah', agent.handle],
+      })).rejects.toMatchObject({ status });
+      expect(db.dataSource.transaction).not.toHaveBeenCalled();
+      expect(db.repoFor(Thread).save).not.toHaveBeenCalled();
+      expect(db.repoFor(ThreadMember).save).not.toHaveBeenCalled();
+      expect(db.repoFor(Message).save).not.toHaveBeenCalled();
+    }
+  });
+
+  it('participant member still sends inside an existing thread', async () => {
+    const { db, service } = build();
+    mixedThread(db);
+    db.repoFor(OrganizationMember).findOne.mockResolvedValue({
+      organizationId: ORG, userId: HUMAN.userId,
+      role: 'participant', status: 'active',
+    });
+    const result = await service.sendHumanMessageInput(
+      { ...HUMAN, role: 'participant' }, THREAD_ID,
+      { text: 'still here', idempotencyKey: randomUUID() },
+    );
+    expect(result.duplicate).toBe(false);
+    expect(result.status).toBe('queued');
+    const entries = db.repoFor(QueueEntry).save.mock.calls[0][0];
+    expect(entries).toHaveLength(1);
+    expect(entries[0].recipientAgentId).toBe(HANAH.id);
   });
 
   it('reply must reference a message in the same thread', async () => {

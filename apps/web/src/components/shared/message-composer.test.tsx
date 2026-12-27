@@ -165,7 +165,8 @@ describe('conversation footer switch (simulated)', () => {
     activity: true, searchMetadata: false, searchNavigation: false,
     directory: false as const, presence: false as const,
     unread: false, notifications: false, observerManagement: false,
-    canSendMessage, readOnly: !canSendMessage,
+    canSendMessage, canCreateConversation: false,
+    readOnly: !canSendMessage,
   });
   const footer = (mode: 'messages' | 'monitor', can: boolean) => (
     <ConversationFooter mode={mode} capabilities={caps(can)}

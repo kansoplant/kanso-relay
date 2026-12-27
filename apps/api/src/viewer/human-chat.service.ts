@@ -1,9 +1,13 @@
 /**
  * Human chat mutations (ADR-0033): thin orchestration over the
  * shared messaging/assets cores with the human rate limit and
- * metadata-only audit. No business rules are duplicated here —
- * membership/policy/idempotency live in MessagingService, asset
- * ownership/verification in AssetsService.
+ * metadata-only audit. Membership/policy/idempotency live in
+ * MessagingService, asset ownership/verification in AssetsService.
+ * One rule is enforced here as well as in the messaging core
+ * (defense in depth, new-conversation v0.1): only the organization
+ * Owner creates a thread. Role/tenant come from the authenticated
+ * principal only; sending inside an existing thread stays open to
+ * every non-monitor member.
  */
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import type { CreateAssetUploadInput, SendMessageInput } from '@kanso-relay/shared';
@@ -40,6 +44,18 @@ export class HumanChatService {
   }
 
   createThread(principal: HumanPrincipal, dto: CreateHumanThreadDto) {
+    // Owner-only creation (v0.1), rejected before the rate limiter
+    // and before any messaging call, so a denied attempt creates
+    // no thread/membership/message and spends no send budget.
+    // Delegated admin, participant and monitor all land here; the
+    // messaging core re-checks against the membership row.
+    if (principal.role !== 'owner') {
+      throw new InviteError(
+        HttpStatus.FORBIDDEN,
+        'thread_create_forbidden',
+        'Only the organization Owner can create threads',
+      );
+    }
     this.guard(principal);
     return this.messaging.createHumanThread(principal, {
       kind: dto.kind as ThreadKind,

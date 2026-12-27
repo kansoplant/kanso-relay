@@ -1,9 +1,15 @@
 /**
- * Human thread creation (ADR-0033): a signed-in human creates a DM
- * with one agent/human (reopening the existing DM) or a group with
- * selected agents/humans in the same organization. Creation is the
- * only way a mixed thread starts — agents reply in-thread but never
- * open a new thread with a human.
+ * Human thread creation (ADR-0033; new-conversation v0.1): only the
+ * organization Owner creates a DM with one agent/human (reopening
+ * the existing DM) or a group with selected agents/humans in the
+ * same organization. Delegated admin, participant and monitor
+ * roles are rejected server-side before anything is written; they
+ * keep send/reply rights inside threads they already belong to.
+ * Role and tenant come from the authenticated principal and are
+ * re-checked against the membership row — never from client fields
+ * (the DTO rejects unknown fields). Creation is the only way a
+ * mixed thread starts — agents reply in-thread but never open a
+ * new thread with a human.
  */
 import {
   ForbiddenException, Logger, UnprocessableEntityException,
@@ -52,8 +58,14 @@ export class HumanThreadOperations {
     creator: HumanCreator,
     input: CreateHumanThreadInput,
   ): Promise<ThreadDto> {
-    if (creator.role === 'monitor') {
-      throw new ForbiddenException('Monitor role cannot create threads');
+    // v0.1 Owner-only creation, checked before any read/write that
+    // could create a thread, membership or message. `creator` is
+    // the server-side principal; a client-supplied role/tenant
+    // field never reaches this layer (DTO whitelist rejects it).
+    if (creator.role !== 'owner') {
+      throw new ForbiddenException(
+        'Only the organization Owner can create threads',
+      );
     }
     if (input.kind !== ThreadKind.Direct && input.kind !== ThreadKind.Group) {
       throw new UnprocessableEntityException('kind must be dm or group');
@@ -84,9 +96,13 @@ export class HumanThreadOperations {
       .findOne({
         where: { organizationId: creator.organizationId, userId: creator.userId },
       });
+    // Membership row is the database truth for role/tenant: a
+    // principal minted before a demotion/removal cannot create.
     if (!creatorMembership || creatorMembership.status !== 'active' ||
-        creatorMembership.role === 'monitor') {
-      throw new ForbiddenException('Human cannot create threads');
+        creatorMembership.role !== 'owner') {
+      throw new ForbiddenException(
+        'Only the organization Owner can create threads',
+      );
     }
 
     const members: ResolvedMember[] = [];

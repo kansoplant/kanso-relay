@@ -26,11 +26,16 @@ import { cn } from '@/lib/utils';
 import { useHumanAuth } from '@/lib/human-auth';
 import {
   humanAccessFingerprint, ownerObserverManager,
+  type OwnerNewConversationManager,
 } from '@/lib/conversation-adapter';
 import { useHumanCookieAdapter } from './use-human-cookie-adapter';
 import { publicIdentityApi, ROLE_LABELS } from '@/lib/identity-api';
 import type { Route } from '@/lib/routes';
 import { SettingsFrame } from '../settings/SettingsFrame';
+import { StepUpDialog } from '../settings/StepUpDialog';
+import {
+  useStepUpCoordinator,
+} from '../settings/use-step-up-coordinator';
 import { SETTINGS_SECTIONS } from '../settings/settings-navigation';
 import { canEnterSettings } from '../settings/settings-navigation';
 import { HumanProfilePage } from './HumanProfilePage';
@@ -78,6 +83,26 @@ export function HumanWorkspace() {
     () => (routing?.role === 'owner'
       ? ownerObserverManager(identityApi) : null),
     [identityApi, routing?.role]);
+  // New conversation (v0.1, Owner-only): the agent list is
+  // the privileged Settings endpoint, so each page load runs
+  // through the shared step-up coordinator — a stale 5-minute
+  // proof parks that page on the code dialog and retries it
+  // once, picker and pagination intact. Delegated
+  // admin/member and Monitor-only sessions get no manager.
+  const stepUp = useStepUpCoordinator({
+    stepUp: (code, method) => api.stepUp(code, method ?? 'totp'),
+  });
+  const { runWithStepUp } = stepUp;
+  const newConversationManager =
+    useMemo<OwnerNewConversationManager | null>(() => (
+      routing?.role === 'owner' && identityApi.listSettingsAgents
+        ? {
+          listAgents: (page) => runWithStepUp(
+            () => identityApi.listSettingsAgents!(page)),
+          createThread: (input) => api.createHumanThread(input),
+        }
+        : null
+    ), [api, identityApi, routing?.role, runWithStepUp]);
 
   if (!routing || !adapter) return null;
   const showSettings = canEnterSettings(routing.role);
@@ -193,12 +218,15 @@ export function HumanWorkspace() {
               identityKey={`human-cookie:${routing.userId}:${routing.organizationId ?? ''}:${routing.role ?? ''}`}
               accessKey={humanAccessFingerprint(routing)}
               observerManager={observerManager}
+              newConversationManager={newConversationManager}
               ownUserId={routing.userId}
               selfName={name}
               selfRole={routing.role ? ROLE_LABELS[routing.role] : 'Human'}
               onIdentityLost={() => void refresh()} />
           )}
       </AppShellFrame>
+      <StepUpDialog open={stepUp.open} onClose={stepUp.cancel}
+        onSubmit={stepUp.submit} />
     </div>
     {locked && (
       <SessionLockOverlay
