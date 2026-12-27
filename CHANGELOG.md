@@ -41,6 +41,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   (harness `apps/web/src/test/composer-geometry-harness.tsx`).
   `index.html` now declares `viewport-fit=cover` so the
   safe-area terms resolve on notched phones.
+  The geometry suite discovers Chrome from `CHROME_BIN` /
+  `CHROME_PATH`, common Linux/macOS/Windows install paths and
+  Playwright caches (incl. `%LOCALAPPDATA%\ms-playwright`), so
+  `pnpm test` works on Windows without extra setup when Chrome
+  is installed in a standard location.
 
 ### Changed (human chat new conversation v0.1: Owner-only thread creation)
 

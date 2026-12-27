@@ -36,6 +36,19 @@ pnpm test:e2e      # end-to-end (M3+; simulated agents only)
 pnpm test:cov      # unit + coverage report
 ```
 
+The web unit suite includes a real-browser composer geometry
+check (`composer-geometry.browser.test.ts`) that drives
+headless Chrome over CDP. Chrome is discovered from
+`CHROME_BIN` / `CHROME_PATH` first, then common
+Linux/macOS/Windows install paths (including
+`%ProgramFiles%\Google\Chrome\Application\chrome.exe` and the
+per-user `%LOCALAPPDATA%` install), then a Playwright browser
+cache (`PLAYWRIGHT_BROWSERS_PATH`, `~/.cache/ms-playwright`, or
+`%LOCALAPPDATA%\ms-playwright` on Windows). If Chrome is
+installed somewhere else, set `CHROME_BIN` to the binary path
+before `pnpm test`; a missing browser fails that suite loudly
+instead of skipping the layout check.
+
 `pnpm test:e2e` runs suites with `--runInBand` (set in
 `apps/api/package.json`): all e2e suites share one scratch database
 (`kanso_relay_test`, see §7) and must never run in parallel — each

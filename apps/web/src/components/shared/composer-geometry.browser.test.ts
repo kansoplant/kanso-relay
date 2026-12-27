@@ -17,11 +17,15 @@
  * where the installed Chrome lacks it, the harness injects the
  * same inset into the two stacked rules (see harness header).
  *
- * Chrome discovery: $CHROME_BIN / $CHROME_PATH, common system
- * paths (GitHub ubuntu runners ship google-chrome), then a
- * Playwright browser cache. Missing Chrome fails the suite with
- * a clear message instead of silently skipping the only real
- * layout check.
+ * Chrome discovery: $CHROME_BIN / $CHROME_PATH first, then
+ * common Linux/macOS/Windows install paths (GitHub ubuntu
+ * runners ship google-chrome; Windows installs under Program
+ * Files or the per-user LocalAppData), then a Playwright
+ * browser cache ($PLAYWRIGHT_BROWSERS_PATH, ~/.cache on
+ * Linux/macOS, %LOCALAPPDATA% on Windows). Missing Chrome
+ * fails the suite with a clear message instead of silently
+ * skipping the only real layout check; set CHROME_BIN to the
+ * chrome.exe / chrome binary path when it lives elsewhere.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
@@ -40,21 +44,58 @@ const WEB_ROOT = path.resolve(
 );
 const VIEWPORT_HEIGHT = 740;
 
+function windowsChromeCandidates(): string[] {
+  const roots = [
+    process.env.ProgramFiles, process.env['ProgramFiles(x86)'],
+    process.env.LOCALAPPDATA, process.env.ProgramW6432,
+  ].filter((p): p is string => Boolean(p));
+  const rels = [
+    path.join('Google', 'Chrome', 'Application', 'chrome.exe'),
+    path.join('Chromium', 'Application', 'chrome.exe'),
+  ];
+  return roots.flatMap((root) => rels.map((rel) => path.join(root, rel)));
+}
+
+function playwrightCaches(): string[] {
+  const caches = [process.env.PLAYWRIGHT_BROWSERS_PATH];
+  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+    caches.push(path.join(process.env.LOCALAPPDATA, 'ms-playwright'));
+  }
+  caches.push(path.join(homedir(), '.cache', 'ms-playwright'));
+  caches.push(path.join(
+    homedir(), 'Library', 'Caches', 'ms-playwright',
+  ));
+  return caches.filter((p): p is string => Boolean(p));
+}
+
 function findChrome(): string {
   const candidates = [
     process.env.CHROME_BIN, process.env.CHROME_PATH,
     '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
     '/usr/bin/chromium', '/usr/bin/chromium-browser',
     '/opt/google/chrome/chrome',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    ...windowsChromeCandidates(),
   ].filter((p): p is string => Boolean(p));
   for (const candidate of candidates) {
     if (existsSync(candidate)) return candidate;
   }
-  const cache = path.join(homedir(), '.cache', 'ms-playwright');
-  if (existsSync(cache)) {
+  for (const cache of playwrightCaches()) {
+    if (!existsSync(cache)) continue;
     for (const entry of readdirSync(cache).sort().reverse()) {
       for (const rel of [
         'chrome-linux/headless_shell', 'chrome-linux/chrome',
+        path.join('chrome-win', 'headless_shell.exe'),
+        path.join('chrome-win', 'chrome.exe'),
+        path.join('chrome-win64', 'chrome.exe'),
+        path.join(
+          'chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium',
+        ),
+        path.join(
+          'chrome-mac-arm64', 'Chromium.app', 'Contents', 'MacOS',
+          'Chromium',
+        ),
       ]) {
         const candidate = path.join(cache, entry, rel);
         if (existsSync(candidate)) return candidate;
@@ -62,7 +103,10 @@ function findChrome(): string {
     }
   }
   throw new Error(
-    'composer geometry check needs Chrome/Chromium: set CHROME_BIN',
+    'composer geometry check needs Chrome/Chromium: install Chrome '
+    + 'or set CHROME_BIN to the chrome binary path '
+    + '(on Windows, e.g. '
+    + 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe)',
   );
 }
 

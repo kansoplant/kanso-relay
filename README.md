@@ -96,6 +96,13 @@ pnpm test:int      # integration tests (needs PostgreSQL; see docs/testing/strat
 pnpm test:e2e      # end-to-end (M3+)
 ```
 
+`pnpm test` includes a real-browser geometry check that needs
+Chrome/Chromium. Common Linux/macOS/Windows install paths and
+Playwright browser caches are found automatically; if Chrome
+lives elsewhere, set `CHROME_BIN` to its binary path (on
+Windows, e.g. `C:\Program Files\Google\Chrome\Application\chrome.exe`)
+before running the tests.
+
 Strategy, coverage targets and CI: `docs/testing/strategy.md`.
 
 ## Documentation (required)
