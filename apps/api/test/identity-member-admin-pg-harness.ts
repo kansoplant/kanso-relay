@@ -73,9 +73,16 @@ export async function setupMemberAdminPg(
 
   const ds = await resetTestDb();
   if (options.checkMigrations) {
-    // Message dispositions (ADR-0031) + Agent title + Slice 4
-    // mail + reconcile + session-revoke operations + Slice 3
-    // migrations down/up before any data exists (newest first).
+    // Human chat principal (ADR-0033) + Message dispositions
+    // (ADR-0031) + Agent title + Slice 4 mail + reconcile +
+    // session-revoke operations + Slice 3 migrations down/up
+    // before any data exists (newest first).
+    await ds.undoLastMigration();
+    const principalGone = await ds.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'thread_members'
+          AND column_name = 'principal_kind'`);
+    expect(principalGone).toHaveLength(0);
     await ds.undoLastMigration();
     const dispositionsGone = await ds.query(
       `SELECT table_name FROM information_schema.tables
@@ -136,6 +143,11 @@ export async function setupMemberAdminPg(
       `SELECT table_name FROM information_schema.tables
         WHERE table_name = 'message_dispositions'`);
     expect(dispositionsBack).toHaveLength(1);
+    const principalBack = await ds.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'thread_members'
+          AND column_name = 'principal_kind'`);
+    expect(principalBack).toHaveLength(1);
   }
   const dbOptions = testDbOptions();
   process.env.DATABASE_URL =

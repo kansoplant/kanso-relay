@@ -226,8 +226,9 @@ describe('Messaging + Queue + Retention (integration, real PostgreSQL)', () => {
       .findOne({ where: { id: sent.messageId } });
     expect(message?.status).toBe('acked');
     expect(message?.ackedAt).not.toBeNull();
+    expect(message?.expiresAt).not.toBeNull();
     const ttlMs =
-      new Date(message!.expiresAt).getTime() -
+      new Date(message!.expiresAt as Date).getTime() -
       new Date(message!.ackedAt as Date).getTime();
     expect(ttlMs).toBeGreaterThan(23 * 3600 * 1000);
     expect(ttlMs).toBeLessThanOrEqual(24 * 3600 * 1000);

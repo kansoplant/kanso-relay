@@ -50,6 +50,7 @@ import { IdentitySessionRevokeReconcile20261219210000 } from '../src/database/mi
 import { IdentityM9Slice4Mail20261220100000 } from '../src/database/migrations/20261220100000-IdentityM9Slice4Mail';
 import { AgentTitle20261225160000 } from '../src/database/migrations/20261225160000-AgentTitle';
 import { MessageDispositions20261225210000 } from '../src/database/migrations/20261225210000-MessageDispositions';
+import { HumanChatPrincipal20261227160000 } from '../src/database/migrations/20261227160000-HumanChatPrincipal';
 import {
   Department,
   DepartmentMember,
@@ -127,6 +128,7 @@ export const TEST_MIGRATIONS = [
   IdentityM9Slice4Mail20261220100000,
   AgentTitle20261225160000,
   MessageDispositions20261225210000,
+  HumanChatPrincipal20261227160000,
 ];
 
 export function testDbOptions(): {
