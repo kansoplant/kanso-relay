@@ -226,6 +226,45 @@ describe('HumanWorkspace landing', () => {
   });
 });
 
+describe('HumanWorkspace new conversation entry (Owner-only v0.1)', () => {
+  it('owner sees the button; admin/participant/monitor do not', async () => {
+    const owner = wrap(fakeApi({
+      routing: vi.fn(async () => routing()),
+    }), <HumanWorkspace />);
+    expect(await screen.findByRole(
+      'button', { name: 'Cuộc trò chuyện mới' }))
+      .toBeInTheDocument();
+    owner.unmount();
+
+    for (const role of ['admin', 'participant'] as const) {
+      const view = wrap(fakeApi({
+        routing: vi.fn(async () => routing({ role })),
+      }), <HumanWorkspace />);
+      expect(await screen.findByRole(
+        'heading', { name: 'Messenger' })).toBeInTheDocument();
+      expect(await screen.findByText(
+        /Chưa có hội thoại nào bạn tham gia/)).toBeInTheDocument();
+      expect(screen.queryByRole(
+        'button', { name: 'Cuộc trò chuyện mới' }))
+        .not.toBeInTheDocument();
+      view.unmount();
+    }
+
+    wrap(fakeApi({
+      routing: vi.fn(async () => routing({
+        role: 'monitor', landing: 'monitor',
+        canMessages: false, canSendMessage: false,
+        monitorScope: 'granted',
+      })),
+    }), <HumanWorkspace />);
+    expect(await screen.findByRole(
+      'heading', { name: 'Monitor' })).toBeInTheDocument();
+    expect(screen.queryByRole(
+      'button', { name: 'Cuộc trò chuyện mới' }))
+      .not.toBeInTheDocument();
+  });
+});
+
 describe('HumanWorkspace soft lock', () => {
   it('workspace wrapper is really inert (React 18) while locked', async () => {
     const api = fakeApi({

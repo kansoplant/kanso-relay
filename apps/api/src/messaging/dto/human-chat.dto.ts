@@ -3,7 +3,8 @@
  * policy, tenant and content bounds are enforced in services.
  * Unknown fields are rejected by the global ValidationPipe
  * (whitelist + forbidNonWhitelisted), so a client cannot smuggle
- * sender/tenant/role fields.
+ * sender/tenant/role fields — thread creation (Owner-only in
+ * v0.1) reads role/tenant from the authenticated principal only.
  */
 import {
   ArrayMaxSize, IsArray, IsEnum, IsOptional, IsString, MaxLength,

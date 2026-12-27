@@ -5,6 +5,7 @@
  * agent token in the browser. The write surface mirrors the
  * existing human read surface and the agent asset flow:
  *
+ *   POST /human/threads                      create DM/group
  *   POST /human/threads/:threadId/messages   send (canonical v1)
  *   POST /human/assets/uploads               start chunked upload
  *   PUT  /human/assets/:id/chunks/:index     raw chunk
@@ -23,7 +24,8 @@
  */
 import {
   ASSET_LIMITS, type AssetDto, type AssetMessagePart,
-  type MessagePart, type SendMessageResponse,
+  type CreateHumanThreadRequest, type MessagePart,
+  type SendMessageResponse, type ThreadDto,
 } from '@kanso-relay/shared';
 import { ApiError, getApiBaseUrl, RelayApiClient } from './api';
 
@@ -101,6 +103,20 @@ export class HumanChatApi {
     this.client = client
       ?? new RelayApiClient({ baseUrl: getApiBaseUrl() });
     this.fetchImpl = fetchImpl ?? globalThis.fetch.bind(globalThis);
+  }
+
+  /**
+   * Create a DM (one agent handle) or group (several) as the
+   * signed-in human; the creator is added server-side and an
+   * existing DM for the pair is reopened. The server stays
+   * authoritative for role (Owner-only in v0.1), tenant and
+   * member policy — the client only sends kind + handles.
+   */
+  createThread(
+    input: CreateHumanThreadRequest,
+  ): Promise<ThreadDto> {
+    return this.client.request<ThreadDto>(
+      '/human/threads', post(input));
   }
 
   /** Send one message into a thread the human is a member of. */

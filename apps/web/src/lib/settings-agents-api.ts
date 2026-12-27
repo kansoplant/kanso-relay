@@ -77,30 +77,52 @@ export interface SettingsAgentsApi {
 
 /**
  * Every agent, page by page: pickers must offer agent 101+
- * too, so a single first page is never enough. Fails loudly
- * on an empty page before `total` instead of silently
- * truncating the options.
+ * too, so a single first page is never enough. The endpoint
+ * has limit/offset only (no server search), so callers load
+ * the complete list first and search it client-side.
+ * Completeness contract: request limit=100 pages, advancing
+ * offset by the number of records actually received, until
+ * `total` records have arrived; de-duplicate by id, and the
+ * unique ids must also reach `total` — offset pagination
+ * over a concurrently changing list can repeat one row and
+ * displace another while `total` stays the same, so raw row
+ * count alone never proves completeness. An empty page
+ * before `total`, a `total` that changes mid-load, fewer
+ * unique ids than `total`, a malformed page, or any page
+ * error fails loudly as an incomplete load — a truncated
+ * list is never returned as if it were complete.
  */
 export async function loadAllSettingsAgents(
   list: SettingsAgentsApi['listSettingsAgents'],
 ): Promise<SettingsAgent[]> {
+  const incomplete = () => new Error('Danh sách agent tải chưa đủ.');
   const agents: SettingsAgent[] = [];
   const seen = new Set<string>();
-  let total = Number.POSITIVE_INFINITY;
+  let total: number | null = null;
+  let received = 0;
   let offset = 0;
-  while (offset < total) {
+  while (total === null || received < total) {
     const page = await list({ limit: 100, offset });
-    total = page.total;
-    offset += page.data.length;
-    if (page.data.length === 0 && offset < total) {
-      throw new Error('Danh sách agent tải chưa đủ.');
+    if (!Array.isArray(page.data)
+      || !Number.isInteger(page.total) || page.total < 0) {
+      throw incomplete();
     }
+    if (total !== null && page.total !== total) throw incomplete();
+    total = page.total;
+    if (page.data.length === 0 && received < total) {
+      throw incomplete();
+    }
+    received += page.data.length;
+    offset += page.data.length;
     for (const agent of page.data) {
       if (!seen.has(agent.id)) {
         seen.add(agent.id);
         agents.push(agent);
       }
     }
+  }
+  if (total === null || agents.length !== total) {
+    throw incomplete();
   }
   return agents;
 }

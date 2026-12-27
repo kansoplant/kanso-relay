@@ -4,7 +4,7 @@
  * labelled, segmented kind filter, and conversation rows. No
  * preview/presence/seen; unread only from a real source (kv_).
  */
-import type { RefObject, UIEvent } from 'react';
+import type { ReactNode, RefObject, UIEvent } from 'react';
 import type { ThreadDto, ViewerMode } from '@kanso-relay/shared';
 import type { ThreadKindFilter } from '@/lib/conversation-adapter';
 import { threadNameTitle } from '@/lib/display-name';
@@ -29,6 +29,8 @@ export function ConversationListPane(props: {
   ownUserId?: string | null;
   listRef: RefObject<HTMLDivElement>;
   onScroll: (e: UIEvent<HTMLDivElement>) => void;
+  /** Owner-only new-conversation entry; absent = no button. */
+  headerAction?: ReactNode;
 }) {
   const {
     mode, directLabel, threads: visibleThreads, threadCount, total,
@@ -56,6 +58,9 @@ export function ConversationListPane(props: {
         {total} hội thoại
       </span>
     </div>
+    {props.headerAction && (
+      <div className="mb-3 min-w-0">{props.headerAction}</div>
+    )}
     {/* Search scope note lives in the shared tooltip inside
         the field's trailing edge (Owner 2026-12-26), not as a
         standing line under it or a button beside it, so the

@@ -16,7 +16,8 @@
  * never borrow a browser cookie to manage observers.
  */
 import type {
-  ActivityPage, HumanRoutingCapabilityDto, PaginatedResponse,
+  ActivityPage, CreateHumanThreadRequest,
+  HumanRoutingCapabilityDto, PaginatedResponse,
   SearchPage, ThreadDto, ViewerConversationDto, ViewerMode,
 } from '@kanso-relay/shared';
 import { ApiError } from './api';
@@ -25,6 +26,9 @@ import type {
   AssetMessagePart, SendHumanMessageInput, SendMessageResponse,
 } from './human-chat-api';
 import type { IdentityApi, ThreadViewer } from './identity-api';
+import type {
+  SettingsAgent, SettingsPage,
+} from './settings-agents-api';
 import {
   downloadViewerAsset, getViewerConversation, listThreadActivity,
   listViewerThreads, searchMetadata, type ViewerRelayApiClient,
@@ -55,6 +59,13 @@ export interface WorkspaceCapabilities {
    * and the kv_ viewer token are always read-only.
    */
   canSendMessage: boolean;
+  /**
+   * New-conversation entry (human-chat v0.1, Owner-only):
+   * human-cookie Messenger with role owner and the server
+   * send capability. Delegated admin/member, Monitor-only
+   * and the kv_ viewer token are always false — no button.
+   */
+  canCreateConversation: boolean;
   readOnly: boolean;
 }
 
@@ -108,6 +119,25 @@ export interface OwnerObserverManager {
   identityApi: IdentityApi;
 }
 
+/**
+ * Cookie-only new-conversation surface for the human Owner
+ * UI (v0.1), beside the adapter like OwnerObserverManager:
+ * the agent list is the Owner-only Settings endpoint
+ * (limit/offset pages, tenant derived server-side) and
+ * creation is POST /human/threads. Only constructed for the
+ * Owner in the human workspace, so a kv_ session, delegated
+ * admin/member or Monitor-only session never receives it;
+ * the server re-checks the Owner role on both calls.
+ */
+export interface OwnerNewConversationManager {
+  listAgents(page?: {
+    limit?: number; offset?: number;
+  }): Promise<SettingsPage<SettingsAgent>>;
+  createThread(
+    input: CreateHumanThreadRequest,
+  ): Promise<ThreadDto>;
+}
+
 /** HTTP status of an adapter failure, when the server answered. */
 export function adapterErrorStatus(err: unknown): number | null {
   return err instanceof ApiError ? err.status : null;
@@ -132,6 +162,7 @@ export function viewerTokenAdapter(
       notifications: true,
       observerManagement: false,
       canSendMessage: false,
+      canCreateConversation: false,
       readOnly: true,
     }),
     listThreads: (mode, q) => listViewerThreads(api, mode, {
@@ -195,6 +226,8 @@ export function humanCookieAdapter(
       notifications: false,
       observerManagement: access.role === 'owner',
       canSendMessage,
+      canCreateConversation: access.role === 'owner'
+        && canSendMessage,
       readOnly: !canSendMessage,
     }),
     listThreads: (mode, q) => api.listHumanThreads(mode, {

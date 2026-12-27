@@ -94,7 +94,8 @@ function caps(
     monitorScope: human ? 'agent-agent-default' : 'granted',
     activity: true, searchMetadata: !human, searchNavigation: !human,
     directory: false, presence: false, unread: !human,
-    notifications: !human, observerManagement: human, canSendMessage: false, readOnly: true,
+    notifications: !human, observerManagement: human, canSendMessage: false,
+    canCreateConversation: false, readOnly: true,
   };
 }
 

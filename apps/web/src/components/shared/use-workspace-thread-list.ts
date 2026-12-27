@@ -35,10 +35,13 @@ export function useWorkspaceThreadList(opts: {
   onSelectThread?: (
     threadId: string | null, options: SelectThreadOptions) => void;
   clearSignal: number;
+  /** Bump to reload the list in place (e.g. after creating). */
+  refreshSignal?: number;
 }) {
   const {
     adapter, mode, kind, contextKey, epochRef, byModeRef, setByMode,
     setLoading, setError, onFailure, onSelectThread, clearSignal,
+    refreshSignal = 0,
   } = opts;
   const seqRef = useRef(0);
   const callbacksRef = useRef({ onFailure, onSelectThread });
@@ -97,5 +100,5 @@ export function useWorkspaceThreadList(opts: {
       });
     return () => { seqRef.current += 1; };
   }, [adapter, mode, kind, contextKey, epochRef, byModeRef,
-    setByMode, setLoading, setError]);
+    setByMode, setLoading, setError, refreshSignal]);
 }

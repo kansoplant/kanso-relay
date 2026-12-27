@@ -2,8 +2,12 @@
  * Human chat mutations (ADR-0033), cookie-session only.
  * HumanSessionGuard enforces one credential kind, the session gate
  * and CSRF origin proof on every mutation; Bearer/agent tokens gain
- * nothing here. Monitor stays read-only: no composer path exists on
- * Monitor routes, and the service rejects the monitor role.
+ * nothing here, and no session is 401 before any handler runs.
+ * Monitor stays read-only: no composer path exists on Monitor
+ * routes, and the service rejects the monitor role. Creating a
+ * thread is Owner-only in v0.1 (server-enforced in the service and
+ * messaging core from the principal, never client fields);
+ * sending inside an existing thread stays open to members.
  */
 import {
   Body, Controller, Get, Param, Post, Put, Req, Res,

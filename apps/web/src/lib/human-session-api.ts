@@ -10,6 +10,7 @@
  */
 import type {
   ActivityPage,
+  CreateHumanThreadRequest,
   HumanRoutingCapabilityDto,
   IdentityCapabilitiesDto,
   PaginatedResponse,
@@ -251,6 +252,13 @@ export class HumanSessionApi {
     return this.client.request(
       `/human/${mode}/${encodeURIComponent(threadId)}/activity?${params.toString()}`,
       INCLUDE);
+  }
+
+  /** Create a DM/group thread (cookie only; Owner-only v0.1). */
+  createHumanThread(
+    input: CreateHumanThreadRequest,
+  ): Promise<ThreadDto> {
+    return this.chat.createThread(input);
   }
 
   /** Human-chat send (cookie only; see human-chat-api contract). */

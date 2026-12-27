@@ -6,6 +6,44 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (human chat new conversation v0.1: Owner-only thread creation)
+
+- `POST /human/threads` is Owner-only in v0.1, enforced
+  server-side in `HumanChatService` and again in the messaging
+  core (`HumanThreadOperations`) from the authenticated principal
+  plus the organization membership row — never from client
+  role/tenant fields, which the DTO does not accept (unknown
+  fields are rejected `400` by the global ValidationPipe).
+  Delegated admin, participant and monitor callers get `403
+  thread_create_forbidden`, unauthenticated callers `401
+  human_session_required`, and a denied attempt creates no
+  thread, membership or message (rejection happens before any
+  write and before the send rate limiter). A principal minted
+  before a demotion cannot create either: the membership row must
+  still be an active `owner`.
+- Unchanged: sending/replying inside an existing thread stays
+  open to every non-monitor member (human member → agent member,
+  agent → human in-thread, nothing off-thread); a DM with the
+  same agent reopens the existing thread instead of duplicating
+  it, a multi-agent group always creates a new thread;
+  cross-tenant agent handles are rejected (`422`, as unknown) and
+  `suspended` agents are rejected (`403`) even when named
+  directly. Simulated coverage:
+  `apps/api/src/viewer/human-chat-create.spec.ts` (role matrix,
+  forged role/tenant fields, guard 401) and the v0.1 cases in
+  `apps/api/src/messaging/human-chat.spec.ts` (no side effects on
+  denial, demoted membership, cross-tenant/suspended agents,
+  participant send unchanged). API contract: `docs/api/rest.md`
+  (human chat).
+- Agent picker completeness is fail-closed on unique ids, not
+  raw rows: `loadAllSettingsAgents` now rejects as an
+  incomplete load when de-duplicated ids do not reach `total`
+  (a repeated row under offset pagination can displace another
+  agent while `total` is unchanged), instead of returning a
+  silently short list. ADR-0033 decision 10 records the v0.1
+  Owner-only creation rule separately from in-thread send
+  authorization (decision 2).
+
 ### Added (human chat: unified principal, Messenger composer, ADR-0033)
 
 - Humans are real thread principals: `POST /human/threads` (DM

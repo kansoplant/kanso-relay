@@ -61,6 +61,26 @@ describe('conversation adapters', () => {
     expect(caps.unread).toBe(false);
   });
 
+  it('new conversation is Owner-only (v0.1) in the capability matrix', async () => {
+    const viewer = await viewerTokenAdapter(
+      {} as ViewerRelayApiClient).capabilities();
+    expect(viewer.canCreateConversation).toBe(false);
+    for (const [role, expected] of [
+      ['owner', true], ['admin', false],
+      ['participant', false], ['monitor', false], [null, false],
+    ] as const) {
+      const caps = await humanCookieAdapter(
+        new HumanSessionApi(),
+        { ...routing, role, canSendMessage: true },
+      ).capabilities();
+      expect(caps.canCreateConversation).toBe(expected);
+    }
+    // Owner without the server send capability: no dead entry.
+    const noSend = await humanCookieAdapter(
+      new HumanSessionApi(), routing).capabilities();
+    expect(noSend.canCreateConversation).toBe(false);
+  });
+
   it('send capability without Messenger access stays read-only', async () => {
     const adapter = humanCookieAdapter(new HumanSessionApi(), {
       ...routing, canMessages: false, canSendMessage: true,
