@@ -44,8 +44,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   The geometry suite discovers Chrome from `CHROME_BIN` /
   `CHROME_PATH`, common Linux/macOS/Windows install paths and
   Playwright caches (incl. `%LOCALAPPDATA%\ms-playwright`), so
-  `pnpm test` works on Windows without extra setup when Chrome
-  is installed in a standard location.
+  it works on Windows without extra setup when Chrome is
+  installed in a standard location. The heavy browser suite is
+  excluded from the parallel `pnpm test` jsdom run and runs
+  serialized via `pnpm test:browser`
+  (`apps/web/vitest.browser.config.ts`, one file / one worker);
+  CI runs it as its own step after the unit tests.
 
 ### Changed (human chat new conversation v0.1: Owner-only thread creation)
 

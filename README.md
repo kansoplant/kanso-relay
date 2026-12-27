@@ -92,16 +92,20 @@ dashboard in dev, logging in with an admin token, and security notes.
 
 ```bash
 pnpm test          # unit tests (API: Jest, web: Vitest)
+pnpm test:browser  # real-browser geometry checks (serialized, needs Chrome)
 pnpm test:int      # integration tests (needs PostgreSQL; see docs/testing/strategy.md)
 pnpm test:e2e      # end-to-end (M3+)
 ```
 
-`pnpm test` includes a real-browser geometry check that needs
-Chrome/Chromium. Common Linux/macOS/Windows install paths and
-Playwright browser caches are found automatically; if Chrome
-lives elsewhere, set `CHROME_BIN` to its binary path (on
-Windows, e.g. `C:\Program Files\Google\Chrome\Application\chrome.exe`)
-before running the tests.
+The real-browser geometry check runs separately as
+`pnpm test:browser` (serialized, one worker) so building its
+harness and driving Chrome does not starve the parallel unit
+suite; CI runs both. It needs Chrome/Chromium: common
+Linux/macOS/Windows install paths and Playwright browser caches
+are found automatically; if Chrome lives elsewhere, set
+`CHROME_BIN` to its binary path (on Windows, e.g.
+`C:\Program Files\Google\Chrome\Application\chrome.exe`)
+before running it.
 
 Strategy, coverage targets and CI: `docs/testing/strategy.md`.
 

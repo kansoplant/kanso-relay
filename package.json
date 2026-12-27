@@ -33,7 +33,8 @@
     "test:compose": "node --test scripts/check-compose-duplicates.test.mjs && node scripts/check-compose-duplicates.mjs",
     "deploy:trial": "node scripts/deploy-trial.mjs",
     "test:deploy-trial": "node --test scripts/deploy-trial.test.mjs",
-    "test:muse-adapter": "python3 -m unittest discover -s apps/muse-adapter/tests -v && bash apps/muse-adapter/tests/hook.test.sh"
+    "test:muse-adapter": "python3 -m unittest discover -s apps/muse-adapter/tests -v && bash apps/muse-adapter/tests/hook.test.sh",
+    "test:browser": "pnpm --filter @kanso-relay/web test:browser"
   },
   "version": "0.1.0",
   "type": "module"

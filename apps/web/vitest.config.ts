@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 
@@ -23,5 +23,12 @@ export default defineConfig({
     // while its findBy/waitFor is still legitimately waiting.
     testTimeout: 15000,
     setupFiles: ['./src/test/setup.ts'],
+    // Real-browser suites (*.browser.test.ts) build a harness and
+    // drive headless Chrome; running them in parallel with the
+    // jsdom suite starves both and flakes timing-sensitive tests.
+    // They run serialized via `pnpm test:browser`
+    // (vitest.browser.config.ts), which CI executes as its own
+    // step, so the layout check still gates every PR.
+    exclude: [...configDefaults.exclude, '**/*.browser.test.ts'],
   },
 });
