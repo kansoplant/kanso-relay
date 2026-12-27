@@ -14,6 +14,7 @@
   "devDependencies": {
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.1.0",
+    "@types/node": "^22",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.4.1",
@@ -30,10 +31,11 @@
   "scripts": {
     "build": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && vite build",
     "dev": "vite",
-    "lint": "eslint src vite.config.ts vitest.config.ts",
+    "lint": "eslint src vite.config.ts vitest.config.ts vitest.browser.config.ts",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "test:browser": "vitest run --config vitest.browser.config.ts"
   },
   "version": "0.1.0",
   "type": "module"

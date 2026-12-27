@@ -5,6 +5,7 @@
  * desktop page header. Class assertions pin the plan mục 0
  * geometry jsdom cannot lay out.
  */
+import { useEffect } from 'react';
 import {
   act, fireEvent, render, screen,
 } from '@testing-library/react';
@@ -18,6 +19,39 @@ import { PageHeader } from './page-header';
 import {
   CHAT_TIMELINE_END_PADDING_CLASS, ReadOnlyChatFooter,
 } from '@/components/shared/read-only-chat-footer';
+
+/**
+ * Passive-effect probe for the measure-before-paint contract.
+ * Placed BEFORE the measured element in the tree, its useEffect
+ * runs before any passive effect inside the measured subtree,
+ * so the value it captures is exactly what the layout phase
+ * (useLayoutEffect) had published. If the first measure ever
+ * regresses to useEffect, the probe captures '' instead of the
+ * real height and the test fails — render() flushing passive
+ * effects cannot mask the regression.
+ */
+function PassiveHeightProbe({ varName, onPassive }: {
+  varName: '--mobile-menu-height' | '--readonly-footer-height';
+  onPassive: (value: string) => void;
+}) {
+  useEffect(() => {
+    onPassive(document.documentElement.style.getPropertyValue(varName));
+  }, [varName, onPassive]);
+  return null;
+}
+
+/** jsdom has no layout: report a fixed rendered height. */
+function stubRenderedHeight(getHeight: () => number) {
+  return vi.spyOn(
+    HTMLElement.prototype, 'getBoundingClientRect',
+  ).mockImplementation(() => {
+    const height = getHeight();
+    return {
+      height, width: 366, top: 0, left: 12, right: 378,
+      bottom: height, x: 12, y: 0, toJSON: () => ({}),
+    } as DOMRect;
+  });
+}
 
 describe('S1 mobile bottom menu', () => {
   it('always four destinations; no Sắp có text on buttons', () => {
@@ -135,6 +169,99 @@ describe('S1 measured menu height (200% text)', () => {
     } finally {
       rect.mockRestore();
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('publishes >64px menu height in layout phase, before passive effects', () => {
+    // First painted frame (PR #106): menu already 96px tall at
+    // 200% text on first render, so --mobile-menu-height must
+    // carry 96px before paint — the 64px tokens.css fallback
+    // would leave the composer covered for one frame. The
+    // probe sits before the nav, so its passive effect runs
+    // before any passive effect in the nav subtree; it can
+    // only see 96px if the first measure ran in the layout
+    // phase. No ResizeObserver here: cleanup must still remove
+    // the inline variable on unmount.
+    vi.stubGlobal('ResizeObserver', undefined);
+    const rect = stubRenderedHeight(() => 96);
+    try {
+      let seenByPassive: string | null = null;
+      const { unmount } = render(
+        <>
+          <PassiveHeightProbe
+            varName="--mobile-menu-height"
+            onPassive={(value) => { seenByPassive = value; }}
+          />
+          <MobileBottomNav
+            destinations={bottomNavDestinations({ messages: 'messages' })}
+            activeRoute="messages"
+            onNavigate={() => undefined}
+          />
+        </>,
+      );
+      expect(seenByPassive).toBe('96px');
+      expect(document.documentElement.style
+        .getPropertyValue('--mobile-menu-height')).toBe('96px');
+      unmount();
+      expect(document.documentElement.style
+        .getPropertyValue('--mobile-menu-height')).toBe('');
+    } finally {
+      rect.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('zero height publishes nothing, keeping the fallback', () => {
+    // Desktop display:none (and plain jsdom) measures 0: the
+    // hook must not overwrite the tokens.css fallback with 0px.
+    const rect = stubRenderedHeight(() => 0);
+    try {
+      const { unmount } = render(
+        <MobileBottomNav
+          destinations={bottomNavDestinations({ messages: 'messages' })}
+          activeRoute="messages"
+          onNavigate={() => undefined}
+        />,
+      );
+      expect(document.documentElement.style
+        .getPropertyValue('--mobile-menu-height')).toBe('');
+      unmount();
+      expect(document.documentElement.style
+        .getPropertyValue('--mobile-menu-height')).toBe('');
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('read-only footer height measured before paint, position unchanged', () => {
+    // Shared-hook regression: the footer pill grows past its
+    // 44px fallback when the notice wraps; its height must be
+    // published in the layout phase too, while its stacking
+    // position above the menu stays exactly as before.
+    const rect = stubRenderedHeight(() => 72);
+    try {
+      let seenByPassive: string | null = null;
+      const { container, unmount } = render(
+        <>
+          <PassiveHeightProbe
+            varName="--readonly-footer-height"
+            onPassive={(value) => { seenByPassive = value; }}
+          />
+          <ReadOnlyChatFooter mode="messages" />
+        </>,
+      );
+      expect(seenByPassive).toBe('72px');
+      expect(document.documentElement.style
+        .getPropertyValue('--readonly-footer-height')).toBe('72px');
+      const footer = container
+        .querySelector('[data-readonly-chat-footer]');
+      expect(footer?.className).toContain(
+        'bottom-[calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height)+8px)]');
+      unmount();
+      expect(document.documentElement.style
+        .getPropertyValue('--readonly-footer-height')).toBe('');
+    } finally {
+      rect.mockRestore();
     }
   });
 });

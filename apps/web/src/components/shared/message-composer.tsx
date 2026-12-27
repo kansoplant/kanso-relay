@@ -4,7 +4,9 @@
  * ceiling. Visual form follows the approved Messenger exports
  * (`docs/visual/screens/messenger/`): desktop footer bar with a
  * labelled Gửi button, mobile sticky bar with a round send
- * button and pill input. Plan additions on top of the export:
+ * button and pill input, reserving bottom padding above the
+ * floating mobile menu (COMPOSER_BOTTOM_PADDING_CLASS below).
+ * Plan additions on top of the export:
  * multi-line input (Enter sends, Shift+Enter newline; mobile
  * keeps an explicit send button), attachment chips, and
  * sending/error/retry states that never lose the draft.
@@ -22,9 +24,29 @@ import { useMessageComposer } from './use-message-composer';
 /**
  * Timeline end padding while the composer is in flow (it is not
  * fixed like the mobile read-only pill, so no measured-height
- * formula is needed; safe-area lives on the composer itself).
+ * formula is needed here; the menu clearance below lives on the
+ * composer itself, so the timeline simply shrinks above it).
  */
 export const COMPOSER_TIMELINE_END_PADDING_CLASS = 'pb-4 md:pb-5';
+
+/**
+ * Composer bottom padding. On mobile the composer stays in flow
+ * at the bottom of the h-dvh frame, so it reserves the same
+ * stack the read-only footer floats over (read-only-chat-footer
+ * `bottom-[...]` formula): 12px bottom inset + safe-area +
+ * measured menu height (--mobile-menu-height) + 8px gap. That
+ * puts the input/attach/send row wholly above the floating
+ * MobileBottomNav pill at any measured menu height (e.g. 200%
+ * text zoom), with no z-index change and the menu left visible.
+ * The 64px fallback in var(--mobile-menu-height, 64px) is only
+ * a safety net for an unset/unmeasured variable (matching the
+ * tokens.css default and the pill's minimum height); the real
+ * height is measured before first paint, so the fallback is not
+ * the mechanism that prevents first-frame overlap. Desktop from
+ * md keeps the previous pb-3 (no mobile menu to clear).
+ */
+export const COMPOSER_BOTTOM_PADDING_CLASS =
+  'pb-[calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height,64px)+8px)] md:pb-3';
 
 export interface MessageComposerProps {
   threadId: string;
@@ -70,7 +92,7 @@ export function MessageComposer(props: MessageComposerProps) {
       className={cn(
         'shrink-0 border-t border-[var(--border-default)]',
         'bg-[var(--bg-surface)] px-3 pt-2 md:px-5 md:py-3',
-        'pb-[calc(8px+env(safe-area-inset-bottom))] md:pb-3',
+        COMPOSER_BOTTOM_PADDING_CLASS,
       )}>
       {props.replyTo && (
         <div className="mb-2 flex min-h-11 items-center gap-2 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] px-3 py-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
@@ -119,7 +141,7 @@ export function MessageComposer(props: MessageComposerProps) {
           <span className="min-w-0 flex-1">{composer.error}</span>
           <button type="button" onClick={() => void composer.send()}
             disabled={!composer.canSend}
-            className="coarse-touch-target min-h-11 rounded-[var(--radius-sm)] px-3 font-medium underline underline-offset-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]">
+            className="coarse-touch-target min-h-11 min-w-11 rounded-[var(--radius-sm)] px-3 font-medium underline underline-offset-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]">
             Thử lại
           </button>
         </div>

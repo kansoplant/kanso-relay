@@ -31,10 +31,29 @@ connected — as the two PoCs did.
 
 ```bash
 pnpm test          # unit tests, all workspaces
+pnpm test:browser  # real-browser geometry suites, serialized (needs Chrome)
 pnpm test:int      # integration (requires PostgreSQL; see docs/deployment/development.md)
 pnpm test:e2e      # end-to-end (M3+; simulated agents only)
 pnpm test:cov      # unit + coverage report
 ```
+
+Real-browser suites (`*.browser.test.ts`, currently the
+composer geometry check) are excluded from the parallel web
+unit run: each builds a Vite harness and drives headless Chrome
+over CDP, which starves the jsdom suite and flakes
+timing-sensitive tests. They run serialized (one file, one
+worker, `apps/web/vitest.browser.config.ts`) via
+`pnpm test:browser`, and CI executes that as its own step after
+the unit tests, so the layout check still gates every PR.
+Chrome is discovered from `CHROME_BIN` / `CHROME_PATH` first, then common
+Linux/macOS/Windows install paths (including
+`%ProgramFiles%\Google\Chrome\Application\chrome.exe` and the
+per-user `%LOCALAPPDATA%` install), then a Playwright browser
+cache (`PLAYWRIGHT_BROWSERS_PATH`, `~/.cache/ms-playwright`, or
+`%LOCALAPPDATA%\ms-playwright` on Windows). If Chrome is
+installed somewhere else, set `CHROME_BIN` to the binary path
+before `pnpm test:browser`; a missing browser fails that suite loudly
+instead of skipping the layout check.
 
 `pnpm test:e2e` runs suites with `--runInBand` (set in
 `apps/api/package.json`): all e2e suites share one scratch database
