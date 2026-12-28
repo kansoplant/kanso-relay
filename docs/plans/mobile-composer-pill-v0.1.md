@@ -1,8 +1,11 @@
 # Kế hoạch composer mobile dạng pill nổi tách khỏi menu bottom
 
-Trạng thái: kế hoạch để Codex review trước khi code. Chưa code, chưa merge,
-chưa deploy. Base: `main` `3bc2f33e` (PR #107 đã merge và deploy trial:
-composer không còn bị menu bottom che).
+Trạng thái: kế hoạch để Codex review trước khi code, đã bổ sung theo ba
+điểm P2 của Codex ở vòng review 1 (boolean view-state từ hook/helper,
+xác định đúng số dòng hiển thị, giữ focus/bàn phím sau khi gửi kèm
+browser test). Chưa code, chưa merge, chưa deploy. Base: `main`
+`3bc2f33e` (PR #107 đã merge và deploy trial: composer không còn bị
+menu bottom che).
 
 ## Nguồn yêu cầu và hình mẫu
 
@@ -55,12 +58,16 @@ nút chết hay nút giả (quy tắc hiện hành của dự án).
   menu theo cùng công thức xếp lớp, kèm padding cuối timeline theo chiều
   cao đo (`--readonly-footer-height`). Lớp: nội dung < header < footer
   chỉ xem (z-40) < menu bottom (z-50) < toast < dialog.
-- Logic gửi (`use-message-composer.ts`, ES-22 hook nghĩ — component hiển
-  thị): `canSend = !sending && !uploading && (draft.trim() có chữ ||
-  có tệp đính kèm sẵn sàng)`. Draft, tệp đính kèm, lỗi/thử lại, trả lời
-  một tin (reply bar) đều đã có và không mất khi gửi lỗi. Textarea tự cao
-  dần tới tối đa 128px rồi cuộn trong ô; Enter gửi, Shift+Enter xuống
-  dòng, IME tiếng Việt không gửi nhầm.
+- Logic gửi (`use-message-composer.ts`, 168/200 dòng ES-21 cho hook;
+  ES-22 hook nghĩ — component hiển thị): `canSend = !sending &&
+  !uploading && (draft.trim() có chữ || có tệp đính kèm sẵn sàng)`.
+  Draft, tệp đính kèm, lỗi/thử lại, trả lời một tin (reply bar) đều đã
+  có và không mất khi gửi lỗi. Textarea tự cao dần tới tối đa 128px rồi
+  cuộn trong ô; Enter gửi, Shift+Enter xuống dòng, IME tiếng Việt không
+  gửi nhầm. Hook hiện chưa phơi boolean view-state cho việc hiện nút gửi
+  mobile hay trạng thái nhiều dòng; component cũng chưa giữ focus cho
+  textarea sau khi bấm gửi (nút gửi hiện luôn còn trong DOM nên chưa lộ
+  lỗi mất focus khi nút biến mất).
 - Visual canonical `docs/visual/screens/messenger/` trạng thái
   `approved` nhưng export gốc có trước composer (README ghi "chưa có
   composer/gửi tin thì rỗng thật, chỉ xem"), nên hình pill nổi này là bổ
@@ -153,8 +160,11 @@ Trạng thái có chữ, nhiều dòng, bàn phím mở:
 - Nút gửi mobile: hình tròn nằm trong pill ở cuối ô, icon mũi tên lên
   theo hình mẫu, nền `--action-primary`, icon `--text-inverse`, mục
   tiêu chạm 44×44px. Desktop giữ nút "Gửi" có nhãn và icon hiện tại.
-- Điều kiện hiển thị nút gửi mobile: hiện khi draft sau khi cắt khoảng
-  trắng có chữ, **hoặc** có tệp đính kèm đã sẵn sàng, **hoặc** đang gửi.
+- Điều kiện hiển thị nút gửi mobile là boolean view-state do hook/helper
+  tính và phơi ra (mục 6), component chỉ đọc boolean để vẽ, không tự
+  `trim()` draft hay tự xét trạng thái tệp: hiện khi draft sau khi cắt
+  khoảng trắng có chữ, **hoặc** có tệp đính kèm đã sẵn sàng, **hoặc**
+  đang gửi.
   Lý do mở rộng hơn "có chữ" trong ảnh mẫu: gửi riêng tệp đính kèm không
   kèm chữ là khả năng thật hiện có (`canSend` trong hook), ẩn nút gửi sẽ
   làm đường gửi tệp-only không với tới được. Khi chỉ đang tải tệp lên mà
@@ -170,6 +180,19 @@ Trạng thái có chữ, nhiều dòng, bàn phím mở:
   rỗng thì nút gửi biến mất trở lại trạng thái ảnh 1. Gửi lỗi: draft và
   tệp giữ nguyên, nút gửi vẫn hiện để thử lại, thanh lỗi hiện phía trên
   pill như mục 4.
+- Focus và bàn phím sau khi gửi (mobile): nếu textarea đang có focus
+  ngay trước khi người dùng chạm nút gửi, focus phải ở lại textarea
+  trong suốt quá trình gửi và sau khi gửi xong — nút gửi biến mất khỏi
+  DOM không được làm focus rơi về `body`, bàn phím ảo không được đóng,
+  composer không nhảy vị trí, con trỏ về đầu ô rỗng và người dùng gõ
+  tiếp ngay không cần chạm lại vào ô. Cơ chế cụ thể (chặn blur khi chạm
+  nút, hay trả focus về textarea trước khi nút bị gỡ/disabled) do đội
+  code chọn, nhưng phải tính cả trường hợp nút đang focus bị disabled
+  lúc đang gửi, vì một số trình duyệt tự bỏ focus của phần tử disabled.
+  Gửi lỗi cũng trả/giữ focus ở textarea với draft nguyên vẹn. Ngược lại,
+  không tự cướp focus khi textarea vốn không có focus trước lúc gửi
+  (ví dụ bấm "Thử lại" trên thanh lỗi, mở cuộc trò chuyện, đổi thread):
+  chỉ bảo toàn focus đang có, không tự mở bàn phím.
 - Enter gửi / Shift+Enter xuống dòng / IME không gửi nhầm: giữ nguyên
   logic hiện tại trên mọi khổ màn hình.
 
@@ -178,6 +201,19 @@ Trạng thái có chữ, nhiều dòng, bàn phím mở:
 - Textarea trong pill tự cao dần theo nội dung như hiện tại, tối đa
   128px rồi cuộn trong ô; pill cao theo, nút cộng và nút gửi bám đáy ô
   (`items-end`) như ảnh mẫu khi nhiều dòng, căn giữa khi một dòng.
+- Số dòng phải là số dòng **hiển thị thật**, không suy từ draft: một
+  dòng dài tự wrap xuống dòng hai mà không có ký tự xuống dòng vẫn là
+  nhiều dòng; đếm ký tự `\n` hay độ dài draft đều sai. Boolean
+  `isMultiline` do helper thuần quyết định từ số đo thật của textarea
+  (chiều cao nội dung so với chiều cao một dòng tính từ line-height,
+  padding dọc và viền ở cỡ chữ hiện tại, dung sai 1px), không hard-code
+  một ngưỡng px cố định nên phóng chữ 200% vẫn đúng; component chỉ đo
+  trong cùng lượt tự cao dần trước paint và truyền số đo cho helper,
+  chỉ cập nhật state khi boolean đổi để tránh vòng lặp render/đo. Bo
+  góc 24px và căn nút bám đáy đều theo boolean này; khi đã chạm trần
+  128px và cuộn trong ô thì vẫn là nhiều dòng. Việc nút gửi xuất hiện
+  làm ô text hẹp lại có thể khiến chữ wrap thêm một dòng — đó là số
+  dòng thật mới và pill phải theo, không giữ số dòng cũ.
 - Chiều cao tối đa 128px giữ nguyên ở vòng này; nếu nghiệm thu trên máy
   thật thấy pill nhiều dòng che quá nhiều timeline thì đó là quyết định
   riêng của Owner, không tự nới trong vòng này.
@@ -212,21 +248,29 @@ Trạng thái có chữ, nhiều dòng, bàn phím mở:
 ### 6. Phạm vi và ranh giới
 
 - Chỉ lớp trình bày web mobile của `MessageComposer` và padding cuối
-  timeline liên quan. Không đổi backend, API, quyền gửi, logic hook
-  (`use-message-composer.ts`) ngoài việc component đọc trạng thái sẵn có
-  để quyết định hiện nút gửi; nếu cần một cờ dẫn xuất thì tính trong
-  component từ `draft`/`attachments`/`sending` đã được hook phơi ra,
-  không thêm logic gửi mới (ES-22).
+  timeline liên quan. Không đổi backend, API, quyền gửi hay logic gửi
+  trong hook (`use-message-composer.ts`). Theo ES-22 (hook nghĩ,
+  component hiển thị), mọi boolean view-state mà component cần —
+  hiện nút gửi mobile, có chữ/tệp sẵn sàng, nhiều dòng — do hook hoặc
+  helper thuần tính và phơi ra; component không tự suy diễn từ
+  `draft`/`attachments`/`sending` và không tự quyết ngưỡng nhiều dòng.
+  Helper thuần phải có unit test riêng cho từng boolean (rỗng, toàn
+  khoảng trắng, tệp đang tải/sẵn sàng/lỗi, đang gửi; một dòng, wrap
+  không có `\n`, xuống dòng thật, chạm trần 128px). Thay đổi ở hook
+  chỉ gồm phơi các boolean dẫn xuất này, không thêm logic gửi mới.
 - Không đổi `MobileBottomNav`, header mobile, footer chỉ xem của
   Monitor/viewer (đã là pill nổi đúng mẫu), không thêm mic/giọng nói,
   không redesign desktop, không đụng decision cards hay các lỗi UI khác
   đã ghi nhận riêng.
-- ES-21: `message-composer.tsx` đang 201/250 dòng; phần class pill nổi
-  và điều kiện hiện nút gửi phải nằm trong trần, nếu vượt thì tách phần
-  hiển thị nút/thẻ nổi sang file component con cùng thư mục thay vì xin
-  ngoại lệ. `conversation-workspace.tsx` đang ở trần 250/250: không thêm
-  logic vào đó; padding timeline theo biến đo phải đi qua class/biến CSS
-  đã có đường truyền, hoặc tách helper riêng.
+- ES-21 (số dòng đếm lại trên base `3bc2f33e`): `message-composer.tsx`
+  201/250 dòng, `use-message-composer.ts` 168/200 dòng,
+  `conversation-workspace.tsx` ở trần 250/250 dòng. Phần class pill nổi
+  phải nằm trong trần component, boolean view-state nằm trong trần hook
+  hoặc tách helper thuần riêng cùng thư mục; vượt trần thì tách phần
+  hiển thị nút/thẻ nổi sang file component con thay vì xin ngoại lệ.
+  Không thêm logic vào `conversation-workspace.tsx`; padding timeline
+  theo biến đo phải đi qua class/biến CSS đã có đường truyền, hoặc tách
+  helper riêng.
 - Token: chỉ dùng token hiện có; nếu cần giá trị mới (ví dụ bo 24px đã
   có `--radius-2xl`, bề mặt mờ đã có `--bg-surface-translucent`) thì
   không thêm token. Không inline màu/kích thước ngoài hệ token, trừ
@@ -256,13 +300,27 @@ mới:
   sẵn sàng và không chữ: chưa hiện nút gửi, chip báo đang tải.
 - Nhiều dòng: pill cao dần tới trần 128px rồi cuộn trong ô, bo góc giảm
   còn 24px, nút bám đáy, timeline tin cuối không bị pill/menu che
-  (padding cuối theo chiều cao đo, kiểm bằng bounding box thật).
+  (padding cuối theo chiều cao đo, kiểm bằng bounding box thật). Phải
+  có ca dòng dài tự wrap không có ký tự xuống dòng vẫn chuyển sang
+  nhiều dòng, ca xoá chữ trở về một dòng thì bo góc/căn nút trở lại,
+  và ca phóng chữ 200% không bị ngưỡng px cố định làm sai số dòng.
 - Reply bar, chip đính kèm, thanh lỗi/thử lại: thẻ nổi phía trên pill,
   khoảng hở 8px, timeline không bị che, khung hình đầu không nhảy quá
   1px sau khi đo ổn định.
 - Bàn phím: mô phỏng visual viewport co lại (hoặc kiểm chứng máy thật
   ghi vào bằng chứng PR): composer ngồi trên bàn phím, menu bị che,
   đóng bàn phím trở về vị trí cũ.
+- Focus sau khi gửi, kiểm trong browser test thật (không chỉ jsdom):
+  focus textarea, gõ chữ, chạm nút gửi bằng pointer event thật, mock
+  gửi thành công; sau khi draft rỗng và nút gửi đã rời DOM,
+  `document.activeElement` vẫn là textarea (không phải `body`), con
+  trỏ ở đầu ô, vị trí composer/visual viewport không nhảy, và gõ tiếp
+  được ngay không cần chạm lại. Thêm ca gửi lỗi (focus ở textarea,
+  draft nguyên vẹn), ca đang gửi với nút disabled (focus không rơi),
+  ca gửi riêng tệp đính kèm và ca Enter gửi. Browser test headless
+  không chứng minh được bàn phím ảo iOS/Android thật có ở lại hay
+  không, nên nghiệm thu máy thật ở mục dưới vẫn phải kiểm điểm này
+  bằng mắt và ghi vào bằng chứng.
 - Desktop từ `md`: bố cục footer, nút "Gửi" có nhãn, padding và hành vi
   không đổi; Monitor/footer chỉ xem không đổi vị trí.
 - Toàn bộ web test, lint, typecheck, ES-21 đạt; browser geometry suite
@@ -277,7 +335,7 @@ mới:
    riêng của Owner.
 3. Sau deploy trial, nghiệm thu bằng mắt trên điện thoại thật ở khổ
    360–390px: hai pill tách nền nổi trên chat, nút trong ô, gửi chỉ hiện
-   khi có nội dung, nhiều dòng, bàn phím mở/đóng. Health ok không thay
-   nghiệm thu giao diện.
+   khi có nội dung, nhiều dòng, bàn phím mở/đóng, và gửi xong bàn phím
+   vẫn mở để gõ tiếp ngay. Health ok không thay nghiệm thu giao diện.
 4. Rollback: thay đổi chỉ ở lớp trình bày web; revert PR là đủ, không
    migration, không đổi dữ liệu.
