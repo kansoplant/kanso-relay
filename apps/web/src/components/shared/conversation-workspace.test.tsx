@@ -552,8 +552,7 @@ describe('decision card in the shared timeline (simulated)', () => {
       'button', { name: 'Phương án B' })).toBeEnabled();
     // Free text stays available and does not close the card.
     expect(screen.getByRole('textbox')).toBeInTheDocument();
-    expect(screen.getByText('Đang chờ quyết định'))
-      .toBeInTheDocument();
+    expect(screen.queryByText(/Hạn trả lời/)).not.toBeInTheDocument();
     // Messenger keeps the cancel control for requester/Owner.
     expect(screen.getByRole('button', { name: 'Hủy thẻ quyết định' }))
       .toBeEnabled();

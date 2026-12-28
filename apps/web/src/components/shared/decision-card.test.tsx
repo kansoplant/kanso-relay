@@ -62,8 +62,12 @@ describe('decision card states', () => {
     const onDecisionChanged = vi.fn();
     renderParts(cardMessage(pending),
       { resolveDecision, onDecisionChanged });
-    expect(screen.getByText('Đang chờ quyết định')).toBeInTheDocument();
     expect(screen.getByText('Chọn hướng nào?')).toBeInTheDocument();
+    // Compact card: no label, deadline or decider chrome.
+    expect(screen.queryByText('Quyết định')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Hạn trả lời/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Người quyết định/))
+      .not.toBeInTheDocument();
     // Fallback numbered list is not duplicated under the card.
     expect(screen.queryByText(/1\. Phương án A/)).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('decision_request');
@@ -72,8 +76,8 @@ describe('decision card states', () => {
     optionA.focus();
     expect(optionA).toHaveFocus();
     fireEvent.click(optionA);
-    expect(await screen.findByText('Đang gửi…')).toBeInTheDocument();
-    expect(screen.getByText('Đang gửi lựa chọn…')).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector(
+      '[data-decision-phase="sending"]')).not.toBeNull());
     expect(screen.getByRole('button', { name: 'Phương án B' }))
       .toBeDisabled();
     expect(resolveDecision).toHaveBeenCalledWith(
@@ -84,13 +88,21 @@ describe('decision card states', () => {
       resolved_by: { kind: 'human', id: 'u1', display_name: 'Anh Trần' },
       resolved_at: '2026-12-28T08:00:00.000Z',
     });
+    // Outcome is screen-reader text; visually the chosen option
+    // is emphasised and the rest fade, with no result line.
     const summary = await screen.findByText(/Đã chọn: Phương án A/);
-    expect(summary.textContent).toContain('Anh Trần');
-    expect(screen.getByText('Đã chốt')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Phương án A (đã chọn)' }))
-      .toBeDisabled();
-    // Focus lands on the outcome, not <body>, after settling.
-    await waitFor(() => expect(summary).toHaveFocus());
+    expect(summary.className).toContain('sr-only');
+    expect(screen.queryByText('Đã chốt')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Anh Trần/)).not.toBeInTheDocument();
+    const chosen = screen.getByRole(
+      'button', { name: 'Phương án A (đã chọn)' });
+    expect(chosen).toBeDisabled();
+    expect(chosen.className).toContain('border-solid');
+    expect(screen.getByRole('button', { name: 'Phương án B' })
+      .className).toContain('border-dashed');
+    // Focus lands on the card, not <body>, after settling.
+    await waitFor(() => expect(document.querySelector(
+      '[data-decision-card]')).toHaveFocus());
     expect(onDecisionChanged).toHaveBeenCalled();
   });
 
@@ -116,15 +128,15 @@ describe('decision card states', () => {
       ...pending, status: 'resolved', can_resolve: false,
       selected_option_id: 'b', resolved_by: 'u1',
       resolved_at: '2026-12-28T08:00:00.000Z',
-    }, 'Đã chốt', /Đã chọn: Phương án B · Anh Trần/],
+    }, /Đã chọn: Phương án B/],
     ['expired', { ...pending, status: 'expired', can_resolve: false },
-      'Đã hết hạn', /không chọn được nữa/],
+      'Đã hết hạn'],
     ['cancelled', { ...pending, status: 'cancelled', can_resolve: false },
-      'Đã hủy', /không chọn được nữa/],
-  ])('%s state disables every option', (_name, decision, badge, text) => {
+      'Đã hủy'],
+  ])('%s state disables every option', (_name, decision, text) => {
     renderParts(cardMessage(decision));
-    expect(screen.getByText(badge)).toBeInTheDocument();
     expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/Hạn trả lời/)).not.toBeInTheDocument();
     for (const label of ['Phương án A', 'Phương án B']) {
       expect(screen.getByRole('button', {
         name: new RegExp(label),
@@ -205,7 +217,8 @@ describe('decision card states', () => {
       <MessageParts threadId="t1" message={cardMessage(pending)}
         onDownload={vi.fn(async () => new Blob(['x']))}
         resolveDecision={resolveDecision} />);
-    expect(screen.getByText('Đã chốt')).toBeInTheDocument();
+    expect(screen.getByRole(
+      'button', { name: 'Phương án A (đã chọn)' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Phương án B' }))
       .toBeDisabled();
   });
@@ -238,7 +251,7 @@ describe('message parts around the card', () => {
       parts: [{ type: 'text', text: 'A' }],
     } as DecisionMessageDto);
     expect(screen.getByText('A')).toBeInTheDocument();
-    expect(screen.queryByText('Đang chờ quyết định'))
+    expect(screen.queryByRole('button', { name: 'Phương án A' }))
       .not.toBeInTheDocument();
   });
 
@@ -274,8 +287,8 @@ describe('message parts around the card', () => {
         },
       ],
     } as DecisionMessageDto);
-    expect(screen.getByText(/Quyết định đã ghi nhận:/))
-      .toBeInTheDocument();
+    expect(document.querySelector('[data-decision-response]')
+      ?.textContent).toBe('a');
     expect(screen.queryByText('Đã chọn Phương án A'))
       .not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('decision_response');

@@ -1,8 +1,13 @@
 /**
  * Shared decision card (Messenger + Monitor, one component —
  * spec M9 §4.8). Display only (ES-22): it receives the view
- * model + handlers from use-decision-card and renders pending /
- * sending / resolved / expired / cancelled / error states.
+ * model + handlers from use-decision-card.
+ * Compact native style (Owner chốt 2026-12-28): only the
+ * question and the choices — no status badge, deadline,
+ * decider list or separate result line. The chosen option is
+ * emphasised with a solid border and a filled check; the rest
+ * fade behind a dashed border. Expired / cancelled / error /
+ * unauthorized keep one short line so the state stays legible.
  * KANSO tokens only, no emoji, option targets ≥44px, long text
  * wraps inside the card and many options stack vertically.
  * Monitor gets no composer from this card: the option buttons
@@ -10,29 +15,15 @@
  * `can_resolve`.
  */
 import { useEffect, useRef } from 'react';
-import { Badge } from '@/components/ui/badge';
-import { formatDateTimeShort } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import type { DecisionCardView, DecisionPhase } from './use-decision-card';
+import type { DecisionCardView } from './use-decision-card';
 
-const STATUS: Record<DecisionPhase, {
-  label: string;
-  variant: 'neutral' | 'success' | 'warning' | 'destructive' | 'primary';
-}> = {
-  pending: { label: 'Đang chờ quyết định', variant: 'primary' },
-  sending: { label: 'Đang gửi…', variant: 'primary' },
-  resolved: { label: 'Đã chốt', variant: 'success' },
-  expired: { label: 'Đã hết hạn', variant: 'warning' },
-  cancelled: { label: 'Đã hủy', variant: 'neutral' },
-  error: { label: 'Chưa gửi được', variant: 'destructive' },
-};
-
-function CheckIcon() {
+function CheckCircleIcon() {
   return (
-    <svg aria-hidden viewBox="0 0 24 24" fill="none"
-      stroke="currentColor" strokeWidth="2" strokeLinecap="round"
-      strokeLinejoin="round" className="size-5 shrink-0">
-      <path d="M20 6 9 17l-5-5" />
+    <svg aria-hidden viewBox="0 0 24 24" fill="currentColor"
+      className="size-5 shrink-0">
+      <path fillRule="evenodd" clipRule="evenodd"
+        d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm-1.2 14.6-4-4 1.7-1.7 2.3 2.3 5.7-5.7 1.7 1.7-7.4 7.4Z" />
     </svg>
   );
 }
@@ -55,30 +46,26 @@ export function DecisionCard({ view, onChoose, onRetry, onCancel }: {
   onCancel: () => void;
 }) {
   const { request, phase } = view;
-  const status = STATUS[phase];
-  const statusRef = useRef<HTMLParagraphElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
   const prevPhaseRef = useRef(phase);
   // After a write settles, the clicked button disables and
-  // focus would fall to <body>: move it to the status line so
+  // focus would fall to <body>: move it to the card so
   // keyboard/screen-reader users land on the outcome. Initial
   // mount (already-resolved history) never steals focus.
   useEffect(() => {
     const prev = prevPhaseRef.current;
     prevPhaseRef.current = phase;
     if (prev === 'sending' && phase !== 'sending') {
-      statusRef.current?.focus();
+      cardRef.current?.focus();
     }
   }, [phase]);
 
   const selected = request.options.find(
     (option) => option.id === view.selectedOptionId);
-  const deciderNames = request.deciders
-    .map((d) => d.displayName ?? d.id).join(', ');
-  const summary = phase === 'resolved'
+  // Screen-reader outcome only; visually the emphasised option
+  // (or the short expired/cancelled line) carries the state.
+  const outcome = phase === 'resolved'
     ? `Đã chọn: ${selected?.label ?? view.selectedOptionId ?? '—'}`
-      + (view.resolvedByLabel ? ` · ${view.resolvedByLabel}` : '')
-      + (view.resolvedAt
-        ? ` · ${formatDateTimeShort(view.resolvedAt)}` : '')
     : phase === 'expired'
       ? 'Thẻ đã hết hạn, không chọn được nữa.'
       : phase === 'cancelled'
@@ -86,18 +73,13 @@ export function DecisionCard({ view, onChoose, onRetry, onCancel }: {
         : null;
 
   return (
-    <section aria-label={`Thẻ quyết định: ${request.question}`}
+    <section ref={cardRef} tabIndex={-1}
+      aria-label={`Thẻ quyết định: ${request.question}`}
       aria-busy={phase === 'sending'}
       data-decision-card={request.decisionId}
       data-decision-phase={phase}
-      className="w-full min-w-0 max-w-[560px] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 shadow-[var(--shadow-xs)] md:p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[length:var(--text-label-sm)] leading-[var(--leading-label-sm)] font-semibold tracking-[var(--tracking-wide)] text-[var(--text-secondary)] uppercase">
-          Quyết định
-        </span>
-        <Badge variant={status.variant} dot>{status.label}</Badge>
-      </div>
-      <h3 className="mt-2 text-[length:var(--text-title-sm)] leading-[var(--leading-title-sm)] font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere]">
+      className="w-full min-w-0 max-w-[560px] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+      <h3 className="text-[length:var(--text-body-md)] leading-[var(--leading-body-md)] text-[var(--text-primary)] [overflow-wrap:anywhere]">
         {request.question}
       </h3>
       {request.context ? (
@@ -105,12 +87,11 @@ export function DecisionCard({ view, onChoose, onRetry, onCancel }: {
           {request.context}
         </p>
       ) : null}
-      <p className="mt-2 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-        Hạn trả lời: {formatDateTimeShort(view.expiresAt)}
-        {deciderNames ? ` · Người quyết định: ${deciderNames}` : ''}
-      </p>
+      {outcome ? (
+        <p role="status" className="sr-only">{outcome}</p>
+      ) : null}
 
-      <div className="mt-3 flex flex-col gap-2" role="group"
+      <div className="mt-2.5 flex flex-col gap-2" role="group"
         aria-label="Các phương án">
         {request.options.map((option) => {
           const isSelected = phase === 'resolved'
@@ -127,19 +108,20 @@ export function DecisionCard({ view, onChoose, onRetry, onCancel }: {
                 ? `${option.label} (đã chọn)` : option.label}
               onClick={() => onChoose(option.id)}
               className={cn(
-                'coarse-touch-target flex min-h-11 w-full min-w-0 items-start gap-2 rounded-[var(--radius-sm)] border px-3 py-2 text-left [transition:var(--transition-interactive)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
+                'coarse-touch-target flex min-h-11 w-full min-w-0 items-center gap-2 rounded-[var(--radius-md)] border px-3.5 py-2.5 text-left [transition:var(--transition-interactive)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]',
                 isSelected
-                  ? 'border-[var(--action-primary)] bg-[var(--bg-selected)] text-[var(--text-primary)]'
-                  : view.canResolve
-                    ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
-                    : 'border-[var(--border-default)] bg-[var(--bg-subtle)] text-[var(--text-primary)]',
+                  ? 'border-solid border-[var(--text-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                  : disabled
+                    ? 'border-dashed border-[var(--border-default)] bg-transparent text-[var(--state-disabled-text)]'
+                    : 'border-dashed border-[var(--border-strong)] bg-transparent text-[var(--text-primary)]',
                 !disabled
-                  && 'hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] active:bg-[var(--state-active-bg)]',
-                disabled && !isSelected
-                  && 'bg-[var(--state-disabled-bg)] text-[var(--state-disabled-text)]',
+                  && 'hover:border-solid hover:border-[var(--text-secondary)] hover:bg-[var(--bg-hover)] active:bg-[var(--state-active-bg)]',
               )}>
               <span className="min-w-0 flex-1">
-                <span className="block text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] font-medium [overflow-wrap:anywhere]">
+                <span className={cn(
+                  'block text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] [overflow-wrap:anywhere]',
+                  isSelected ? 'font-semibold' : 'font-medium',
+                )}>
                   {option.label}
                 </span>
                 {option.description ? (
@@ -147,55 +129,44 @@ export function DecisionCard({ view, onChoose, onRetry, onCancel }: {
                     {option.description}
                   </span>
                 ) : null}
-                {isSending ? (
-                  <span className="mt-0.5 block text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-secondary)]">
-                    Đang gửi lựa chọn…
-                  </span>
-                ) : null}
               </span>
               {isSelected ? (
-                <span className="flex shrink-0 items-center gap-1 text-[var(--status-success)]">
-                  <CheckIcon />
-                  <span className="text-[length:var(--text-label-sm)] leading-[var(--leading-label-sm)] font-semibold">
-                    Đã chọn
-                  </span>
+                <span className="text-[var(--text-primary)]">
+                  <CheckCircleIcon />
                 </span>
               ) : isSending ? (
                 <span aria-hidden
-                  className="mt-0.5 size-5 shrink-0 animate-spin rounded-full border-2 border-[var(--border-strong)] border-t-[var(--action-primary)]" />
+                  className="size-5 shrink-0 animate-spin rounded-full border-2 border-[var(--border-strong)] border-t-[var(--action-primary)]" />
               ) : null}
             </button>
           );
         })}
       </div>
 
-      {summary ? (
-        <p ref={statusRef} tabIndex={-1} role="status"
-          className="mt-3 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] px-3 py-2 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] font-medium text-[var(--text-primary)] [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
-          {summary}
+      {phase === 'expired' || phase === 'cancelled' ? (
+        <p className="mt-2 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
+          {phase === 'expired' ? 'Đã hết hạn' : 'Đã hủy'}
         </p>
       ) : null}
       {phase === 'sending' && view.cancelling ? (
-        <p role="status" className="mt-3 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
-          Đang hủy thẻ quyết định…
+        <p role="status" className="mt-2 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
+          Đang hủy thẻ…
         </p>
       ) : null}
       {view.unauthorizedReason ? (
-        <p className="mt-3 flex items-start gap-2 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
+        <p className="mt-2 flex items-start gap-2 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]">
           <LockIcon />
           <span>{view.unauthorizedReason}</span>
         </p>
       ) : null}
       {phase === 'error' && view.errorMessage ? (
-        <div role="alert"
-          className="mt-3 rounded-[var(--radius-sm)] border border-[var(--status-error)] bg-[var(--status-error-bg)] px-3 py-2">
-          <p ref={statusRef} tabIndex={-1}
-            className="text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--status-error)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+        <div role="alert" className="mt-2">
+          <p className="text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--status-error)]">
             {view.errorMessage}
           </p>
           {view.retryable ? (
             <button type="button" onClick={onRetry}
-              className="coarse-touch-target mt-2 inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--text-primary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+              className="coarse-touch-target mt-1 inline-flex min-h-11 items-center rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] px-4 py-2 text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--text-primary)] [transition:var(--transition-interactive)] hover:border-solid hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
               Thử lại
             </button>
           ) : null}
@@ -203,7 +174,7 @@ export function DecisionCard({ view, onChoose, onRetry, onCancel }: {
       ) : null}
       {view.canCancel ? (
         <button type="button" onClick={onCancel}
-          className="coarse-touch-target mt-3 inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2 text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--status-error)] [transition:var(--transition-interactive)] hover:bg-[var(--status-error-bg)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
+          className="coarse-touch-target mt-1 inline-flex min-h-11 items-center px-1 py-2 text-[length:var(--text-label-md)] leading-[var(--leading-label-md)] font-medium text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:text-[var(--status-error)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
           Hủy thẻ quyết định
         </button>
       ) : null}
@@ -212,21 +183,16 @@ export function DecisionCard({ view, onChoose, onRetry, onCancel }: {
 }
 
 /** Compact notice for a decision_response message (no raw JSON). */
-export function DecisionResponseNotice({ optionId, resolvedByLabel, resolvedAt }: {
+export function DecisionResponseNotice({ optionId }: {
   optionId: string;
   resolvedByLabel?: string;
   resolvedAt?: string;
 }) {
   return (
     <p role="status" data-decision-response
-      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-primary)] [overflow-wrap:anywhere]">
-      <span className="text-[var(--status-success)]"><CheckIcon /></span>
-      <span>
-        <strong className="font-semibold">Quyết định đã ghi nhận:</strong>
-        {' '}{optionId}
-        {resolvedByLabel ? ` · ${resolvedByLabel}` : ''}
-        {resolvedAt ? ` · ${formatDateTimeShort(resolvedAt)}` : ''}
-      </span>
+      className="flex min-w-0 items-center gap-2 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-primary)] [overflow-wrap:anywhere]">
+      <CheckCircleIcon />
+      <span className="font-medium">{optionId}</span>
     </p>
   );
 }
