@@ -41,6 +41,8 @@ export interface TextareaMeasure {
   paddingBottom: number;
   borderTop: number;
   borderBottom: number;
+  /** Computed min-height; scrollHeight never reports below it. */
+  minHeight?: number;
 }
 
 /**
@@ -60,5 +62,103 @@ export function isMultilineMeasure(measure: TextareaMeasure): boolean {
     || !Number.isFinite(measure.scrollHeight)) {
     return false;
   }
-  return measure.scrollHeight > oneLine + 1;
+  const threshold = Math.max(oneLine, measure.minHeight ?? 0);
+  return measure.scrollHeight > threshold + 1;
+}
+
+export interface MultilineResolveInput {
+  /** More than one displayed line at the current width. */
+  measuredMultiline: boolean;
+  /** Layout currently in the expanded (multiline) form. */
+  currentMultiline: boolean;
+  /** Widest draft line, measured in the textarea font. */
+  widestLineWidth: number;
+  /** Text width available in the single-line pill form. */
+  singleLineTextWidth: number;
+}
+
+/**
+ * Expanded-form hysteresis (Owner chốt 28/12/2026, Muse
+ * reference): once multiline, the textarea spans the full
+ * pill width and the buttons drop to their own row below, so
+ * a borderline draft can measure one line at full width yet
+ * still wrap in the narrower single-line form. Stay expanded
+ * until the widest line fits the single-line width, or the
+ * layout would flip back and forth on every keystroke.
+ */
+export function resolveMultiline(
+  input: MultilineResolveInput,
+): boolean {
+  if (input.measuredMultiline) return true;
+  if (!input.currentMultiline) return false;
+  return Number.isFinite(input.widestLineWidth)
+    && Number.isFinite(input.singleLineTextWidth)
+    && input.widestLineWidth > input.singleLineTextWidth + 1;
+}
+
+let measureContext: CanvasRenderingContext2D | null | undefined;
+
+function widestLineWidth(
+  el: HTMLTextAreaElement, style: CSSStyleDeclaration,
+): number {
+  if (measureContext === undefined) {
+    try {
+      measureContext = document.createElement('canvas')
+        .getContext('2d');
+    } catch {
+      measureContext = null;
+    }
+  }
+  if (!measureContext) return Number.NaN;
+  measureContext.font = `${style.fontStyle} ${style.fontWeight} `
+    + `${style.fontSize} ${style.fontFamily}`;
+  const spacing = Number.parseFloat(style.letterSpacing) || 0;
+  return Math.max(0, ...el.value.split('\n').map(
+    (line) => measureContext!.measureText(line).width
+      + spacing * line.length,
+  ));
+}
+
+/**
+ * Auto-grow the textarea to 128px (then it scrolls inside)
+ * and resolve the multiline boolean from the same layout
+ * pass. Re-run when the send button appears/disappears (the
+ * single-line text width narrows) and when the expanded form
+ * toggles (hysteresis above). Mobile single-line chrome is
+ * 44px attach + 44px send when visible + 4px text padding
+ * per side; the form padding comes from computed style.
+ */
+export function layoutComposerTextarea(
+  el: HTMLTextAreaElement,
+  opts: { currentMultiline: boolean; sendVisible: boolean },
+): boolean {
+  el.style.height = 'auto';
+  const scrollHeight = el.scrollHeight;
+  el.style.height = `${Math.min(scrollHeight, 128)}px`;
+  const style = window.getComputedStyle(el);
+  const px = (value: string) => Number.parseFloat(value) || 0;
+  const measuredMultiline = isMultilineMeasure({
+    scrollHeight,
+    lineHeight: px(style.lineHeight),
+    paddingTop: px(style.paddingTop),
+    paddingBottom: px(style.paddingBottom),
+    borderTop: px(style.borderTopWidth),
+    borderBottom: px(style.borderBottomWidth),
+    minHeight: px(style.minHeight),
+  });
+  if (measuredMultiline || !opts.currentMultiline) {
+    return measuredMultiline;
+  }
+  const form = el.closest('form');
+  if (!form) return measuredMultiline;
+  const formStyle = window.getComputedStyle(form);
+  const singleLineTextWidth = form.clientWidth
+    - px(formStyle.paddingLeft) - px(formStyle.paddingRight)
+    - 44 - (opts.sendVisible ? 44 : 0) - 8;
+  return resolveMultiline({
+    measuredMultiline,
+    currentMultiline: opts.currentMultiline,
+    widestLineWidth: widestLineWidth(el, style),
+    singleLineTextWidth,
+  });
 }

@@ -1,35 +1,17 @@
 // @vitest-environment node
 /**
- * Real-browser geometry regression for the Messenger composer /
- * floating mobile menu stack (PR #106 plan; Codex P2 on PR #107:
- * the jsdom suite can only assert class formulas arithmetically,
- * it cannot lay out). This suite builds the simulated harness in
- * src/test/composer-geometry-harness.tsx (real AppShellFrame +
- * MobileBottomNav + MessageComposer, simulated send/upload) with
- * Vite, then drives headless Chrome over CDP and asserts on real
- * getBoundingClientRect geometry at 360/375/390px, menu heights
- * 64/96px (200% text growth) and bottom safe-area 0/34px,
- * including the first painted frame (recorded pre-paint by the harness
- * after a synchronous render) and hit-testing the input /
- * attach / send controls so nothing covers them. The mobile
- * pill states (empty/text/whitespace, wrap multiline, cards,
- * attachment-only, keyboard inset, focus after pointer send,
- * desktop unchanged) are driven with real CDP input events on
- * the same simulated harness.
- *
- * Safe-area: Emulation.setSafeAreaInsetsOverride is tried first;
- * where the installed Chrome lacks it, the harness injects the
- * same inset into the two stacked rules (see harness header).
- *
- * Chrome discovery: $CHROME_BIN / $CHROME_PATH first, then
- * common Linux/macOS/Windows install paths (GitHub ubuntu
- * runners ship google-chrome; Windows installs under Program
- * Files or the per-user LocalAppData), then a Playwright
- * browser cache ($PLAYWRIGHT_BROWSERS_PATH, ~/.cache on
- * Linux/macOS, %LOCALAPPDATA% on Windows). Missing Chrome
- * fails the suite with a clear message instead of silently
- * skipping the only real layout check; set CHROME_BIN to the
- * chrome.exe / chrome binary path when it lives elsewhere.
+ * Real-browser geometry regression for the composer / floating
+ * menu stack (PR #106 plan, Codex P2 on PR #107): jsdom cannot
+ * lay out, so this builds the simulated harness (real shell +
+ * nav + composer, simulated data) and drives headless Chrome
+ * over CDP at 360/375/390px, menu 64/96px, safe-area 0/34px,
+ * first frame and settled, hit-testing attach/input/send.
+ * Pill states (empty/text, wrap multiline with buttons on
+ * their own row, cards, attachment-only, keyboard, focus,
+ * desktop) use real CDP input on the same harness.
+ * Safe-area override first; else harness injects the inset.
+ * Chrome: $CHROME_BIN/$CHROME_PATH, OS paths, Playwright
+ * cache; missing Chrome fails loudly, never silently skips.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
@@ -461,6 +443,12 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
       expect(target.width, target.name).toBeGreaterThanOrEqual(44);
       expect(target.hit, target.name).toBe(true);
     }
+    const attach1 = geo.targets.find((t) => t.name === 'attach')!;
+    const input1 = geo.targets.find((t) => t.name === 'input')!;
+    // One line: text box hugs the attach button, same row.
+    expect(input1.rect.left - attach1.rect.right).toBeLessThanOrEqual(4);
+    expect(Math.abs(input1.rect.top - attach1.rect.top))
+      .toBeLessThanOrEqual(6);
     await cdp!.evaluate(`(() => {
       const el = document.querySelector('#message-composer-input');
       const setter = Object.getOwnPropertyDescriptor(
@@ -484,6 +472,15 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
     expect(geo.formRadius).toBe('24px');
     const send = geo.targets.find((t) => t.name === 'send')!;
     expect(send.height).toBeGreaterThanOrEqual(44);
+    const attach = geo.targets.find((t) => t.name === 'attach')!;
+    const input = geo.targets.find((t) => t.name === 'input')!;
+    // Multiline: text full width, buttons own row below it.
+    expect(input.rect.left - geo.form.left).toBeLessThanOrEqual(8);
+    expect(geo.form.right - input.rect.right).toBeLessThanOrEqual(8);
+    expect(attach.rect.top).toBeGreaterThanOrEqual(input.rect.bottom - 1);
+    expect(send.rect.top).toBeGreaterThanOrEqual(input.rect.bottom - 1);
+    expect(attach.rect.left - geo.form.left).toBeLessThanOrEqual(8);
+    expect(geo.form.right - send.rect.right).toBeLessThanOrEqual(8);
     await waitComposerHeight();
     await cdp!.evaluate('window.__scrollTimelineToBottom()');
     geo = await measureNow();

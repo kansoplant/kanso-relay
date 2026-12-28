@@ -95,7 +95,7 @@ Trạng thái rỗng, bàn phím đóng:
 │   hai pill nổi)                         │
 │                                         │
 │  ╭───────────────────────────────────╮  │  ← pill composer nổi,
-│  │  +   Nhắn tới Hanah…              │  │    cách hai mép 12px,
+│  │  + Nhắn tới Hanah…                │  │    cách hai mép 12px,
 │  ╰───────────────────────────────────╯  │    không nút gửi
 │        khoảng hở 8px, thấy nền chat     │
 │  ╭───────────────────────────────────╮  │  ← pill menu bottom
@@ -109,8 +109,8 @@ Trạng thái có chữ, nhiều dòng, bàn phím mở:
 ```text
 │  ╭───────────────────────────────────╮  │  ← pill cao dần, bo góc
 │  │  Dòng một của tin nhắn dài        │  │    giảm còn 24px khi
-│  │  dòng hai tràn xuống              │  │    nhiều dòng; nút cộng
-│  │  +                          ( ↑ ) │  │    và nút gửi bám đáy ô
+│  │  dòng hai tràn xuống              │  │    nhiều dòng; text hết
+│  │  +                          ( ↑ ) │  │    bề ngang, nút dòng riêng
 │  ╰───────────────────────────────────╯  │
 │  [        bàn phím ảo           ]       │  ← menu bottom bị bàn
 └─────────────────────────────────────────┘    phím che như ảnh mẫu
@@ -200,9 +200,12 @@ Trạng thái có chữ, nhiều dòng, bàn phím mở:
 
 ### 3. Tràn nhiều dòng
 
-- Textarea trong pill tự cao dần theo nội dung như hiện tại, tối đa
-  128px rồi cuộn trong ô; pill cao theo, nút cộng và nút gửi bám đáy ô
-  (`items-end`) như ảnh mẫu khi nhiều dòng, căn giữa khi một dòng.
+- Một dòng: nút cộng, chữ sát nút cộng (không khoảng hở thừa giữa
+  nút và ô text), nút gửi cùng hàng. Nhiều dòng (Owner bổ sung
+  28/12/2026 theo ảnh Muse): text chiếm hết bề ngang pill ở trên,
+  nút cộng và nút gửi xuống một dòng chức năng riêng phía dưới text
+  (cộng trái, gửi phải), không còn nằm hai bên text. Textarea tự cao
+  dần tối đa 128px rồi cuộn trong ô; pill cao theo.
 - Số dòng phải là số dòng **hiển thị thật**, không suy từ draft: một
   dòng dài tự wrap xuống dòng hai mà không có ký tự xuống dòng vẫn là
   nhiều dòng; đếm ký tự `\n` hay độ dài draft đều sai. Boolean
@@ -212,10 +215,14 @@ Trạng thái có chữ, nhiều dòng, bàn phím mở:
   một ngưỡng px cố định nên phóng chữ 200% vẫn đúng; component chỉ đo
   trong cùng lượt tự cao dần trước paint và truyền số đo cho helper,
   chỉ cập nhật state khi boolean đổi để tránh vòng lặp render/đo. Bo
-  góc 24px và căn nút bám đáy đều theo boolean này; khi đã chạm trần
+  góc 24px và dòng nút riêng đều theo boolean này; khi đã chạm trần
   128px và cuộn trong ô thì vẫn là nhiều dòng. Việc nút gửi xuất hiện
   làm ô text hẹp lại có thể khiến chữ wrap thêm một dòng — đó là số
-  dòng thật mới và pill phải theo, không giữ số dòng cũ.
+  dòng thật mới và pill phải theo, không giữ số dòng cũ. Khi đã ở
+  dạng nhiều dòng, text rộng hết pill nên một draft biên có thể đo
+  còn một dòng ở bề ngang đầy nhưng vẫn wrap ở bề ngang một dòng;
+  helper giữ dạng nhiều dòng cho tới khi dòng dài nhất vừa bề ngang
+  một dòng (hysteresis), tránh nhảy qua lại mỗi phím gõ.
 - Chiều cao tối đa 128px giữ nguyên ở vòng này; nếu nghiệm thu trên máy
   thật thấy pill nhiều dòng che quá nhiều timeline thì đó là quyết định
   riêng của Owner, không tự nới trong vòng này.
@@ -302,7 +309,9 @@ mới:
 - Tệp đính kèm sẵn sàng không kèm chữ: nút gửi hiện; đang tải tệp chưa
   sẵn sàng và không chữ: chưa hiện nút gửi, chip báo đang tải.
 - Nhiều dòng: pill cao dần tới trần 128px rồi cuộn trong ô, bo góc giảm
-  còn 24px, nút bám đáy, timeline tin cuối không bị pill/menu che
+  còn 24px, text hết bề ngang và nút cộng/gửi ở dòng riêng dưới text
+  (kiểm bằng bounding box: nút nằm dưới đáy ô text), một dòng thì
+  ô text sát nút cộng; timeline tin cuối không bị pill/menu che
   (padding cuối theo chiều cao đo, kiểm bằng bounding box thật). Phải
   có ca dòng dài tự wrap không có ký tự xuống dòng vẫn chuyển sang
   nhiều dòng, ca xoá chữ trở về một dòng thì bo góc/căn nút trở lại,

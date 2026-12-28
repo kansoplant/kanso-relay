@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  isMultilineMeasure, showMobileSendButton,
+  isMultilineMeasure, resolveMultiline, showMobileSendButton,
 } from './message-composer-view';
 
 describe('showMobileSendButton (simulated)', () => {
@@ -95,12 +95,56 @@ describe('isMultilineMeasure (simulated measurements)', () => {
       .toBe(true);
   });
 
+  it('min-height floor alone is not multiline (expanded form)', () => {
+    // Expanded padding: one line = 22+12+4 = 38, min-height 44
+    // floors scrollHeight at 44; two lines report 60.
+    const expanded = {
+      ...base, paddingTop: 12, paddingBottom: 4, minHeight: 44,
+    };
+    expect(isMultilineMeasure({ ...expanded, scrollHeight: 44 }))
+      .toBe(false);
+    expect(isMultilineMeasure({ ...expanded, scrollHeight: 60 }))
+      .toBe(true);
+  });
+
   it('invalid measurements read as single-line', () => {
     expect(isMultilineMeasure({ ...base, scrollHeight: Number.NaN }))
       .toBe(false);
     expect(isMultilineMeasure({
       ...base, lineHeight: 0, paddingTop: 0, paddingBottom: 0,
       scrollHeight: 42,
+    })).toBe(false);
+  });
+});
+
+describe('resolveMultiline expanded-form hysteresis (simulated)', () => {
+  const base = {
+    measuredMultiline: false, currentMultiline: true,
+    widestLineWidth: 300, singleLineTextWidth: 262,
+  };
+
+  it('stays expanded when full width fits but single-line wraps', () => {
+    expect(resolveMultiline(base)).toBe(true);
+  });
+
+  it('collapses once the widest line fits the single-line width', () => {
+    expect(resolveMultiline({ ...base, widestLineWidth: 262 }))
+      .toBe(false);
+    expect(resolveMultiline({ ...base, widestLineWidth: 200 }))
+      .toBe(false);
+  });
+
+  it('measured multiline always expands; single form never sticks', () => {
+    expect(resolveMultiline({
+      ...base, measuredMultiline: true, widestLineWidth: 10,
+    })).toBe(true);
+    expect(resolveMultiline({ ...base, currentMultiline: false }))
+      .toBe(false);
+  });
+
+  it('invalid widths collapse instead of sticking expanded', () => {
+    expect(resolveMultiline({
+      ...base, widestLineWidth: Number.NaN,
     })).toBe(false);
   });
 });

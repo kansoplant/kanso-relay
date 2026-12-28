@@ -16,8 +16,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   (plus) and send (round arrow-up) sit inside the pill; send
   appears only when the hook's `mobileSendVisible` view-state
   says there is something sendable (text, a ready attachment
-  for file-only sends, or a send in flight); the pill grows
-  with multiline text (24px radius, 128px textarea cap) and
+  for file-only sends, or a send in flight). On one line the
+  text sits close to the plus button; multiline text spans
+  the full pill width with attach/send on their own row
+  below it (24px radius, 128px textarea cap, expanded-form
+  hysteresis so borderline drafts do not flip layouts), and
   reply/attachment/error blocks float as cards 8px above it.
   The composer publishes its measured height
   (`--composer-height`, before paint) so timeline end padding

@@ -70,7 +70,10 @@ export interface ComposerGeometry {
   inputScrollHeight: number;
   inputClientHeight: number;
   cards: { name: string; rect: Rect }[];
-  targets: { name: string; height: number; width: number; hit: boolean }[];
+  targets: {
+    name: string; height: number; width: number; hit: boolean;
+    rect: Rect;
+  }[];
 }
 
 declare global {
@@ -148,6 +151,7 @@ function measure(): ComposerGeometry {
         name,
         height: r.height,
         width: r.width,
+        rect: rectOf(el),
         hit: Boolean(hitEl?.closest('[data-message-composer]')),
       };
     }),

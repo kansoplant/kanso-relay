@@ -1,12 +1,11 @@
 /**
- * Messenger composer (mobile pill plan
- * docs/plans/mobile-composer-pill-v0.1.md, Owner chốt
- * 28/12/2026). Desktop from `md`: in-flow footer, labelled
- * Gửi. Below `md`: floating pill separate from the bottom
- * menu (8px gap, no shared background), attach/send inside,
- * send only when the hook's mobileSendVisible boolean says
- * sendable, multiline growth, reply/attachment/error cards
- * floating above. Rendered only when sending is allowed.
+ * Messenger composer (plan docs/plans/mobile-composer-pill-
+ * v0.1.md, Owner chốt 28/12/2026). Desktop `md`: in-flow
+ * footer, labelled Gửi. Below `md`: floating pill separate
+ * from the bottom menu, attach/send inside, send only when
+ * mobileSendVisible; text close to attach on one line,
+ * multiline text full-width with buttons on their own row
+ * below (Muse reference); cards float above.
  */
 import {
   useLayoutEffect, useRef, useState,
@@ -23,19 +22,14 @@ import {
   useKeyboardInsetVar,
 } from '@/components/layout/use-keyboard-inset-var';
 import { useMessageComposer } from './use-message-composer';
-import { isMultilineMeasure } from './message-composer-view';
+import { layoutComposerTextarea } from './message-composer-view';
 import { MessageComposerCards } from './message-composer-cards';
 
 /**
- * Timeline end padding while composing. Mobile: the composer
- * floats over the timeline, so the end padding follows its
- * measured height (--composer-height, published before paint
- * like the read-only footer) over the same stack it floats on
- * — 12px inset + safe-area + measured menu height + 8px gap +
- * composer height + 8px breathing room — or, with the
- * keyboard open, keyboard inset + 8px + composer + 8px,
- * whichever is taller; scroll-padding mirrors it so keyboard
- * focus is never covered. Desktop keeps pb-5 in flow.
+ * Timeline end padding while composing: measured composer
+ * height over its float stack (12px + safe-area + menu + 8px
+ * gap, or keyboard inset + 8px, whichever taller) + 8px;
+ * scroll-padding mirrors it. Desktop keeps pb-5 in flow.
  */
 export const COMPOSER_TIMELINE_END_PADDING_CLASS = [
   'pb-[max(calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height,64px)+8px+var(--composer-height,52px)+8px),calc(var(--keyboard-inset,0px)+8px+var(--composer-height,52px)+8px))]',
@@ -44,15 +38,10 @@ export const COMPOSER_TIMELINE_END_PADDING_CLASS = [
 ].join(' ');
 
 /**
- * Mobile composer position: fixed pill 12px from both edges,
- * bottom at the larger of (a) the stack above the floating
- * menu — 12px + safe-area + measured menu height + 8px gap,
- * the PR #107 formula with the 64px var fallback only as a
- * safety net — and (b) 8px above the on-screen keyboard
- * (--keyboard-inset), so with the keyboard open the pill sits
- * on the keyboard and the menu stays covered by it. Layer is
- * the read-only footer's z, under the menu. Desktop from `md`
- * returns to the static in-flow footer.
+ * Mobile position: fixed pill 12px from both edges, bottom
+ * at the larger of the menu stack (PR #107 formula) and 8px
+ * above the keyboard, so the menu stays keyboard-covered.
+ * Desktop `md`: static in-flow footer.
  */
 export const COMPOSER_MOBILE_POSITION_CLASS =
   'fixed inset-x-3 z-[var(--z-readonly-footer)] '
@@ -83,34 +72,20 @@ export function MessageComposer(props: MessageComposerProps) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const [multiline, setMultiline] = useState(false);
-  // Timeline padding follows the real composer height (cards
-  // included) from the first painted frame.
+  // Timeline padding follows real height from first frame.
   useMeasuredHeightVar(footerRef, '--composer-height');
   useKeyboardInsetVar();
 
-  // Auto-grow up to 128px, then scroll inside; measure the
-  // displayed line count from the same layout pass (wrap
-  // without newline counts; threshold from computed metrics).
-  // Re-measure when the send button appears/disappears: the
-  // textarea narrows and may wrap an extra line.
+  // Auto-grow + multiline boolean from the view helper.
   useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    const scrollHeight = el.scrollHeight;
-    el.style.height = `${Math.min(scrollHeight, 128)}px`;
-    const style = window.getComputedStyle(el);
-    const px = (value: string) => Number.parseFloat(value) || 0;
-    const next = isMultilineMeasure({
-      scrollHeight,
-      lineHeight: px(style.lineHeight),
-      paddingTop: px(style.paddingTop),
-      paddingBottom: px(style.paddingBottom),
-      borderTop: px(style.borderTopWidth),
-      borderBottom: px(style.borderBottomWidth),
+    const next = layoutComposerTextarea(el, {
+      currentMultiline: multiline,
+      sendVisible: composer.mobileSendVisible,
     });
     setMultiline((prev) => (prev === next ? prev : next));
-  }, [composer.draft, composer.mobileSendVisible]);
+  }, [composer.draft, composer.mobileSendVisible, multiline]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey) return;
@@ -120,12 +95,9 @@ export function MessageComposer(props: MessageComposerProps) {
     void composer.send();
   };
 
-  // Tapping send/retry while the textarea holds focus must
-  // not blur it (the send button leaves the DOM after sending;
-  // focus falling to <body> closes the mobile keyboard).
-  // Touch: prevent pointerdown. Mouse: prevent mousedown
-  // instead, as preventing pointerdown can suppress the click
-  // in some Chrome versions. No focus steal when unfocused.
+  // Send/retry tap must not blur a focused textarea (focus
+  // falling to <body> closes the keyboard; preventing mouse
+  // pointerdown can suppress click, so mouse uses mousedown).
   const keepInputFocus = (event: PointerEvent) => {
     if (event.pointerType === 'touch'
       && document.activeElement === inputRef.current) {
@@ -160,13 +132,14 @@ export function MessageComposer(props: MessageComposerProps) {
         onRetryMouseDown={keepInputFocusMouse} />
       <form data-composer-pill
         className={cn(
-          'flex items-end gap-1 border border-[var(--border-default)]',
+          'flex flex-wrap items-end border border-[var(--border-default)]',
           'bg-[var(--bg-surface-translucent)] p-1',
           'shadow-[var(--shadow-md)] backdrop-blur-[16px]',
           multiline
             ? 'rounded-[var(--radius-2xl)]'
             : 'rounded-[var(--radius-pill)]',
-          'md:gap-2 md:rounded-none md:border-0 md:bg-transparent',
+          'md:flex-nowrap md:gap-2 md:rounded-none md:border-0',
+          'md:bg-transparent',
           'md:p-0 md:shadow-none md:backdrop-blur-none',
         )}
         onSubmit={(event) => {
@@ -181,7 +154,14 @@ export function MessageComposer(props: MessageComposerProps) {
           }} />
         <button type="button" aria-label="Đính kèm tệp"
           onClick={() => fileRef.current?.click()}
-          className="coarse-touch-target grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] md:min-h-10 md:min-w-10 md:rounded-[var(--radius-sm)]">
+          className={cn(multiline ? 'order-2' : 'order-1',
+            'coarse-touch-target grid min-h-11 min-w-11 shrink-0',
+            'place-items-center rounded-full text-[var(--text-secondary)]',
+            '[transition:var(--transition-interactive)]',
+            'hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
+            'focus-visible:outline-none focus-visible:ring-2',
+            'focus-visible:ring-[var(--border-focus)] md:order-none',
+            'md:min-h-10 md:min-w-10 md:rounded-[var(--radius-sm)]')}>
           <svg aria-hidden viewBox="0 0 24 24"
             className="size-5 md:hidden"
             fill="none" stroke="currentColor" strokeWidth="1.75"
@@ -203,13 +183,29 @@ export function MessageComposer(props: MessageComposerProps) {
           onChange={(event) => composer.setDraft(event.target.value)}
           onKeyDown={onKeyDown}
           placeholder={`Nhắn tới ${props.threadTitle}…`}
-          className="max-h-32 min-h-11 min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-2.5 text-[length:var(--text-body-md)] leading-[var(--leading-body-md)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:min-h-10 md:rounded-[var(--radius-sm)] md:border md:border-[var(--border-default)] md:bg-[var(--bg-subtle)] md:px-3 md:py-2 md:focus:border-[var(--border-focus)] md:focus:bg-[var(--bg-surface)] md:focus:ring-2 md:focus:ring-[var(--primary-200)]" />
+          className={cn(
+            multiline
+              ? 'order-1 w-full shrink-0 basis-full px-3 pb-1 pt-3'
+              : 'order-2 flex-1 px-1 py-2.5',
+            'max-h-32 min-h-11 min-w-0 resize-none border-0',
+            'bg-transparent text-[length:var(--text-body-md)]',
+            'leading-[var(--leading-body-md)] text-[var(--text-primary)]',
+            'placeholder:text-[var(--text-muted)] focus:outline-none',
+            'md:order-none md:min-h-10 md:w-auto md:shrink md:basis-auto',
+            'md:flex-1',
+            'md:rounded-[var(--radius-sm)] md:border',
+            'md:border-[var(--border-default)] md:bg-[var(--bg-subtle)]',
+            'md:px-3 md:py-2 md:focus:border-[var(--border-focus)]',
+            'md:focus:bg-[var(--bg-surface)] md:focus:ring-2',
+            'md:focus:ring-[var(--primary-200)]',
+          )} />
         <button type="submit" aria-label="Gửi tin nhắn"
           onPointerDown={keepInputFocus}
           onMouseDown={keepInputFocusMouse}
           disabled={!composer.canSend}
           className={cn(
             composer.mobileSendVisible ? 'inline-flex' : 'hidden',
+            multiline ? 'order-3 ml-auto' : 'order-3',
             'coarse-touch-target min-h-11 min-w-11 shrink-0',
             'items-center justify-center gap-2 rounded-full',
             'bg-[var(--action-primary)] px-3 text-[var(--text-inverse)]',
@@ -218,7 +214,8 @@ export function MessageComposer(props: MessageComposerProps) {
             'disabled:cursor-not-allowed disabled:opacity-50',
             'focus-visible:outline-none focus-visible:ring-2',
             'focus-visible:ring-[var(--border-focus)]',
-            'md:inline-flex md:min-h-10 md:rounded-[var(--radius-sm)] md:px-4',
+            'md:order-none md:ml-0 md:inline-flex md:min-h-10',
+            'md:rounded-[var(--radius-sm)] md:px-4',
           )}>
           <span className="hidden font-medium md:inline">
             {composer.sending ? 'Đang gửi…' : 'Gửi'}
