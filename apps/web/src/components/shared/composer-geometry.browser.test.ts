@@ -1,15 +1,8 @@
 // @vitest-environment node
 /**
- * Real-browser geometry regression for the composer / floating
- * menu stack (PR #106 plan, Codex P2 on PR #107): jsdom cannot
- * lay out, so this builds the simulated harness (real shell +
- * nav + composer, simulated data) and drives headless Chrome
- * over CDP at 360/375/390px, menu 64/96px, safe-area 0/34px,
- * first frame and settled, hit-testing attach/input/send.
- * Pill states use real CDP input on the same harness.
- * Safe-area override first; else harness injects the inset.
- * Chrome: $CHROME_BIN/$CHROME_PATH, OS paths, Playwright
- * cache; missing Chrome fails loudly, never silently skips.
+ * Real-browser geometry regression (PR #106/#107): simulated
+ * harness in headless Chrome over CDP, 360/375/390px, menu
+ * 64/96px, safe-area 0/34px. Chrome via $CHROME_BIN/OS paths.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
@@ -366,9 +359,16 @@ async function waitFor(
 ): Promise<ComposerGeometry> {
   for (let i = 0; i < 200; i += 1) {
     const geo = await measureNow();
-    if (await cdp!.evaluate<boolean>(probe)) return geo;
+    if (await cdp!.evaluate<boolean>(probe)) {
+      process.stdout.write(`\n::notice::waitFor ok ${label} `
+        + `${JSON.stringify(geo)}\n`);
+      return geo;
+    }
     await new Promise((r) => { setTimeout(r, 50); });
   }
+  const geo = await measureNow().catch(() => null);
+  process.stdout.write(
+    `\n::error::waitFor timeout ${label} ${JSON.stringify(geo)}\n`);
   throw new Error(`timed out waiting for ${label}`);
 }
 
