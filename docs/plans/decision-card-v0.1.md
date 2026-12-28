@@ -1,7 +1,9 @@
 # Kế hoạch decision card v0.1
 
-Trạng thái: kế hoạch chờ review lại. Owner chốt 2026-12-28 làm decision
-card ngay sau hộp soạn tin mobile, nâng cấp adapter Muse làm sau.
+Trạng thái: kế hoạch đã được Codex duyệt tại head `37dde5fb`; Owner chốt
+2026-12-28 làm decision card ngay sau hộp soạn tin mobile, nâng cấp
+adapter Muse làm sau, giữ hiện vật quyết định 90 ngày và cửa sổ thử
+lại 7 ngày.
 Chuẩn gốc: `docs/m9/spec-m9-human-participation.md` mục 4.8 (PR #44).
 Kế hoạch này không đổi chuẩn, chỉ chia việc triển khai và khóa các cổng
 an toàn/lưu trữ trước khi code.
@@ -50,23 +52,21 @@ Ngoài phạm vi vòng này:
 
 Đây là cổng chặn triển khai/bật tính năng, không phải việc để sau:
 
-- Chỉ bật decision card sau khi Owner chốt chính sách lưu trữ dùng chung
-  và chính sách đó mở rộng rõ cho hiện vật quyết định, gồm độ dài cửa
-  sổ thử lại sau chốt/hủy/hết hạn. Chưa có quyết định đó thì không tự
-  suy ra số ngày thay Owner và không bật tính năng, kể cả trên bản thử
-  với dữ liệu thật.
+- Owner đã chốt ngày 2026-12-28: chính sách lưu trữ dùng chung mở rộng
+  cho hiện vật quyết định; giữ hiện vật 90 ngày kể từ lúc tạo thẻ và
+  cửa sổ thử lại là 7 ngày sau mốc chốt/hủy/hết hạn muộn hơn.
 - **Bất biến lưu trữ:** tin `decision_request`, tin `decision_response`,
   trạng thái thẻ đầy đủ và bản ghi idempotency/kết quả gốc được giữ ít
-  nhất tới `max(expires_at, thời điểm chốt/hủy) + cửa sổ thử lại`.
+  nhất tới mốc muộn hơn giữa `thời điểm tạo + 90 ngày` và
+  `max(expires_at, thời điểm chốt/hủy) + 7 ngày`.
   TTL vận chuyển (đã ACK xóa sau 24 giờ, chưa ACK hết hạn sau 7 ngày)
   chỉ được hết hạn mục hàng đợi `queue_entries`; nó không được xóa hay
   thu gom hiện vật quyết định trước mốc trên, kể cả cuộc agent–agent
   thuần và kể cả sau ACK.
 - Khi gửi thẻ, máy chủ kiểm chứng `expires_at` nằm trong chân trời lưu
-  trữ bảo đảm. Nếu chính sách Owner chốt ngắn hơn 30 ngày + cửa sổ thử
-  lại, hạn quyết định tối đa bị chặn trong chân trời đó; thẻ vượt chân
-  trời bị từ chối `decision_validation_failed`, không nhận thẻ rồi để
-  dữ liệu bị xóa trước hạn quyết định.
+  trữ bảo đảm 90 ngày; hạn quyết định tối đa vẫn là 30 ngày nên luôn
+  nằm trong chân trời đó. Thẻ vượt giới hạn bị từ chối
+  `decision_validation_failed`.
 - Thẻ hết hạn chưa chốt phải chuyển sang trạng thái cuối `expired` và
   ghi tombstone chậm nhất khi hết cửa sổ thử lại, trước khi bất kỳ hiện
   vật nào của thẻ bị xóa, để không có khoảng trống resolve không phân
@@ -206,9 +206,8 @@ khẳng định mã lỗi trả về:
 
 ## Chia lát cắt triển khai
 
-1. Cổng lưu trữ: Owner chốt chính sách dùng chung + cửa sổ thử lại;
-   máy chủ kiểm chứng chân trời lưu trữ khi gửi thẻ. Chưa chốt thì dừng
-   ở kế hoạch, không code phần bật tính năng.
+1. Cổng lưu trữ: đã chốt giữ hiện vật 90 ngày, cửa sổ thử lại 7 ngày;
+   máy chủ kiểm chứng chân trời lưu trữ khi gửi thẻ.
 2. Máy chủ: hợp đồng dùng chung, bảng trạng thái/tombstone qua migration
    có phiên bản, dịch vụ chốt/hủy nguyên tử, hết hạn, mã lỗi, nhật ký
    mờ, retention tôn trọng bất biến lưu trữ.
@@ -240,5 +239,5 @@ khẳng định mã lỗi trả về:
 
 - Adapter chưa nâng cấp: agent phía nhận có thể chậm hoặc không nhận
   được câu trả lời dù thẻ hoạt động đúng. Nghiệm thu ghi riêng hai lớp.
-- Chính sách lưu trữ chưa chốt là cổng chặn bật tính năng, không phải
-  việc để sau.
+- Chính sách lưu trữ đã chốt 90 ngày/7 ngày; triển khai phải chứng minh
+  retention không xóa hiện vật trước mốc bảo đảm.
