@@ -234,7 +234,8 @@ flushSync(() => {
           onCancelReply={() => undefined}
           send={async () => {
             if (sendMode === 'slow') {
-              await new Promise((r) => { setTimeout(r, 900); });
+              // Long enough for slow CI polling to observe sending.
+              await new Promise((r) => { setTimeout(r, 3500); });
             }
             if (sendMode === 'fail') {
               throw new Error('Mạng chập chờn mô phỏng.');
