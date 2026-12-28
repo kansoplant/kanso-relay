@@ -9,7 +9,9 @@ import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  afterAll, afterEach, beforeAll, describe, expect, it,
+} from 'vitest';
 import type { ComposerGeometry } from '@/test/composer-geometry-harness';
 
 const WEB_ROOT = path.resolve(path.dirname(
@@ -282,10 +284,7 @@ function expectGeometry(
 ) {
   expect(geo.innerWidth).toBe(width);
   expect(geo.innerHeight).toBe(VIEWPORT_HEIGHT);
-  // Measured height published (layout phase), not the fallback:
-  // the variable equals the pill's real height (66px at the 64px
-  // minimum once padding/border are laid out; exactly the forced
-  // 96px in the grown case).
+  // Measured height published (layout phase), not fallback.
   expect(parseFloat(geo.menuHeightVar)).toBeCloseTo(geo.nav.height, 0);
   expect(geo.nav.height).toBeGreaterThanOrEqual(menu);
   if (menu > 64) expect(geo.nav.height).toBeCloseTo(menu, 0);
@@ -293,10 +292,7 @@ function expectGeometry(
   expect(geo.nav.bottom).toBeCloseTo(
     VIEWPORT_HEIGHT - 12 - safe, 0,
   );
-  // Composer is its own floating pill: fixed, 12px from both
-  // edges, bottom exactly 8px above the menu pill (chat shows
-  // in the gap, no shared background), at either menu height /
-  // safe-area. Empty state: no visible send button.
+  // Composer pill: fixed, 12px edges, 8px above menu pill.
   expect(geo.composerPosition).toBe('fixed');
   expect(geo.composer.left).toBeCloseTo(12, 0);
   expect(geo.composer.right).toBeCloseTo(width - 12, 0);
@@ -309,11 +305,16 @@ function expectGeometry(
   for (const target of geo.targets) {
     expect(target.height, target.name).toBeGreaterThanOrEqual(44);
     expect(target.width, target.name).toBeGreaterThanOrEqual(44);
-    // Hit test: the topmost element at the control centre is
-    // inside the composer, i.e. the pill does not cover it.
+    // Hit test: control centre is inside the composer.
     expect(target.hit, target.name).toBe(true);
   }
 }
+
+afterEach((ctx) => {
+  const r = ctx.task.result;
+  if (r?.state === 'fail') process.stdout.write(
+    `\n::error::FAILED ${ctx.task.name} ${r.errors?.[0]?.message}\n`);
+});
 
 describe('composer geometry in a real browser (simulated data)', () => {
   for (const width of [360, 375, 390]) {
@@ -577,8 +578,6 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
     const during = await waitFor(
       "document.querySelector('[aria-label=\"Gửi tin nhắn\"]')"
       + '.disabled', 'sending disabled');
-    process.stdout.write(`\n::error::slow during `
-      + `${JSON.stringify(during)}\n`);
     expect(during.sendDisplay).not.toBe('none');
     expect(during.activeId).toBe('message-composer-input');
     const done = await waitFor(
@@ -590,7 +589,6 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
 
   it('desktop footer unchanged: static, labelled send, no menu', async () => {
     const geo = await openCase('&state=desktop', 1280);
-    process.stdout.write(`\n::error::desktop ${JSON.stringify(geo)}\n`);
     expect(geo.composerPosition).toBe('static');
     expect(geo.navDisplay).toBe('none');
     expect(geo.sendDisplay).not.toBe('none');
