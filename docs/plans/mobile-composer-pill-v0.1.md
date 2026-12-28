@@ -160,7 +160,8 @@ Trạng thái có chữ, nhiều dòng, bàn phím mở:
 - Nút gửi mobile: hình tròn nằm trong pill ở cuối ô, icon mũi tên lên
   theo hình mẫu, nền `--action-primary`, icon `--text-inverse`, mục
   tiêu chạm 44×44px. Desktop giữ nút "Gửi" có nhãn và icon hiện tại.
-- Điều kiện hiển thị nút gửi mobile là boolean view-state do hook/helper
+- Điều kiện hiển thị nút gửi mobile là boolean view-state
+  `showMobileSendButton` do hook/helper
   tính và phơi ra (mục 6), component chỉ đọc boolean để vẽ, không tự
   `trim()` draft hay tự xét trạng thái tệp: hiện khi draft sau khi cắt
   khoảng trắng có chữ, **hoặc** có tệp đính kèm đã sẵn sàng, **hoặc**
