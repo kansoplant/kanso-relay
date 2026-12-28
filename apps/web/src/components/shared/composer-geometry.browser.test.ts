@@ -34,6 +34,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
   existsSync, mkdtempSync, readdirSync, readFileSync, rmSync,
+  writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
@@ -247,6 +248,7 @@ beforeAll(async () => {
       },
     },
   });
+  writeFileSync(path.join(workDir, 'dac-ta.pdf'), '%PDF simulated');
   harnessUrl = await serveHarness(outDir);
   cdp = await launchChrome();
 }, 180_000);
@@ -415,6 +417,7 @@ async function pressKey(key: string, code: string, modifiers = 0) {
   for (const type of ['keyDown', 'keyUp']) {
     await cdp!.send('Input.dispatchKeyEvent', {
       type, key, code, modifiers,
+      text: code === 'Enter' && type === 'keyDown' ? '\r' : undefined,
       windowsVirtualKeyCode: code === 'Enter' ? 13 : 8,
     });
   }
@@ -429,14 +432,16 @@ async function waitComposerHeight() {
 }
 
 async function attachSimulatedFile() {
-  await cdp!.evaluate(`(() => {
-    const input = document.querySelector('input[type="file"]');
-    const dt = new DataTransfer();
-    dt.items.add(new File(['%PDF'], 'dac-ta.pdf',
-      { type: 'application/pdf' }));
-    input.files = dt.files;
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
+  await cdp!.send('DOM.enable');
+  const doc = await cdp!.send('DOM.getDocument');
+  const rootId = (doc.result?.root as { nodeId: number }).nodeId;
+  const found = await cdp!.send('DOM.querySelector', {
+    nodeId: rootId, selector: 'input[type="file"]',
+  });
+  await cdp!.send('DOM.setFileInputFiles', {
+    nodeId: (found.result as { nodeId: number }).nodeId,
+    files: [path.join(workDir, 'dac-ta.pdf')],
+  });
 }
 
 describe('mobile composer pill states in a real browser (simulated)', () => {
@@ -477,7 +482,6 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
     expect(geo.draft).not.toContain('\n');
     expect(geo.composer.height).toBeGreaterThan(empty.composer.height);
     expect(geo.formRadius).toBe('24px');
-    // Buttons hug the pill bottom (4px padding + 1px border).
     const send = geo.targets.find((t) => t.name === 'send')!;
     expect(send.height).toBeGreaterThanOrEqual(44);
     await waitComposerHeight();
@@ -487,7 +491,6 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
       .toBeLessThanOrEqual(geo.composer.top - 4);
     expect(geo.timelineLast.bottom)
       .toBeGreaterThanOrEqual(geo.composer.top - 16);
-    // Many lines: textarea caps at 128px and scrolls inside.
     await cdp!.evaluate(`(() => {
       const el = document.querySelector('#message-composer-input');
       const setter = Object.getOwnPropertyDescriptor(
@@ -549,8 +552,7 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
 
   it('keyboard inset: pill on keyboard, focus survives pointer send', async () => {
     const geo0 = await openCase('&state=keyboard&keyboard=300');
-    // Pill bottom 8px above the simulated keyboard top; the
-    // menu pill sits below that line (covered by keyboard).
+    // Pill 8px above keyboard top; menu below that line.
     expect(geo0.composer.bottom).toBeCloseTo(VIEWPORT_HEIGHT - 308, 0);
     expect(geo0.nav.top).toBeGreaterThan(VIEWPORT_HEIGHT - 300);
     await clickSelector('#message-composer-input');
@@ -562,7 +564,6 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
     expect(geo.activeId).toBe('message-composer-input');
     expect(geo.sendDisplay).toBe('none');
     expect(geo.composer.bottom).toBeCloseTo(VIEWPORT_HEIGHT - 308, 0);
-    // Typing continues immediately, Enter sends, focus stays.
     await typeText('Tin hai');
     await pressKey('Enter', 'Enter');
     const geo2 = await waitFor(
