@@ -423,10 +423,9 @@ async function pressKey(key: string, code: string, modifiers = 0) {
 async function waitComposerHeight() {
   await waitFor(
     "Math.abs(parseFloat(document.documentElement.style"
-    + ".getPropertyValue('--composer-height'))"
-    + " - document.querySelector('[data-message-composer]')"
-    + '.getBoundingClientRect().height) <= 1',
-    'composer height var');
+    + ".getPropertyValue('--composer-height')) - document"
+    + ".querySelector('[data-message-composer]')"
+    + '.getBoundingClientRect().height) <= 1', 'composer height');
 }
 
 async function attachSimulatedFile() {
@@ -457,9 +456,13 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
       expect(target.width, target.name).toBeGreaterThanOrEqual(44);
       expect(target.hit, target.name).toBe(true);
     }
-    await cdp!.evaluate(
-      "document.querySelector('#message-composer-input').select()");
-    await pressKey('Backspace', 'Backspace');
+    await cdp!.evaluate(`(() => {
+      const el = document.querySelector('#message-composer-input');
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(el, '');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
     geo = await measureNow();
     expect(geo.draft).toBe('');
     expect(geo.sendDisplay).toBe('none');
@@ -477,8 +480,6 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
     // Buttons hug the pill bottom (4px padding + 1px border).
     const send = geo.targets.find((t) => t.name === 'send')!;
     expect(send.height).toBeGreaterThanOrEqual(44);
-    // Measured composer height catches up (ResizeObserver),
-    // then timeline end padding keeps the last message clear.
     await waitComposerHeight();
     await cdp!.evaluate('window.__scrollTimelineToBottom()');
     geo = await measureNow();

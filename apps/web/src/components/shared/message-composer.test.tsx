@@ -112,8 +112,10 @@ describe('message composer (simulated)', () => {
     fireEvent.change(input, { target: { value: 'Giữ bàn phím' } });
     (input as HTMLTextAreaElement).focus();
     const button = screen.getByRole('button', { name: 'Gửi tin nhắn' });
-    // pointerdown default prevented = no blur, keyboard stays.
-    expect(fireEvent.pointerDown(button)).toBe(false);
+    // mousedown default prevented = no blur, keyboard stays
+    // (touch uses pointerdown prevention in the component).
+    expect(fireEvent.mouseDown(button)).toBe(false);
+    expect(fireEvent.pointerDown(button)).toBe(true);
     fireEvent.click(button);
     await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
     expect(document.activeElement).toBe(input);
@@ -121,7 +123,7 @@ describe('message composer (simulated)', () => {
     // Without textarea focus, pointerdown is left alone.
     (input as HTMLTextAreaElement).blur();
     fireEvent.change(input, { target: { value: 'Lại nhé' } });
-    expect(fireEvent.pointerDown(button)).toBe(true);
+    expect(fireEvent.mouseDown(button)).toBe(true);
     expect(document.activeElement).not.toBe(input);
   });
 

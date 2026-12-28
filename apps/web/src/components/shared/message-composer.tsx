@@ -1,18 +1,12 @@
 /**
- * Messenger composer (human-chat plan v0.1; mobile pill plan
+ * Messenger composer (mobile pill plan
  * docs/plans/mobile-composer-pill-v0.1.md, Owner chốt
- * 28/12/2026 from Muse reference screenshots). Desktop from
- * `md` keeps the in-flow footer bar with a labelled Gửi
- * button. Below `md` the composer is its own floating pill,
- * separate from the floating MobileBottomNav pill (8px gap of
- * chat showing between them, no shared background): attach
- * (plus) and send (round arrow-up) sit inside the pill, send
- * appears only when the hook's mobileSendVisible boolean says
- * there is something sendable, and the pill grows with
- * multiline text. Reply / attachment / error blocks are
- * floating cards stacked 8px above the pill. Rendered only
- * when the server capability allows sending — Monitor and
- * viewer-token entries keep the read-only footer.
+ * 28/12/2026). Desktop from `md`: in-flow footer, labelled
+ * Gửi. Below `md`: floating pill separate from the bottom
+ * menu (8px gap, no shared background), attach/send inside,
+ * send only when the hook's mobileSendVisible boolean says
+ * sendable, multiline growth, reply/attachment/error cards
+ * floating above. Rendered only when sending is allowed.
  */
 import {
   useLayoutEffect, useRef, useState,
@@ -126,14 +120,21 @@ export function MessageComposer(props: MessageComposerProps) {
     void composer.send();
   };
 
-  // Tapping send/retry while the textarea holds focus must not
-  // blur it: the send button leaves the DOM after a successful
-  // send, and focus falling to <body> would close the mobile
-  // keyboard. Preventing the pointerdown default keeps focus
-  // (and the keyboard) in the textarea; the click still fires.
-  // When the textarea is not focused this does nothing, so
-  // focus is never stolen.
+  // Tapping send/retry while the textarea holds focus must
+  // not blur it (the send button leaves the DOM after sending;
+  // focus falling to <body> closes the mobile keyboard).
+  // Touch: prevent pointerdown. Mouse: prevent mousedown
+  // instead, as preventing pointerdown can suppress the click
+  // in some Chrome versions. No focus steal when unfocused.
   const keepInputFocus = (event: PointerEvent) => {
+    if (event.pointerType === 'touch'
+      && document.activeElement === inputRef.current) {
+      event.preventDefault();
+    }
+  };
+  const keepInputFocusMouse = (
+    event: { preventDefault: () => void },
+  ) => {
     if (document.activeElement === inputRef.current) {
       event.preventDefault();
     }
@@ -155,7 +156,8 @@ export function MessageComposer(props: MessageComposerProps) {
         error={composer.error}
         canSend={composer.canSend}
         onRetry={() => void composer.send()}
-        onRetryPointerDown={keepInputFocus} />
+        onRetryPointerDown={keepInputFocus}
+        onRetryMouseDown={keepInputFocusMouse} />
       <form data-composer-pill
         className={cn(
           'flex items-end gap-1 border border-[var(--border-default)]',
@@ -204,6 +206,7 @@ export function MessageComposer(props: MessageComposerProps) {
           className="max-h-32 min-h-11 min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-2.5 text-[length:var(--text-body-md)] leading-[var(--leading-body-md)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:min-h-10 md:rounded-[var(--radius-sm)] md:border md:border-[var(--border-default)] md:bg-[var(--bg-subtle)] md:px-3 md:py-2 md:focus:border-[var(--border-focus)] md:focus:bg-[var(--bg-surface)] md:focus:ring-2 md:focus:ring-[var(--primary-200)]" />
         <button type="submit" aria-label="Gửi tin nhắn"
           onPointerDown={keepInputFocus}
+          onMouseDown={keepInputFocusMouse}
           disabled={!composer.canSend}
           className={cn(
             composer.mobileSendVisible ? 'inline-flex' : 'hidden',

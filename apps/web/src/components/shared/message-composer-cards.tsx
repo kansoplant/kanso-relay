@@ -27,6 +27,7 @@ export interface MessageComposerCardsProps {
   canSend: boolean;
   onRetry: () => void;
   onRetryPointerDown: (event: PointerEvent) => void;
+  onRetryMouseDown: (event: { preventDefault: () => void }) => void;
 }
 
 export function MessageComposerCards(props: MessageComposerCardsProps) {
@@ -90,6 +91,7 @@ export function MessageComposerCards(props: MessageComposerCardsProps) {
       <span className="min-w-0 flex-1">{props.error}</span>
       <button type="button" onClick={props.onRetry}
         onPointerDown={props.onRetryPointerDown}
+            onMouseDown={props.onRetryMouseDown}
         disabled={!props.canSend}
         className="coarse-touch-target min-h-11 min-w-11 rounded-[var(--radius-sm)] px-3 font-medium underline underline-offset-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]">
         Thử lại
