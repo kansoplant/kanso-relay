@@ -78,7 +78,13 @@ function createDataSource(
   repo: unknown,
   locked = true,
 ): { dataSource: never; lockQuery: jest.Mock } {
-  const lockQuery = jest.fn(async () => [{ locked }]);
+  const lockQuery = jest.fn(async (sql: string) => {
+    if (sql.includes('pg_try_advisory_xact_lock')) return [{ locked }];
+    // Decision-card retention: TypeORM UPDATE/DELETE ... RETURNING
+    // yields [rows, count]; the purge candidate SELECT yields rows.
+    if (/^\s*(UPDATE|DELETE)/.test(sql)) return [[], 0];
+    return [];
+  });
   const manager = {
     getRepository: jest.fn(() => repo),
     query: lockQuery,
@@ -110,6 +116,10 @@ function createLockingDataSource(repo: unknown): { dataSource: never } {
       const manager = {
         getRepository: jest.fn(() => repo),
         query: jest.fn(async (sql: string, params: string[]) => {
+          if (!sql.includes('pg_try_advisory_xact_lock')) {
+            if (/^\s*(UPDATE|DELETE)/.test(sql)) return [[], 0];
+            return [];
+          }
           const shared = sql.includes('pg_try_advisory_xact_lock_shared');
           const e = entry(params[0]);
           const locked = shared
@@ -399,6 +409,7 @@ describe('RetentionService (mocked repositories)', () => {
       purgedAudit: 0,
       decisionExpired: 0,
       decisionArtifactsPurged: 0,
+      decisionQueueEntriesExpired: 0,
       expiredAssets: 0,
       orphanedAssets: 0,
       skipped: true,

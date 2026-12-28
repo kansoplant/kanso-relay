@@ -1354,6 +1354,7 @@ Timer 24 h chạy trong tiến trình nên reset khi restart — xem
 Response `200`: `{ "markedExpired": n, "purgedExpired": n,
 "purgedAcked": n, "purgedDeadLetter": n, "purgedAudit": n,
 "decisionExpired": n, "decisionArtifactsPurged": n,
+"decisionQueueEntriesExpired": n,
 "expiredAssets": n, "orphanedAssets": n, "skipped": false }` (`skipped: true` khi một lần chạy khác đang giữ
 khóa thực thi — lần chạy này không làm gì). Dùng
 sau downtime thay vì chờ tối đa 24 h tới lần chạy tự động. Mỗi lần

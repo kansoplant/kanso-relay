@@ -11,6 +11,7 @@ import { RETENTION_INTERVAL_MS } from '@kanso-relay/shared';
 import { AssetsService } from '../assets/assets.service';
 import { Message, MessageStatus } from '../database/entities/message.entity';
 import {
+  expireDecisionQueueEntries,
   expireOverdueDecisions,
   purgeDecisionArtifacts,
 } from '../decisions/decision-retention';
@@ -34,6 +35,8 @@ export interface RetentionResult {
   decisionExpired: number;
   /** Decision artifact sets purged past their guarantee horizon. */
   decisionArtifactsPurged: number;
+  /** Decision queue entries expired by transport TTL (artifacts kept). */
+  decisionQueueEntriesExpired: number;
   expiredAssets: number;
   /** Attached assets deleted after their last message link was purged. */
   orphanedAssets: number;
@@ -190,6 +193,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
             purgedAudit: 0,
             decisionExpired: 0,
             decisionArtifactsPurged: 0,
+            decisionQueueEntriesExpired: 0,
             expiredAssets: 0,
             orphanedAssets: 0,
             skipped: true,
@@ -209,6 +213,11 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         const decisionArtifactsPurged = await purgeDecisionArtifacts(
           manager, now, tenantId,
         );
+        // Transport TTL still applies to the queue entries of
+        // decision messages (unacked 7d / acked 24h / dead 14d);
+        // only the entry rows go, artifacts keep their guarantee.
+        const decisionQueueEntriesExpired =
+          await expireDecisionQueueEntries(manager, now, tenantId);
 
         // 1. Purge messages marked `expired` at least one retention
         // interval ago. `expired_at IS NULL` rows were marked before
@@ -276,6 +285,7 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
           purgedAudit,
           decisionExpired,
           decisionArtifactsPurged,
+          decisionQueueEntriesExpired,
           expiredAssets: 0,
           orphanedAssets: 0,
           skipped: false,

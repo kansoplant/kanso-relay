@@ -495,7 +495,7 @@ describe('decision card in the shared timeline (simulated)', () => {
         ],
         decision: {
           decision_id: 'dec-1', status: 'pending',
-          can_resolve: true,
+          can_resolve: true, can_cancel: true,
           expires_at: '2027-01-04T00:00:00.000Z',
         },
       }],
@@ -505,9 +505,10 @@ describe('decision card in the shared timeline (simulated)', () => {
 
   it('Monitor: card is clickable, no composer, no raw JSON', async () => {
     const resolveDecision = vi.fn(async () => ({}));
+    const cancelDecision = vi.fn(async () => ({}));
     const adapter = fakeAdapter('human-cookie', {
       getConversation: vi.fn(async () => decisionConversation),
-      resolveDecision,
+      resolveDecision, cancelDecision,
     });
     renderWs(adapter);
     const option = await screen.findByRole(
@@ -518,6 +519,10 @@ describe('decision card in the shared timeline (simulated)', () => {
       .not.toContain('decision_request');
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(screen.getByText(/Chỉ xem — Monitor/)).toBeInTheDocument();
+    // Monitor's only write exception is choosing an option:
+    // no cancel button even when the DTO says can_cancel.
+    expect(screen.queryByRole('button', { name: 'Hủy thẻ quyết định' }))
+      .not.toBeInTheDocument();
     fireEvent.click(option);
     expect(await screen.findByText(/Đã chọn: Phương án A/))
       .toBeInTheDocument();
@@ -536,6 +541,7 @@ describe('decision card in the shared timeline (simulated)', () => {
         ...decisionConversation, mode: 'messages' as const,
       })),
       resolveDecision: vi.fn(async () => ({})),
+      cancelDecision: vi.fn(async () => ({})),
       sendMessage: vi.fn(async () => ({})) as never,
       uploadAttachment: vi.fn(async () => ({})) as never,
     });
@@ -548,5 +554,8 @@ describe('decision card in the shared timeline (simulated)', () => {
     expect(screen.getByRole('textbox')).toBeInTheDocument();
     expect(screen.getByText('Đang chờ quyết định'))
       .toBeInTheDocument();
+    // Messenger keeps the cancel control for requester/Owner.
+    expect(screen.getByRole('button', { name: 'Hủy thẻ quyết định' }))
+      .toBeEnabled();
   });
 });

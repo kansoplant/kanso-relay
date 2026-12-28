@@ -37,6 +37,8 @@ import {
 } from './decision-state';
 
 type Outcome = { value: DecisionResult } | { error: DecisionError };
+/** TypeORM UPDATE ... RETURNING yields [rows, count]. */
+type Claimed = [{ decision_id: string }[], number];
 
 /**
  * Atomic decision resolve/cancel (spec §4.8). One database
@@ -207,7 +209,7 @@ export class DecisionsService {
     manager: EntityManager,
     card: DecisionCard,
   ): Promise<void> {
-    const rows: { decision_id: string }[] = await manager.query(
+    const [rows]: Claimed = await manager.query(
       `UPDATE decision_cards
           SET status = 'expired', terminal_at = expires_at
         WHERE decision_id = $1 AND status = 'pending'
@@ -231,7 +233,15 @@ export class DecisionsService {
     now: Date,
   ): Promise<Outcome> {
     const responseMessageId = randomUUID();
-    const claimed: { decision_id: string }[] = await manager.query(
+    // Response first: response_message_id has a RESTRICT FK to
+    // messages. If the claim then loses (expiry crossed), delete
+    // the just-written response + fanout before answering.
+    const response = await createDecisionResponseMessage(
+      manager,
+      this.crypto,
+      { card, request, option, principal, responseMessageId, resolvedAt: now },
+    );
+    const [claimed]: Claimed = await manager.query(
       `UPDATE decision_cards
           SET status = 'resolved', terminal_at = $2,
               response_message_id = $3,
@@ -241,17 +251,18 @@ export class DecisionsService {
         RETURNING decision_id`,
       [card.decisionId, now, responseMessageId, principal.kind, principal.id],
     );
-    if (claimed.length === 0) return this.claimLost(manager, card);
+    if (claimed.length === 0) {
+      await manager.query(
+        `DELETE FROM messages WHERE id = ANY($1::uuid[])`,
+        [[responseMessageId]],
+      );
+      return this.claimLost(manager, card);
+    }
     card.status = 'resolved';
     card.terminalAt = now;
     card.responseMessageId = responseMessageId;
     card.resolvedByKind = principal.kind;
     card.resolvedById = principal.id;
-    const response = await createDecisionResponseMessage(
-      manager,
-      this.crypto,
-      { card, request, option, principal, responseMessageId, resolvedAt: now },
-    );
     await recordDecisionIdempotency(
       manager, this.crypto, 'resolve', principal, card, parsed, option,
       now, responseMessageId,
@@ -282,7 +293,7 @@ export class DecisionsService {
     parsed: ParsedDecisionBody,
     now: Date,
   ): Promise<Outcome> {
-    const claimed: { decision_id: string }[] = await manager.query(
+    const [claimed]: Claimed = await manager.query(
       `UPDATE decision_cards
           SET status = 'cancelled', terminal_at = $2
         WHERE decision_id = $1 AND status = 'pending'

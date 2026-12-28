@@ -172,7 +172,7 @@ export function ConversationWorkspace(props: {
                     <MessageParts threadId={active.thread.id} message={message}
                       onDownload={ws.downloadAsset}
                       resolveDecision={props.adapter.resolveDecision}
-                      cancelDecision={props.adapter.cancelDecision}
+                      cancelDecision={mode === 'messages' ? props.adapter.cancelDecision : undefined}
                       onDecisionChanged={ws.refreshConversation}
                       onAccessLost={(err) => ws.handleFailure(err, state.selected ?? undefined)} />
                   </MessageBubble>

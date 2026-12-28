@@ -1,15 +1,12 @@
 /**
- * Transactional in-memory fake for decision-card tests.
- *
- * Models the PostgreSQL behaviours the decision code relies on:
- * transaction snapshot/rollback, serialised transactions (the card
- * row lock), conditional terminal UPDATEs, unique PKs, and a fake
- * database clock (`clock_timestamp()`). It is not a general
- * TypeORM fake — only the query shapes decision/messaging/retention
- * code uses are implemented, and unknown raw SQL throws so a new
- * query shape cannot silently pass.
+ * Transactional in-memory fake for decision-card tests. Models
+ * snapshot/rollback, serialised transactions (card row lock),
+ * conditional UPDATEs (TypeORM `[rows, count]` shape), unique PKs
+ * and a fake DB clock. Only the query shapes decision/messaging/
+ * retention code uses; unknown raw SQL throws.
  */
 import { randomUUID } from 'node:crypto';
+import { expireFakeDecisionQueueEntries } from './decision-fake-queue';
 
 type Row = Record<string, unknown>;
 type Table = Map<string, Row>;
@@ -266,7 +263,8 @@ export function createDecisionFake(
           out.push({ decision_id: row.decisionId });
         }
       }
-      return out;
+      // TypeORM UPDATE ... RETURNING yields [rows, count].
+      return [out, out.length];
     }
     if (text.startsWith('INSERT INTO decision_tombstones')) {
       maybeFail('tombstone');
@@ -320,6 +318,9 @@ export function createDecisionFake(
     if (text.startsWith('DELETE FROM decision_cards')) {
       cardTable().delete(String(params[0]));
       return [];
+    }
+    if (text.startsWith('DELETE FROM queue_entries')) {
+      return expireFakeDecisionQueueEntries(tables, entities, params);
     }
     if (text.startsWith('DELETE FROM messages')) {
       const ids = params[0] as string[];

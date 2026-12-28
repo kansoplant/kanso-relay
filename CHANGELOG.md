@@ -34,6 +34,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   TTL/ACK/admin purge cannot delete artifacts before the
   guarantee. ADR-0034 records the decision; contract in
   `docs/api/rest.md` §5.17 and `docs/api/mcp.md` §3.10.
+  Queue entries still expire on transport TTL (unacked 7 days,
+  acked 24 hours, dead-letter 14 days) without deleting
+  artifacts; Monitor shows no cancel button — choosing an
+  option is its only write exception.
 
 ### Added (decision card frontend)
 

@@ -109,9 +109,10 @@ export interface ConversationDataAdapter {
   /**
    * Decision-card writes (spec §4.8): present on both
    * transports, each with its own single credential. This is
-   * Monitor's only write exception and it is not a composer:
-   * the server DTO's can_resolve/can_cancel gates the buttons
-   * and the server re-checks deciders + thread access.
+   * Monitor's only write exception is choosing an option and
+   * it is not a composer: the workspace withholds cancelDecision
+   * in Monitor mode, the server DTO's can_resolve/can_cancel
+   * gates the buttons, and the server re-checks access.
    */
   resolveDecision?: ResolveDecisionFn;
   cancelDecision?: CancelDecisionFn;
