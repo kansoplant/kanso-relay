@@ -8,7 +8,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  COMPOSER_BOTTOM_PADDING_CLASS, COMPOSER_TIMELINE_END_PADDING_CLASS,
+  COMPOSER_MOBILE_POSITION_CLASS,
+  COMPOSER_TIMELINE_END_PADDING_CLASS,
   MessageComposer,
 } from './message-composer';
 import { ConversationFooter } from './conversation-footer';
@@ -66,15 +67,79 @@ describe('message composer (simulated)', () => {
     expect((input as HTMLTextAreaElement).value).toBe('');
   });
 
-  it('send button is disabled while empty, enabled with text', () => {
+  it('mobile send hides until sendable; desktop keeps the button', () => {
     const { input } = renderComposer();
     const button = screen.getByRole('button', { name: 'Gửi tin nhắn' });
+    // Empty: hidden on mobile, still present from md (labelled
+    // desktop button), and disabled either way.
+    expect(button.className).toContain('hidden');
+    expect(button.className).toContain('md:inline-flex');
     expect(button).toBeDisabled();
     fireEvent.change(input, { target: { value: '  ' } });
+    expect(button.className).toContain('hidden');
     expect(button).toBeDisabled();
     fireEvent.change(input, { target: { value: 'Tin mô phỏng' } });
+    expect(button.className).toContain('inline-flex');
+    expect(button.className).not.toContain('hidden');
     expect(button).toBeEnabled();
     expect(button.className).toContain('min-h-11');
+    fireEvent.change(input, { target: { value: '' } });
+    expect(button.className).toContain('hidden');
+  });
+
+  it('uploading attachment alone shows no send; ready does', async () => {
+    let resolveUpload: (part: AssetMessagePart) => void = () => {};
+    const upload = vi.fn<UploadFn>(() => new Promise<AssetMessagePart>(
+      (resolve) => { resolveUpload = resolve; }));
+    const { container } = renderComposer({ upload });
+    fireEvent.change(container.querySelector('input[type="file"]')!, {
+      target: {
+        files: [new File(['%PDF'], 'dac-ta.pdf',
+          { type: 'application/pdf' })],
+      },
+    });
+    expect(await screen.findByText('Đang tải lên…')).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: 'Gửi tin nhắn' });
+    expect(button.className).toContain('hidden');
+    resolveUpload(PART);
+    await waitFor(() => expect(button.className).toContain('inline-flex'));
+    expect(button).toBeEnabled();
+  });
+
+  it('tapping send keeps textarea focus; no focus steal otherwise', async () => {
+    const onSent = vi.fn();
+    const { input } = renderComposer({ onSent });
+    fireEvent.change(input, { target: { value: 'Giữ bàn phím' } });
+    (input as HTMLTextAreaElement).focus();
+    const button = screen.getByRole('button', { name: 'Gửi tin nhắn' });
+    // mousedown default prevented = no blur, keyboard stays.
+    // Touch takes the pointerdown branch: prevented too, so a
+    // real tap cannot blur the textarea and close the keyboard.
+    expect(fireEvent.mouseDown(button)).toBe(false);
+    // jsdom has no PointerEvent constructor carrying pointerType
+    // through fireEvent's init dict, so set it on the event.
+    const pointerDown = (pointerType: string) => {
+      const event = new Event('pointerdown', {
+        bubbles: true, cancelable: true,
+      });
+      Object.defineProperty(event, 'pointerType', {
+        value: pointerType,
+      });
+      return fireEvent(button, event);
+    };
+    expect(pointerDown('touch')).toBe(false);
+    // A non-touch pointerdown is not prevented (mouse uses
+    // mousedown; preventing it can suppress the click).
+    expect(pointerDown('mouse')).toBe(true);
+    fireEvent.click(button);
+    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+    expect(document.activeElement).toBe(input);
+    expect((input as HTMLTextAreaElement).value).toBe('');
+    // Without textarea focus, pointerdown is left alone.
+    (input as HTMLTextAreaElement).blur();
+    fireEvent.change(input, { target: { value: 'Lại nhé' } });
+    expect(fireEvent.mouseDown(button)).toBe(true);
+    expect(document.activeElement).not.toBe(input);
   });
 
   it('failure keeps the draft; retry reuses the idempotency key', async () => {
@@ -203,76 +268,73 @@ describe('conversation footer switch (simulated)', () => {
   });
 });
 
-describe('composer mobile bottom clearance (simulated geometry)', () => {
-  // jsdom does no layout, so geometry is proven arithmetically:
-  // the numeric terms are parsed out of the rendered class, then
-  // combined with simulated menu heights / safe-area insets.
-  const MOBILE_PB =
-    'pb-[calc(12px+env(safe-area-inset-bottom)'
-    + '+var(--mobile-menu-height,64px)+8px)]';
-
+describe('composer mobile floating pill (simulated geometry)', () => {
+  // jsdom does no layout, so geometry is proven arithmetically
+  // from the class formulas here and with real bounding boxes
+  // in composer-geometry.browser.test.ts.
   function composerFooter(container: HTMLElement) {
     return container.querySelector('[data-message-composer]')!;
   }
 
-  it('mobile padding follows the read-only footer stack; md:pb-3 kept', () => {
+  it('mobile pill floats above the menu; desktop footer in flow', () => {
     const { container } = renderComposer();
     const footer = composerFooter(container);
-    expect(COMPOSER_BOTTOM_PADDING_CLASS).toBe(`${MOBILE_PB} md:pb-3`);
-    expect(footer.className).toContain(MOBILE_PB);
-    expect(footer.className).toContain('md:pb-3');
-    // In flow (not fixed) and no z-index fight with the menu.
-    expect(footer.className).not.toContain('fixed');
-    expect(footer.className).not.toMatch(/\bz-/);
-    // Timeline end padding is unchanged by the clearance fix.
-    expect(COMPOSER_TIMELINE_END_PADDING_CLASS).toBe('pb-4 md:pb-5');
+    expect(COMPOSER_MOBILE_POSITION_CLASS).toContain('fixed inset-x-3');
+    expect(COMPOSER_MOBILE_POSITION_CLASS).toContain(
+      'bottom-[max(calc(12px+env(safe-area-inset-bottom)'
+      + '+var(--mobile-menu-height,64px)+8px),'
+      + 'calc(var(--keyboard-inset,0px)+8px))]');
+    expect(footer.className).toContain('fixed');
+    expect(footer.className).toContain('md:static');
+    // No shared background with the menu: the footer itself is
+    // transparent on mobile (no surface bg / top border below
+    // md); the form is the translucent floating pill.
+    expect(footer.className).not.toMatch(/(^| )border-t( |$)/);
+    expect(footer.className).toContain('md:border-t');
+    const pill = container.querySelector('[data-composer-pill]')!;
+    expect(pill.className).toContain('bg-[var(--bg-surface-translucent)]');
+    expect(pill.className).toContain('backdrop-blur-[16px]');
+    expect(pill.className).toContain('rounded-[var(--radius-pill)]');
+    expect(pill.className).toContain('md:rounded-none');
+    // Timeline end padding follows the measured composer
+    // height over the menu stack; desktop keeps pb-5.
+    expect(COMPOSER_TIMELINE_END_PADDING_CLASS).toContain(
+      'var(--composer-height,52px)');
+    expect(COMPOSER_TIMELINE_END_PADDING_CLASS).toContain('md:pb-5');
   });
 
-  it('composer content sits 8px above the pill at 360/375/390px', () => {
-    const { container } = renderComposer();
-    const match = composerFooter(container).className.match(
-      /pb-\[calc\((\d+)px\+env\(safe-area-inset-bottom\)\+var\(--mobile-menu-height,(\d+)px\)\+(\d+)px\)\]/);
+  it('pill bottom sits 8px above the menu at 360/375/390px', () => {
+    const match = COMPOSER_MOBILE_POSITION_CLASS.match(
+      /bottom-\[max\(calc\((\d+)px\+env\(safe-area-inset-bottom\)\+var\(--mobile-menu-height,(\d+)px\)\+(\d+)px\),calc\(var\(--keyboard-inset,0px\)\+(\d+)px\)\)\]/);
     expect(match).not.toBeNull();
-    const [, insetPx, fallbackPx, gapPx] = match!.map(Number);
-    // Same constants as the floating pill: 12px bottom inset,
-    // 64px fallback (= pill minimum), 8px gap above the pill.
+    const [, insetPx, fallbackPx, gapPx, keyboardGapPx] =
+      match!.map(Number);
     expect(insetPx).toBe(12);
     expect(fallbackPx).toBe(64);
     expect(gapPx).toBe(8);
-
-    const viewportHeight = 740;
+    expect(keyboardGapPx).toBe(8);
     for (const width of [360, 375, 390]) {
-      // Pill is inset-x-3, so it spans width-24 and horizontally
-      // overlaps the full-width in-flow composer: only the
-      // vertical clearance keeps the composer uncovered.
-      expect(width - 24).toBeGreaterThan(0);
+      expect(width - 24).toBeGreaterThan(0); // inset-x-3 both sides
       for (const menuHeight of [64, 96]) {
-        for (const safeArea of [20, 34]) {
-          // Reserved clearance under the composer content row.
-          const clearance = insetPx + safeArea + menuHeight + gapPx;
-          expect(clearance).toBe(12 + safeArea + menuHeight + 8);
-          // Pill occupies [12+safe, 12+safe+menu] from the bottom.
-          const pillTopFromBottom = insetPx + safeArea + menuHeight;
-          // Composer is in flow at the frame bottom, so its
-          // content bottom edge is exactly `clearance` above the
-          // viewport bottom: 8px above the pill top, no overlap
-          // and no excess gap, even when the menu grows to 96px.
-          const contentBottomFromBottom = clearance;
-          expect(contentBottomFromBottom - pillTopFromBottom).toBe(8);
-          const contentBottomY = viewportHeight - contentBottomFromBottom;
-          const pillTopY = viewportHeight - pillTopFromBottom;
-          expect(contentBottomY).toBe(pillTopY - 8);
-          expect(contentBottomY).toBeLessThan(pillTopY);
+        for (const safeArea of [0, 34]) {
+          // Keyboard closed: pill bottom edge is exactly 8px
+          // above the menu pill top, no overlap, no excess gap.
+          const pillBottomFromBottom =
+            insetPx + safeArea + menuHeight + gapPx;
+          const menuTopFromBottom = insetPx + safeArea + menuHeight;
+          expect(pillBottomFromBottom - menuTopFromBottom).toBe(8);
+          // Keyboard open (300px covered): pill sits 8px above
+          // the keyboard, menu covered below it.
+          const keyboardInset = 300;
+          const withKeyboard = Math.max(
+            pillBottomFromBottom, keyboardInset + keyboardGapPx);
+          expect(withKeyboard).toBe(keyboardInset + 8);
         }
       }
-      // Unmeasured variable: the 64px fallback alone still
-      // clears a minimum-height pill by the same 8px.
-      const fallbackClearance = insetPx + 20 + fallbackPx + gapPx;
-      expect(fallbackClearance - (insetPx + 20 + 64)).toBe(8);
     }
   });
 
-  it('tall composer (reply + attachment + error/retry) keeps clearance and 44px targets', async () => {
+  it('tall composer (reply + attachment + error) keeps 44px targets', async () => {
     const send = vi.fn<SendFn>(async () => {
       throw new Error('Mạng chập chờn.');
     });
@@ -293,17 +355,10 @@ describe('composer mobile bottom clearance (simulated geometry)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
     expect(await screen.findByRole('alert'))
       .toHaveTextContent('Mạng chập chờn.');
-
-    // Reply bar, attachment chip and error row are all present,
-    // yet the bottom clearance class is exactly the mobile one.
     expect(screen.getByText(/Trả lời: Tin gốc mô phỏng/))
       .toBeInTheDocument();
-    const footer = composerFooter(container);
-    expect(footer.className).toContain(MOBILE_PB);
-    expect(footer.className).toContain('md:pb-3');
-
-    // Every touch control keeps a >=44px target (min-h-11 =
-    // 44px, min-w-11 = 44px) in the tall state.
+    // Cards float above the pill (footer gap-2 = 8px stack).
+    expect(composerFooter(container).className).toContain('gap-2');
     for (const name of [
       'Huỷ trả lời', 'Gỡ tệp dac-ta.pdf', 'Thử lại',
       'Đính kèm tệp', 'Gửi tin nhắn',
@@ -313,8 +368,6 @@ describe('composer mobile bottom clearance (simulated geometry)', () => {
       expect(button.className).toContain('min-w-11');
     }
     expect(input.className).toContain('min-h-11');
-
-    // Cancel-reply behaviour is unchanged.
     fireEvent.click(screen.getByRole('button', { name: 'Huỷ trả lời' }));
     expect(onCancelReply).toHaveBeenCalledTimes(1);
   });
