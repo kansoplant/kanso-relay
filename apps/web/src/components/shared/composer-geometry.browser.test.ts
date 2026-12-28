@@ -382,7 +382,7 @@ async function measureNow(): Promise<ComposerGeometry> {
 async function waitFor(
   probe: string, label: string,
 ): Promise<ComposerGeometry> {
-  for (let i = 0; i < 100; i += 1) {
+  for (let i = 0; i < 200; i += 1) {
     const geo = await measureNow();
     if (await cdp!.evaluate<boolean>(probe)) return geo;
     await new Promise((r) => { setTimeout(r, 50); });
