@@ -1,253 +1,63 @@
 // @vitest-environment node
-// Real-browser geometry regression (PR #106/#107), CDP Chrome.
-import { spawn, type ChildProcess } from 'node:child_process';
-import {
-  existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
-} from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import { homedir, tmpdir } from 'node:os';
+// Real-browser geometry regression (PR #106/#107/#109), CDP
+// Chrome via src/test/composer-browser-driver.ts. Simulated
+// data only. "Settled" below means geometry sampled until it
+// stops moving, never a second read in the same frame.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from 'vite';
 import {
   afterAll, beforeAll, describe, expect, it,
 } from 'vitest';
 import type { ComposerGeometry } from '@/test/composer-geometry-harness';
+import {
+  startComposerBrowser, type Cdp, type ComposerBrowser,
+} from '@/test/composer-browser-driver';
 
 const WEB_ROOT = path.resolve(path.dirname(
   fileURLToPath(import.meta.url)), '../../..');
 const VIEWPORT_HEIGHT = 740;
 
-function windowsChromeCandidates(): string[] {
-  const roots = [
-    process.env.ProgramFiles, process.env['ProgramFiles(x86)'],
-    process.env.LOCALAPPDATA, process.env.ProgramW6432,
-  ].filter((p): p is string => Boolean(p));
-  const rels = [
-    path.join('Google', 'Chrome', 'Application', 'chrome.exe'),
-    path.join('Chromium', 'Application', 'chrome.exe'),
-  ];
-  return roots.flatMap((root) => rels.map((rel) => path.join(root, rel)));
-}
-
-function playwrightCaches(): string[] {
-  const caches = [process.env.PLAYWRIGHT_BROWSERS_PATH];
-  if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
-    caches.push(path.join(process.env.LOCALAPPDATA, 'ms-playwright'));
-  }
-  caches.push(path.join(homedir(), '.cache', 'ms-playwright'));
-  caches.push(path.join(
-    homedir(), 'Library', 'Caches', 'ms-playwright',
-  ));
-  return caches.filter((p): p is string => Boolean(p));
-}
-
-function findChrome(): string {
-  const candidates = [
-    process.env.CHROME_BIN, process.env.CHROME_PATH,
-    '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable',
-    '/usr/bin/chromium', '/usr/bin/chromium-browser',
-    '/opt/google/chrome/chrome',
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/Applications/Chromium.app/Contents/MacOS/Chromium',
-    ...windowsChromeCandidates(),
-  ].filter((p): p is string => Boolean(p));
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate;
-  }
-  for (const cache of playwrightCaches()) {
-    if (!existsSync(cache)) continue;
-    for (const entry of readdirSync(cache).sort().reverse()) {
-      for (const rel of [
-        'chrome-linux/headless_shell', 'chrome-linux/chrome',
-        path.join('chrome-win', 'headless_shell.exe'),
-        path.join('chrome-win', 'chrome.exe'),
-        path.join('chrome-win64', 'chrome.exe'),
-        path.join(
-          'chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium',
-        ),
-        path.join(
-          'chrome-mac-arm64', 'Chromium.app', 'Contents', 'MacOS',
-          'Chromium',
-        ),
-      ]) {
-        const candidate = path.join(cache, entry, rel);
-        if (existsSync(candidate)) return candidate;
-      }
-    }
-  }
-  throw new Error(
-    'composer geometry check needs Chrome/Chromium: install Chrome '
-    + 'or set CHROME_BIN to the chrome binary path '
-    + '(on Windows, e.g. '
-    + 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe)',
-  );
-}
-
-interface CdpReply {
-  result?: Record<string, unknown>;
-  error?: { message: string };
-}
-
-class Cdp {
-  private seq = 0;
-  private pending = new Map<number, (reply: CdpReply) => void>();
-
-  constructor(private ws: WebSocket) {
-    ws.onmessage = (event) => {
-      const msg = JSON.parse(String(event.data)) as
-        { id?: number } & CdpReply;
-      if (msg.id && this.pending.has(msg.id)) {
-        this.pending.get(msg.id)!(msg);
-        this.pending.delete(msg.id);
-      }
-    };
-  }
-
-  send(method: string, params: Record<string, unknown> = {}) {
-    const id = ++this.seq;
-    return new Promise<CdpReply>((resolve) => {
-      this.pending.set(id, resolve);
-      this.ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  async evaluate<T>(expression: string): Promise<T> {
-    const reply = await this.send('Runtime.evaluate', {
-      expression, returnByValue: true, awaitPromise: true,
-    });
-    const result = reply.result?.result as
-      { value?: T; description?: string } | undefined;
-    if (reply.error || !result || 'description' in result
-      && result.value === undefined) {
-      throw new Error(
-        `evaluate failed: ${reply.error?.message
-          ?? result?.description ?? expression}`,
-      );
-    }
-    return result.value as T;
-  }
-}
-
-let chrome: ChildProcess | undefined;
+let browser: ComposerBrowser | undefined;
 let cdp: Cdp | undefined;
-let server: Server | undefined;
 let harnessUrl = '';
 let workDir = '';
 
-/** file:// blocks module scripts (CORS), so serve the built
- *  harness over loopback HTTP for the duration of the suite. */
-async function serveHarness(outDir: string): Promise<string> {
-  const types: Record<string, string> = {
-    '.html': 'text/html', '.js': 'text/javascript',
-    '.css': 'text/css',
-  };
-  server = createServer((req, res) => {
-    const rel = decodeURIComponent(
-      new URL(req.url ?? '/', 'http://127.0.0.1').pathname,
-    ).replace(/^\//, '');
-    const file = path.join(outDir, rel);
-    if (!file.startsWith(outDir) || !existsSync(file)) {
-      res.writeHead(404).end();
-      return;
-    }
-    res.writeHead(200, {
-      'content-type': types[path.extname(file)] ?? 'text/plain',
-    }).end(readFileSync(file));
-  });
-  await new Promise<void>((resolve) => {
-    server!.listen(0, '127.0.0.1', resolve);
-  });
-  const address = server.address() as { port: number };
-  return `http://127.0.0.1:${address.port}`
-    + '/src/test/composer-geometry.html';
-}
-
-async function launchChrome(): Promise<Cdp> {
-  const profile = path.join(workDir, 'profile');
-  chrome = spawn(findChrome(), [
-    '--headless', '--disable-gpu', '--no-sandbox',
-    '--disable-dev-shm-usage',
-    // Keep timers/rendering unthrottled between navigations:
-    // the harness records first-frame geometry from rAF.
-    '--disable-background-timer-throttling',
-    '--disable-backgrounding-occluded-windows',
-    '--disable-renderer-backgrounding',
-    '--remote-debugging-port=0',
-    `--user-data-dir=${profile}`, 'about:blank',
-  ], { stdio: 'ignore' });
-  const portFile = path.join(profile, 'DevToolsActivePort');
-  let port = '';
-  for (let i = 0; i < 200 && !port; i += 1) {
-    if (existsSync(portFile)) {
-      port = readFileSync(portFile, 'utf8').split('\n')[0];
-    } else {
-      await new Promise((r) => { setTimeout(r, 100); });
-    }
-  }
-  if (!port) throw new Error('Chrome DevTools port never appeared');
-  const targets = await (await fetch(
-    `http://127.0.0.1:${port}/json/list`,
-  )).json() as { webSocketDebuggerUrl: string }[];
-  const ws = new WebSocket(targets[0].webSocketDebuggerUrl);
-  await new Promise<void>((resolve, reject) => {
-    ws.onopen = () => resolve();
-    ws.onerror = () => reject(new Error('CDP websocket failed'));
-  });
-  const client = new Cdp(ws);
-  await client.send('Page.enable');
-  return client;
-}
-
 beforeAll(async () => {
-  workDir = mkdtempSync(path.join(tmpdir(), 'composer-geometry-'));
-  const outDir = path.join(workDir, 'dist');
-  await build({
-    configFile: path.join(WEB_ROOT, 'vite.config.ts'),
-    root: WEB_ROOT,
-    base: './',
-    logLevel: 'silent',
-    build: {
-      outDir,
-      emptyOutDir: true,
-      rollupOptions: {
-        input: path.join(
-          WEB_ROOT, 'src/test/composer-geometry.html',
-        ),
-      },
-    },
-  });
-  writeFileSync(path.join(workDir, 'dac-ta.pdf'), '%PDF simulated');
-  harnessUrl = await serveHarness(outDir);
-  cdp = await launchChrome();
+  browser = await startComposerBrowser(WEB_ROOT);
+  cdp = browser.cdp;
+  harnessUrl = browser.harnessUrl;
+  workDir = browser.workDir;
 }, 180_000);
 
 afterAll(async () => {
-  // Ask Chrome to close itself so its child processes release
-  // the profile directory; SIGTERM to the main process alone
-  // leaves children writing into it and rmSync then fails
-  // ENOTEMPTY on CI even though every test passed.
-  await cdp?.send('Browser.close').catch(() => undefined);
-  if (chrome && chrome.exitCode === null) {
-    const exited = new Promise((r) => chrome!.once('exit', r));
-    chrome.kill();
-    await Promise.race([
-      exited,
-      new Promise((r) => { setTimeout(r, 5_000); }),
-    ]);
-  }
-  server?.close();
-  // Retry while Chrome children finish flushing the profile;
-  // a leftover temp dir is the OS's to clean, not a failure.
-  for (let i = 0; workDir && i < 20; i += 1) {
-    try {
-      rmSync(workDir, { recursive: true, force: true });
-      break;
-    } catch {
-      await new Promise((r) => { setTimeout(r, 500); });
-    }
-  }
+  await browser?.close();
 });
+
+/**
+ * Settled geometry: sample until composer/nav/form rects and
+ * the published height vars are identical across three
+ * consecutive samples 50ms apart. A single re-read right after
+ * the first frame proves nothing about layout shift, so the
+ * browser gate must not call that "settled".
+ */
+async function waitSettledGeometry(
+  label: string,
+): Promise<ComposerGeometry> {
+  let previous = '';
+  let stable = 0;
+  for (let i = 0; i < 200; i += 1) {
+    const geo = await measureNow();
+    const key = JSON.stringify([
+      geo.composer, geo.nav, geo.form, geo.sendDisplay,
+      geo.menuHeightVar, geo.composerHeightVar,
+    ]);
+    stable = key === previous ? stable + 1 : 0;
+    previous = key;
+    if (stable >= 2) return geo;
+    await new Promise((r) => { setTimeout(r, 50); });
+  }
+  throw new Error(`geometry never settled: ${label}`);
+}
 
 async function measureCase(
   width: number, menu: number, safe: number, extra = '',
@@ -283,8 +93,8 @@ async function measureCase(
   const first = await client.evaluate<ComposerGeometry>(
     'window.__composerFirstFrame',
   );
-  const settled = await client.evaluate<ComposerGeometry>(
-    'window.__measureComposer()',
+  const settled = await waitSettledGeometry(
+    `${width}px menu=${menu} safe=${safe}${extra}`,
   );
   return { first, settled };
 }
@@ -355,8 +165,11 @@ async function waitFor(
   probe: string, label: string,
 ): Promise<ComposerGeometry> {
   for (let i = 0; i < 200; i += 1) {
-    const geo = await measureNow();
-    if (await cdp!.evaluate<boolean>(probe)) return geo;
+    if (await cdp!.evaluate<boolean>(probe)) {
+      // Return geometry measured after the probe held and the
+      // layout stopped moving, not a sample from before it.
+      return waitSettledGeometry(label);
+    }
     await new Promise((r) => { setTimeout(r, 50); });
   }
   throw new Error(`timed out waiting for ${label}`);
@@ -370,7 +183,7 @@ async function clickAt(x: number, y: number) {
   }
 }
 
-async function clickSelector(selector: string) {
+async function selectorPoint(selector: string) {
   // Wait visible: hidden send reads 0x0, clicks at 0,0.
   let point = { x: 0, y: 0 };
   for (let i = 0; i < 200; i += 1) {
@@ -383,7 +196,26 @@ async function clickSelector(selector: string) {
     if ((point as { w?: number }).w) break;
     await new Promise((r) => { setTimeout(r, 50); });
   }
+  return point;
+}
+
+async function clickSelector(selector: string) {
+  const point = await selectorPoint(selector);
   await clickAt(point.x, point.y);
+}
+
+/** Real touch tap (pointerType "touch"), not a mouse click:
+ *  the focus-keeping handler branches on pointer type, so a
+ *  mouse-only suite cannot regress the touch path. */
+async function tapSelector(selector: string) {
+  const point = await selectorPoint(selector);
+  await cdp!.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: point.x, y: point.y, id: 1 }],
+  });
+  await cdp!.send('Input.dispatchTouchEvent', {
+    type: 'touchEnd', touchPoints: [],
+  });
 }
 
 async function typeText(text: string) {
@@ -567,6 +399,32 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
       "document.querySelector('#message-composer-input').value === ''",
       'enter send cleared');
     expect(geo2.activeId).toBe('message-composer-input');
+  }, 120_000);
+
+  it('touch tap send submits and keeps textarea focus', async () => {
+    await openCase('&state=touch');
+    await tapSelector('#message-composer-input');
+    let geo = await measureNow();
+    expect(geo.lastPointerType).toBe('touch');
+    expect(geo.activeId).toBe('message-composer-input');
+    await typeText('Chạm gửi bằng touch');
+    geo = await waitFor(
+      "getComputedStyle(document.querySelector("
+      + "'[aria-label=\"Gửi tin nhắn\"]')).display !== 'none'",
+      'touch send button appears');
+    expect(geo.sendDisplay).not.toBe('none');
+    await tapSelector('[aria-label="Gửi tin nhắn"]');
+    geo = await waitFor(
+      "document.querySelector('#message-composer-input').value === ''",
+      'touch send cleared draft');
+    // The tap really took the touch path, the form submitted
+    // (draft cleared, send hidden) and focus never fell to body.
+    expect(geo.lastPointerType).toBe('touch');
+    expect(geo.activeId).toBe('message-composer-input');
+    expect(geo.sendDisplay).toBe('none');
+    await typeText('Gõ tiếp sau touch');
+    geo = await measureNow();
+    expect(geo.draft).toBe('Gõ tiếp sau touch');
   }, 120_000);
 
   it('slow send keeps button visible/disabled and focus', async () => {

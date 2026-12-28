@@ -11,7 +11,10 @@
  * the pill sits just above the keyboard while the menu stays
  * covered by it, as in the Owner's reference screenshots.
  * Where the browser instead resizes the layout viewport, the
- * inset reads 0 and the normal stack applies. The variable is
+ * inset reads 0 and the normal stack applies. Pinch zoom also
+ * shrinks the visual viewport, but that is not a keyboard:
+ * at any scale other than ~1 the inset reads 0, so zooming to
+ * read never lifts the pill into mid-screen. The variable is
  * removed on unmount; tokens.css carries a 0px safety net.
  */
 import { useEffect } from 'react';
@@ -20,7 +23,13 @@ export function keyboardInset(
   innerHeight: number,
   visualHeight: number,
   visualOffsetTop: number,
+  scale = 1,
 ): number {
+  // Pinch zoom (scale ≠ 1) shrinks the visual viewport just
+  // like a keyboard does; only an unzoomed shrink is keyboard.
+  if (!Number.isFinite(scale) || Math.abs(scale - 1) > 0.01) {
+    return 0;
+  }
   const inset = innerHeight - visualHeight - visualOffsetTop;
   return Number.isFinite(inset) && inset > 0 ? inset : 0;
 }
@@ -33,6 +42,7 @@ export function useKeyboardInsetVar(): void {
     const publish = () => {
       const inset = keyboardInset(
         window.innerHeight, viewport.height, viewport.offsetTop,
+        viewport.scale,
       );
       root.style.setProperty('--keyboard-inset', `${inset}px`);
     };

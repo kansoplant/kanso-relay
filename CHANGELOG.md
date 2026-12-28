@@ -27,7 +27,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   keeps the last message clear, and `--keyboard-inset`
   (visual viewport, `interactive-widget=resizes-visual`)
   seats the pill 8px above the on-screen keyboard with the
-  menu covered. Tapping send/retry no longer blurs the
+  menu covered; pinch zoom (visual-viewport scale ≠ 1) reads
+  as no keyboard, so zooming to read never lifts the pill.
+  Tapping send/retry no longer blurs the
   textarea, so the keyboard stays open after sending.
   Desktop from `md` keeps the in-flow footer and labelled
   Gửi button; Monitor/read-only footer unchanged. Simulated
@@ -36,7 +38,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   in `use-keyboard-inset-var.test.ts`, composer behaviour in
   `message-composer.test.tsx`, and real-browser geometry /
   state / focus checks in
-  `composer-geometry.browser.test.ts` (serialized CI suite).
+  `composer-geometry.browser.test.ts` (serialized CI suite;
+  settled geometry sampled until stable, send exercised with
+  a real touch tap as well as mouse).
 
 ### Fixed (Messenger composer covered by floating mobile menu)
 

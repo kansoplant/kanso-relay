@@ -253,6 +253,10 @@ Trạng thái có chữ, nhiều dòng, bàn phím mở:
   cơ chế đo bàn phím riêng nếu bố cục hiện tại đã đáp ứng trên máy thật.
 - Đóng bàn phím: composer trở về đúng vị trí phía trên menu, không nhảy
   hai nấc, draft và vị trí con trỏ giữ nguyên.
+- Pinch zoom cũng làm visual viewport co lại như bàn phím nhưng không
+  phải bàn phím: khi `visualViewport.scale` khác 1 (ngoài dung sai
+  0,01), inset bàn phím đọc là 0 để phóng to đọc tin không nâng pill
+  lên giữa màn hình.
 
 ### 6. Phạm vi và ranh giới
 
@@ -321,13 +325,18 @@ mới:
   1px sau khi đo ổn định.
 - Bàn phím: mô phỏng visual viewport co lại (hoặc kiểm chứng máy thật
   ghi vào bằng chứng PR): composer ngồi trên bàn phím, menu bị che,
-  đóng bàn phím trở về vị trí cũ.
+  đóng bàn phím trở về vị trí cũ. Pinch zoom (scale ≠ 1) không được
+  tính thành bàn phím. Trạng thái "sau ổn định" trong browser gate
+  phải đo lặp tới khi hình học không còn thay đổi, không đọc lại
+  ngay trong cùng khung hình đầu.
 - Focus sau khi gửi, kiểm trong browser test thật (không chỉ jsdom):
   focus textarea, gõ chữ, chạm nút gửi bằng pointer event thật, mock
   gửi thành công; sau khi draft rỗng và nút gửi đã rời DOM,
   `document.activeElement` vẫn là textarea (không phải `body`), con
   trỏ ở đầu ô, vị trí composer/visual viewport không nhảy, và gõ tiếp
-  được ngay không cần chạm lại. Thêm ca gửi lỗi (focus ở textarea,
+  được ngay không cần chạm lại; phải có ca chạm gửi bằng touch thật
+  (`pointerType: 'touch'`), không chỉ chuột, vì handler giữ focus rẽ
+  nhánh theo loại pointer. Thêm ca gửi lỗi (focus ở textarea,
   draft nguyên vẹn), ca đang gửi với nút disabled (focus không rơi),
   ca gửi riêng tệp đính kèm và ca Enter gửi. Browser test headless
   không chứng minh được bàn phím ảo iOS/Android thật có ở lại hay

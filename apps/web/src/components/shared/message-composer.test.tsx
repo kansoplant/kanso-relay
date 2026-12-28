@@ -112,10 +112,25 @@ describe('message composer (simulated)', () => {
     fireEvent.change(input, { target: { value: 'Giữ bàn phím' } });
     (input as HTMLTextAreaElement).focus();
     const button = screen.getByRole('button', { name: 'Gửi tin nhắn' });
-    // mousedown default prevented = no blur, keyboard stays
-    // (touch uses pointerdown prevention in the component).
+    // mousedown default prevented = no blur, keyboard stays.
+    // Touch takes the pointerdown branch: prevented too, so a
+    // real tap cannot blur the textarea and close the keyboard.
     expect(fireEvent.mouseDown(button)).toBe(false);
-    expect(fireEvent.pointerDown(button)).toBe(true);
+    // jsdom has no PointerEvent constructor carrying pointerType
+    // through fireEvent's init dict, so set it on the event.
+    const pointerDown = (pointerType: string) => {
+      const event = new Event('pointerdown', {
+        bubbles: true, cancelable: true,
+      });
+      Object.defineProperty(event, 'pointerType', {
+        value: pointerType,
+      });
+      return fireEvent(button, event);
+    };
+    expect(pointerDown('touch')).toBe(false);
+    // A non-touch pointerdown is not prevented (mouse uses
+    // mousedown; preventing it can suppress the click).
+    expect(pointerDown('mouse')).toBe(true);
     fireEvent.click(button);
     await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
     expect(document.activeElement).toBe(input);

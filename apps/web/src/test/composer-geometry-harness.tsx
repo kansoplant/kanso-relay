@@ -66,6 +66,7 @@ export interface ComposerGeometry {
   sendDisabled: boolean;
   sendLabelVisible: boolean;
   activeId: string;
+  lastPointerType: string;
   draft: string;
   inputScrollHeight: number;
   inputClientHeight: number;
@@ -80,6 +81,7 @@ declare global {
   interface Window {
     __composerFirstFrame?: ComposerGeometry;
     __measureComposer?: () => ComposerGeometry;
+    __lastPointerType?: string;
     __scrollTimelineToBottom?: () => void;
   }
 }
@@ -138,6 +140,7 @@ function measure(): ComposerGeometry {
     sendDisabled: send.disabled,
     sendLabelVisible: window.getComputedStyle(label).display !== 'none',
     activeId: (document.activeElement as HTMLElement)?.id ?? '',
+    lastPointerType: window.__lastPointerType ?? '',
     draft: input.value,
     inputScrollHeight: input.scrollHeight,
     inputClientHeight: input.clientHeight,
@@ -255,6 +258,11 @@ flushSync(() => {
   );
 });
 
+// Record the real pointer type so touch regressions cannot
+// pass through the mouse path unnoticed.
+document.addEventListener('pointerdown', (event) => {
+  window.__lastPointerType = event.pointerType;
+}, true);
 window.__measureComposer = measure;
 window.__scrollTimelineToBottom = () => {
   const timeline = document.querySelector('[data-timeline]')!;
