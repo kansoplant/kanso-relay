@@ -1,8 +1,7 @@
 // @vitest-environment node
 /**
  * Real-browser geometry regression (PR #106/#107): simulated
- * harness in headless Chrome over CDP, 360/375/390px, menu
- * 64/96px, safe-area 0/34px. Chrome via $CHROME_BIN/OS paths.
+ * harness in headless Chrome over CDP, 360/375/390px.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
@@ -359,16 +358,9 @@ async function waitFor(
 ): Promise<ComposerGeometry> {
   for (let i = 0; i < 200; i += 1) {
     const geo = await measureNow();
-    if (await cdp!.evaluate<boolean>(probe)) {
-      process.stdout.write(`\n::notice::waitFor ok ${label} `
-        + `${JSON.stringify(geo)}\n`);
-      return geo;
-    }
+    if (await cdp!.evaluate<boolean>(probe)) return geo;
     await new Promise((r) => { setTimeout(r, 50); });
   }
-  const geo = await measureNow().catch(() => null);
-  process.stdout.write(
-    `\n::error::waitFor timeout ${label} ${JSON.stringify(geo)}\n`);
   throw new Error(`timed out waiting for ${label}`);
 }
 
@@ -381,11 +373,19 @@ async function clickAt(x: number, y: number) {
 }
 
 async function clickSelector(selector: string) {
-  const point = await cdp!.evaluate<{ x: number; y: number }>(
-    `(() => { const r = document.querySelector(${JSON.stringify(selector)})`
-    + '.getBoundingClientRect();'
-    + ' return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()',
-  );
+  // Wait for a visible target: measuring a hidden send
+  // button on a slow machine reads 0x0 and clicks at 0,0.
+  let point = { x: 0, y: 0 };
+  for (let i = 0; i < 200; i += 1) {
+    point = await cdp!.evaluate<{ x: number; y: number }>(
+      `(() => { const r = document.querySelector(${
+        JSON.stringify(selector)}).getBoundingClientRect();`
+      + ' return { x: r.left + r.width / 2,'
+      + ' y: r.top + r.height / 2, w: r.width }; })()',
+    );
+    if ((point as { w?: number }).w) break;
+    await new Promise((r) => { setTimeout(r, 50); });
+  }
   await clickAt(point.x, point.y);
 }
 
