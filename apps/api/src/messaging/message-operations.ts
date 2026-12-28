@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ForbiddenException, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { DataSource, QueryFailedError } from 'typeorm';
-import { MESSAGE_TTL_UNACKED_DAYS, SendMessageInput } from '@kanso-relay/shared';
+import { decisionArtifactGuaranteeUntil, decisionPartsOf, MESSAGE_TTL_UNACKED_DAYS, SendMessageInput } from '@kanso-relay/shared';
 import { CryptoService } from '../crypto/crypto.service';
 import { Message, MessageContentFormat, MessageStatus } from '../database/entities/message.entity';
 import { QueueEntry } from '../database/entities/queue-entry.entity';
@@ -13,11 +13,14 @@ import { assertRecipientsAllowed } from './send-policy-check';
 import type { SenderPrincipal } from './principal';
 import { IAuditLogger, IAgentResolver, IPolicyChecker } from '../ports/policy-audit.port';
 import { assertCanonicalWriteAllowed } from './canonical-write-gate';
-import { auditMessagingBestEffort } from './messaging-audit';
-import { toMessageDto, toSendResponse } from './message-mappers';
+import { auditMessageSend } from './messaging-audit';
+import { DecisionError } from '../decisions/decision-errors';
+import { assertDecisionSendable, isDecisionIdConflict, registerDecisionCard } from '../decisions/decision-registration';
+import { toSendResponse } from './message-mappers';
+import { MessageReads } from './message-reads';
 import { normalizeCanonical, validateSendInput } from './message-send-validation';
 import { attachMessageAssets } from '../assets/message-assets';
-import { ListMessagesQuery, MessageDto, Paginated, SendMessageResponse, ThreadDto, UUID_RE, addDays, normalizePaging } from './messaging.types';
+import { ListMessagesQuery, SendMessageResponse, ThreadDto, UUID_RE, addDays } from './messaging.types';
 import { ThreadLookup } from './thread-lookup';
 
 /** Message send, metadata listing and recipient-only decryption. */
@@ -32,7 +35,11 @@ export class MessageOperations {
     private readonly lookup: ThreadLookup,
     private readonly canonicalWritesEnabled: boolean,
     private readonly createThread: (creatorAgentId: string, kind: ThreadKind, memberHandles: string[]) => Promise<ThreadDto>,
-  ) {}
+  ) {
+    this.reads = new MessageReads(dataSource, crypto, agents, lookup);
+  }
+
+  private readonly reads: MessageReads;
 
   async sendMessage(
     senderAgentId: string,
@@ -140,6 +147,7 @@ export class MessageOperations {
     let replyToMessageId: string | null = null;
     let sizeBytes: number;
     let assetParts: import('@kanso-relay/shared').AssetMessagePart[] = [];
+    let decisionRequest: import('@kanso-relay/shared').DecisionRequestData | undefined;
     if (isLegacy) {
       plaintext = input.text as string;
       contentFormat = MessageContentFormat.LegacyText;
@@ -162,6 +170,7 @@ export class MessageOperations {
       replyToMessageId = normalized.envelope.replyToMessageId ?? null;
       sizeBytes = normalized.contentSizeBytes;
       assetParts = normalized.envelope.parts.filter((part): part is import('@kanso-relay/shared').AssetMessagePart => part.type === 'file' || part.type === 'image');
+      decisionRequest = decisionPartsOf(normalized.envelope.parts).request;
     }
     if (replyToMessageId) {
       const replied = await this.dataSource.getRepository(Message).findOne({
@@ -173,10 +182,17 @@ export class MessageOperations {
           'replyToMessageId must reference a message in this thread');
       }
     }
+    if (decisionRequest) {
+      await assertDecisionSendable(this.dataSource, thread.tenantId, decisionRequest);
+    }
     const encrypted = this.crypto.encrypt(plaintext);
-    const expiresAt = hasHumanParticipant
-      ? null
-      : addDays(now, MESSAGE_TTL_UNACKED_DAYS);
+    // Decision artifacts keep the 90-day/7-day guarantee horizon as
+    // their message expiry; transport TTL never shortens it.
+    const expiresAt = decisionRequest
+      ? decisionArtifactGuaranteeUntil(now, new Date(decisionRequest.expires_at))
+      : hasHumanParticipant
+        ? null
+        : addDays(now, MESSAGE_TTL_UNACKED_DAYS);
 
     let saved: Message;
     try {
@@ -204,6 +220,14 @@ export class MessageOperations {
             expiresAt,
           }),
         );
+        if (decisionRequest) {
+          await registerDecisionCard(manager, {
+            request: decisionRequest, tenantId: thread.tenantId, threadId,
+            requestMessageId: message.id, requesterKind: sender.kind,
+            requesterId: sender.kind === 'agent' ? sender.agentId : sender.userId,
+            createdAt: now,
+          });
+        }
         await attachMessageAssets(
           manager,
           sender.kind === 'agent'
@@ -228,6 +252,9 @@ export class MessageOperations {
     } catch (err) {
       // Race: a concurrent send with the same key won the UNIQUE
       // (sender, idempotencyKey) constraint — return its message.
+      if (isDecisionIdConflict(err)) {
+        throw new DecisionError('decision_validation_failed', 'decision_id is already in use');
+      }
       if (err instanceof QueryFailedError && (err as { code?: string }).code === '23505') {
         const winner = await this.dataSource
           .getRepository(Message)
@@ -236,23 +263,17 @@ export class MessageOperations {
       }
       throw err;
     }
-    await auditMessagingBestEffort(this.audit, this.logger, {
-      actor: sender.kind === 'agent'
-        ? (await this.agents.findById(sender.agentId))?.handle ?? 'system'
-        : `human:${sender.userId}`,
-      actorAgentId: sender.kind === 'agent' ? sender.agentId : null,
-      action: 'message.send',
-      targetType: 'message',
-      targetId: saved.id,
-      metadata: {
-        threadId,
-        senderKind: sender.kind,
-        sizeBytes,
-        format: contentFormat,
-        assetIds: assetParts.map((part) => part.assetId),
-        recipientAgentCount: recipientAgentIds.length,
-      },
-      tenantId: thread.tenantId,
+    await auditMessageSend(this.audit, this.logger, {
+      tenantId: thread.tenantId, threadId, messageId: saved.id,
+      senderKind: sender.kind,
+      senderAgentId: sender.kind === 'agent' ? sender.agentId : null,
+      senderHandle: sender.kind === 'agent'
+        ? (await this.agents.findById(sender.agentId))?.handle ?? null : null,
+      senderUserId: sender.kind === 'human' ? sender.userId : null,
+      sizeBytes, format: contentFormat,
+      assetIds: assetParts.map((part) => part.assetId),
+      recipientAgentCount: recipientAgentIds.length,
+      decisionId: decisionRequest?.decision_id,
     });
     return toSendResponse(saved, false);
   }
@@ -311,87 +332,19 @@ export class MessageOperations {
     return this.sendMessageInput(senderAgentId, thread.id, input);
   }
 
-  /** List messages in a thread — metadata only, never content. */
-  async listMessages(
-    agentId: string,
-    threadId: string,
-    query: ListMessagesQuery,
-  ): Promise<Paginated<MessageDto>> {
-    await this.lookup.requireMember(agentId, threadId);
-    return this.listMessagesInThread(threadId, query);
+  listMessages(agentId: string, threadId: string, query: ListMessagesQuery) {
+    return this.reads.listMessages(agentId, threadId, query);
   }
 
-  /**
-   * Admin message metadata in a thread (M5, ADR-0013) — metadata only,
-   * never content, no membership check. 404 only when the thread does
-   * not exist. This is what lets the admin dashboard show the history
-   * of a thread the admin agent is not a member of. Admin inspect
-   * (§5.8) is likewise metadata-only; content is available only to
-   * the recipient through claim/inbox.
-   */
-  async listMessagesAsAdmin(
-    threadId: string,
-    query: ListMessagesQuery & { tenantId: string },
-  ): Promise<Paginated<MessageDto>> {
-    const thread = await this.dataSource
-      .getRepository(Thread)
-      .findOne({ where: { id: threadId, tenantId: query.tenantId } });
-    if (!thread) throw new NotFoundException('Thread not found');
-    return this.listMessagesInThread(threadId, query, true);
+  listMessagesAsAdmin(threadId: string, query: ListMessagesQuery & { tenantId: string }) {
+    return this.reads.listMessagesAsAdmin(threadId, query);
   }
 
-  /** Shared message-metadata listing once access has been established. */
-  private async listMessagesInThread(
-    threadId: string,
-    query: ListMessagesQuery,
-    stripSenderDisplayName = false,
-  ): Promise<Paginated<MessageDto>> {
-    const { limit, offset } = normalizePaging(query);
-    const where: { threadId: string; tenantId?: string; status?: MessageStatus } = { threadId, ...(query.tenantId ? { tenantId: query.tenantId } : {}) };
-    if (query.status) where.status = query.status;
-    const repo = this.dataSource.getRepository(Message);
-    const [rows, total] = await repo.findAndCount({
-      where,
-      order: { createdAt: 'DESC', id: 'DESC' },
-      skip: offset,
-      take: limit,
-    });
-    const handles = await this.lookup.loadHandles(rows.map((r) => r.senderAgentId));
-    const thread = await this.dataSource
-      .getRepository(Thread)
-      .findOne({ where: { id: threadId }, select: { id: true, kind: true } });
-    return {
-      data: [...rows].reverse().map((r) =>
-        toMessageDto(r, r.senderAgentId ? handles.get(r.senderAgentId) : undefined,
-          thread?.kind, undefined, { stripSenderDisplayName })),
-      total,
-      limit,
-      offset,
-    };
+  getMessage(agentId: string, messageId: string) {
+    return this.reads.getMessage(agentId, messageId);
   }
 
-  /** One message's metadata — caller must be a thread member. */
-  async getMessage(agentId: string, messageId: string): Promise<MessageDto> {
-    const message = await this.dataSource
-      .getRepository(Message)
-      .findOne({ where: { id: messageId } });
-    if (!message) throw new NotFoundException('Message not found');
-    const thread = await this.lookup.requireMember(agentId, message.threadId);
-    const sender = message.senderAgentId ? await this.agents.findById(message.senderAgentId) : null;
-    return toMessageDto(message, sender?.handle, thread.kind);
-  }
-
-  /**
-   * Decrypt a stored message. Only callers that already established the
-   * caller is the rightful recipient (or sender) may use this — the
-   * QueueService (claim/inbox) and the MCP layer (Worker C) do so.
-   * This method performs no authorisation itself.
-   */
   decryptMessageContent(message: Message): string {
-    return this.crypto.decrypt(
-      message.contentCiphertext,
-      message.contentNonce,
-      message.encryptionKeyId,
-    );
+    return this.reads.decryptMessageContent(message);
   }
 }

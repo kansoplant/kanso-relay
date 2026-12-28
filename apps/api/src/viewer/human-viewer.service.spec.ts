@@ -87,7 +87,10 @@ describe('HumanViewerService', () => {
       .toBeLessThan(content.readThread.mock.invocationCallOrder[0]);
     expect(content.readThread).toHaveBeenCalledWith(
       THREAD, { limit: 50, offset: 0 },
-      { includeDispositions: true });
+      {
+        includeDispositions: true,
+        viewer: expect.objectContaining({ kind: 'human', id: 'user-1' }),
+      });
   });
 
   it('audit failure denies content (no read after failed audit)', async () => {
@@ -146,7 +149,8 @@ describe('HumanViewerService', () => {
       principal('participant'), 'messages', THREAD, {});
     expect(result.mode).toBe('messages');
     expect(content.readThread).toHaveBeenCalledWith(
-      THREAD, { limit: 50, offset: 0 });
+      THREAD, { limit: 50, offset: 0 },
+      { viewer: expect.objectContaining({ kind: 'human', id: 'user-1' }) });
   });
 
   it('owner Monitor default does not open a human-participant thread', async () => {

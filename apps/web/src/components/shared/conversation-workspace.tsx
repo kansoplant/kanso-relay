@@ -15,7 +15,7 @@ import { memberLabelList, memberPrincipalKey, senderLabel, threadNameTitle } fro
 import {
   activityForMode, Avatar, ConversationRailContent, DispositionLabels,
   documentsFromMessages, EmptyState, MessageBubble } from './index';
-import { AttachmentCard } from './attachment-card';
+import { MessageParts } from './message-parts';
 import { ConversationHeader, PeopleButton } from './conversation-header';
 import { RailSlideover, useRailSlideover } from './right-rail';
 import { AddObserverDialog, ThreadViewersPanel } from './thread-viewers-panel';
@@ -169,15 +169,12 @@ export function ConversationWorkspace(props: {
                       : undefined}
                     showSender={!(mode === 'messages' && side === 'right')}
                     side={side}>
-                    {message.contentError
-                      ? <span>Nội dung tin nhắn không khả dụng.</span>
-                      : message.parts.map((part, index) => part.type === 'text'
-                        ? <p key={index}>{part.text}</p>
-                        : part.type === 'data'
-                          ? <pre key={index}>{JSON.stringify(part.data, null, 2)}</pre>
-                          : <AttachmentCard
-                              key={`${state.selected}:${message.id}:${index}`}
-                              part={part} onDownload={ws.downloadAsset} />)}
+                    <MessageParts threadId={active.thread.id} message={message}
+                      onDownload={ws.downloadAsset}
+                      resolveDecision={props.adapter.resolveDecision}
+                      cancelDecision={props.adapter.cancelDecision}
+                      onDecisionChanged={ws.refreshConversation}
+                      onAccessLost={(err) => ws.handleFailure(err, state.selected ?? undefined)} />
                   </MessageBubble>
                   </div>
                 );

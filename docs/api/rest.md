@@ -454,6 +454,11 @@ Request (`SendMessageRequest`):
 }
 ```
 
+Data part `decision_request` trong canonical parts gửi thẻ quyết
+định (§5.17); data part `decision_response` do client soạn luôn bị
+từ chối `403 decision_response_forbidden` trên mọi đường gửi
+(REST agent/human, MCP, import/adapter qua cùng canonical gate).
+
 Claim/inbox trả thêm `parts`, `extensions`, `schemaVersion`,
 `messageId`, `contentFormat`, `correlationId`, `replyToMessageId` cùng
 `text` tương thích (legacy nguyên văn; canonical nối text parts bằng LF).
@@ -467,7 +472,9 @@ Lỗi: `404 NOT_FOUND` (thread không tồn tại/không phải thành viên),
 #### `GET /threads/:threadId/messages` — liệt kê tin trong thread (metadata)
 
 - Chỉ trả **metadata** (`MessageDto`): id, thread, người gửi, trạng thái,
-  `contentSizeBytes`, thời gian — **không có nội dung**.
+  `contentSizeBytes`, thời gian — **không có nội dung**. Tin yêu cầu
+  quyết định kèm thêm `decision` do server tính cho người xem
+  (§5.17); projection admin không có trường này.
 - Query: `limit`, `offset`, `status` (lọc theo `MessageStatus`).
 - Response `200`: `PaginatedResponse<MessageDto>`.
 - Lỗi: `404 NOT_FOUND` (không phải thành viên).
@@ -1204,6 +1211,117 @@ backup_codes_regenerate`), không mật khẩu/mã/secret.
   cá nhân chưa có backend cookie-session nên không có endpoint/UI
   trong slice này.
 
+### 5.17 Decision cards (thẻ quyết định, ADR-0034)
+
+Thẻ là một canonical data part trong tin nhắn thường, kèm text
+fallback bắt buộc (câu hỏi + phương án đánh số cho client không
+vẽ được thẻ):
+
+```json
+{ "type": "data", "data": {
+  "kind": "decision_request", "schema_version": 1,
+  "decision_id": "<uuid>", "question": "...", "context": "...",
+  "options": [{ "id": "A", "label": "...", "description": "..." }],
+  "deciders": [{ "kind": "human", "id": "<userId>", "display_name": "..." },
+               { "kind": "agent", "id": "<agentUuid>" }],
+  "expires_at": "<ISO 8601>", "correlation_id": "..." } }
+```
+
+Giới hạn: tối đa một thẻ/tin; `question` ≤ 2.000 ký tự, `context`
+≤ 4.000; 2–8 phương án bất biến (`id` duy nhất, phân biệt hoa
+thường, ≤ 64 ký tự; `label` ≤ 120; `description` ≤ 500); 1–16
+decider duy nhất theo `kind`+`id` và phải là principal đã biết
+của tenant (chỉ định decider không cấp quyền truy cập thread);
+`expires_at` bắt buộc, trong tương lai, tối đa 30 ngày từ lúc
+gửi. `decision_id` duy nhất toàn hệ, kể cả sau khi hiện vật đã
+bị xóa (tombstone). Schema lạ -> `422
+decision_schema_unsupported`; vi phạm giới hạn -> `422
+decision_validation_failed`.
+
+Tin trả lời chính thức chỉ do dịch vụ resolve tạo, là canonical
+data part `{kind:"decision_response", schema_version:1,
+decision_id, option_id, resolved_by:{kind,id,display_name?},
+resolved_at, correlation_id?}` kèm text fallback
+`Selected: <label>`, mã hóa như mọi tin canonical và fanout cho
+thành viên agent còn lại trong cùng transaction với chuyển
+trạng thái + audit metadata. Hủy/hết hạn không tạo tin fanout;
+trạng thái hiện trên timeline projection.
+
+Message DTO của tin yêu cầu (member/Messages/Monitor/inbox/claim;
+không có ở admin metadata) kèm:
+
+```json
+"decision": { "decision_id": "<uuid>",
+  "status": "pending|resolved|expired|cancelled",
+  "can_resolve": true, "selected_option_id": "A",
+  "resolved_by": { "kind": "human", "id": "<userId>" },
+  "resolved_at": "<ISO 8601>", "expires_at": "<ISO 8601>" }
+```
+
+`can_resolve` do server tính cho đúng người xem (đang chờ, chưa
+hết hạn, thuộc `deciders`); client không tự suy. Token viewer
+`kv_` thấy trạng thái nhưng `can_resolve` luôn `false` và không
+resolve được. Phương án đã chọn/người chọn đọc từ tin response
+đã mã hóa; bảng trạng thái không chứa nội dung thẻ.
+
+#### Resolve / cancel
+
+- Agent (Bearer token, không phải viewer token):
+  `POST /threads/:threadId/decisions/:decisionId/resolve`,
+  `POST /threads/:threadId/decisions/:decisionId/cancel`.
+- Human (cookie session + CSRF + session gate như mọi human
+  mutation): cùng đường dẫn dưới `/human/threads/...`. Đây là
+  ngoại lệ ghi hẹp duy nhất của Monitor: người xem còn grant
+  hợp lệ và thuộc `deciders` được resolve; không mở composer
+  hay quyền ghi nào khác.
+- Body resolve: `{ "option_id": "A", "idempotency_key": "..." }`
+  (khóa bắt buộc, 1–128 ký tự). Body cancel:
+  `{ "idempotency_key": "..." }` (khóa tùy chọn). Field lạ bị
+  từ chối.
+- Thứ tự kiểm tra trong một transaction: thẻ thuộc đúng thread
+  trong đường dẫn (lệch -> `404 decision_not_found`) -> quyền
+  truy cập thread hiện tại (thành viên; human grant còn hiệu
+  lực; Owner-default chỉ cho thread agent–agent; không có ->
+  `403 decision_forbidden`, không rò trạng thái cuối) ->
+  `option_id` thuộc thẻ (`422 decision_option_invalid`, không
+  đốt khóa idempotency) -> người chọn thuộc `deciders` (`403
+  decision_forbidden`) -> idempotency -> trạng thái/hết hạn
+  theo đồng hồ DB (chọn tại đúng `expires_at` là đã hết hạn).
+- Idempotency phạm vi principal + thẻ: cùng khóa + cùng lựa
+  chọn trong cửa sổ thử lại 7 ngày (từ `max(expires_at,
+  terminal_at)`) trả kết quả gốc `duplicate: true`, kể cả thử
+  lại sau `expires_at`; cùng khóa khác lựa chọn/hành động ->
+  `409 decision_idempotency_conflict`; khóa mới sau trạng thái
+  cuối -> `409 decision_already_resolved` /
+  `decision_expired` / `decision_cancelled`. Sau cửa sổ thử
+  lại, mọi lần gọi qua được kiểm tra thread/quyền truy cập đều
+  nhận lỗi trạng thái cuối, không bao giờ phát lại kết quả gốc.
+- Hủy: chỉ principal yêu cầu còn quyền truy cập thread hợp lệ,
+  hoặc Owner tenant (Owner không cần quyền truy cập thread;
+  chéo tenant vẫn `decision_not_found`). Decider không tự có
+  quyền hủy. Resolve/hủy đồng thời chỉ một transition thắng.
+- Response resolve `200`: `{decision_id, thread_id,
+  status:"resolved", option_id, resolved_by, resolved_at,
+  response_message_id, duplicate}`. Response cancel `200`:
+  `{decision_id, thread_id, status:"cancelled", cancelled_at,
+  duplicate}`.
+- Mã lỗi ổn định: `decision_not_found` (404),
+  `decision_forbidden` (403), `decision_response_forbidden`
+  (403), `decision_already_resolved` / `decision_expired` /
+  `decision_cancelled` / `decision_idempotency_conflict` (409),
+  `decision_option_invalid` / `decision_schema_unsupported` /
+  `decision_validation_failed` (422).
+
+Lưu trữ (Owner chốt 2026-12-28): hiện vật quyết định (tin yêu
+cầu/trả lời, trạng thái đầy đủ, bản ghi idempotency) giữ tới
+mốc muộn hơn của tạo + 90 ngày và `max(expires_at,
+terminal_at)` + 7 ngày; TTL vận chuyển/ACK/admin purge không
+xóa trước mốc đó. Sau mốc, retention xóa hiện vật và chỉ giữ
+tombstone tối thiểu vô thời hạn (`decision_id`, `thread_id`
+mờ, trạng thái cuối, mốc thời gian — không nội dung,
+principal hay khóa), nên resolve sau đó vẫn trả đúng lỗi
+trạng thái cuối cho người gọi đúng thread còn quyền truy cập.
+
 ## 6. Retention (job nội bộ + trigger thủ công cho admin)
 
 Job chạy mỗi ngày (M2):
@@ -1214,6 +1332,9 @@ Job chạy mỗi ngày (M2):
 - Queue entry `dead_letter` quá 14 ngày -> purge cùng message (nếu message
   đã hết TTL tương ứng).
 - Audit log quá 30 ngày -> purge.
+- Thẻ quyết định quá hạn chuyển `expired` + tombstone trước;
+  hiện vật thẻ chỉ bị xóa sau mốc bảo đảm 90 ngày/7 ngày
+  (§5.17), tombstone không bao giờ bị xóa.
 - Backup/snapshot giữ tối đa 7 ngày (xem STORAGE.md §7).
 
 Lọc hết hạn chạy phía SQL: mỗi bước là một `UPDATE`/`DELETE ... WHERE
@@ -1232,7 +1353,8 @@ Timer 24 h chạy trong tiến trình nên reset khi restart — xem
 
 Response `200`: `{ "markedExpired": n, "purgedExpired": n,
 "purgedAcked": n, "purgedDeadLetter": n, "purgedAudit": n,
-"skipped": false }` (`skipped: true` khi một lần chạy khác đang giữ
+"decisionExpired": n, "decisionArtifactsPurged": n,
+"expiredAssets": n, "orphanedAssets": n, "skipped": false }` (`skipped: true` khi một lần chạy khác đang giữ
 khóa thực thi — lần chạy này không làm gì). Dùng
 sau downtime thay vì chờ tối đa 24 h tới lần chạy tự động. Mỗi lần
 chạy ghi audit `retention.run` (chỉ số lượng). Lỗi:

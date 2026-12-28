@@ -26,7 +26,7 @@ import type { AdminInspectMessageDto } from '@kanso-relay/shared';
 import { AgentsService } from '../agents/agents.service';
 import type { AuthenticatedAgent } from '../auth/authenticated-agent';
 import { AuditService } from '../audit/audit.service';
-import { NotFoundError } from '../common/errors';
+import { DuplicateError, NotFoundError } from '../common/errors';
 import {
   Message,
   MessageContentFormat,
@@ -87,6 +87,20 @@ export class AdminService {
       const message = await messages.findOne({ where: { id: messageId, tenantId: actor.tenantId } });
       if (!message) {
         throw new NotFoundError('Message not found', { messageId });
+      }
+      // Decision artifacts are retention-guaranteed evidence; the
+      // break-glass purge must not delete them before the horizon
+      // (retention purges them afterwards, leaving the tombstone).
+      const decisionRows: { decision_id: string }[] = await manager.query(
+        `SELECT decision_id FROM decision_cards
+          WHERE request_message_id = $1 OR response_message_id = $1`,
+        [messageId],
+      );
+      if (decisionRows.length > 0) {
+        throw new DuplicateError(
+          'Decision card artifacts cannot be purged before their retention horizon',
+          { messageId },
+        );
       }
       await this.audit.record(
         {

@@ -1,4 +1,4 @@
-import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
+import { randomBytes, createCipheriv, createDecipheriv, createHmac } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { DEFAULT_ENCRYPTION_KEY_ID } from '@kanso-relay/shared';
 
@@ -72,6 +72,17 @@ export class CryptoService {
   /** Id of the key this service encrypts with (`v1` for now). */
   getKeyId(): string {
     return this.keyId;
+  }
+
+  /**
+   * Keyed hash (HMAC-SHA256 hex) for opaque lookup values that must
+   * not be dictionary-attackable from the database alone — e.g.
+   * decision-card idempotency keys and chosen option ids, whose
+   * plaintext must never sit in a state table. Domain separation is
+   * the caller's job: pass a namespaced value.
+   */
+  hmacHex(value: string): string {
+    return createHmac('sha256', this.getKey()).update(value, 'utf8').digest('hex');
   }
 
   /** Encrypt UTF-8 plaintext; returns ciphertext + fresh nonce + keyId. */

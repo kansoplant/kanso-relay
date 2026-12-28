@@ -145,3 +145,46 @@ describe('conversation adapters', () => {
       { credentials: 'include' });
   });
 });
+
+describe('decision-card adapter wiring (simulated)', () => {
+  it('human: resolve/cancel are cookie-only on the contract paths', async () => {
+    const request = vi.fn(async () => ({}));
+    const api = new HumanSessionApi(
+      { request } as unknown as RelayApiClient);
+    const adapter = humanCookieAdapter(api, routing);
+    await adapter.resolveDecision?.('t1', 'dec-1', 'a', 'key-1');
+    await adapter.cancelDecision?.('t1', 'dec-1');
+    expect(request).toHaveBeenNthCalledWith(1,
+      '/human/threads/t1/decisions/dec-1/resolve',
+      {
+        method: 'POST', credentials: 'include',
+        body: JSON.stringify({
+          option_id: 'a', idempotency_key: 'key-1',
+        }),
+      });
+    expect(request).toHaveBeenNthCalledWith(2,
+      '/human/threads/t1/decisions/dec-1/cancel',
+      {
+        method: 'POST', credentials: 'include',
+        body: JSON.stringify({}),
+      });
+    // Monitor write exception never becomes a composer path.
+    expect(adapter.sendMessage).toBeUndefined();
+  });
+
+  it('viewer token: resolve goes through its Bearer client only', async () => {
+    const request = vi.fn(async () => ({}));
+    const adapter = viewerTokenAdapter(
+      { request } as unknown as ViewerRelayApiClient);
+    await adapter.resolveDecision?.('t1', 'dec-1', 'b', 'key-2');
+    expect(request).toHaveBeenCalledWith(
+      '/threads/t1/decisions/dec-1/resolve',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          option_id: 'b', idempotency_key: 'key-2',
+        }),
+      });
+    expect(adapter.sendMessage).toBeUndefined();
+  });
+});

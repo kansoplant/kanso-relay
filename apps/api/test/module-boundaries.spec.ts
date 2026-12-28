@@ -78,6 +78,11 @@ const OWNERSHIP: Record<string, string> = {
   DepartmentMember: 'directory',
   NotificationRead: 'notifications',
   ProfilePreference: 'profile-search',
+  // Decision cards (ADR-0034): opaque state/tombstone/idempotency
+  // tables are owned by the decisions module.
+  DecisionCard: 'decisions',
+  DecisionTombstone: 'decisions',
+  DecisionIdempotency: 'decisions',
 };
 
 interface WriteException {
@@ -118,6 +123,16 @@ const WRITE_EXCEPTIONS: WriteException[] = [
     module: 'retention',
     entity: 'Message',
     why: 'expiry marking + TTL purge: retention owns expires_at (§2.1); no separate expiry table exists',
+  },
+  {
+    module: 'decisions',
+    entity: 'Message',
+    why: 'atomic resolve (ADR-0034): encrypted decision_response message in the same transaction as the card claim, idempotency record, tombstone and audit',
+  },
+  {
+    module: 'decisions',
+    entity: 'QueueEntry',
+    why: 'atomic resolve fanout (ADR-0034): response queue entries in the same transaction as the card claim and response message',
   },
 ];
 

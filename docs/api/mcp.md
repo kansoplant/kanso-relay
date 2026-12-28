@@ -55,7 +55,7 @@ Authorization: Bearer kr_<token riêng của agent>
   ngoài JSON-RPC error object (HTTP status vẫn là 401 cho lỗi auth ở tầng
   transport, xem §4.2).
 
-> M2: token admin được dùng cho **chỉ `whoami`**; 9 tool còn lại trả
+> M2: token admin được dùng cho **chỉ `whoami`**; 10 tool còn lại trả
 > `isError: true` với code `FORBIDDEN` (xem ADR-0010). Lỗi auth ở
 > tầng transport là JSON-RPC error object `code: -32000`,
 > `data: { code: 'UNAUTHORIZED' | 'FORBIDDEN' | 'RATE_LIMITED' }`
@@ -63,14 +63,16 @@ Authorization: Bearer kr_<token riêng của agent>
 
 ## 3. Tools
 
-Server expose đúng 10 tool dưới đây — không thêm tool ngoài danh sách
+Server expose đúng 11 tool dưới đây — không thêm tool ngoài danh sách
 khi chưa có ADR/quyết định (`report_disposition` theo ADR-0031;
 `claim_messages`/`renew_lease`, `offset` cho `inbox` và schema
-`send_message` khớp part file/image theo ADR-0032, MCP đợt 1). Tên
+`send_message` khớp part file/image theo ADR-0032, MCP đợt 1;
+`resolve_decision` theo ADR-0034). Tên
 tool dùng snake_case, khớp `MCP_TOOL_NAMES` trong
 `packages/shared/src/constants.ts`, và thứ tự dưới đây khớp thứ tự
 `tools/list` trả về. Mọi tool chỉ là vỏ dịch vào cùng service mà
-REST gọi (`QueueService`, `MessagingService`, `PolicyService`);
+REST gọi (`QueueService`, `MessagingService`, `PolicyService`,
+`DecisionsService`);
 không có logic hàng đợi/lease/asset riêng cho MCP.
 
 Quy ước chung:
@@ -197,6 +199,12 @@ Ngữ nghĩa (khớp REST):
   tra lại toàn bộ qua `attachMessageAssets` trong cùng transaction
   gửi, như REST. Tối đa 16 part, 10 part file/image, mỗi part
   64 KiB và cả envelope 256 KiB (validator dùng chung).
+- Data part `decision_request` (kèm text fallback) gửi thẻ quyết
+  định theo cùng validator/đăng ký trạng thái như REST
+  (`docs/api/rest.md` §5.17); data part `decision_response` do
+  client soạn luôn bị từ chối `decision_response_forbidden`.
+  Trả lời thẻ bằng tool `resolve_decision` (§3.10), không gửi
+  tin tự do.
 - Gửi canonical vẫn chịu cổng `CANONICAL_WRITES_ENABLED`: server
   chưa đặt hoặc đặt `false` thì gửi canonical bị reject như REST,
   legacy `text` vẫn gửi được.
@@ -204,7 +212,8 @@ Ngữ nghĩa (khớp REST):
 Lỗi: `VALIDATION_ERROR` (thiếu `idempotencyKey`, `text` rỗng/toàn khoảng
 trắng/vượt giới hạn,
 `to` sai định dạng), `NOT_FOUND` (handle/thread không tồn tại),
-`FORBIDDEN` (không phải thành viên thread, allowlist), `RATE_LIMITED`.
+`FORBIDDEN` (không phải thành viên thread, allowlist), `RATE_LIMITED`,
+và các mã `decision_*` ổn định của §5.17 rest.md cho thẻ quyết định.
 
 ### 3.3 `inbox`
 
@@ -497,7 +506,29 @@ Output: `PaginatedResponse<ThreadDto>` — cùng shape như §3.8
 (`data`/`total`/`limit`/`offset`), chỉ thread caller là thành viên.
 Lỗi: `UNAUTHORIZED`, `VALIDATION_ERROR`.
 
-### 3.10 `report_disposition`
+### 3.10 `resolve_decision`
+
+Agent được ủy quyền chọn một phương án của thẻ quyết định
+(ADR-0034), tương đương REST
+`POST /threads/:threadId/decisions/:decisionId/resolve` và dùng
+cùng `DecisionsService`: kiểm tra thread → quyền truy cập hiện
+tại → phương án → decider → idempotency → trạng thái/hết hạn
+theo đồng hồ DB, rồi ghi nguyên tử trạng thái, tin
+`decision_response` đã mã hóa, fanout và audit metadata.
+
+Input: `{ threadId, decisionId, optionId, idempotencyKey }`
+(camelCase như mọi tool MCP; `idempotencyKey` là chuỗi 1–128 ký
+tự, phạm vi theo principal + thẻ). Cùng principal + cùng khóa +
+cùng phương án trong cửa sổ thử lại 7 ngày trả kết quả gốc với
+`duplicate: true`; cùng khóa khác phương án trả
+`decision_idempotency_conflict`; sau cửa sổ trả lỗi trạng thái
+cuối (`decision_already_resolved`/`decision_expired`/
+`decision_cancelled`) và không bao giờ phát lại kết quả gốc.
+Output là `ResolveDecisionResponse` của REST. Lỗi nghiệp vụ trả
+`isError: true` với mã `decision_*` ổn định (rest.md §5.17).
+Không có tool hủy thẻ qua MCP trong đợt này; hủy dùng REST.
+
+### 3.11 `report_disposition`
 
 Adapter của agent nhận báo disposition metadata-only cho tin mình đã
 nhận (ADR-0031): `messageId`, `disposition`
@@ -526,7 +557,8 @@ Tool lỗi trả MCP `isError: true` với content là JSON:
 
 Mã `code` dùng chung bảng mã lỗi REST (rest.md §3):
 `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION_ERROR`,
-`DUPLICATE_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR`.
+`DUPLICATE_REQUEST`, `RATE_LIMITED`, `INTERNAL_ERROR`, cùng các
+mã `decision_*` ổn định của thẻ quyết định (rest.md §5.17).
 Không bao giờ trả stack trace, token, hay nội dung tin trong lỗi.
 
 ### 4.2 HTTP status

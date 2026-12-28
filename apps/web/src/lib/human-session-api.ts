@@ -20,6 +20,9 @@ import type {
 } from '@kanso-relay/shared';
 import { ApiError, getApiBaseUrl, RelayApiClient } from './api';
 import {
+  cancelDecisionWith, resolveDecisionWith,
+} from './decision-api';
+import {
   HumanChatApi, type AssetMessagePart,
   type SendHumanMessageInput, type SendMessageResponse,
 } from './human-chat-api';
@@ -266,6 +269,29 @@ export class HumanSessionApi {
     threadId: string, input: SendHumanMessageInput,
   ): Promise<SendMessageResponse> {
     return this.chat.sendMessage(threadId, input);
+  }
+
+  /**
+   * Decision-card resolve (cookie only, Messenger + Monitor):
+   * the narrow Monitor write exception. Server re-checks
+   * deciders, thread access/grant and expiry; see decision-api.
+   */
+  resolveDecision(
+    threadId: string, decisionId: string,
+    optionId: string, idempotencyKey: string,
+  ): Promise<unknown> {
+    return resolveDecisionWith((path, init) =>
+      this.client.request(path, { ...init, credentials: 'include' }), '/human')(
+      threadId, decisionId, optionId, idempotencyKey);
+  }
+
+  /** Decision-card cancel (cookie only; requester/Owner server-side). */
+  cancelDecision(
+    threadId: string, decisionId: string,
+  ): Promise<unknown> {
+    return cancelDecisionWith((path, init) =>
+      this.client.request(path, { ...init, credentials: 'include' }), '/human')(
+      threadId, decisionId);
   }
 
   /** Chunked attachment upload for a human-chat send. */

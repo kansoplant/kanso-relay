@@ -51,6 +51,7 @@ import { IdentityM9Slice4Mail20261220100000 } from '../src/database/migrations/2
 import { AgentTitle20261225160000 } from '../src/database/migrations/20261225160000-AgentTitle';
 import { MessageDispositions20261225210000 } from '../src/database/migrations/20261225210000-MessageDispositions';
 import { HumanChatPrincipal20261227160000 } from '../src/database/migrations/20261227160000-HumanChatPrincipal';
+import { DecisionCards20261228150000 } from '../src/database/migrations/20261228150000-DecisionCards';
 import {
   Department,
   DepartmentMember,
@@ -64,6 +65,9 @@ import {
   OrganizationMember,
   ProfilePreference,
   MessageDispositionRecord,
+  DecisionCard,
+  DecisionTombstone,
+  DecisionIdempotency,
 } from '../src/database/entities';
 
 export const TEST_DB_HOST = process.env.TEST_DATABASE_HOST ?? 'localhost';
@@ -106,6 +110,9 @@ export const TEST_ENTITIES = [
   MessageDispositionRecord,
   ProcessedEvent,
   AuditLog,
+  DecisionCard,
+  DecisionTombstone,
+  DecisionIdempotency,
 ];
 
 export const TEST_MIGRATIONS = [
@@ -129,6 +136,7 @@ export const TEST_MIGRATIONS = [
   AgentTitle20261225160000,
   MessageDispositions20261225210000,
   HumanChatPrincipal20261227160000,
+  DecisionCards20261228150000,
 ];
 
 export function testDbOptions(): {

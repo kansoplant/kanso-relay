@@ -20,8 +20,11 @@ import {
   validatePart,
   UUID_RE,
 } from './message-envelope-validation';
+import { validateDecisionParts } from './decision-card-validation';
 
 export * from './message-envelope.types';
+export * from './decision-card';
+export * from './decision-card-validation';
 export {
   MessageEnvelopeError,
   canonicalJson,
@@ -82,6 +85,11 @@ export function validateMessageEnvelope(
       validatePart(part, index, limits),
     ),
   };
+  // Decision-card gate (spec §4.8): one card per message, structural
+  // limits, and no client-authored decision_response on any send path.
+  validateDecisionParts(envelope.parts, new Date(metadata.createdAt), {
+    allowResponse: options.allowDecisionResponse === true,
+  });
   const extensions = validateExtensions(rawEnvelope.extensions, options, limits);
   if (extensions !== undefined) envelope.extensions = extensions;
   const correlationId = optionalUuid(rawEnvelope.correlationId, 'correlationId');
@@ -242,7 +250,10 @@ export function decodeStoredMessageContent(
   } catch {
     fail('invalid_stored_envelope', 'stored canonical envelope is not JSON');
   }
-  const envelope = validateMessageEnvelope(parsed, options);
+  const envelope = validateMessageEnvelope(parsed, {
+    ...options,
+    allowDecisionResponse: true,
+  });
   if (canonicalJson(envelope) !== plaintext) {
     fail(
       'invalid_stored_envelope',
@@ -273,6 +284,7 @@ export function projectClaimMessage(
 ): ClaimMessageProjection {
   const valid = validateMessageEnvelope(envelope, {
     allowedExtensionKeys: Object.keys(envelope.extensions ?? {}),
+    allowDecisionResponse: true,
   });
   return {
     schemaVersion: 1,

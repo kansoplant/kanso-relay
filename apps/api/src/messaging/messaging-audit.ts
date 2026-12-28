@@ -25,3 +25,45 @@ export async function auditMessagingBestEffort(
     );
   }
 }
+
+export interface MessageSendAuditInput {
+  tenantId: string;
+  threadId: string;
+  messageId: string;
+  senderKind: 'agent' | 'human';
+  senderAgentId: string | null;
+  senderHandle: string | null;
+  senderUserId: string | null;
+  sizeBytes: number;
+  format: string;
+  assetIds: string[];
+  recipientAgentCount: number;
+  decisionId?: string;
+}
+
+/** Best-effort `message.send` audit; metadata only, no content. */
+export async function auditMessageSend(
+  audit: IAuditLogger,
+  logger: Logger,
+  input: MessageSendAuditInput,
+): Promise<void> {
+  await auditMessagingBestEffort(audit, logger, {
+    actor: input.senderKind === 'agent'
+      ? (input.senderHandle ?? 'system')
+      : `human:${input.senderUserId}`,
+    actorAgentId: input.senderAgentId,
+    action: 'message.send',
+    targetType: 'message',
+    targetId: input.messageId,
+    metadata: {
+      threadId: input.threadId,
+      senderKind: input.senderKind,
+      sizeBytes: input.sizeBytes,
+      format: input.format,
+      assetIds: input.assetIds,
+      recipientAgentCount: input.recipientAgentCount,
+      ...(input.decisionId ? { decisionId: input.decisionId } : {}),
+    },
+    tenantId: input.tenantId,
+  });
+}

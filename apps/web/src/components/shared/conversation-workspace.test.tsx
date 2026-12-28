@@ -464,3 +464,89 @@ describe('disposition visibility (ADR-0031)', () => {
     expect(meta?.className).toContain('flex-wrap');
   });
 });
+
+describe('decision card in the shared timeline (simulated)', () => {
+  const decisionConversation = {
+    ...conversation,
+    messages: {
+      ...conversation.messages,
+      data: [{
+        ...conversation.messages.data[0],
+        parts: [
+          {
+            type: 'text',
+            text: 'Chọn hướng nào?\n1. Phương án A\n2. Phương án B',
+          },
+          {
+            type: 'data',
+            data: {
+              kind: 'decision_request', schema_version: 1,
+              decision_id: 'dec-1', question: 'Chọn hướng nào?',
+              options: [
+                { id: 'a', label: 'Phương án A' },
+                { id: 'b', label: 'Phương án B' },
+              ],
+              deciders: [{
+                kind: 'human', id: 'u1', display_name: 'Anh Trần',
+              }],
+              expires_at: '2027-01-04T00:00:00.000Z',
+            },
+          },
+        ],
+        decision: {
+          decision_id: 'dec-1', status: 'pending',
+          can_resolve: true,
+          expires_at: '2027-01-04T00:00:00.000Z',
+        },
+      }],
+      total: 1,
+    },
+  } as unknown as ViewerConversationDto;
+
+  it('Monitor: card is clickable, no composer, no raw JSON', async () => {
+    const resolveDecision = vi.fn(async () => ({}));
+    const adapter = fakeAdapter('human-cookie', {
+      getConversation: vi.fn(async () => decisionConversation),
+      resolveDecision,
+    });
+    renderWs(adapter);
+    const option = await screen.findByRole(
+      'button', { name: 'Phương án A' });
+    expect(screen.queryByText(/1\. Phương án A/))
+      .not.toBeInTheDocument();
+    expect(document.body.textContent)
+      .not.toContain('decision_request');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByText(/Chỉ xem — Monitor/)).toBeInTheDocument();
+    fireEvent.click(option);
+    expect(await screen.findByText(/Đã chọn: Phương án A/))
+      .toBeInTheDocument();
+    expect(resolveDecision).toHaveBeenCalledWith(
+      't1', 'dec-1', 'a', expect.any(String));
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('Messenger: same card beside the free-text composer', async () => {
+    const adapter = fakeAdapter('human-cookie', {
+      capabilities: vi.fn(async () => ({
+        ...caps('human-cookie'),
+        canSendMessage: true, readOnly: false,
+      })),
+      getConversation: vi.fn(async () => ({
+        ...decisionConversation, mode: 'messages' as const,
+      })),
+      resolveDecision: vi.fn(async () => ({})),
+      sendMessage: vi.fn(async () => ({})) as never,
+      uploadAttachment: vi.fn(async () => ({})) as never,
+    });
+    render(
+      <ConversationWorkspace adapter={adapter} mode="messages"
+        identityKey="id-1" selfName="Owner" selfRole="Owner" />);
+    expect(await screen.findByRole(
+      'button', { name: 'Phương án B' })).toBeEnabled();
+    // Free text stays available and does not close the card.
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+    expect(screen.getByText('Đang chờ quyết định'))
+      .toBeInTheDocument();
+  });
+});

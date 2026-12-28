@@ -74,6 +74,7 @@ packages/shared/ Shared types / DTOs / constants (no secrets, no DB code)
 | `viewer` | Separate read-only Messages/Monitor API; per-token/thread grants and access checks | `viewer_thread_grants` |
 | `health` | `/health`: liveness, queue depth | — |
 | `identity` | M9 human identity (flag-gated): Better Auth adapter, tenant memberships/roles, step-up gate, invites + transactional mail outbox, members list | `organizations`, `organization_members`, `human_invites`, `human_invite_grants`, `human_thread_grants`, `identity_mail_outbox`, `identity_invite_bindings` |
+| `decisions` | Decision cards (ADR-0034): atomic resolve/cancel, opaque state, idempotency, tombstones, artifact retention helpers | `decision_cards`, `decision_tombstones`, `decision_idempotency` (opaque only; content stays in encrypted messages) |
 
 ### 2.2 `apps/web` — dashboard (M4)
 
@@ -229,6 +230,16 @@ Rules:
      (`expires_at`, §2.1) and marks messages `expired` or purges
      them once their TTL has passed; there is no separate expiry
      table to write instead.
+   - **decisions → `messages` response insert**
+     (`decisions/decision-response.ts`, resolve path): ADR-0034
+     requires the encrypted `decision_response` message to commit
+     atomically with the card claim, idempotency record,
+     tombstone and audit — a decided card without its official
+     answer (or vice versa) must never exist.
+   - **decisions → `queue` entries** (`decisions/decision-response.ts`,
+     resolve fanout): the response queue entries are created in
+     that same resolve transaction, like the messaging send
+     exception above.
    Enforcement: `apps/api/test/module-boundaries.spec.ts` parses
    every `*.service.ts`, collects repository write targets, and fails
    on any cross-module write outside this list. Adding a new

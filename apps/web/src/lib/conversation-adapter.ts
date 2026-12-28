@@ -21,6 +21,10 @@ import type {
   SearchPage, ThreadDto, ViewerConversationDto, ViewerMode,
 } from '@kanso-relay/shared';
 import { ApiError } from './api';
+import {
+  cancelDecisionWith, resolveDecisionWith,
+  type CancelDecisionFn, type ResolveDecisionFn,
+} from './decision-api';
 import type { HumanSessionApi } from './human-session-api';
 import type {
   AssetMessagePart, SendHumanMessageInput, SendMessageResponse,
@@ -102,6 +106,15 @@ export interface ConversationDataAdapter {
     threadId: string, input: SendHumanMessageInput,
   ): Promise<SendMessageResponse>;
   uploadAttachment?(file: File): Promise<AssetMessagePart>;
+  /**
+   * Decision-card writes (spec §4.8): present on both
+   * transports, each with its own single credential. This is
+   * Monitor's only write exception and it is not a composer:
+   * the server DTO's can_resolve/can_cancel gates the buttons
+   * and the server re-checks deciders + thread access.
+   */
+  resolveDecision?: ResolveDecisionFn;
+  cancelDecision?: CancelDecisionFn;
   // Deliberately no listThreadViewers/canManageViewers here.
 }
 
@@ -175,6 +188,11 @@ export function viewerTokenAdapter(
     listActivity: (_mode, threadId, q) =>
       listThreadActivity(api, threadId, q.limit, q.offset),
     searchMetadata: (q, limit) => searchMetadata(api, q, limit),
+    // Bearer only; RelayApiClient omits cookies when tokened.
+    resolveDecision: resolveDecisionWith(
+      (path, init) => api.request(path, init)),
+    cancelDecision: cancelDecisionWith(
+      (path, init) => api.request(path, init)),
   };
 }
 
@@ -239,6 +257,12 @@ export function humanCookieAdapter(
     downloadAsset: (assetId) => api.downloadHumanAsset(assetId),
     listActivity: (mode, threadId, q) =>
       api.listHumanActivity(mode, threadId, q),
+    // Cookie only, in Messenger and Monitor alike; the card
+    // buttons stay gated by the server DTO (can_resolve).
+    resolveDecision: (threadId, decisionId, optionId, key) =>
+      api.resolveDecision(threadId, decisionId, optionId, key),
+    cancelDecision: (threadId, decisionId) =>
+      api.cancelDecision(threadId, decisionId),
     // searchMetadata absent: deferred, no dead control.
     ...(canSendMessage ? {
       sendMessage: (threadId: string, input: SendHumanMessageInput) =>

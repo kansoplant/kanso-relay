@@ -4,7 +4,7 @@ import { RestMcpContext } from './rest-mcp-context';
 const MCP_ACCEPT = 'application/json, text/event-stream';
 
 export function registerMcpCases(ctx: RestMcpContext): void {
-  it('MCP: no token is 401; initialize negotiates; tools/list has 10 tools', async () => {
+  it('MCP: no token is 401; initialize negotiates; tools/list has 11 tools', async () => {
     const noAuth = await ctx.mcp('', {
       jsonrpc: '2.0',
       id: 1,
@@ -67,6 +67,7 @@ export function registerMcpCases(ctx: RestMcpContext): void {
       'list_threads',
       'renew_lease',
       'report_disposition',
+      'resolve_decision',
       'send_message',
       'whoami',
     ]);

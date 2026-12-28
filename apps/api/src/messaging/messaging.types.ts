@@ -3,6 +3,7 @@ import { MAX_CLAIM_LIMIT } from '@kanso-relay/shared';
 import { MessageContentFormat, MessageStatus } from '../database/entities/message.entity';
 import { ThreadKind } from '../database/entities/thread.entity';
 import type { PrincipalDto } from './principal';
+import type { MessageDecisionDto } from '@kanso-relay/shared';
 
 export type { PrincipalDto };
 
@@ -55,6 +56,8 @@ export interface MessageDto {
   createdAt: string;
   ackedAt: string | null;
   expiresAt: string | null;
+  /** Decision state for the viewer; absent on admin projections. */
+  decision?: MessageDecisionDto;
 }
 
 /** Mirrors `SendMessageResponse` in `@kanso-relay/shared`. */

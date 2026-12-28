@@ -4,6 +4,7 @@ import type {
   QueueEntryStatus,
 } from './identity-types';
 import type { JsonValue, MessagePart } from './message-envelope.types';
+import type { MessageDecisionDto } from './decision-card';
 
 
 /**
@@ -30,6 +31,12 @@ export interface MessageDto {
   replyToMessageId: string | null;
   createdAt: string;
   ackedAt: string | null;
+  /**
+   * Decision-card state for the viewer, present only on a
+   * `decision_request` message read through an authorised timeline /
+   * inbox projection. Never present on admin metadata projections.
+   */
+  decision?: MessageDecisionDto;
   /** Null = shared conversation retention (human-participant thread);
    *  agent queue TTL never deletes such a message (ADR-0033). */
   expiresAt: string | null;
