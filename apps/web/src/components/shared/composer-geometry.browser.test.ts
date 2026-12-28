@@ -222,11 +222,12 @@ beforeAll(async () => {
   cdp = await launchChrome();
 }, 180_000);
 
-process.on('unhandledRejection', (e) => {
-  process.stdout.write(`\n::error::UNHANDLED ${String(e)}\n`);
-});
 afterAll(async () => {
-  try {
+  // Ask Chrome to close itself so its child processes release
+  // the profile directory; SIGTERM to the main process alone
+  // leaves children writing into it and rmSync then fails
+  // ENOTEMPTY on CI even though every test passed.
+  await cdp?.send('Browser.close').catch(() => undefined);
   if (chrome && chrome.exitCode === null) {
     const exited = new Promise((r) => chrome!.once('exit', r));
     chrome.kill();
@@ -236,14 +237,15 @@ afterAll(async () => {
     ]);
   }
   server?.close();
-  if (workDir) {
-    rmSync(workDir, {
-      recursive: true, force: true, maxRetries: 10, retryDelay: 200,
-    });
-  }
-  } catch (e) {
-    process.stdout.write(`\n::error::AFTERALL ${String(e)}\n`);
-    throw e;
+  // Retry while Chrome children finish flushing the profile;
+  // a leftover temp dir is the OS's to clean, not a failure.
+  for (let i = 0; workDir && i < 20; i += 1) {
+    try {
+      rmSync(workDir, { recursive: true, force: true });
+      break;
+    } catch {
+      await new Promise((r) => { setTimeout(r, 500); });
+    }
   }
 });
 
@@ -357,8 +359,6 @@ async function waitFor(
     if (await cdp!.evaluate<boolean>(probe)) return geo;
     await new Promise((r) => { setTimeout(r, 50); });
   }
-  process.stdout.write(`\n::error::timeout ${label} `
-    + `${JSON.stringify(await measureNow().catch(() => null))}\n`);
   throw new Error(`timed out waiting for ${label}`);
 }
 
