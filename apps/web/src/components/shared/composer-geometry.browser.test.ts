@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import {
-  afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished,
+  afterAll, beforeAll, describe, expect, it,
 } from 'vitest';
 import type { ComposerGeometry } from '@/test/composer-geometry-harness';
 
@@ -222,8 +222,11 @@ beforeAll(async () => {
   cdp = await launchChrome();
 }, 180_000);
 
+process.on('unhandledRejection', (e) => {
+  process.stdout.write(`\n::error::UNHANDLED ${String(e)}\n`);
+});
 afterAll(async () => {
-  process.stdout.write(`\n::error::RESULTS ${results.join(' ;; ')}\n`);
+  try {
   if (chrome && chrome.exitCode === null) {
     const exited = new Promise((r) => chrome!.once('exit', r));
     chrome.kill();
@@ -237,6 +240,10 @@ afterAll(async () => {
     rmSync(workDir, {
       recursive: true, force: true, maxRetries: 10, retryDelay: 200,
     });
+  }
+  } catch (e) {
+    process.stdout.write(`\n::error::AFTERALL ${String(e)}\n`);
+    throw e;
   }
 });
 
@@ -310,15 +317,6 @@ function expectGeometry(
     expect(target.hit, target.name).toBe(true);
   }
 }
-
-const results: string[] = [];
-beforeEach(() => {
-  onTestFinished(({ task }) => {
-    results.push(`${task.name}=${task.result?.state}:`
-      + `${task.result?.errors?.[0]?.message ?? ''}`
-        .replaceAll('%', '%25').replaceAll('\n', ' | '));
-  });
-});
 
 describe('composer geometry in a real browser (simulated data)', () => {
   for (const width of [360, 375, 390]) {
