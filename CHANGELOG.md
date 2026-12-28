@@ -6,6 +6,35 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (Messenger mobile composer floating pill)
+
+- Below `md` the Messenger composer is now its own floating
+  pill, separate from the floating bottom-menu pill (8px gap
+  of chat between them, no shared background), following the
+  Owner's Muse reference screenshots chốt 28/12/2026 (plan
+  `docs/plans/mobile-composer-pill-v0.1.md`, PR #108). Attach
+  (plus) and send (round arrow-up) sit inside the pill; send
+  appears only when the hook's `mobileSendVisible` view-state
+  says there is something sendable (text, a ready attachment
+  for file-only sends, or a send in flight); the pill grows
+  with multiline text (24px radius, 128px textarea cap) and
+  reply/attachment/error blocks float as cards 8px above it.
+  The composer publishes its measured height
+  (`--composer-height`, before paint) so timeline end padding
+  keeps the last message clear, and `--keyboard-inset`
+  (visual viewport, `interactive-widget=resizes-visual`)
+  seats the pill 8px above the on-screen keyboard with the
+  menu covered. Tapping send/retry no longer blurs the
+  textarea, so the keyboard stays open after sending.
+  Desktop from `md` keeps the in-flow footer and labelled
+  Gửi button; Monitor/read-only footer unchanged. Simulated
+  coverage: view-state matrix in
+  `message-composer-view.test.ts`, keyboard-inset arithmetic
+  in `use-keyboard-inset-var.test.ts`, composer behaviour in
+  `message-composer.test.tsx`, and real-browser geometry /
+  state / focus checks in
+  `composer-geometry.browser.test.ts` (serialized CI suite).
+
 ### Fixed (Messenger composer covered by floating mobile menu)
 
 - On narrow viewports the in-flow Messenger composer reserved

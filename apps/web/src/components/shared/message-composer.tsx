@@ -1,52 +1,69 @@
 /**
- * Messenger composer (human-chat plan v0.1, slice 2): a separate
- * component so `conversation-workspace.tsx` stays at its ES-21
- * ceiling. Visual form follows the approved Messenger exports
- * (`docs/visual/screens/messenger/`): desktop footer bar with a
- * labelled Gửi button, mobile sticky bar with a round send
- * button and pill input, reserving bottom padding above the
- * floating mobile menu (COMPOSER_BOTTOM_PADDING_CLASS below).
- * Plan additions on top of the export:
- * multi-line input (Enter sends, Shift+Enter newline; mobile
- * keeps an explicit send button), attachment chips, and
- * sending/error/retry states that never lose the draft.
- * Rendered only when the server capability allows sending —
- * Monitor and viewer-token entries keep the read-only footer.
+ * Messenger composer (human-chat plan v0.1; mobile pill plan
+ * docs/plans/mobile-composer-pill-v0.1.md, Owner chốt
+ * 28/12/2026 from Muse reference screenshots). Desktop from
+ * `md` keeps the in-flow footer bar with a labelled Gửi
+ * button. Below `md` the composer is its own floating pill,
+ * separate from the floating MobileBottomNav pill (8px gap of
+ * chat showing between them, no shared background): attach
+ * (plus) and send (round arrow-up) sit inside the pill, send
+ * appears only when the hook's mobileSendVisible boolean says
+ * there is something sendable, and the pill grows with
+ * multiline text. Reply / attachment / error blocks are
+ * floating cards stacked 8px above the pill. Rendered only
+ * when the server capability allows sending — Monitor and
+ * viewer-token entries keep the read-only footer.
  */
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import {
+  useLayoutEffect, useRef, useState,
+  type KeyboardEvent, type PointerEvent,
+} from 'react';
 import { cn } from '@/lib/utils';
-import { formatBytes } from '@/lib/format';
 import type {
   AssetMessagePart, SendHumanMessageInput,
 } from '@/lib/human-chat-api';
+import {
+  useMeasuredHeightVar,
+} from '@/components/layout/use-measured-height-var';
+import {
+  useKeyboardInsetVar,
+} from '@/components/layout/use-keyboard-inset-var';
 import { useMessageComposer } from './use-message-composer';
+import { isMultilineMeasure } from './message-composer-view';
+import { MessageComposerCards } from './message-composer-cards';
 
 /**
- * Timeline end padding while the composer is in flow (it is not
- * fixed like the mobile read-only pill, so no measured-height
- * formula is needed here; the menu clearance below lives on the
- * composer itself, so the timeline simply shrinks above it).
+ * Timeline end padding while composing. Mobile: the composer
+ * floats over the timeline, so the end padding follows its
+ * measured height (--composer-height, published before paint
+ * like the read-only footer) over the same stack it floats on
+ * — 12px inset + safe-area + measured menu height + 8px gap +
+ * composer height + 8px breathing room — or, with the
+ * keyboard open, keyboard inset + 8px + composer + 8px,
+ * whichever is taller; scroll-padding mirrors it so keyboard
+ * focus is never covered. Desktop keeps pb-5 in flow.
  */
-export const COMPOSER_TIMELINE_END_PADDING_CLASS = 'pb-4 md:pb-5';
+export const COMPOSER_TIMELINE_END_PADDING_CLASS = [
+  'pb-[max(calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height,64px)+8px+var(--composer-height,52px)+8px),calc(var(--keyboard-inset,0px)+8px+var(--composer-height,52px)+8px))]',
+  '[scroll-padding-bottom:max(calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height,64px)+8px+var(--composer-height,52px)+8px),calc(var(--keyboard-inset,0px)+8px+var(--composer-height,52px)+8px))]',
+  'md:pb-5 md:[scroll-padding-bottom:0px]',
+].join(' ');
 
 /**
- * Composer bottom padding. On mobile the composer stays in flow
- * at the bottom of the h-dvh frame, so it reserves the same
- * stack the read-only footer floats over (read-only-chat-footer
- * `bottom-[...]` formula): 12px bottom inset + safe-area +
- * measured menu height (--mobile-menu-height) + 8px gap. That
- * puts the input/attach/send row wholly above the floating
- * MobileBottomNav pill at any measured menu height (e.g. 200%
- * text zoom), with no z-index change and the menu left visible.
- * The 64px fallback in var(--mobile-menu-height, 64px) is only
- * a safety net for an unset/unmeasured variable (matching the
- * tokens.css default and the pill's minimum height); the real
- * height is measured before first paint, so the fallback is not
- * the mechanism that prevents first-frame overlap. Desktop from
- * md keeps the previous pb-3 (no mobile menu to clear).
+ * Mobile composer position: fixed pill 12px from both edges,
+ * bottom at the larger of (a) the stack above the floating
+ * menu — 12px + safe-area + measured menu height + 8px gap,
+ * the PR #107 formula with the 64px var fallback only as a
+ * safety net — and (b) 8px above the on-screen keyboard
+ * (--keyboard-inset), so with the keyboard open the pill sits
+ * on the keyboard and the menu stays covered by it. Layer is
+ * the read-only footer's z, under the menu. Desktop from `md`
+ * returns to the static in-flow footer.
  */
-export const COMPOSER_BOTTOM_PADDING_CLASS =
-  'pb-[calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height,64px)+8px)] md:pb-3';
+export const COMPOSER_MOBILE_POSITION_CLASS =
+  'fixed inset-x-3 z-[var(--z-readonly-footer)] '
+  + 'bottom-[max(calc(12px+env(safe-area-inset-bottom)+var(--mobile-menu-height,64px)+8px),calc(var(--keyboard-inset,0px)+8px))] '
+  + 'md:static md:z-auto';
 
 export interface MessageComposerProps {
   threadId: string;
@@ -68,16 +85,38 @@ export function MessageComposer(props: MessageComposerProps) {
     send: props.send, upload: props.upload,
     onSent: props.onSent, onAccessLost: props.onAccessLost,
   });
+  const footerRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [multiline, setMultiline] = useState(false);
+  // Timeline padding follows the real composer height (cards
+  // included) from the first painted frame.
+  useMeasuredHeightVar(footerRef, '--composer-height');
+  useKeyboardInsetVar();
 
-  // Auto-grow up to the max height, then scroll inside.
-  useEffect(() => {
+  // Auto-grow up to 128px, then scroll inside; measure the
+  // displayed line count from the same layout pass (wrap
+  // without newline counts; threshold from computed metrics).
+  // Re-measure when the send button appears/disappears: the
+  // textarea narrows and may wrap an extra line.
+  useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 128)}px`;
-  }, [composer.draft]);
+    const scrollHeight = el.scrollHeight;
+    el.style.height = `${Math.min(scrollHeight, 128)}px`;
+    const style = window.getComputedStyle(el);
+    const px = (value: string) => Number.parseFloat(value) || 0;
+    const next = isMultilineMeasure({
+      scrollHeight,
+      lineHeight: px(style.lineHeight),
+      paddingTop: px(style.paddingTop),
+      paddingBottom: px(style.paddingBottom),
+      borderTop: px(style.borderTopWidth),
+      borderBottom: px(style.borderBottomWidth),
+    });
+    setMultiline((prev) => (prev === next ? prev : next));
+  }, [composer.draft, composer.mobileSendVisible]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey) return;
@@ -87,66 +126,47 @@ export function MessageComposer(props: MessageComposerProps) {
     void composer.send();
   };
 
+  // Tapping send/retry while the textarea holds focus must not
+  // blur it: the send button leaves the DOM after a successful
+  // send, and focus falling to <body> would close the mobile
+  // keyboard. Preventing the pointerdown default keeps focus
+  // (and the keyboard) in the textarea; the click still fires.
+  // When the textarea is not focused this does nothing, so
+  // focus is never stolen.
+  const keepInputFocus = (event: PointerEvent) => {
+    if (document.activeElement === inputRef.current) {
+      event.preventDefault();
+    }
+  };
+
   return (
-    <footer data-message-composer
+    <footer ref={footerRef} data-message-composer
       className={cn(
-        'shrink-0 border-t border-[var(--border-default)]',
-        'bg-[var(--bg-surface)] px-3 pt-2 md:px-5 md:py-3',
-        COMPOSER_BOTTOM_PADDING_CLASS,
+        COMPOSER_MOBILE_POSITION_CLASS,
+        'flex flex-col gap-2 md:shrink-0 md:gap-0',
+        'md:border-t md:border-[var(--border-default)]',
+        'md:bg-[var(--bg-surface)] md:px-5 md:py-3',
       )}>
-      {props.replyTo && (
-        <div className="mb-2 flex min-h-11 items-center gap-2 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)] px-3 py-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-secondary)]">
-          <span className="min-w-0 flex-1 truncate">
-            Trả lời: {props.replyTo.label}
-          </span>
-          <button type="button" onClick={props.onCancelReply}
-            aria-label="Huỷ trả lời"
-            className="coarse-touch-target grid min-h-11 min-w-11 place-items-center rounded-[var(--radius-sm)] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]">
-            ×
-          </button>
-        </div>
-      )}
-      {composer.attachments.length > 0 && (
-        <ul aria-label="Tệp đính kèm" className="mb-2 flex flex-wrap gap-2">
-          {composer.attachments.map((attachment) => (
-            <li key={attachment.id}
-              className="flex min-h-11 max-w-full items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-canvas)] py-1 pr-1 pl-3 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)]">
-              <span className="min-w-0">
-                <span className="block max-w-48 truncate font-medium text-[var(--text-primary)]">
-                  {attachment.name}
-                </span>
-                <span className={attachment.status === 'error'
-                  ? 'block text-[var(--status-error)]'
-                  : 'block text-[var(--text-muted)]'}>
-                  {attachment.status === 'uploading'
-                    ? 'Đang tải lên…'
-                    : attachment.status === 'error'
-                      ? attachment.error ?? 'Không tải được tệp này.'
-                      : formatBytes(attachment.sizeBytes)}
-                </span>
-              </span>
-              <button type="button"
-                onClick={() => composer.removeAttachment(attachment.id)}
-                aria-label={`Gỡ tệp ${attachment.name}`}
-                className="coarse-touch-target grid min-h-11 min-w-11 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]">
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {composer.error && (
-        <div role="alert"
-          className="mb-2 flex min-h-11 flex-wrap items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--status-error)] px-3 py-1 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--status-error)]">
-          <span className="min-w-0 flex-1">{composer.error}</span>
-          <button type="button" onClick={() => void composer.send()}
-            disabled={!composer.canSend}
-            className="coarse-touch-target min-h-11 min-w-11 rounded-[var(--radius-sm)] px-3 font-medium underline underline-offset-2 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)]">
-            Thử lại
-          </button>
-        </div>
-      )}
-      <form className="flex items-end gap-2"
+      <MessageComposerCards
+        replyTo={props.replyTo}
+        onCancelReply={props.onCancelReply}
+        attachments={composer.attachments}
+        onRemoveAttachment={composer.removeAttachment}
+        error={composer.error}
+        canSend={composer.canSend}
+        onRetry={() => void composer.send()}
+        onRetryPointerDown={keepInputFocus} />
+      <form data-composer-pill
+        className={cn(
+          'flex items-end gap-1 border border-[var(--border-default)]',
+          'bg-[var(--bg-surface-translucent)] p-1',
+          'shadow-[var(--shadow-md)] backdrop-blur-[16px]',
+          multiline
+            ? 'rounded-[var(--radius-2xl)]'
+            : 'rounded-[var(--radius-pill)]',
+          'md:gap-2 md:rounded-none md:border-0 md:bg-transparent',
+          'md:p-0 md:shadow-none md:backdrop-blur-none',
+        )}
         onSubmit={(event) => {
           event.preventDefault();
           void composer.send();
@@ -159,8 +179,15 @@ export function MessageComposer(props: MessageComposerProps) {
           }} />
         <button type="button" aria-label="Đính kèm tệp"
           onClick={() => fileRef.current?.click()}
-          className="coarse-touch-target grid min-h-11 min-w-11 shrink-0 place-items-center rounded-[var(--radius-sm)] text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] md:min-h-10 md:min-w-10">
-          <svg aria-hidden viewBox="0 0 24 24" className="size-5"
+          className="coarse-touch-target grid min-h-11 min-w-11 shrink-0 place-items-center rounded-full text-[var(--text-secondary)] [transition:var(--transition-interactive)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] md:min-h-10 md:min-w-10 md:rounded-[var(--radius-sm)]">
+          <svg aria-hidden viewBox="0 0 24 24"
+            className="size-5 md:hidden"
+            fill="none" stroke="currentColor" strokeWidth="1.75"
+            strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <svg aria-hidden viewBox="0 0 24 24"
+            className="hidden size-5 md:block"
             fill="none" stroke="currentColor" strokeWidth="1.75"
             strokeLinecap="round" strokeLinejoin="round">
             <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
@@ -174,14 +201,33 @@ export function MessageComposer(props: MessageComposerProps) {
           onChange={(event) => composer.setDraft(event.target.value)}
           onKeyDown={onKeyDown}
           placeholder={`Nhắn tới ${props.threadTitle}…`}
-          className="max-h-32 min-h-11 min-w-0 flex-1 resize-none rounded-[22px] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-2.5 text-[length:var(--text-body-md)] leading-[var(--leading-body-md)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--border-focus)] focus:bg-[var(--bg-surface)] focus:outline-none focus:ring-2 focus:ring-[var(--primary-200)] md:min-h-10 md:rounded-[var(--radius-sm)] md:px-3 md:py-2" />
+          className="max-h-32 min-h-11 min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-2.5 text-[length:var(--text-body-md)] leading-[var(--leading-body-md)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none md:min-h-10 md:rounded-[var(--radius-sm)] md:border md:border-[var(--border-default)] md:bg-[var(--bg-subtle)] md:px-3 md:py-2 md:focus:border-[var(--border-focus)] md:focus:bg-[var(--bg-surface)] md:focus:ring-2 md:focus:ring-[var(--primary-200)]" />
         <button type="submit" aria-label="Gửi tin nhắn"
+          onPointerDown={keepInputFocus}
           disabled={!composer.canSend}
-          className="coarse-touch-target inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-full bg-[var(--action-primary)] px-3 text-[var(--text-inverse)] [transition:var(--transition-interactive)] hover:bg-[var(--action-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] md:min-h-10 md:rounded-[var(--radius-sm)] md:px-4">
+          className={cn(
+            composer.mobileSendVisible ? 'inline-flex' : 'hidden',
+            'coarse-touch-target min-h-11 min-w-11 shrink-0',
+            'items-center justify-center gap-2 rounded-full',
+            'bg-[var(--action-primary)] px-3 text-[var(--text-inverse)]',
+            '[transition:var(--transition-interactive)]',
+            'hover:bg-[var(--action-primary-hover)]',
+            'disabled:cursor-not-allowed disabled:opacity-50',
+            'focus-visible:outline-none focus-visible:ring-2',
+            'focus-visible:ring-[var(--border-focus)]',
+            'md:inline-flex md:min-h-10 md:rounded-[var(--radius-sm)] md:px-4',
+          )}>
           <span className="hidden font-medium md:inline">
             {composer.sending ? 'Đang gửi…' : 'Gửi'}
           </span>
-          <svg aria-hidden viewBox="0 0 24 24" className="size-4"
+          <svg aria-hidden viewBox="0 0 24 24"
+            className="size-5 md:hidden"
+            fill="none" stroke="currentColor" strokeWidth="2"
+            strokeLinecap="round" strokeLinejoin="round">
+            <path d="M12 19V5M5 12l7-7 7 7" />
+          </svg>
+          <svg aria-hidden viewBox="0 0 24 24"
+            className="hidden size-4 md:block"
             fill="none" stroke="currentColor" strokeWidth="1.75"
             strokeLinecap="round" strokeLinejoin="round">
             <line x1="22" y1="2" x2="11" y2="13" />

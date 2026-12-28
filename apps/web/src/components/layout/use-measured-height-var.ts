@@ -28,7 +28,8 @@ import { useLayoutEffect, type RefObject } from 'react';
 
 export function useMeasuredHeightVar(
   ref: RefObject<HTMLElement | null>,
-  varName: '--mobile-menu-height' | '--readonly-footer-height',
+  varName: '--mobile-menu-height' | '--readonly-footer-height'
+    | '--composer-height',
 ): void {
   useLayoutEffect(() => {
     const el = ref.current;

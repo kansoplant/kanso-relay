@@ -11,7 +11,11 @@
  * 64/96px (200% text growth) and bottom safe-area 0/34px,
  * including the first painted frame (recorded pre-paint by the harness
  * after a synchronous render) and hit-testing the input /
- * attach / send controls so nothing covers them.
+ * attach / send controls so nothing covers them. The mobile
+ * pill states (empty/text/whitespace, wrap multiline, cards,
+ * attachment-only, keyboard inset, focus after pointer send,
+ * desktop unchanged) are driven with real CDP input events on
+ * the same simulated harness.
  *
  * Safe-area: Emulation.setSafeAreaInsetsOverride is tried first;
  * where the installed Chrome lacks it, the harness injects the
@@ -265,7 +269,7 @@ afterAll(async () => {
 });
 
 async function measureCase(
-  width: number, menu: number, safe: number,
+  width: number, menu: number, safe: number, extra = '',
 ): Promise<{ first: ComposerGeometry; settled: ComposerGeometry }> {
   const client = cdp!;
   await client.send('Emulation.setDeviceMetricsOverride', {
@@ -280,7 +284,7 @@ async function measureCase(
   const simulatedSafe = override.error ? safe : 0;
   await client.send('Page.navigate', {
     url: `${harnessUrl}?menu=${menu}&safe=${simulatedSafe}`
-      + `&case=${width}-${menu}-${safe}`,
+      + `&case=${width}-${menu}-${safe}${extra}`,
   });
   let ready = false;
   for (let i = 0; i < 200 && !ready; i += 1) {
@@ -320,12 +324,19 @@ function expectGeometry(
   expect(geo.nav.bottom).toBeCloseTo(
     VIEWPORT_HEIGHT - 12 - safe, 0,
   );
-  // Composer stays in flow at the frame bottom...
-  expect(geo.composer.bottom).toBeCloseTo(VIEWPORT_HEIGHT, 0);
-  // ...with its control row exactly 8px above the pill: no
-  // overlap, no excess gap, at either menu height / safe-area.
-  expect(geo.nav.top - geo.form.bottom).toBeCloseTo(8, 0);
-  expect(geo.form.bottom).toBeLessThan(geo.nav.top);
+  // Composer is its own floating pill: fixed, 12px from both
+  // edges, bottom exactly 8px above the menu pill (chat shows
+  // in the gap, no shared background), at either menu height /
+  // safe-area. Empty state: no visible send button.
+  expect(geo.composerPosition).toBe('fixed');
+  expect(geo.composer.left).toBeCloseTo(12, 0);
+  expect(geo.composer.right).toBeCloseTo(width - 12, 0);
+  expect(geo.nav.top - geo.composer.bottom).toBeCloseTo(8, 0);
+  expect(geo.form.bottom).toBeCloseTo(geo.composer.bottom, 0);
+  expect(geo.sendDisplay).toBe('none');
+  // Measured composer height published before paint.
+  expect(parseFloat(geo.composerHeightVar))
+    .toBeCloseTo(geo.composer.height, 0);
   for (const target of geo.targets) {
     expect(target.height, target.name).toBeGreaterThanOrEqual(44);
     expect(target.width, target.name).toBeGreaterThanOrEqual(44);
@@ -348,10 +359,240 @@ describe('composer geometry in a real browser (simulated data)', () => {
             expectGeometry(first, width, menu, safe);
             // ...and settled geometry identical within 1px.
             expectGeometry(settled, width, menu, safe);
-            expect(Math.abs(settled.form.bottom - first.form.bottom))
+            expect(Math.abs(settled.composer.bottom
+              - first.composer.bottom)).toBeLessThanOrEqual(1);
+            expect(Math.abs(settled.composer.top - first.composer.top))
               .toBeLessThanOrEqual(1);
           }
         }
       }, 120_000);
   }
+
+});
+
+async function openCase(extra: string, width = 375) {
+  const { settled } = await measureCase(width, 64, 0, extra);
+  return settled;
+}
+
+async function measureNow(): Promise<ComposerGeometry> {
+  return cdp!.evaluate<ComposerGeometry>('window.__measureComposer()');
+}
+
+async function waitFor(
+  probe: string, label: string,
+): Promise<ComposerGeometry> {
+  for (let i = 0; i < 100; i += 1) {
+    const geo = await measureNow();
+    if (await cdp!.evaluate<boolean>(probe)) return geo;
+    await new Promise((r) => { setTimeout(r, 50); });
+  }
+  throw new Error(`timed out waiting for ${label}`);
+}
+
+async function clickAt(x: number, y: number) {
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await cdp!.send('Input.dispatchMouseEvent', {
+      type, x, y, button: 'left', clickCount: 1,
+    });
+  }
+}
+
+async function clickSelector(selector: string) {
+  const point = await cdp!.evaluate<{ x: number; y: number }>(
+    `(() => { const r = document.querySelector(${JSON.stringify(selector)})`
+    + '.getBoundingClientRect();'
+    + ' return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()',
+  );
+  await clickAt(point.x, point.y);
+}
+
+async function typeText(text: string) {
+  await cdp!.send('Input.insertText', { text });
+}
+
+async function pressKey(key: string, code: string, modifiers = 0) {
+  for (const type of ['keyDown', 'keyUp']) {
+    await cdp!.send('Input.dispatchKeyEvent', {
+      type, key, code, modifiers,
+      windowsVirtualKeyCode: code === 'Enter' ? 13 : 8,
+    });
+  }
+}
+
+async function waitComposerHeight() {
+  await waitFor(
+    "Math.abs(parseFloat(document.documentElement.style"
+    + ".getPropertyValue('--composer-height'))"
+    + " - document.querySelector('[data-message-composer]')"
+    + '.getBoundingClientRect().height) <= 1',
+    'composer height var');
+}
+
+async function attachSimulatedFile() {
+  await cdp!.evaluate(`(() => {
+    const input = document.querySelector('input[type="file"]');
+    const dt = new DataTransfer();
+    dt.items.add(new File(['%PDF'], 'dac-ta.pdf',
+      { type: 'application/pdf' }));
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+}
+
+describe('mobile composer pill states in a real browser (simulated)', () => {
+  it('send appears with text only, pill height unchanged', async () => {
+    const empty = await openCase('&state=empty');
+    expect(empty.sendDisplay).toBe('none');
+    await clickSelector('#message-composer-input');
+    await typeText('   ');
+    let geo = await measureNow();
+    expect(geo.sendDisplay).toBe('none'); // whitespace only
+    await typeText('Chào Hanah');
+    geo = await measureNow();
+    expect(geo.sendDisplay).not.toBe('none');
+    expect(geo.composer.height).toBeCloseTo(empty.composer.height, 0);
+    for (const target of geo.targets) {
+      expect(target.height, target.name).toBeGreaterThanOrEqual(44);
+      expect(target.width, target.name).toBeGreaterThanOrEqual(44);
+      expect(target.hit, target.name).toBe(true);
+    }
+    await cdp!.evaluate(
+      "document.querySelector('#message-composer-input').select()");
+    await pressKey('Backspace', 'Backspace');
+    geo = await measureNow();
+    expect(geo.draft).toBe('');
+    expect(geo.sendDisplay).toBe('none');
+  }, 120_000);
+
+  it('wrap multiline grows pill, 24px radius, last message clear', async () => {
+    const empty = await openCase('&state=wrap');
+    await clickSelector('#message-composer-input');
+    await typeText('Dòng dài tự tràn xuống dòng hai mà không cần '
+      + 'ký tự xuống dòng nào trong tin nhắn mô phỏng này cả');
+    let geo = await measureNow();
+    expect(geo.draft).not.toContain('\n');
+    expect(geo.composer.height).toBeGreaterThan(empty.composer.height);
+    expect(geo.formRadius).toBe('24px');
+    // Buttons hug the pill bottom (4px padding + 1px border).
+    const send = geo.targets.find((t) => t.name === 'send')!;
+    expect(send.height).toBeGreaterThanOrEqual(44);
+    // Measured composer height catches up (ResizeObserver),
+    // then timeline end padding keeps the last message clear.
+    await waitComposerHeight();
+    await cdp!.evaluate('window.__scrollTimelineToBottom()');
+    geo = await measureNow();
+    expect(geo.timelineLast.bottom)
+      .toBeLessThanOrEqual(geo.composer.top - 4);
+    expect(geo.timelineLast.bottom)
+      .toBeGreaterThanOrEqual(geo.composer.top - 16);
+    // Many lines: textarea caps at 128px and scrolls inside.
+    await cdp!.evaluate(`(() => {
+      const el = document.querySelector('#message-composer-input');
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(el, Array.from({ length: 20 },
+        (_, i) => 'dòng ' + i).join(String.fromCharCode(10)));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    geo = await waitFor(
+      "document.querySelector('#message-composer-input')"
+      + '.clientHeight >= 128', 'textarea cap');
+    expect(geo.inputClientHeight).toBeLessThanOrEqual(129);
+    expect(geo.inputScrollHeight).toBeGreaterThan(geo.inputClientHeight);
+    expect(geo.formRadius).toBe('24px');
+  }, 120_000);
+
+  it('attachment-only send; uploading alone shows no send', async () => {
+    await openCase('&state=uploading&upload=slow');
+    await attachSimulatedFile();
+    let geo = await waitFor(
+      "document.body.textContent.includes('Đang tải lên')",
+      'uploading chip');
+    expect(geo.sendDisplay).toBe('none');
+    expect(geo.cards.map((c) => c.name)).toContain('attachments');
+
+    await openCase('&state=ready&upload=ready');
+    await attachSimulatedFile();
+    geo = await waitFor(
+      "document.querySelector('[aria-label=\"Gửi tin nhắn\"]')"
+      + ".style.display !== 'none' && getComputedStyle("
+      + "document.querySelector('[aria-label=\"Gửi tin nhắn\"]')"
+      + ").display !== 'none'", 'ready send button');
+    expect(geo.draft).toBe('');
+    expect(geo.sendDisplay).not.toBe('none');
+    expect(geo.sendDisabled).toBe(false);
+  }, 120_000);
+
+  it('reply + error cards float 8px above pill, draft/focus kept', async () => {
+    await openCase('&state=error&reply=1&send=fail');
+    await clickSelector('#message-composer-input');
+    await typeText('Tin sẽ lỗi mô phỏng');
+    await clickSelector('[aria-label="Gửi tin nhắn"]');
+    const geo = await waitFor(
+      "Boolean(document.querySelector('[role=\"alert\"]'))",
+      'error card');
+    expect(geo.draft).toBe('Tin sẽ lỗi mô phỏng');
+    expect(geo.activeId).toBe('message-composer-input');
+    expect(geo.sendDisplay).not.toBe('none');
+    const reply = geo.cards.find((c) => c.name === 'reply')!;
+    const error = geo.cards.find((c) => c.name === 'error')!;
+    expect(error.rect.bottom).toBeLessThanOrEqual(geo.form.top - 7);
+    expect(reply.rect.bottom).toBeLessThanOrEqual(error.rect.top - 7);
+    await waitComposerHeight();
+    await cdp!.evaluate('window.__scrollTimelineToBottom()');
+    const scrolled = await measureNow();
+    expect(scrolled.timelineLast.bottom)
+      .toBeLessThanOrEqual(scrolled.composer.top - 4);
+  }, 120_000);
+
+  it('keyboard inset: pill on keyboard, focus survives pointer send', async () => {
+    const geo0 = await openCase('&state=keyboard&keyboard=300');
+    // Pill bottom 8px above the simulated keyboard top; the
+    // menu pill sits below that line (covered by keyboard).
+    expect(geo0.composer.bottom).toBeCloseTo(VIEWPORT_HEIGHT - 308, 0);
+    expect(geo0.nav.top).toBeGreaterThan(VIEWPORT_HEIGHT - 300);
+    await clickSelector('#message-composer-input');
+    await typeText('Gõ tiếp sau khi gửi');
+    await clickSelector('[aria-label="Gửi tin nhắn"]');
+    const geo = await waitFor(
+      "document.querySelector('#message-composer-input').value === ''",
+      'draft cleared');
+    expect(geo.activeId).toBe('message-composer-input');
+    expect(geo.sendDisplay).toBe('none');
+    expect(geo.composer.bottom).toBeCloseTo(VIEWPORT_HEIGHT - 308, 0);
+    // Typing continues immediately, Enter sends, focus stays.
+    await typeText('Tin hai');
+    await pressKey('Enter', 'Enter');
+    const geo2 = await waitFor(
+      "document.querySelector('#message-composer-input').value === ''",
+      'enter send cleared');
+    expect(geo2.activeId).toBe('message-composer-input');
+  }, 120_000);
+
+  it('slow send keeps button visible/disabled and focus', async () => {
+    await openCase('&state=slow&send=slow');
+    await clickSelector('#message-composer-input');
+    await typeText('Đang gửi mô phỏng');
+    await clickSelector('[aria-label="Gửi tin nhắn"]');
+    const during = await waitFor(
+      "document.querySelector('[aria-label=\"Gửi tin nhắn\"]')"
+      + '.disabled', 'sending disabled');
+    expect(during.sendDisplay).not.toBe('none');
+    expect(during.activeId).toBe('message-composer-input');
+    const done = await waitFor(
+      "document.querySelector('#message-composer-input').value === ''",
+      'slow send done');
+    expect(done.activeId).toBe('message-composer-input');
+    expect(done.sendDisplay).toBe('none');
+  }, 120_000);
+
+  it('desktop footer unchanged: static, labelled send, no menu', async () => {
+    const geo = await openCase('&state=desktop', 1280);
+    expect(geo.composerPosition).toBe('static');
+    expect(geo.navDisplay).toBe('none');
+    expect(geo.sendDisplay).not.toBe('none');
+    expect(geo.sendLabelVisible).toBe(true);
+    expect(geo.composer.bottom).toBeCloseTo(VIEWPORT_HEIGHT, 0);
+  }, 120_000);
 });
