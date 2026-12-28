@@ -12,10 +12,16 @@
  * covered by it, as in the Owner's reference screenshots.
  * Where the browser instead resizes the layout viewport, the
  * inset reads 0 and the normal stack applies. Pinch zoom also
- * shrinks the visual viewport, but that is not a keyboard:
- * at any scale other than ~1 the inset reads 0, so zooming to
- * read never lifts the pill into mid-screen. The variable is
- * removed on unmount; tokens.css carries a 0px safety net.
+ * shrinks the visual viewport, but that is not a keyboard, and
+ * a keyboard can also open while zoomed, so scale alone must
+ * not decide. The strip the keyboard covers on screen is
+ * innerHeight - visualHeight * scale: pinch zoom alone leaves
+ * it at ~0 (visualHeight is innerHeight / scale), while a real
+ * keyboard makes it positive at any scale. Only then does the
+ * layout-space inset above apply, seating the pill 8px above
+ * the visible bottom edge; zooming to read never lifts it.
+ * The variable is removed on unmount; tokens.css carries a
+ * 0px safety net.
  */
 import { useEffect } from 'react';
 
@@ -25,11 +31,17 @@ export function keyboardInset(
   visualOffsetTop: number,
   scale = 1,
 ): number {
-  // Pinch zoom (scale ≠ 1) shrinks the visual viewport just
-  // like a keyboard does; only an unzoomed shrink is keyboard.
-  if (!Number.isFinite(scale) || Math.abs(scale - 1) > 0.01) {
-    return 0;
-  }
+  if (!Number.isFinite(scale) || scale <= 0) return 0;
+  // Screen-space strip covered by a real keyboard. Pinch zoom
+  // alone: visualHeight * scale ≈ innerHeight, so ~0. Zoomed
+  // with a keyboard: visualHeight is (innerHeight - keyboard)
+  // / scale, so this recovers the keyboard height. The 2px
+  // tolerance absorbs visual-viewport rounding.
+  const covered = innerHeight - visualHeight * scale;
+  if (!Number.isFinite(covered) || covered <= 2) return 0;
+  // Layout-space distance from the visible bottom edge to the
+  // layout bottom: the fixed pill's bottom offset that seats
+  // it just above the keyboard at any scale/pan.
   const inset = innerHeight - visualHeight - visualOffsetTop;
   return Number.isFinite(inset) && inset > 0 ? inset : 0;
 }

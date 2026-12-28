@@ -24,6 +24,13 @@
  *   300px on-screen keyboard would produce (scoped to the
  *   composer/timeline so the real hook's 0px publish on
  *   <html> does not mask the simulation).
+ * - `__simulateVisualViewport(visualHeight, offsetTop, scale)`:
+ *   runs the production keyboardInset arithmetic on simulated
+ *   visual-viewport numbers (headless Chrome has no on-screen
+ *   keyboard to open while pinch-zoomed) and publishes the
+ *   result scoped like `keyboard=300`, so the geometry test
+ *   proves pinch zoom alone lifts nothing while zoom plus a
+ *   real keyboard seats the pill above the visible edge.
  * - `reply=1`, `send=ok|fail|slow`, `upload=ready|slow`:
  *   simulated reply bar and send/upload outcomes for the
  *   card-stack, error/retry and attachment states.
@@ -43,6 +50,9 @@ import { bottomNavDestinations } from '@/components/layout/mobile-bottom-nav';
 import {
   COMPOSER_TIMELINE_END_PADDING_CLASS, MessageComposer,
 } from '@/components/shared/message-composer';
+import {
+  keyboardInset,
+} from '@/components/layout/use-keyboard-inset-var';
 import '../index.css';
 
 export interface Rect {
@@ -55,6 +65,8 @@ export interface ComposerGeometry {
   innerHeight: number;
   menuHeightVar: string;
   composerHeightVar: string;
+  keyboardInsetVar: string;
+  visualScale: number;
   nav: Rect;
   navDisplay: string;
   composer: Rect;
@@ -83,6 +95,9 @@ declare global {
     __measureComposer?: () => ComposerGeometry;
     __lastPointerType?: string;
     __scrollTimelineToBottom?: () => void;
+    __simulateVisualViewport?: (
+      visualHeight: number, offsetTop: number, scale: number,
+    ) => number;
   }
 }
 
@@ -128,6 +143,9 @@ function measure(): ComposerGeometry {
       .getPropertyValue('--mobile-menu-height'),
     composerHeightVar: document.documentElement.style
       .getPropertyValue('--composer-height'),
+    keyboardInsetVar: window.getComputedStyle(composer)
+      .getPropertyValue('--keyboard-inset').trim(),
+    visualScale: window.visualViewport?.scale ?? 1,
     nav: rectOf(nav),
     navDisplay: window.getComputedStyle(nav).display,
     composer: rectOf(composer),
@@ -264,6 +282,16 @@ document.addEventListener('pointerdown', (event) => {
   window.__lastPointerType = event.pointerType;
 }, true);
 window.__measureComposer = measure;
+window.__simulateVisualViewport = (visualHeight, offsetTop, scale) => {
+  const inset = keyboardInset(
+    window.innerHeight, visualHeight, offsetTop, scale,
+  );
+  for (const selector of ['[data-message-composer]', '[data-timeline]']) {
+    document.querySelector<HTMLElement>(selector)?.style
+      .setProperty('--keyboard-inset', `${inset}px`);
+  }
+  return inset;
+};
 window.__scrollTimelineToBottom = () => {
   const timeline = document.querySelector('[data-timeline]')!;
   timeline.scrollTop = timeline.scrollHeight;

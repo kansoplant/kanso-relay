@@ -27,8 +27,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   keeps the last message clear, and `--keyboard-inset`
   (visual viewport, `interactive-widget=resizes-visual`)
   seats the pill 8px above the on-screen keyboard with the
-  menu covered; pinch zoom (visual-viewport scale ≠ 1) reads
-  as no keyboard, so zooming to read never lifts the pill.
+  menu covered; pinch zoom alone reads as no keyboard
+  (`innerHeight - visualHeight * scale` ≈ 0), so zooming to
+  read never lifts the pill, while a real keyboard opened
+  while zoomed still seats the pill above it.
   Tapping send/retry no longer blurs the
   textarea, so the keyboard stays open after sending.
   Desktop from `md` keeps the in-flow footer and labelled

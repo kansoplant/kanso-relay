@@ -401,6 +401,46 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
     expect(geo2.activeId).toBe('message-composer-input');
   }, 120_000);
 
+  it('pinch zoom alone lifts nothing; zoom + keyboard does',
+    async () => {
+      const base = await openCase('&state=zoom');
+      // Simulated visual-viewport numbers through the production
+      // arithmetic (no on-screen keyboard in headless Chrome):
+      // 2x pinch zoom alone, visual height halves to 370.
+      let inset = await cdp!.evaluate<number>(
+        'window.__simulateVisualViewport(370, 0, 2)');
+      expect(inset).toBe(0);
+      let geo = await waitSettledGeometry('pinch zoom alone');
+      expect(parseFloat(geo.keyboardInsetVar)).toBe(0);
+      expect(geo.composer.bottom).toBeCloseTo(base.composer.bottom, 0);
+      // Same 2x zoom with a real 300px keyboard: visual height
+      // (740-300)/2 = 220, layout inset 520, pill bottom 8px
+      // above the visible bottom edge at layout y=220.
+      inset = await cdp!.evaluate<number>(
+        'window.__simulateVisualViewport(220, 0, 2)');
+      expect(inset).toBe(520);
+      geo = await waitSettledGeometry('zoom plus keyboard');
+      expect(parseFloat(geo.keyboardInsetVar)).toBe(520);
+      expect(geo.composer.bottom).toBeCloseTo(220 - 8, 0);
+      // Real pinch zoom in Chrome (no keyboard): the hook must
+      // publish 0px at scale 2, not the old 370px mid-screen lift.
+      await openCase('&state=pinch');
+      await cdp!.send('Emulation.setPageScaleFactor', {
+        pageScaleFactor: 2,
+      });
+      try {
+        geo = await waitFor(
+          'window.visualViewport && window.visualViewport.scale === 2',
+          'real pinch zoom scale');
+        expect(geo.visualScale).toBe(2);
+        expect(parseFloat(geo.keyboardInsetVar)).toBe(0);
+      } finally {
+        await cdp!.send('Emulation.setPageScaleFactor', {
+          pageScaleFactor: 1,
+        });
+      }
+    }, 120_000);
+
   it('touch tap send submits and keeps textarea focus', async () => {
     await openCase('&state=touch');
     await tapSelector('#message-composer-input');

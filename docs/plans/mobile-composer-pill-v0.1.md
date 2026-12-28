@@ -254,9 +254,14 @@ Trạng thái có chữ, nhiều dòng, bàn phím mở:
 - Đóng bàn phím: composer trở về đúng vị trí phía trên menu, không nhảy
   hai nấc, draft và vị trí con trỏ giữ nguyên.
 - Pinch zoom cũng làm visual viewport co lại như bàn phím nhưng không
-  phải bàn phím: khi `visualViewport.scale` khác 1 (ngoài dung sai
-  0,01), inset bàn phím đọc là 0 để phóng to đọc tin không nâng pill
-  lên giữa màn hình.
+  phải bàn phím, và bàn phím vẫn có thể mở khi đang zoom nên scale
+  một mình không quyết định được. Phần màn hình bàn phím che thật là
+  `innerHeight - visualViewport.height * scale`: pinch zoom thuần
+  cho giá trị ~0 (visual height là `innerHeight / scale`) nên inset
+  đọc là 0, phóng to đọc tin không nâng pill lên giữa màn hình; khi
+  bàn phím mở thật lúc đang zoom, giá trị này dương và inset bố cục
+  `innerHeight - visualViewport.height - offsetTop` vẫn đưa pill
+  lên ngay trên mép dưới vùng nhìn thấy.
 
 ### 6. Phạm vi và ranh giới
 
@@ -325,8 +330,9 @@ mới:
   1px sau khi đo ổn định.
 - Bàn phím: mô phỏng visual viewport co lại (hoặc kiểm chứng máy thật
   ghi vào bằng chứng PR): composer ngồi trên bàn phím, menu bị che,
-  đóng bàn phím trở về vị trí cũ. Pinch zoom (scale ≠ 1) không được
-  tính thành bàn phím. Trạng thái "sau ổn định" trong browser gate
+  đóng bàn phím trở về vị trí cũ. Browser gate có cả hai ca: pinch
+  zoom thuần (kể cả zoom thật qua CDP) không được tính thành bàn
+  phím, và zoom kèm bàn phím thật vẫn nâng pill lên trên bàn phím. Trạng thái "sau ổn định" trong browser gate
   phải đo lặp tới khi hình học không còn thay đổi, không đọc lại
   ngay trong cùng khung hình đầu.
 - Focus sau khi gửi, kiểm trong browser test thật (không chỉ jsdom):
