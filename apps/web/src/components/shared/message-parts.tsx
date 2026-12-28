@@ -76,6 +76,8 @@ export function MessageParts(props: MessagePartsProps) {
             return (
               <DecisionResponseNotice key={index}
                 optionId={view.response.optionId}
+                optionLabel={message.parts.find(
+                  (p) => p.type === 'text')?.text}
                 resolvedByLabel={view.response.resolvedByLabel}
                 resolvedAt={view.response.resolvedAt} />
             );

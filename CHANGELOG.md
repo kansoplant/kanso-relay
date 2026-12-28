@@ -6,6 +6,16 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (decision card compact UI)
+
+- Decision card is now compact native style (Owner chốt
+  2026-12-28): only the question and the choices, no status
+  badge, deadline, decider list or separate result line. The
+  chosen option is emphasised with a solid border and filled
+  check; the rest fade behind a dashed border. Expired,
+  cancelled, error and unauthorized states keep one short
+  line; the outcome stays available to screen readers.
+
 ### Added (decision card backend/shared contract)
 
 - Canonical `decision_request` data parts are validated at the
