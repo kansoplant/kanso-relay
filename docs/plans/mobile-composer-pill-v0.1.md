@@ -252,7 +252,8 @@ Trạng thái có chữ, nhiều dòng, bàn phím mở:
   timeline liên quan. Không đổi backend, API, quyền gửi hay logic gửi
   trong hook (`use-message-composer.ts`). Theo ES-22 (hook nghĩ,
   component hiển thị), mọi boolean view-state mà component cần —
-  hiện nút gửi mobile, có chữ/tệp sẵn sàng, nhiều dòng — do hook hoặc
+  hiện nút gửi mobile (`showMobileSendButton`), có chữ/tệp sẵn sàng,
+  nhiều dòng (`isMultiline`) — do hook hoặc
   helper thuần tính và phơi ra; component không tự suy diễn từ
   `draft`/`attachments`/`sending` và không tự quyết ngưỡng nhiều dòng.
   Helper thuần phải có unit test riêng cho từng boolean (rỗng, toàn
