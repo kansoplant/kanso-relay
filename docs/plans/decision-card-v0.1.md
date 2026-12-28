@@ -185,6 +185,25 @@ Kiểm thử mô phỏng, dữ liệu giả, phủ tối thiểu các ca sau tr�
   chữ dài và nhiều phương án; bộ kiểm tra trình duyệt chạy tuần tự
   trong CI như hiện nay.
 
+### Ma trận ca biên bắt buộc (P2)
+
+Mỗi ca dưới đây là một test tự động riêng trên dữ liệu giả, kèm khẳng
+định trạng thái cơ sở dữ liệu sau ca (số tin `decision_response`, số
+mục hàng đợi fanout, trạng thái thẻ, bản ghi idempotency), không chỉ
+khẳng định mã lỗi trả về:
+
+| Nhóm | Ca kiểm thử | Kết quả bắt buộc |
+|---|---|---|
+| Rollback khi lỗi giữa chừng | Tiêm lỗi (failure injection) lần lượt tại từng bước ghi trong giao dịch resolve: chuyển trạng thái thẻ, ghi/mã hóa tin `decision_response`, fanout hàng đợi, ghi audit; lặp lại cho giao dịch hủy | Toàn bộ giao dịch hủy: thẻ giữ nguyên trạng thái trước đó (đang chờ), không tin trả lời mồ côi, không mục hàng đợi, không audit thành công, khóa idempotency chưa bị tiêu thụ; thử lại cùng khóa + cùng lựa chọn sau đó chốt thành công đúng một lần |
+| Rollback khi mất phản hồi | Giao dịch đã commit nhưng phản hồi HTTP bị cắt trước khi client nhận; client thử lại cùng principal + khóa + lựa chọn | Trả kết quả gốc, vẫn đúng một `decision_response` và một lượt fanout, không quyết định thứ hai |
+| Hết hạn | Chọn ngay trước `expires_at`; chọn đúng tại `expires_at`; chọn sau `expires_at` (đồng hồ cơ sở dữ liệu, client khai giờ khác không đổi kết quả); thẻ hết hạn chưa chốt được đọc trong cửa sổ thử lại | Trước hạn chốt được; tại và sau hạn trả `decision_expired`, không sinh tin trả lời, thẻ chuyển trạng thái cuối `expired` kèm tombstone; giao diện hiện đã hết hạn, nút vô hiệu |
+| Hết hạn + thử lại | Thẻ đã chốt trước hạn, thử lại cùng khóa sau `expires_at` trong cửa sổ; khóa mới sau khi thẻ hết hạn chưa chốt | Cùng khóa trả kết quả gốc; khóa mới nhận `decision_expired`, không ghi đè, không fanout thêm |
+| Lựa chọn sai | `option_id` không thuộc thẻ, `option_id` của thẻ khác, chuỗi rỗng/sai định dạng, khác hoa thường so với mã gốc | Tất cả trả `decision_option_invalid`; thẻ vẫn đang chờ, không tin trả lời, không fanout, khóa idempotency không bị đốt — dùng lại chính khóa đó với phương án hợp lệ vẫn chốt được |
+| Agent–agent | Agent yêu cầu gửi thẻ trong cuộc agent–agent, agent thuộc `deciders` resolve bằng token agent qua API/MCP; người không phải thành viên/grant thử resolve; chạy retention qua mốc ACK 24 giờ trước hạn thẻ | Chốt đúng một lần, `decision_response` về đúng cuộc kèm `decision_id`/tham chiếu tương quan, bên yêu cầu nhận qua hàng đợi claim/ACK như tin thường; người ngoài nhận `decision_forbidden` không rò trạng thái; thẻ còn chọn được sau mốc TTL vận chuyển |
+| Chữ tự do | Người quyết định nhắn chữ tự do trong Messages, gồm cả nhắn đúng chữ "A"/nhãn phương án, rồi mới bấm nút; kiểm Monitor không có ô soạn | Tin chữ không đóng thẻ, không suy diễn lựa chọn, thẻ vẫn đang chờ và bấm nút sau đó chốt bình thường; Monitor không hứa đường chữ tự do |
+| Legacy / client cũ | Client không vẽ được thẻ đọc tin có thẻ; client cũ đọc fallback của thẻ `schema_version` mới hơn trong giới hạn canonical; gửi thẻ `schema_version` không hỗ trợ; tin chữ legacy không có thẻ; phần dữ liệu thử nghiệm cũ kiểu `decision_choice_test` | Hiện phần chữ canonical dự phòng (câu hỏi + phương án đánh số), không JSON thô, trả lời chữ theo quy tắc chữ tự do hoặc resolve qua API nếu client hỗ trợ; phiên bản lạ bị từ chối `decision_schema_unsupported`; tin legacy thường không bị ảnh hưởng; dữ liệu thử nghiệm cũ không tự biến thành thẻ hay câu trả lời chính thức |
+| Thu hồi grant | Grant xem Monitor bị thu hồi sau khi thẻ gửi nhưng trước khi bấm; thành viên bị gỡ khỏi cuộc; thu hồi sau khi thẻ đã chốt rồi thử lại resolve; cấp lại grant khi thẻ còn đang chờ; bên yêu cầu bị thu hồi quyền rồi thử hủy | Trước khi bấm: `decision_forbidden`, nút chọn mất hiệu lực, không rò mã trạng thái cuối; sau khi chốt: vẫn `decision_forbidden` chạy trước lỗi trạng thái cuối, kể cả khi chỉ còn tombstone; cấp lại khi còn chờ thì bấm được trở lại nếu vẫn thuộc `deciders`; hủy khi đã mất quyền bị từ chối (trừ Owner) |
+
 ## Chia lát cắt triển khai
 
 1. Cổng lưu trữ: Owner chốt chính sách dùng chung + cửa sổ thử lại;
