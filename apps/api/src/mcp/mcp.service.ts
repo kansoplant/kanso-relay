@@ -1,5 +1,5 @@
 /**
- * McpService — the 10 MCP tools (docs/api/mcp.md §3, ADR-0032) on
+ * McpService — the 11 MCP tools (docs/api/mcp.md §3, ADR-0032) on
  * top of the official MCP TypeScript SDK's low-level `Server` +
  * Streamable HTTP transport (see ADR-0010 for why the low-level API
  * is used instead of `McpServer`: the high-level API needs zod
@@ -26,7 +26,7 @@
  * - Admin tokens (`scope = admin`) may use `whoami` only; the other
  *   nine tools are agent tools (mcp.md §2) and return FORBIDDEN.
  */
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import {
   CallToolRequestSchema,
@@ -51,6 +51,7 @@ import { ThreadKind } from '../database/entities/thread.entity';
 import { MessagingService } from '../messaging/messaging.service';
 import { PolicyService } from '../policy/policy.service';
 import { QueueService } from '../queue/queue.service';
+import { DecisionsService } from '../decisions/decisions.service';
 import {
   assertKnownArgs,
   optionalEnum,
@@ -93,6 +94,7 @@ export class McpService {
     private readonly messaging: MessagingService,
     private readonly queue: QueueService,
     private readonly policy: PolicyService,
+    @Optional() private readonly decisions?: DecisionsService,
   ) {}
 
   /**
@@ -235,6 +237,25 @@ export class McpService {
               offset,
               kind,
             }),
+          );
+        }
+        case 'resolve_decision': {
+          if (!this.decisions) {
+            throw new ForbiddenError('Decision resolution is not available');
+          }
+          return okResult(
+            await this.decisions.resolve(
+              {
+                kind: 'agent', id: agent.agentId, tenantId: agent.tenantId,
+                displayName: agent.displayName, handle: agent.handle,
+              },
+              requireUuid(args, 'threadId'),
+              requireUuid(args, 'decisionId'),
+              {
+                option_id: requireString(args, 'optionId'),
+                idempotency_key: requireString(args, 'idempotencyKey'),
+              },
+            ),
           );
         }
         case 'report_disposition': {

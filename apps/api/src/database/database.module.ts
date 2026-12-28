@@ -26,6 +26,9 @@ import {
   HumanThreadGrant,
   IdentityMailOutbox,
   IdentityInviteBinding,
+  DecisionCard,
+  DecisionTombstone,
+  DecisionIdempotency,
 } from './entities';
 
 /**
@@ -93,6 +96,9 @@ import {
             MessageDispositionRecord,
             ProcessedEvent,
             AuditLog,
+            DecisionCard,
+            DecisionTombstone,
+            DecisionIdempotency,
           ],
           synchronize: false,
           migrationsRun: false,
@@ -126,6 +132,9 @@ import {
       MessageDispositionRecord,
       ProcessedEvent,
       AuditLog,
+      DecisionCard,
+      DecisionTombstone,
+      DecisionIdempotency,
     ]),
   ],
   exports: [TypeOrmModule],

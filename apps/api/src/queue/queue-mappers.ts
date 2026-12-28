@@ -9,6 +9,7 @@ import { projectStoredMessageContent } from '../messaging/message-content';
 import { IAgentResolver } from '../ports/policy-audit.port';
 import { InboxMessageDto, QueueEntryDto, toIso } from './queue.types';
 import { senderPrincipal } from '../messaging/message-mappers';
+import { DecisionProjection } from '../decisions/decision-projection';
 
 /** Queue entry/inbox DTO mapping and recipient-only content projection. */
 export class QueueMappers {
@@ -133,6 +134,26 @@ export class QueueMappers {
           extensions: {},
           contentError: { code },
         });
+      }
+    }
+    // Decision state per recipient agent (can_resolve is personal).
+    const partsById = new Map(out.map((m) => [m.id, m.parts]));
+    const projection = new DecisionProjection(this.dataSource, this.crypto);
+    const byRecipient = new Map<string, Message[]>();
+    for (const entry of entries) {
+      const message = byId.get(entry.messageId);
+      if (!message) continue;
+      const list = byRecipient.get(entry.recipientAgentId) ?? [];
+      list.push(message);
+      byRecipient.set(entry.recipientAgentId, list);
+    }
+    for (const [recipientAgentId, recipientMessages] of byRecipient) {
+      const decisions = await projection.forMessages(recipientMessages, {
+        kind: 'agent', id: recipientAgentId,
+        tenantId: recipientMessages[0].tenantId,
+      }, partsById);
+      for (const dto of out) {
+        if (decisions.has(dto.id)) dto.decision = decisions.get(dto.id);
       }
     }
     return out;

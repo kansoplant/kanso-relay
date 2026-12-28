@@ -9,11 +9,12 @@ import { AuthModule } from '../auth/auth.module';
 import { MessagingModule } from '../messaging/messaging.module';
 import { PolicyModule } from '../policy/policy.module';
 import { QueueModule } from '../queue/queue.module';
+import { DecisionsModule } from '../decisions/decisions.module';
 import { McpController } from './mcp.controller';
 import { McpService } from './mcp.service';
 
 @Module({
-  imports: [AuthModule, MessagingModule, QueueModule, PolicyModule],
+  imports: [AuthModule, MessagingModule, QueueModule, PolicyModule, DecisionsModule],
   controllers: [McpController],
   providers: [McpService],
   exports: [McpService],

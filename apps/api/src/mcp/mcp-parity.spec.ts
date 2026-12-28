@@ -138,8 +138,8 @@ afterEach(() => {
 describe('MCP Phase-1 parity: tools/list count and schema', () => {
   const byName = new Map(MCP_TOOLS.map((tool) => [tool.name, tool]));
 
-  it('exposes exactly 10 tools (8 current + claim_messages + renew_lease)', () => {
-    expect(MCP_TOOLS).toHaveLength(10);
+  it('exposes exactly 11 tools (10 previous + resolve_decision)', () => {
+    expect(MCP_TOOLS).toHaveLength(11);
     expect([...byName.keys()].sort()).toEqual([
       'ack',
       'claim_messages',
@@ -149,6 +149,7 @@ describe('MCP Phase-1 parity: tools/list count and schema', () => {
       'list_threads',
       'renew_lease',
       'report_disposition',
+      'resolve_decision',
       'send_message',
       'whoami',
     ]);

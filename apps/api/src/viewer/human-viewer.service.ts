@@ -140,6 +140,8 @@ export class HumanViewerService {
     threadId: string,
     query: Record<string, unknown>,
   ): Promise<ViewerConversationDto> {
+    // Decision viewer for can_resolve; access is authorised below.
+    const viewer = { kind: 'human' as const, id: principal.userId, tenantId: principal.organizationId, displayName: principal.displayName };
     if (mode === 'messages') {
       if (principal.role === 'monitor') {
         throw new InviteError(
@@ -154,7 +156,8 @@ export class HumanViewerService {
         mode,
         // Participant read: no dispositions (Monitor-only metadata).
         messages: await this.content.readThread(
-          threadId, normalizePagination(query)),
+          threadId, normalizePagination(query),
+          { viewer }),
       };
     }
     const found = await this.access.monitorAccess(principal, threadId);
@@ -178,7 +181,7 @@ export class HumanViewerService {
       // after monitorAccess + audit: dispositions may project.
       messages: await this.content.readThread(
         threadId, normalizePagination(query),
-        { includeDispositions: true }),
+        { includeDispositions: true, viewer }),
     };
   }
 

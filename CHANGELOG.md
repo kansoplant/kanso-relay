@@ -6,6 +6,66 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (decision card backend/shared contract)
+
+- Canonical `decision_request` data parts are validated at the
+  shared envelope gate (one card per message, text fallback,
+  2–8 immutable options, 1–16 known deciders, expiry required
+  and at most 30 days); client-authored `decision_response`
+  parts are rejected everywhere with
+  `decision_response_forbidden`. Only the atomic resolve
+  service creates the encrypted canonical response message,
+  fanout and metadata-only audit in one transaction.
+- Agent resolve/cancel use
+  `POST /threads/:threadId/decisions/:decisionId/resolve|cancel`;
+  human cookie-session equivalents live under `/human/threads/...`
+  so CSRF/session-gate rules stay on the existing human surface.
+  MCP grows to 11 tools with `resolve_decision`, a thin shell
+  over the same service; `send_message` has REST parity for
+  decision requests. Message DTOs expose server-computed
+  `decision` state (`can_resolve`/`can_cancel` per viewer);
+  admin metadata projections omit it.
+- Decision state/tombstone/idempotency tables are opaque (no
+  question/label/option/decider plaintext; idempotency key and
+  option stored as HMAC hashes). Artifacts are retained until
+  the later of creation + 90 days and
+  `max(expires_at, terminal_at)` + 7 days (Owner chốt
+  2026-12-28); the minimal tombstone is indefinite. Transport
+  TTL/ACK/admin purge cannot delete artifacts before the
+  guarantee. ADR-0034 records the decision; contract in
+  `docs/api/rest.md` §5.17 and `docs/api/mcp.md` §3.10.
+  Queue entries still expire on transport TTL (unacked 7 days,
+  acked 24 hours, dead-letter 14 days) without deleting
+  artifacts; Monitor shows no cancel button — choosing an
+  option is its only write exception.
+
+### Added (decision card frontend)
+
+- Shared Messenger/Monitor decision card (plan
+  `docs/plans/decision-card-v0.1.md`, spec M9 §4.8): a valid
+  canonical `decision_request` data part renders as a card
+  with question, context, deciders, expiry and ≥44px option
+  buttons instead of raw JSON; the canonical fallback text in
+  the same message is suppressed only when the card renders
+  and kept for unsupported/malformed cards. Pending, sending,
+  resolved, expired, cancelled and error-with-retry states,
+  unauthorized reason when the server DTO's `can_resolve` is
+  false, long text and up to eight options stacking
+  vertically. Resolve/cancel go through a separate API client
+  (`lib/decision-api.ts`) on each transport's single
+  credential — cookie for human Messenger/Monitor, Bearer
+  for the viewer token — with an idempotency key reused on
+  retry of the same option; Monitor still has no composer,
+  the option buttons are its only write exception. Free-text
+  messages render unchanged and never close a card;
+  `decision_response` renders as a recorded-decision notice.
+  Simulated coverage: `decision-api.test.ts`,
+  `decision-card.test.tsx`, adapter wiring and shared-timeline
+  Messenger/Monitor cases in `conversation-workspace.test.tsx`,
+  plus the simulated screenshot harness
+  `apps/web/src/test/decision-card.html` captured by
+  `scripts/decision-card-screenshots.mjs` (desktop + 390px).
+
 ### Changed (Messenger mobile composer floating pill)
 
 - Below `md` the Messenger composer is now its own floating

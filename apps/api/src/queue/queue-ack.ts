@@ -167,7 +167,16 @@ export class QueueAck {
           const humanMembers = await manager
             .getRepository(ThreadMember)
             .count({ where: { threadId: message.threadId, principalKind: 'human' } });
-          if (message.expiresAt && humanMembers === 0) {
+          // Decision artifacts keep their guarantee horizon: ACK
+          // ends the queue entry, never the card's retention.
+          const decisionRows: { decision_id: string }[] = await manager.query(
+            `SELECT decision_id FROM decision_cards
+              WHERE request_message_id = $1 OR response_message_id = $1`,
+            [message.id],
+          );
+          if (decisionRows.length > 0) {
+            // leave expiresAt untouched
+          } else if (message.expiresAt && humanMembers === 0) {
             message.expiresAt = addHours(now, MESSAGE_TTL_ACKED_HOURS);
           } else if (humanMembers > 0) {
             message.expiresAt = null;

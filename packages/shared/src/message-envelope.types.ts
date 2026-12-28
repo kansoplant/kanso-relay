@@ -146,4 +146,10 @@ export interface MessageEnvelopeOptions {
   allowedExtensionKeys?: ReadonlySet<string> | readonly string[];
   /** Deployment limits may tighten, never loosen, the canonical bounds. */
   limits?: Partial<MessageEnvelopeLimits>;
+  /**
+   * Stored server-created envelopes only: permit a `decision_response`
+   * part when decoding/projecting. Send paths must never set this —
+   * a client-submitted response is `decision_response_forbidden`.
+   */
+  allowDecisionResponse?: boolean;
 }

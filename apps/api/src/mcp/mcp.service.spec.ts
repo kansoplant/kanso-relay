@@ -53,7 +53,8 @@ describe('McpService.dispatch', () => {
     ackByMessageIds: jest.fn(),
   };
   const policy = { listAllowedRecipients: jest.fn() };
-  const svc = new McpService(messaging as never, queue as never, policy as never);
+  const decisions = { resolve: jest.fn(async () => ({ status: 'resolved' })) };
+  const svc = new McpService(messaging as never, queue as never, policy as never, decisions as never);
 
   beforeEach(() => jest.clearAllMocks());
 
@@ -387,7 +388,7 @@ describe('McpService.dispatch', () => {
 
   it('tools/list names, count and schemas match MCP_TOOL_NAMES and dispatch', async () => {
     expect(MCP_TOOLS.map((t) => t.name)).toEqual([...MCP_TOOL_NAMES]);
-    expect(MCP_TOOLS).toHaveLength(10);
+    expect(MCP_TOOLS).toHaveLength(11);
     for (const tool of MCP_TOOLS) {
       expect(tool.inputSchema.type).toBe('object');
       expect(tool.inputSchema.additionalProperties).toBe(false);
@@ -445,6 +446,12 @@ describe('McpService.dispatch', () => {
         disposition: 'quarantined',
         reasonCode: 'untrusted_sender',
       },
+      resolve_decision: {
+        threadId: THREAD_ID,
+        decisionId: MESSAGE_ID,
+        optionId: 'A',
+        idempotencyKey: KEY,
+      },
     };
     for (const name of MCP_TOOL_NAMES) {
       const result = await svc.dispatch(AGENT, name, validArgs[name]);
@@ -452,7 +459,7 @@ describe('McpService.dispatch', () => {
     }
   });
 
-  it('createServer declares the tools capability with all 10 tools', async () => {
+  it('createServer declares the tools capability with all 11 tools', async () => {
     const server = svc.createServer(AGENT);
     // The low-level Server exposes its handlers only through the
     // protocol: assert on the registered tool list via dispatch of

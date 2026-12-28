@@ -73,6 +73,8 @@ describe('AdminService (break-glass atomicity)', () => {
         : entity === Thread ? threadRepo : queueRepo;
     const manager = {
       getRepository: jest.fn(repoFor),
+      // Decision-artifact guard probe: no card references the message.
+      query: jest.fn(async () => []),
     };
     /** Fake DataSource with snapshot/restore transaction semantics. */
     const dataSource = {

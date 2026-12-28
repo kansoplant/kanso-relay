@@ -31,3 +31,9 @@ export { HumanInvite } from './human-invite.entity';
 export type { HumanInviteStatus } from './human-invite.entity';
 export { HumanThreadGrant, HumanInviteGrant } from './human-thread-grant.entity';
 export { IdentityMailOutbox, IdentityInviteBinding } from './identity-mail-outbox.entity';
+export {
+  DecisionCard,
+  DecisionTombstone,
+  DecisionIdempotency,
+} from './decision-card.entity';
+export type { DecisionCardStatus } from './decision-card.entity';

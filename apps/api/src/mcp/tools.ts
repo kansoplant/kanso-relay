@@ -1,5 +1,5 @@
 /**
- * MCP tool definitions (docs/api/mcp.md §3) — the 10 tools the relay
+ * MCP tool definitions (docs/api/mcp.md §3) — the 11 tools the relay
  * exposes, with their JSON Schemas (draft 2020-12 subset MCP uses).
  *
  * These schemas are what `tools/list` returns AND what `McpService`
@@ -164,7 +164,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'send_message',
     description:
-      'Send a DM (to = recipient handle, server finds or creates the DM thread), or into an exact existing thread (to = thread:<thread_id>, direct or group; group:<thread_id> is a legacy alias). Exactly one content shape: legacy text, or canonical schemaVersion 1 + parts (text/data/file/image). File/image parts reference an asset already uploaded over REST by assetId — no binary over MCP, and the asset must be ready and owned by the sender. Canonical sends are rejected while the server has CANONICAL_WRITES_ENABLED unset/false, exactly as on REST.',
+      'Send a DM (to = recipient handle, server finds or creates the DM thread), or into an exact existing thread (to = thread:<thread_id>, direct or group; group:<thread_id> is a legacy alias). Exactly one content shape: legacy text, or canonical schemaVersion 1 + parts (text/data/file/image). File/image parts reference an asset already uploaded over REST by assetId — no binary over MCP, and the asset must be ready and owned by the sender. Canonical sends are rejected while the server has CANONICAL_WRITES_ENABLED unset/false, exactly as on REST. A data part with kind decision_request plus a text fallback sends a decision card; a client-authored decision_response is always rejected (decision_response_forbidden) — answer cards with resolve_decision.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -336,6 +336,32 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         limit: pageLimit('Max threads. Default 50.'),
         offset: PAGE_OFFSET,
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'resolve_decision',
+    description:
+      'Resolve a decision card in a thread the caller belongs to, exactly like REST POST /threads/:threadId/decisions/:decisionId/resolve. The caller must be a decider on the card; idempotencyKey makes retries return the original result within the retry window. Stable decision_* error codes on failure.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        threadId: uuidField('Thread id containing the card (uuid).'),
+        decisionId: uuidField('Decision id from the card (uuid).'),
+        optionId: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 64,
+          description: 'Chosen option id, exactly as on the card.',
+        },
+        idempotencyKey: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 128,
+          description: 'Client-generated key; same key + same option returns the original result.',
+        },
+      },
+      required: ['threadId', 'decisionId', 'optionId', 'idempotencyKey'],
       additionalProperties: false,
     },
   },

@@ -10,6 +10,8 @@ import { IAgentResolver, AGENT_RESOLVER } from '../ports/policy-audit.port';
 import { normalizePaging, Paginated, MessageDto, ListQuery } from './messaging.types';
 import { toMessageDto } from './message-mappers';
 import { projectStoredMessageContent } from './message-content';
+import { DecisionProjection } from '../decisions/decision-projection';
+import type { DecisionPrincipal } from '../decisions/decision-access';
 
 export interface ViewerMessage extends MessageDto {
   parts: MessagePart[];
@@ -34,7 +36,11 @@ export class ViewerContentReader {
   async readThread(
     threadId: string,
     query: ListQuery,
-    options: { includeDispositions?: boolean } = {},
+    options: {
+      includeDispositions?: boolean;
+      /** Authorised viewer for can_resolve; null = read-only token. */
+      viewer?: DecisionPrincipal | null;
+    } = {},
   ): Promise<Paginated<ViewerMessage>> {
     const { limit, offset } = normalizePaging(query);
     const repo = this.dataSource.getRepository(Message);
@@ -57,14 +63,22 @@ export class ViewerContentReader {
         this.agents,
       ).byMessageIds(rows.map((row) => row.id))
       : null;
+    const projected = [...rows].reverse().map((row) =>
+      this.project(
+        row,
+        row.senderAgentId ? senders.get(row.senderAgentId) : undefined,
+        thread?.kind,
+        dispositions?.get(row.id),
+      ));
+    const partsById = new Map(projected.map((m) => [m.id, m.parts]));
+    const decisions = await new DecisionProjection(
+      this.dataSource, this.crypto,
+    ).forMessages(rows, options.viewer ?? null, partsById);
     return {
-      data: [...rows].reverse().map((row) =>
-        this.project(
-          row,
-          row.senderAgentId ? senders.get(row.senderAgentId) : undefined,
-          thread?.kind,
-          dispositions?.get(row.id),
-        )),
+      data: projected.map((m) => ({
+        ...m,
+        ...(decisions.has(m.id) ? { decision: decisions.get(m.id) } : {}),
+      })),
       total,
       limit,
       offset,

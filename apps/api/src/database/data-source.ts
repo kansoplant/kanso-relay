@@ -35,6 +35,9 @@ import {
   HumanThreadGrant,
   IdentityMailOutbox,
   IdentityInviteBinding,
+  DecisionCard,
+  DecisionTombstone,
+  DecisionIdempotency,
 } from './entities';
 import { Init20261207210000 } from './migrations/20261207210000-Init';
 import { Allowlist20261207220000 } from './migrations/20261207220000-Allowlist';
@@ -56,6 +59,7 @@ import { IdentityM9Slice4Mail20261220100000 } from './migrations/20261220100000-
 import { AgentTitle20261225160000 } from './migrations/20261225160000-AgentTitle';
 import { MessageDispositions20261225210000 } from './migrations/20261225210000-MessageDispositions';
 import { HumanChatPrincipal20261227160000 } from './migrations/20261227160000-HumanChatPrincipal';
+import { DecisionCards20261228150000 } from './migrations/20261228150000-DecisionCards';
 
 /**
  * DataSource dùng cho TypeORM CLI (migration:run / migration:revert).
@@ -107,8 +111,11 @@ export const AppDataSource = new DataSource({
     MessageDispositionRecord,
     ProcessedEvent,
     AuditLog,
+    DecisionCard,
+    DecisionTombstone,
+    DecisionIdempotency,
   ],
-  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000, MessageExpiredAt20261212090000, MessageContentFormat20261214220000, Assets20261216090000, ViewerAccess20261216120000, DirectoryDepartments20261217120000, NotificationReads20261217130000, ProfilePreferences20261217140000, IdentityM9Slice120261218180000, IdentityM9Slice220261219120000, IdentityM9Slice320261219180000, IdentitySessionRevokeOperations20261219200000, IdentitySessionRevokeReconcile20261219210000, IdentityM9Slice4Mail20261220100000, AgentTitle20261225160000, MessageDispositions20261225210000, HumanChatPrincipal20261227160000],
+  migrations: [Init20261207210000, Allowlist20261207220000, RenewalCount20261207233000, DmPairIndex20261208180000, MessageExpiredAt20261212090000, MessageContentFormat20261214220000, Assets20261216090000, ViewerAccess20261216120000, DirectoryDepartments20261217120000, NotificationReads20261217130000, ProfilePreferences20261217140000, IdentityM9Slice120261218180000, IdentityM9Slice220261219120000, IdentityM9Slice320261219180000, IdentitySessionRevokeOperations20261219200000, IdentitySessionRevokeReconcile20261219210000, IdentityM9Slice4Mail20261220100000, AgentTitle20261225160000, MessageDispositions20261225210000, HumanChatPrincipal20261227160000, DecisionCards20261228150000],
   synchronize: false,
   logging: process.env.DATABASE_LOGGING === 'true',
 });
