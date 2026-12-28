@@ -312,8 +312,9 @@ function expectGeometry(
 
 beforeEach(() => {
   onTestFailed(({ task }) => {
-    process.stdout.write(`\n::error::FAILED ${task.name} `
-      + `${task.result?.errors?.[0]?.message}\n`);
+    const msg = String(task.result?.errors?.[0]?.message)
+      .replaceAll('%', '%25').replaceAll('\n', ' | ');
+    process.stdout.write(`\n::error::FAILED ${task.name} ${msg}\n`);
   });
 });
 
