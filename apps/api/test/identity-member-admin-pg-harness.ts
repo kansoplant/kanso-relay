@@ -73,10 +73,16 @@ export async function setupMemberAdminPg(
 
   const ds = await resetTestDb();
   if (options.checkMigrations) {
-    // Human chat principal (ADR-0033) + Message dispositions
-    // (ADR-0031) + Agent title + Slice 4 mail + reconcile +
-    // session-revoke operations + Slice 3 migrations down/up
-    // before any data exists (newest first).
+    // Decision cards (ADR-0034) + Human chat principal (ADR-0033)
+    // + Message dispositions (ADR-0031) + Agent title + Slice 4
+    // mail + reconcile + session-revoke operations + Slice 3
+    // migrations down/up before any data exists (newest first).
+    await ds.undoLastMigration();
+    const decisionGone = await ds.query(
+      `SELECT table_name FROM information_schema.tables
+        WHERE table_name IN ('decision_cards', 'decision_tombstones',
+          'decision_idempotency')`);
+    expect(decisionGone).toHaveLength(0);
     await ds.undoLastMigration();
     const principalGone = await ds.query(
       `SELECT column_name FROM information_schema.columns
@@ -148,6 +154,11 @@ export async function setupMemberAdminPg(
         WHERE table_name = 'thread_members'
           AND column_name = 'principal_kind'`);
     expect(principalBack).toHaveLength(1);
+    const decisionBack = await ds.query(
+      `SELECT table_name FROM information_schema.tables
+        WHERE table_name IN ('decision_cards', 'decision_tombstones',
+          'decision_idempotency')`);
+    expect(decisionBack).toHaveLength(3);
   }
   const dbOptions = testDbOptions();
   process.env.DATABASE_URL =
