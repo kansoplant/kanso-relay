@@ -6,9 +6,7 @@
  * nav + composer, simulated data) and drives headless Chrome
  * over CDP at 360/375/390px, menu 64/96px, safe-area 0/34px,
  * first frame and settled, hit-testing attach/input/send.
- * Pill states (empty/text, wrap multiline with buttons on
- * their own row, cards, attachment-only, keyboard, focus,
- * desktop) use real CDP input on the same harness.
+ * Pill states use real CDP input on the same harness.
  * Safe-area override first; else harness injects the inset.
  * Chrome: $CHROME_BIN/$CHROME_PATH, OS paths, Playwright
  * cache; missing Chrome fails loudly, never silently skips.
@@ -435,7 +433,10 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
     let geo = await measureNow();
     expect(geo.sendDisplay).toBe('none'); // whitespace only
     await typeText('Chào Hanah');
-    geo = await measureNow();
+    geo = await waitFor(
+      "getComputedStyle(document.querySelector("
+      + "'[aria-label=\"Gửi tin nhắn\"]')).display !== 'none'",
+      'send button appears');
     expect(geo.sendDisplay).not.toBe('none');
     expect(geo.composer.height).toBeCloseTo(empty.composer.height, 0);
     for (const target of geo.targets) {
@@ -466,7 +467,9 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
     await clickSelector('#message-composer-input');
     await typeText('Dòng dài tự tràn xuống dòng hai mà không cần '
       + 'ký tự xuống dòng nào trong tin nhắn mô phỏng này cả');
-    let geo = await measureNow();
+    let geo = await waitFor(
+      "getComputedStyle(document.querySelector('[data-composer-pill]'))"
+      + ".borderTopLeftRadius === '24px'", 'multiline pill settles');
     expect(geo.draft).not.toContain('\n');
     expect(geo.composer.height).toBeGreaterThan(empty.composer.height);
     expect(geo.formRadius).toBe('24px');
