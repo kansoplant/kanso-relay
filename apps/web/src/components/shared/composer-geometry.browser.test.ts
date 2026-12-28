@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import {
-  afterAll, afterEach, beforeAll, describe, expect, it,
+  afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed,
 } from 'vitest';
 import type { ComposerGeometry } from '@/test/composer-geometry-harness';
 
@@ -310,10 +310,11 @@ function expectGeometry(
   }
 }
 
-afterEach((ctx) => {
-  const r = ctx.task.result;
-  if (r?.state === 'fail') process.stdout.write(
-    `\n::error::FAILED ${ctx.task.name} ${r.errors?.[0]?.message}\n`);
+beforeEach(() => {
+  onTestFailed(({ task }) => {
+    process.stdout.write(`\n::error::FAILED ${task.name} `
+      + `${task.result?.errors?.[0]?.message}\n`);
+  });
 });
 
 describe('composer geometry in a real browser (simulated data)', () => {
