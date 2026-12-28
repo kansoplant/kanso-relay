@@ -1,12 +1,8 @@
 // @vitest-environment node
-/**
- * Real-browser geometry regression (PR #106/#107): simulated
- * harness in headless Chrome over CDP, 360/375/390px.
- */
+// Real-browser geometry regression (PR #106/#107), CDP Chrome.
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
-  existsSync, mkdtempSync, readdirSync, readFileSync, rmSync,
-  writeFileSync,
+  existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
@@ -16,9 +12,8 @@ import { build } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ComposerGeometry } from '@/test/composer-geometry-harness';
 
-const WEB_ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)), '../../..',
-);
+const WEB_ROOT = path.resolve(path.dirname(
+  fileURLToPath(import.meta.url)), '../../..');
 const VIEWPORT_HEIGHT = 740;
 
 function windowsChromeCandidates(): string[] {
@@ -361,6 +356,8 @@ async function waitFor(
     if (await cdp!.evaluate<boolean>(probe)) return geo;
     await new Promise((r) => { setTimeout(r, 50); });
   }
+  process.stdout.write(`\n::error::timeout ${label} `
+    + `${JSON.stringify(await measureNow().catch(() => null))}\n`);
   throw new Error(`timed out waiting for ${label}`);
 }
 
@@ -580,6 +577,8 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
     const during = await waitFor(
       "document.querySelector('[aria-label=\"Gửi tin nhắn\"]')"
       + '.disabled', 'sending disabled');
+    process.stdout.write(`\n::error::slow during `
+      + `${JSON.stringify(during)}\n`);
     expect(during.sendDisplay).not.toBe('none');
     expect(during.activeId).toBe('message-composer-input');
     const done = await waitFor(
@@ -591,6 +590,7 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
 
   it('desktop footer unchanged: static, labelled send, no menu', async () => {
     const geo = await openCase('&state=desktop', 1280);
+    process.stdout.write(`\n::error::desktop ${JSON.stringify(geo)}\n`);
     expect(geo.composerPosition).toBe('static');
     expect(geo.navDisplay).toBe('none');
     expect(geo.sendDisplay).not.toBe('none');
