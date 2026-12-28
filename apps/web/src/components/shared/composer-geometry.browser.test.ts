@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import {
-  afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed,
+  afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished,
 } from 'vitest';
 import type { ComposerGeometry } from '@/test/composer-geometry-harness';
 
@@ -223,6 +223,7 @@ beforeAll(async () => {
 }, 180_000);
 
 afterAll(async () => {
+  process.stdout.write(`\n::error::RESULTS ${results.join(' ;; ')}\n`);
   if (chrome && chrome.exitCode === null) {
     const exited = new Promise((r) => chrome!.once('exit', r));
     chrome.kill();
@@ -310,11 +311,12 @@ function expectGeometry(
   }
 }
 
+const results: string[] = [];
 beforeEach(() => {
-  onTestFailed(({ task }) => {
-    const msg = String(task.result?.errors?.[0]?.message)
-      .replaceAll('%', '%25').replaceAll('\n', ' | ');
-    process.stdout.write(`\n::error::FAILED ${task.name} ${msg}\n`);
+  onTestFinished(({ task }) => {
+    results.push(`${task.name}=${task.result?.state}:`
+      + `${task.result?.errors?.[0]?.message ?? ''}`
+        .replaceAll('%', '%25').replaceAll('\n', ' | '));
   });
 });
 
@@ -327,9 +329,7 @@ describe('composer geometry in a real browser (simulated data)', () => {
             const { first, settled } = await measureCase(
               width, menu, safe,
             );
-            // First painted frame already uncovered...
             expectGeometry(first, width, menu, safe);
-            // ...and settled geometry identical within 1px.
             expectGeometry(settled, width, menu, safe);
             expect(Math.abs(settled.composer.bottom
               - first.composer.bottom)).toBeLessThanOrEqual(1);
@@ -373,8 +373,7 @@ async function clickAt(x: number, y: number) {
 }
 
 async function clickSelector(selector: string) {
-  // Wait for a visible target: measuring a hidden send
-  // button on a slow machine reads 0x0 and clicks at 0,0.
+  // Wait visible: hidden send reads 0x0, clicks at 0,0.
   let point = { x: 0, y: 0 };
   for (let i = 0; i < 200; i += 1) {
     point = await cdp!.evaluate<{ x: number; y: number }>(
