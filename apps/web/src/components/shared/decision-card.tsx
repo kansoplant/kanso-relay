@@ -182,17 +182,35 @@ export function DecisionCard({ view, onChoose, onRetry, onCancel }: {
   );
 }
 
-/** Compact notice for a decision_response message (no raw JSON). */
-export function DecisionResponseNotice({ optionId }: {
+/**
+ * Compact notice for a decision_response message (no raw JSON).
+ * Visually one short line with the human-readable option label
+ * (from the canonical fallback text) — never the raw option
+ * code, which may be an opaque id. Screen readers get the full
+ * outcome context via aria-label; the visible line stays terse.
+ */
+export function DecisionResponseNotice({
+  optionId, optionLabel, resolvedByLabel,
+}: {
   optionId: string;
+  optionLabel?: string;
   resolvedByLabel?: string;
   resolvedAt?: string;
 }) {
+  const label = optionLabel
+    ?.replace(/^(?:Selected|Đã chọn):?\s*/i, '').trim()
+    || undefined;
+  const shown = label ?? optionId;
+  const srContext = label
+    ? `Đã chọn: ${label}`
+      + (resolvedByLabel ? `, người chọn: ${resolvedByLabel}` : '')
+    : `Đã chọn phương án có mã ${optionId}`
+      + (resolvedByLabel ? `, người chọn: ${resolvedByLabel}` : '');
   return (
-    <p role="status" data-decision-response
+    <p role="status" data-decision-response aria-label={srContext}
       className="flex min-w-0 items-center gap-2 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-primary)] [overflow-wrap:anywhere]">
       <CheckCircleIcon />
-      <span className="font-medium">{optionId}</span>
+      <span aria-hidden className="font-medium">{shown}</span>
     </p>
   );
 }

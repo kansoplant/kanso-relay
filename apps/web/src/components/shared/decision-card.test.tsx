@@ -275,21 +275,27 @@ describe('message parts around the card', () => {
     renderParts({
       id: 'm3', threadId: 't1',
       parts: [
-        { type: 'text', text: 'Đã chọn Phương án A' },
+        { type: 'text', text: 'Selected: Phương án A' },
         {
           type: 'data',
           data: {
             kind: 'decision_response', schema_version: 1,
-            decision_id: 'dec-1', option_id: 'a',
+            decision_id: 'dec-1', option_id: 'opt_9f3k_x7q2',
             resolved_by: 'Anh Trần',
             resolved_at: '2026-12-28T08:00:00.000Z',
           },
         },
       ],
     } as DecisionMessageDto);
-    expect(document.querySelector('[data-decision-response]')
-      ?.textContent).toBe('a');
-    expect(screen.queryByText('Đã chọn Phương án A'))
+    // Opaque option code never shows; the readable label does,
+    // and screen readers get the full outcome context.
+    const notice = document.querySelector('[data-decision-response]');
+    expect(notice?.textContent).toBe('Phương án A');
+    expect(document.body.textContent).not.toContain('opt_9f3k_x7q2');
+    expect(screen.getByRole('status', {
+      name: 'Đã chọn: Phương án A, người chọn: Anh Trần',
+    })).toBeInTheDocument();
+    expect(screen.queryByText('Selected: Phương án A'))
       .not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain('decision_response');
   });
