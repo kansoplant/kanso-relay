@@ -6,6 +6,15 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (trial nginx delivery proxy)
+
+- `apps/web/nginx.trial.conf` now proxies the S1 delivery prefixes
+  (`/deliveries`, `/delivery-nodes`, `/delivery-registrations`,
+  `/delivery-routes`, `/delivery-holds`) to the API. They previously
+  fell through to the static dashboard, so daemon admission/evidence
+  and operator provisioning were unreachable through the trial host
+  even though the API served them. Pinned by `nginx-proxy.spec.ts`.
+
 ### Added (Local Node Daemon real-Relay single route, ADR-0040)
 
 - Fixed CI e2e migration down/up check: the member-admin PG harness

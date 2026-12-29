@@ -61,6 +61,14 @@ describe('trial nginx proxy (apps/web/nginx.trial.conf)', () => {
     '/me',
     '/assets',
     '/viewer',
+    // S1 delivery: daemon admission/evidence + operator
+    // provisioning/route/holds. Missing any of these makes the
+    // trial host SPA-fallback the call instead of reaching the API.
+    '/deliveries',
+    '/delivery-nodes',
+    '/delivery-registrations',
+    '/delivery-routes',
+    '/delivery-holds',
   ])('proxies %s to the api service', (path) => {
     const body = locationBody(path);
     expect(body).toBeDefined();

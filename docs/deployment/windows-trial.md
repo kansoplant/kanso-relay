@@ -140,8 +140,9 @@ Internet ──HTTPS──> Cloudflare Tunnel (relay.cucmamxoi.com)
                         ▼
                    nginx :80 (container "web", publish ra host
                              127.0.0.1:18700 — xem §2.1)
-                        │  • /health, /mcp, /admin, /queue, /threads,
-                        │    /messages, /me  ──> proxy tới api :3000
+                        │  • các prefix API (health/mcp/admin/queue/
+                        │    threads/messages/me/assets/viewer/identity/
+                        │    api/human + delivery*) ──> proxy api :3000
                         │  • còn lại ──> file tĩnh dashboard (build sẵn)
                         ▼
                    api :3000 (container "api", CHỈ trong mạng Docker,
@@ -207,9 +208,12 @@ thêm biến secret nào. (Các tên placeholder dev-only cũ trong
   URL này sẽ gọi API ở URL khác nếu build sai — triệu chứng xem
   §9.4 và `docs/deployment/operations.md` §9 ("Dashboard shows an
   error").
-- Nginx proxy các path sau tới `api:3000`: `/health`, `/mcp`,
-  `/admin`, `/queue`, `/threads`, `/messages`, `/me`. Mọi path còn
-  lại phục vụ file tĩnh dashboard.
+- Nginx proxy các prefix API sau tới `api:3000`: `/health`, `/mcp`,
+  `/admin`, `/queue`, `/threads`, `/messages`, `/me` (exact),
+  `/assets`, `/viewer`, `/identity`, `/api`, `/human` và S1 delivery
+  (`/deliveries`, `/delivery-nodes`, `/delivery-registrations`,
+  `/delivery-routes`, `/delivery-holds`). Mọi path còn lại phục vụ
+  file tĩnh dashboard.
 
 ---
 
