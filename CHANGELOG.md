@@ -8,6 +8,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Added (Local Node Daemon real-Relay single route, ADR-0040)
 
+- Fixed CI e2e migration down/up check: the member-admin PG harness
+  now undoes/re-applies the ADR-0035 delivery migration (newest)
+  before the decision-cards migration it previously assumed was last.
 - Hardened the S1 `deliveryAttempt.payloadDigest` guard to require a
   string before the bare-hex SHA-256 check, so non-string JSON values
   cannot pass through regex coercion.
