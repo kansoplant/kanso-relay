@@ -116,7 +116,11 @@ export class QueueAck {
             SET status = 'acked', acked_at = now()
           WHERE id = $1 AND recipient_agent_id = $2
             AND ($3::uuid IS NULL OR batch_id = $3)
-            AND status = 'claimed' AND leased_until > $4
+            AND status = 'claimed'
+            AND (leased_until > $4 OR EXISTS (
+              SELECT 1 FROM delivery_attempts da
+               WHERE da.delivery_id = queue_entries.id
+                 AND da.evidence_state = 'accepted_to_session'))
           RETURNING id, message_id`,
           [entryId, agentId, batchId, now],
         );

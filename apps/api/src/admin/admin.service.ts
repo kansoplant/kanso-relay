@@ -102,6 +102,19 @@ export class AdminService {
           { messageId },
         );
       }
+      // S1 admission evidence / in_doubt holds are likewise
+      // retention-protected (RESTRICT FKs); purge must not destroy
+      // the replay guard.
+      const attemptRows: { id: string }[] = await manager.query(
+        `SELECT id FROM delivery_attempts WHERE message_id = $1 LIMIT 1`,
+        [messageId],
+      );
+      if (attemptRows.length > 0) {
+        throw new DuplicateError(
+          'Message has delivery admission evidence and cannot be purged',
+          { messageId },
+        );
+      }
       await this.audit.record(
         {
           actor: actor.handle,

@@ -167,6 +167,8 @@ export async function expireDecisionQueueEntries(
       WHERE (c.request_message_id = q.message_id
           OR c.response_message_id = q.message_id)
         AND ($1::uuid IS NULL OR q.tenant_id = $1)
+        AND NOT EXISTS (SELECT 1 FROM delivery_attempts da
+                         WHERE da.delivery_id = q.id)
         AND ((q.status IN ('pending', 'claimed')
                 AND q.created_at <= $2)
           OR (q.status = 'acked' AND q.acked_at <= $3)

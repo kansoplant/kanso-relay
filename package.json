@@ -15,18 +15,18 @@
   "packageManager": "pnpm@9.15.4",
   "private": true,
   "scripts": {
-    "build": "pnpm --filter @kanso-relay/shared build && pnpm --filter @kanso-relay/api build && pnpm --filter @kanso-relay/web build",
+    "build": "pnpm --filter @kanso-relay/shared build && pnpm --filter @kanso-relay/local-daemon build && pnpm --filter @kanso-relay/api build && pnpm --filter @kanso-relay/web build",
     "dev": "pnpm --filter @kanso-relay/api start:dev",
     "dev:web": "pnpm --filter @kanso-relay/web dev",
     "check:line-counts": "node scripts/check-line-counts.mjs",
     "lint": "eslint apps packages",
     "relay:process": "node scripts/relay-agent.mjs",
     "relay:send": "node scripts/relay-send.mjs",
-    "test": "pnpm --filter @kanso-relay/shared test && pnpm --filter @kanso-relay/api test && pnpm --filter @kanso-relay/web test",
+    "test": "pnpm --filter @kanso-relay/shared test && pnpm --filter @kanso-relay/local-daemon test && pnpm --filter @kanso-relay/api test && pnpm --filter @kanso-relay/web test",
     "test:line-counts": "node --test scripts/check-line-counts.test.mjs",
     "test:relay-agent": "node --test --test-isolation=none scripts/relay-agent.test.mjs scripts/relay-send.test.mjs",
     "test:e2e": "pnpm --filter @kanso-relay/api test:e2e",
-    "typecheck": "pnpm --filter @kanso-relay/shared typecheck && pnpm --filter @kanso-relay/api typecheck && pnpm --filter @kanso-relay/web typecheck",
+    "typecheck": "pnpm --filter @kanso-relay/shared typecheck && pnpm --filter @kanso-relay/local-daemon typecheck && pnpm --filter @kanso-relay/api typecheck && pnpm --filter @kanso-relay/web typecheck",
     "db:migrate": "pnpm --filter @kanso-relay/api migration:run",
     "db:migrate:revert": "pnpm --filter @kanso-relay/api migration:revert",
     "test:int": "pnpm --filter @kanso-relay/api test:e2e",
@@ -34,7 +34,8 @@
     "deploy:trial": "node scripts/deploy-trial.mjs",
     "test:deploy-trial": "node --test scripts/deploy-trial.test.mjs",
     "test:muse-adapter": "python3 -m unittest discover -s apps/muse-adapter/tests -v && bash apps/muse-adapter/tests/hook.test.sh",
-    "test:browser": "pnpm --filter @kanso-relay/web test:browser"
+    "test:browser": "pnpm --filter @kanso-relay/web test:browser",
+    "test:local-node-daemon": "pnpm --filter @kanso-relay/local-daemon build && node --test \"apps/local-node-daemon/test/**/*.test.mjs\""
   },
   "version": "0.1.0",
   "type": "module"

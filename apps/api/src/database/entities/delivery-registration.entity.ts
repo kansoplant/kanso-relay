@@ -1,0 +1,129 @@
+import {
+  Check,
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
+
+export enum DeliveryRegistrationStatus {
+  Active = 'active',
+  Superseded = 'superseded',
+  Revoked = 'revoked',
+}
+
+export enum DeliveryRouteMode {
+  Legacy = 'legacy',
+  AdmissionRequired = 'admission_required',
+}
+
+/**
+ * Binding agent recipient <-> provider session target <-> account
+ * home, declared by a node and accepted by an operator (S1 §8.3).
+ * Provider session/thread refs and the account-home identity are
+ * stored only as SHA-256 hashes of the opaque values the node
+ * presents; raw session ids and filesystem paths never reach the
+ * database, audit log or Monitor. `sessionGeneration` increases
+ * monotonically per (node, recipient, provider) and is never reused.
+ */
+@Entity({ name: 'delivery_registrations' })
+@Index(['nodeId', 'status'])
+@Index(['recipientAgentId', 'status'])
+@Check(`"status" IN ('active', 'superseded', 'revoked')`)
+@Check(`"session_generation" >= 1`)
+export class DeliveryRegistration {
+  @PrimaryGeneratedColumn('uuid')
+  id!: string;
+
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId!: string;
+
+  @Column({ name: 'node_id', type: 'uuid' })
+  nodeId!: string;
+
+  /** Canonical recipient identity (agents.id), never the handle. */
+  @Column({ name: 'recipient_agent_id', type: 'uuid' })
+  recipientAgentId!: string;
+
+  @Column({ name: 'provider_kind', type: 'varchar', length: 32 })
+  providerKind!: string;
+
+  /** SHA-256 hex of the opaque provider session ref. */
+  @Column({ name: 'provider_session_ref_hash', type: 'char', length: 64 })
+  providerSessionRefHash!: string;
+
+  /** SHA-256 hex of the opaque provider thread ref, when the
+   * provider has threads. Receipts must match it when set. */
+  @Column({
+    name: 'provider_thread_ref_hash',
+    type: 'char',
+    length: 64,
+    nullable: true,
+  })
+  providerThreadRefHash!: string | null;
+
+  /** SHA-256 hex of the opaque account-home identity. */
+  @Column({ name: 'account_home_identity_hash', type: 'char', length: 64 })
+  accountHomeIdentityHash!: string;
+
+  @Column({ name: 'session_generation', type: 'bigint' })
+  sessionGeneration!: string;
+
+  @Column({
+    name: 'status',
+    type: 'varchar',
+    length: 16,
+    default: DeliveryRegistrationStatus.Active,
+  })
+  status!: DeliveryRegistrationStatus;
+
+  @Column({ name: 'revoked_at', type: 'timestamptz', nullable: true })
+  revokedAt!: Date | null;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt!: Date;
+}
+
+/**
+ * Route ownership per canonical recipient (S1 §1.4, §8.3). No row
+ * means `legacy` at epoch 0 — the expand-only default, so existing
+ * recipients keep legacy behaviour after migration. Every cutover
+ * (either direction) increments `routeEpoch`; a stale epoch loses
+ * admission/renew/outcome rights even if its process is alive.
+ */
+@Entity({ name: 'delivery_route_ownership' })
+@Check(`"route_mode" IN ('legacy', 'admission_required')`)
+@Check(`"route_epoch" >= 1`)
+@Check(
+  `"route_mode" = 'legacy' OR "registration_id" IS NOT NULL`,
+)
+export class DeliveryRouteOwnership {
+  @Column({ name: 'recipient_agent_id', type: 'uuid', primary: true })
+  recipientAgentId!: string;
+
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId!: string;
+
+  @Column({
+    name: 'route_mode',
+    type: 'varchar',
+    length: 32,
+    default: DeliveryRouteMode.Legacy,
+  })
+  routeMode!: DeliveryRouteMode;
+
+  @Column({ name: 'route_epoch', type: 'bigint' })
+  routeEpoch!: string;
+
+  /** Registration allowed to claim/admit when admission_required. */
+  @Column({ name: 'registration_id', type: 'uuid', nullable: true })
+  registrationId!: string | null;
+
+  /** Agent id of the operator who last cut the route over. */
+  @Column({ name: 'updated_by_agent_id', type: 'uuid', nullable: true })
+  updatedByAgentId!: string | null;
+
+  @Column({ name: 'updated_at', type: 'timestamptz' })
+  updatedAt!: Date;
+}

@@ -6,7 +6,7 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
-import { DataSource, In, IsNull, LessThanOrEqual } from 'typeorm';
+import { DataSource, EntityManager, In, LessThanOrEqual } from 'typeorm';
 import { RETENTION_INTERVAL_MS } from '@kanso-relay/shared';
 import { AssetsService } from '../assets/assets.service';
 import { Message, MessageStatus } from '../database/entities/message.entity';
@@ -224,17 +224,11 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
         // the column existed (an earlier run by definition) and stay
         // purgeable; freshly marked rows are never deleted here.
         const purgeCutoff = new Date(now.getTime() - EXPIRED_PURGE_MIN_AGE_MS);
-        const purgedExpired =
-          (
-            await messageRepo.delete([
-              { ...scope, status: MessageStatus.Expired, expiredAt: IsNull() },
-              {
-                ...scope,
-                status: MessageStatus.Expired,
-                expiredAt: LessThanOrEqual(purgeCutoff),
-              },
-            ])
-          ).affected ?? 0;
+        const purgedExpired = await this.purgeMessages(manager, {
+          status: MessageStatus.Expired,
+          tenantId,
+          expiredBefore: purgeCutoff,
+        });
 
         // 2. Mark newly-overdue un-acked messages `expired`, stamping
         // `expired_at` (kept this run and for one full interval).
@@ -251,24 +245,18 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
           ).affected ?? 0;
 
         // 3. Purge acked messages past their TTL (expiresAt = ackedAt + 24 h).
-        const purgedAcked =
-          (
-            await messageRepo.delete({
-              ...scope,
-              status: MessageStatus.Acked,
-              expiresAt: LessThanOrEqual(now),
-            })
-          ).affected ?? 0;
+        const purgedAcked = await this.purgeMessages(manager, {
+          status: MessageStatus.Acked,
+          tenantId,
+          expiresBefore: now,
+        });
 
         // 4. Purge dead-letter messages past their TTL (14 days).
-        const purgedDeadLetter =
-          (
-            await messageRepo.delete({
-              ...scope,
-              status: MessageStatus.DeadLetter,
-              expiresAt: LessThanOrEqual(now),
-            })
-          ).affected ?? 0;
+        const purgedDeadLetter = await this.purgeMessages(manager, {
+          status: MessageStatus.DeadLetter,
+          tenantId,
+          expiresBefore: now,
+        });
 
         // 5. Purge audit rows past 30 days (AuditService computes the
         // cutoff). This runs on the audit module's own connection,
@@ -305,5 +293,40 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       this.logger.log(`Retention run: ${JSON.stringify(result)}`);
     }
     return result;
+  }
+
+  /**
+   * Physical purge for one terminal status. Messages with S1
+   * delivery attempts are skipped: admission evidence, in_doubt
+   * holds and dedupe keys must outlive transport TTL until an
+   * evidence-retention policy is decided (S1 §10.3); the RESTRICT
+   * FKs are the backstop, this guard keeps the run from failing.
+   */
+  private async purgeMessages(
+    manager: EntityManager,
+    opts: {
+      status: MessageStatus;
+      tenantId?: string;
+      expiresBefore?: Date;
+      expiredBefore?: Date;
+    },
+  ): Promise<number> {
+    const [, affected]: [unknown, number] = await manager.query(
+      `DELETE FROM messages m
+        WHERE m.status = $1
+          AND ($2::uuid IS NULL OR m.tenant_id = $2)
+          AND ($3::timestamptz IS NULL OR m.expires_at <= $3)
+          AND ($4::timestamptz IS NULL OR m.expired_at IS NULL
+               OR m.expired_at <= $4)
+          AND NOT EXISTS (SELECT 1 FROM delivery_attempts da
+                           WHERE da.message_id = m.id)`,
+      [
+        opts.status,
+        opts.tenantId ?? null,
+        opts.expiresBefore ?? null,
+        opts.expiredBefore ?? null,
+      ],
+    );
+    return affected ?? 0;
   }
 }

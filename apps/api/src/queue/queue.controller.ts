@@ -57,7 +57,7 @@ export class QueueController {
     @CurrentAgent() agent: AuthenticatedAgent,
     @Body() dto: ClaimDto,
   ) {
-    return this.queue.claim(agent.agentId, dto.limit);
+    return this.queue.claim(agent.agentId, dto.limit, dto.registrationId);
   }
 
   @Post('ack')

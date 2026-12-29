@@ -118,6 +118,8 @@ importers:
         specifier: ^5.7.3
         version: 5.9.3
 
+  apps/local-node-daemon: {}
+
   apps/orca-wake: {}
 
   apps/web:
@@ -189,6 +191,15 @@ importers:
       vitest:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@22.20.7)(jsdom@26.1.0)(vite@6.4.6(@types/node@22.20.7)(jiti@1.21.7)(terser@5.51.4))
+
+  packages/local-daemon:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
 
   packages/shared:
     devDependencies:

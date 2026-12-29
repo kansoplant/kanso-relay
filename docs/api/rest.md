@@ -643,6 +643,72 @@ Response `200` (`RenewResponse`):
   endpoint này để hook/worker kích hoạt thủ công và để kiểm thử.
 - Response `200`: `{ "requeued": 2, "deadLettered": 0 }`.
 
+
+### 5.9 Delivery admission/evidence (S1, ADR-0035)
+
+Ba trục độc lập: queue lifecycle (`pending|claimed|acked|
+dead_letter`), evidence theo attempt (`not_admitted|admitted|
+accepted_to_session|refused_before_inject|failed_definite|
+in_doubt`, hoặc `unknown_legacy` khi chưa có attempt), và
+disposition. Mặc định mọi recipient là route `legacy`; chỉ khi
+operator cutover sang `admission_required` thì claim mới phải kèm
+`registrationId` của registration đang active (claim legacy cho
+recipient đó bị từ chối `409 admission_conflict`) và mỗi entry
+claim được gắn `deliveryAttempt` (attemptId/attemptNo/
+capabilityVersion/routeEpoch/sessionGeneration/registrationId/
+leaseId/payloadDigest).
+
+- Node credential riêng (`kn_…`, chỉ lưu hash) — không phải agent/
+  admin/viewer token, không ACK được:
+  `POST /deliveries/:deliveryId/attempts/:attemptId/admission`
+  (CAS grant; retry cùng `commandId` trả grant canonical, command
+  khác sau grant -> `409 admission_conflict`),
+  `GET .../admission?commandId=...` (tìm lại grant sau mất
+  response), `POST .../evidence` (receipt exact binding,
+  idempotent theo `evidenceId`; cùng id khác payload ->
+  `409 evidence_conflict`, receipt thiếu binding ->
+  `409 receipt_insufficient`; tenant + quyền sở hữu của node được
+  kiểm tra trước khi trả replay, node không sở hữu attempt bị từ
+  chối cả lần đầu lẫn replay, operator admin cùng tenant vẫn
+  replay/reconcile được).
+- Grant lịch sử tách khỏi quyền inject hiện tại: mọi response
+  grant kèm `injectPermission {allowed, checkedAt, validUntil,
+  denialCode}` kiểm tra lại tại thời điểm trả (lease, trạng thái
+  node/registration, routeEpoch, sessionGeneration, hold/trạng
+  thái attempt); `validUntil` không vượt lease. Replay POST khi
+  quyền đã mất (hết lease, revoke, epoch/generation đổi, in_doubt,
+  attempt đã settled) -> `409` với mã denial và grant lịch sử
+  trong `error.details.historicalGrant`; lookup GET trả grant
+  lịch sử với `injectPermission.allowed=false`. Chỉ
+  `allowed=true` mới được inject, trong bound `validUntil`.
+- Lỗi S1 dùng mã riêng trong `error.code`: `admission_conflict`,
+  `in_doubt_hold`, `stale_epoch`, `stale_generation`,
+  `lease_expired`, `binding_mismatch`, `capability_mismatch`,
+  `evidence_conflict`, `receipt_insufficient`,
+  `registration_revoked`, `terminal_delivery` (đều 409, nghĩa là
+  chắc chắn chưa grant; chỉ mất response mới mơ hồ và phải retry
+  cùng `commandId`).
+- `in_doubt` (hết lease/revoke sau grant mà chưa có receipt) chặn
+  requeue/claim/redeliver tự động; chỉ thoát bằng exact receipt,
+  bằng chứng `sideEffect=none`, hoặc operator disposition.
+- Đọc trạng thái đã redact: `GET /deliveries/:deliveryId` (recipient
+  hoặc admin), `GET /delivery-holds?state=in_doubt` (admin).
+- Operator (admin): `POST /delivery-nodes` (token hiện một lần),
+  `POST /delivery-registrations`, `PUT /delivery-routes/:recipientAgentId`
+  (cutover, tăng routeEpoch), `POST /delivery-nodes/:id/revoke`,
+  `POST /delivery-registrations/:id/revoke`,
+  `POST /deliveries/:deliveryId/reconcile`
+  (`dead_letter` hoặc `manual_redeliver` kèm
+  `acknowledgeDuplicateRisk=true`),
+  `POST /deliveries/:deliveryId/redeliver` (chỉ từ dead-letter,
+  chặn khi còn in_doubt chưa disposition),
+  `POST /deliveries/:deliveryId/attempts/:attemptId/reconcile-evidence`
+  (admin append bằng chứng muộn exact-binding vào attempt cũ khi
+  node gốc đã bị revoke; node bị revoke vẫn bị deny mọi đường,
+  append không cấp quyền inject/admission mới, không hồi sinh
+  node/registration, không đổi epoch; response kèm
+  `actorKind: operator`).
+
 #### `GET /admin/queues` — độ sâu queue toàn hệ (admin)
 
 Response `200`:

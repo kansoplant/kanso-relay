@@ -4,36 +4,65 @@ import { DataSource, EntityManager, In } from 'typeorm';
 import { CLAIM_LEASE_SECONDS, MAX_LEASE_RENEWALS } from '@kanso-relay/shared';
 import { Message, MessageStatus } from '../database/entities/message.entity';
 import { QueueEntry, QueueEntryStatus } from '../database/entities/queue-entry.entity';
-import { QueueMappers } from './queue-mappers';
 import { QueueRequeue } from './queue-requeue';
-import { ClaimResponse, RenewResponse, UUID_RE, normalizeClaimLimit } from './queue.types';
+import { RenewResponse, UUID_RE, normalizeClaimLimit } from './queue.types';
+import {
+  ClaimAttemptInfo,
+  NO_BLOCKING_ATTEMPT_SQL,
+  assertClaimRoute,
+  createAttemptsOnClaim,
+  loadRouteOwnership,
+} from '../delivery/delivery-attempts';
+import { DeliveryError } from '../delivery/delivery.types';
+import { DeliveryAttempt } from '../database/entities/delivery-attempt.entity';
 
 /** Atomic claim and lease renewal operations. */
 export class QueueClaim {
   constructor(
     private readonly dataSource: DataSource,
     private readonly requeue: QueueRequeue,
-    private readonly mappers: QueueMappers,
   ) {}
 
-  async claim(recipientAgentId: string, limit?: number): Promise<ClaimResponse> {
+  async claim(
+    recipientAgentId: string,
+    limit?: number,
+    registrationId?: string,
+  ): Promise<{
+    claimed: QueueEntry[];
+    attempts: Map<string, ClaimAttemptInfo>;
+    batchId: string;
+    leasedUntil: Date;
+  }> {
     const effectiveLimit = normalizeClaimLimit(limit);
     const now = new Date();
     const batchId = randomUUID();
     const leasedUntil = new Date(now.getTime() + CLAIM_LEASE_SECONDS * 1000);
 
-    const claimed = await this.dataSource.transaction(async (manager) => {
+    const result = await this.dataSource.transaction(async (manager) => {
       await this.requeue.requeueExpiredInTx(manager, recipientAgentId, now);
+      // S1 cutover gate: admission_required recipients claim only
+      // through the route's active registration (§1.4, §10.2).
+      const routeBinding = await assertClaimRoute(
+        manager,
+        recipientAgentId,
+        registrationId,
+      );
       const rows: { id: string }[] = await manager.query(
         `SELECT id FROM queue_entries
           WHERE recipient_agent_id = $1 AND status = 'pending'
             AND (next_retry_at IS NULL OR next_retry_at <= $2)
+            AND ${NO_BLOCKING_ATTEMPT_SQL}
           ORDER BY created_at ASC
           LIMIT $3
           FOR UPDATE SKIP LOCKED`,
         [recipientAgentId, now, effectiveLimit],
       );
-      if (rows.length === 0) return [] as QueueEntry[];
+      if (rows.length === 0) {
+        return {
+          claimed: [] as QueueEntry[],
+          attempts: new Map<string, ClaimAttemptInfo>(),
+        };
+      }
       const ids = rows.map((r) => r.id);
       const repo = manager.getRepository(QueueEntry);
       const entries = await repo.find({ where: { id: In(ids) } });
@@ -70,19 +99,20 @@ export class QueueClaim {
       for (const messageId of messageIds) {
         await this.syncDeliveredMessage(manager, messageId);
       }
-      return ordered;
+      // One not_admitted attempt per entry, same transaction, so a
+      // claim can never exist without its admission binding (S1 §4).
+      const attempts = routeBinding
+        ? await createAttemptsOnClaim(
+            manager,
+            ordered,
+            routeBinding.route,
+            routeBinding.registration,
+            batchId,
+          )
+        : new Map<string, ClaimAttemptInfo>();
+      return { claimed: ordered, attempts };
     });
-
-    const entriesDto = await this.mappers.toEntryDtos(claimed);
-    const messages = await this.mappers.toInboxMessages(claimed);
-    return {
-      batchId,
-      leaseSeconds: CLAIM_LEASE_SECONDS,
-      leasedUntil: leasedUntil.toISOString(),
-      entries: entriesDto,
-      messages,
-      count: claimed.length,
-    };
+    return { ...result, batchId, leasedUntil };
   }
 
   // ---- Lease renewal (M3, ADR-0012, FR-M4) ------------------------------
@@ -120,6 +150,20 @@ export class QueueClaim {
         });
         if (entries.length === 0) {
           throw new NotFoundException('Batch not found');
+        }
+        // S1 fencing: a batch claimed under a superseded route
+        // epoch may not renew (§7.2).
+        const attempt = await manager
+          .getRepository(DeliveryAttempt)
+          .findOne({ where: { leaseId: batchId } });
+        if (attempt) {
+          const route = await loadRouteOwnership(manager, agentId);
+          if (!route || Number(route.routeEpoch) !== Number(attempt.routeEpoch)) {
+            throw new DeliveryError(
+              'stale_epoch',
+              'Route epoch has moved on; lease cannot be renewed',
+            );
+          }
         }
         const renewed: string[] = [];
         const notRenewable: string[] = [];

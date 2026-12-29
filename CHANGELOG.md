@@ -6,6 +6,177 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Local Node Daemon real-Relay single route, ADR-0040)
+
+- Fixed CI e2e migration down/up check: the member-admin PG harness
+  now undoes/re-applies the ADR-0035 delivery migration (newest)
+  before the decision-cards migration it previously assumed was last.
+- Hardened the S1 `deliveryAttempt.payloadDigest` guard to require a
+  string before the bare-hex SHA-256 check, so non-string JSON values
+  cannot pass through regex coercion.
+- Hardened per Codex RR-02-R1/R2: a configured S1 registration now
+  requires a well-formed `deliveryAttempt` bound to that
+  registration and the claim lease before the handler runs, and an
+  unreadable successful POST body is `relay_outcome_unknown`
+  (held for reconciliation, never idle or blindly re-claimed).
+- Hardened per Codex RR-01…RR-04: ACK result validated against the
+  real `AckResponse` (missing/malformed never reports acked), full
+  `ClaimResponse` binding validated before the handler (malformed
+  holds, never idle), `redirect: "error"` so 307/308 cannot re-send
+  a POST, settlement contract fixed to the Sidecar
+  `{status:"settled", disposition}` shape.
+
+- Narrow real-Relay HTTP client + strict disabled-by-default config
+  (one recipient, HTTPS, secret env-names only) + shadow mode that
+  never claims + single-route runner claiming at most one entry and
+  ACKing only after a durable settled disposition; no POST auto-retry,
+  ambiguous outcomes hold for reconciliation. Not enabled, merged,
+  deployed or run against the live queue by this slice.
+
+### Added (Local Node Daemon integration rehearsal, ADR-0039)
+
+- L3 fault-matrix rehearsal (F-01…F-08, 32 tests) composing the
+  journal sidecar, Codex B wrapper over `MockCodexSeam`, and
+  FakeS1/FakePool through explicit test-only adapters in
+  `apps/local-node-daemon/test/integration/`: one permit authority
+  (wrapper inspect/consume delegates to the journal `SubmitPermit`
+  at the consume point, replacement issuance disabled), field-by-field
+  S1↔journal grant mapping with provenance for context-sourced
+  fields, disposition→evidence and wrapper-outcome mapping tables
+  where unmappable dispositions hold `canonical_pending` instead of
+  fabricating an evidence kind. No production entrypoint, active
+  route, merge or deploy.
+- Codex I-01/I-02/I-03 rework: composed final permission gate after
+  wrapper awaits/lane wait with `now >= deadline` expiry, distinct
+  server-binding vs submitted-content digests linked by shared
+  `AttemptDigestBinding` v1, and durably retained canonical evidence
+  replayed identically after response loss/restart.
+- Codex I-01-R1/I-03-R1 rework: the final permission gate now runs
+  the shared strict `evaluateInjectPermission` validation
+  (literal-boolean `allowed`, well-formed timing, no
+  allowed/denial/deadline contradiction) on the fresh final recheck
+  response, and the retained canonical payload is published to the
+  in-memory cache only after its durable write succeeds, so a
+  storage failure cannot skip persistence on recovery.
+- Fixed a sidecar grant-intake defect the rehearsal confirmed: a
+  grant missing `injectPermission` threw `TypeError` after
+  `intent_prepared`, and a grant missing
+  `admittedAtMs`/`idempotentReplay` journaled and injected.
+  Structural intake validation now holds malformed grants as
+  `admission_unknown` with zero submits; the permission verdict
+  remains the pre-submit gate recheck's job.
+
+### Added (Local Node shared contract, pure types/schema/fixtures)
+
+- `@kanso-relay/shared` now carries the Local Node contract
+  vocabulary (R1–R6): canonical IDs and minters, the three
+  independent state axes, delivery-owner/registration/receipt
+  binding shapes, the actor attestation matrix as data, Pool
+  lease check mapping with fail-closed verdicts, plus a JSON
+  Schema, pure validators and shared test fixtures. Review fixes
+  C1/C2/R6: `registrationGeneration` and `sessionGeneration` are
+  distinct branded counters bound side by side, `homeIdentityLocal`
+  never appears in server-safe bindings (only the opaque
+  `accountHomeIdentity` does), a Pool `ok` must bind current
+  ownership/lease scope/`poolLeaseRef`/`fencingEpoch` against the
+  expected current lease, and a `session_processing` lease renews
+  for the whole session lifetime past attempt settled/ACK —
+  `sidecar_owned` renews/releases by the sidecar, `external_owned`
+  is observe-only for the sidecar, with stop/handover receipts
+  governing release and ownership transfer. Data only: no
+  admission, evidence projection, inject or Pool call is
+  implemented or wired by this change (ADR-0036).
+
+### Added (S1 delivery admission/evidence, ADR-0035)
+
+- Server admission/evidence slice for the Local Node Daemon:
+  expand-only tables for nodes, registrations, route ownership,
+  delivery attempts and append-only evidence events; admission CAS
+  with immutable delivery-owner binding and same-`command_id`
+  idempotent replay; `in_doubt` hold blocking requeue/claim/
+  redeliver after grant; exact receipt binding and idempotent
+  evidence; operator provisioning/cutover/revoke/reconcile/
+  redeliver (admin, audited). Every recipient stays on the legacy
+  route by default — no inject path, no cutover, no deploy in this
+  change. Replay/lookup separates the historical grant from live
+  inject permission (re-checked lease/revoke/epoch/generation,
+  fail-closed denial with the historical grant in details), and an
+  authorised operator can append late exact evidence to a revoked
+  node's old attempt (`reconcile-evidence`, audited) without
+  granting any new admission/inject rights. Evidence idempotent
+  replay enforces tenant + actor ownership before returning
+  recorded evidence (S-A1): an unrelated same-tenant node is denied
+  on first submission and replay alike, while the owning node and
+  an authorised same-tenant operator can still replay.
+
+### Added (local daemon sidecar journal slice)
+
+- New `packages/local-daemon` library slice (ADR-0037) implementing
+  the 2026-12-29 sidecar journal specification: append-only fsync
+  journal with hash-chained records, torn-tail sealing and
+  fail-closed corruption handling; an external continuity anchor so
+  a missing/empty/truncated/replaced journal fails closed instead
+  of looking fresh; Windows ACL/reparse policy abstractions that
+  fail closed without a native inspector; static
+  one-recipient/one-home/one-thread registration; Pool lease check
+  interface (no credential read, no account selection); locked
+  intent → admission → `inject_started` → one submit → outcome →
+  canonical confirmation → `settled` → disposition/ACK ordering,
+  with every disposition gated on server canonical confirmation,
+  concurrent same-command calls coalesced to one submit, and
+  crash/ambiguous outcomes held as `in_doubt` and never
+  reinjecting; redacted health. Library only — no daemon
+  entrypoint, no active delivery path, no deploy. Windows
+  qualification (spec §10.2) is still required before any active
+  use; no Windows fsync/durability claim is made.
+- Sidecar journal review fixes (J-A1/J-A2, ADR-0037 amendment):
+  admission retains the exact grant + `injectPermission` and the
+  pre-submit gate rechecks fresh current permission (last awaited
+  step) together with Pool recheck and local
+  model/policy/process/thread/idle/integrity preflight, so
+  invalidation/expiry during any await aborts with zero submits; the
+  submit route spends a one-shot `SubmitPermit` minted only after
+  `inject_started` is durable. Pool port is contract C2 (registration,
+  both generations, purpose, expected lease/fence/ownership/scope
+  persisted in the attempt, local/server projections separate) with
+  the R6 external-owned observe-only lifecycle boundary. Recovery of
+  a missing local attempt now requires registered continuity plus
+  authoritative outstanding=none, otherwise it holds.
+- Grant-binding validation fix (J-B1): the admission grant's server
+  binding is compared against the fixed canonical field set with
+  per-field types, so an empty/partial grant binding, a missing
+  identity/generation/lease field, an unknown (including local-only)
+  key or a malformed value now fails closed at intake and at the
+  pre-submit gate instead of passing uncompared.
+
+### Added (Codex B wrapper interface slice)
+
+- `apps/local-node-daemon` adds the Codex B wrapper as a
+  dependency-free port interface with in-memory mocks and unit tests
+  (spec 2026-12-29, ADR-0038): seam allowlist/denylist guard, exact
+  thread/home binding and model/policy preflight, clean-env
+  construction, busy-wait deferral without steer, and path-free
+  canonical evidence. The wrapper is observation-only —
+  `verify`/`submit`/`observe` return observations for the sidecar,
+  which owns claim/admission/journal/settlement/ACK — with exact
+  receipt event integrity (correlation marker, payload digest of the
+  exact payload, rollout identity/offset/sequence/tail hash, and a
+  hash chain from the pre-submit tail; unreadable fails closed),
+  a same-command idempotent guard plus per-thread submit
+  serialization against double submit, and `in_doubt` on ambiguous
+  submit. Submit now requires a mandatory sidecar one-shot permit
+  (exact binding, atomically consumed after separate busy/verify,
+  always `Hide::Never`, never re-armed after a transient, no
+  replacement permit for the same attempt after ambiguity/crash)
+  through a shared injected permit authority (lane + guard across
+  wrapper instances, frozen input snapshots before queueing), and
+  receipts/process joins require positive complete-event
+  (`eventComplete`) and env-provenance proof — unknown or torn
+  fails closed. No upstream library or binary is linked or run, no route
+  is active, and no qualification result is claimed; linking B
+  remains gated on footprint/license acceptance and the spec §10
+  matrix. Run `pnpm test:local-node-daemon`.
+
 ### Changed (decision card compact UI)
 
 - Decision card is now compact native style (Owner chốt
