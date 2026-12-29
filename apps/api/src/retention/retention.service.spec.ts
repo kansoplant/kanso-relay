@@ -67,6 +67,44 @@ function matchesCriteria(
   return true;
 }
 
+
+/**
+ * S1: message purge is one raw DELETE ... NOT EXISTS (attempts).
+ * The fake evaluates its params against the same row store the
+ * repository fake uses, as PostgreSQL would.
+ */
+function purgeMessagesQuery(
+  repo: { rows?: Row[] },
+  sql: string,
+  params: unknown[],
+): [unknown, number] | null {
+  if (!sql.includes('DELETE FROM messages')) return null;
+  const [status, tenantId, expiresBefore, expiredBefore] = params as [
+    MessageStatus,
+    string | null,
+    Date | null,
+    Date | null,
+  ];
+  const rows = repo.rows ?? [];
+  let affected = 0;
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i];
+    if (row.status !== status) continue;
+    if (tenantId && row.tenantId !== tenantId) continue;
+    if (expiresBefore && row.expiresAt > expiresBefore) continue;
+    if (
+      expiredBefore &&
+      row.expiredAt != null &&
+      row.expiredAt > expiredBefore
+    ) {
+      continue;
+    }
+    rows.splice(i, 1);
+    affected++;
+  }
+  return [[], affected];
+}
+
 /**
  * Fake DataSource for RetentionService since Review V2 6.4: runOnce
  * executes in a transaction holding a pg advisory try-lock, so the
@@ -78,7 +116,9 @@ function createDataSource(
   repo: unknown,
   locked = true,
 ): { dataSource: never; lockQuery: jest.Mock } {
-  const lockQuery = jest.fn(async (sql: string) => {
+  const lockQuery = jest.fn(async (sql: string, params: unknown[] = []) => {
+    const purge = purgeMessagesQuery(repo as { rows?: Row[] }, sql, params);
+    if (purge) return purge;
     if (sql.includes('pg_try_advisory_xact_lock')) return [{ locked }];
     // Decision-card retention: TypeORM UPDATE/DELETE ... RETURNING
     // yields [rows, count]; the purge candidate SELECT yields rows.
@@ -116,6 +156,12 @@ function createLockingDataSource(repo: unknown): { dataSource: never } {
       const manager = {
         getRepository: jest.fn(() => repo),
         query: jest.fn(async (sql: string, params: string[]) => {
+          const purge = purgeMessagesQuery(
+            repo as { rows?: Row[] },
+            sql,
+            params as unknown[],
+          );
+          if (purge) return purge;
           if (!sql.includes('pg_try_advisory_xact_lock')) {
             if (/^\s*(UPDATE|DELETE)/.test(sql)) return [[], 0];
             return [];
@@ -185,7 +231,7 @@ function createMessageRepo(rows: Row[]) {
       return { affected };
     },
   );
-  return { rows, repo: { find, update, delete: del } };
+  return { rows, repo: { rows, find, update, delete: del } };
 }
 
 describe('RetentionService (mocked repositories)', () => {
@@ -327,7 +373,7 @@ describe('RetentionService (mocked repositories)', () => {
     ];
     const { repo } = createMessageRepo(rows);
     const audit = createFakeAudit();
-    const { dataSource } = createDataSource(repo);
+    const { dataSource, lockQuery } = createDataSource(repo);
     const service = new RetentionService(dataSource, audit as never);
 
     const res = await service.runOnce(NOW);
@@ -357,28 +403,28 @@ describe('RetentionService (mocked repositories)', () => {
       expect(expiresAtValue(criteria)).toEqual(NOW);
     }
     expect(repo.update.mock.calls.length).toBeGreaterThan(0);
-    const flatDeleteCriteria = (
-      repo.delete.mock.calls as unknown as [
-        Record<string, unknown> | Record<string, unknown>[],
-      ][]
-    ).flatMap(([criteria]) =>
-      Array.isArray(criteria) ? criteria : [criteria],
-    );
-    for (const criteria of flatDeleteCriteria) {
-      if (criteria.status === MessageStatus.Expired) {
-        expect(criteria.expiresAt).toBeUndefined();
-        const guard = criteria.expiredAt as
-          | { type?: string; value?: unknown }
-          | undefined;
-        expect(guard).toBeDefined();
-        if (guard?.type !== 'isNull') {
-          expect(guard?.value).toEqual(new Date(NOW.getTime() - DAY));
-        }
+    // S1: purge is one raw DELETE per status carrying the expiry
+    // predicate and the NOT EXISTS delivery-attempts guard.
+    const purgeCalls = (
+      lockQuery.mock.calls as unknown as [string, unknown[]][]
+    ).filter(([sql]) => String(sql).includes('DELETE FROM messages'));
+    expect(purgeCalls).toHaveLength(3);
+    for (const [sql, params] of purgeCalls) {
+      expect(String(sql)).toContain('delivery_attempts');
+      const [status, , expiresBefore, expiredBefore] = params as [
+        MessageStatus,
+        unknown,
+        Date | null,
+        Date | null,
+      ];
+      if (status === MessageStatus.Expired) {
+        expect(expiresBefore).toBeNull();
+        expect(expiredBefore).toEqual(new Date(NOW.getTime() - DAY));
       } else {
-        expect(expiresAtValue(criteria)).toEqual(NOW);
+        expect(expiresBefore).toEqual(NOW);
+        expect(expiredBefore).toBeNull();
       }
     }
-    expect(repo.delete.mock.calls.length).toBeGreaterThan(0);
   });
 
   /**

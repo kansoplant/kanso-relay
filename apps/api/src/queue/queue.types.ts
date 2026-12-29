@@ -8,6 +8,7 @@ import {
 } from '@kanso-relay/shared';
 import { QueueEntryStatus } from '../database/entities/queue-entry.entity';
 import { MessageDto } from '../messaging/messaging.service';
+import type { ClaimAttemptInfo } from '../delivery/delivery-attempts';
 
 export interface QueueEntryDto {
   id: string;
@@ -24,6 +25,8 @@ export interface QueueEntryDto {
   nextRetryAt: string | null;
   ackedAt: string | null;
   createdAt: string;
+  /** S1 attempt binding when claimed under admission_required. */
+  deliveryAttempt?: ClaimAttemptInfo | null;
 }
 
 /** Mirrors `InboxMessageDto` in `@kanso-relay/shared` — decrypted, recipient only. */

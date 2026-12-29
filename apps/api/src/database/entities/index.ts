@@ -37,3 +37,15 @@ export {
   DecisionIdempotency,
 } from './decision-card.entity';
 export type { DecisionCardStatus } from './decision-card.entity';
+export { DeliveryNode, DeliveryNodeStatus } from './delivery-node.entity';
+export {
+  DeliveryRegistration,
+  DeliveryRegistrationStatus,
+  DeliveryRouteMode,
+  DeliveryRouteOwnership,
+} from './delivery-registration.entity';
+export {
+  DeliveryAttempt,
+  DeliveryEvidenceState,
+} from './delivery-attempt.entity';
+export { DeliveryEvidenceEvent } from './delivery-evidence-event.entity';

@@ -75,6 +75,7 @@ packages/shared/ Shared types / DTOs / constants (no secrets, no DB code)
 | `health` | `/health`: liveness, queue depth | — |
 | `identity` | M9 human identity (flag-gated): Better Auth adapter, tenant memberships/roles, step-up gate, invites + transactional mail outbox, members list | `organizations`, `organization_members`, `human_invites`, `human_invite_grants`, `human_thread_grants`, `identity_mail_outbox`, `identity_invite_bindings` |
 | `decisions` | Decision cards (ADR-0034): atomic resolve/cancel, opaque state, idempotency, tombstones, artifact retention helpers | `decision_cards`, `decision_tombstones`, `decision_idempotency` (opaque only; content stays in encrypted messages) |
+| `delivery` | S1 admission/evidence (ADR-0035): node/registration provisioning, route cutover, admission CAS, exact-receipt evidence, in_doubt holds, reconcile/redeliver | `delivery_nodes`, `delivery_registrations`, `delivery_route_ownership`, `delivery_attempts`, `delivery_evidence_events` (metadata/hashes only) |
 
 ### 2.2 `apps/web` — dashboard (M4)
 

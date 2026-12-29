@@ -2,6 +2,10 @@ import { DataSource } from 'typeorm';
 import { QueueEntry, QueueEntryStatus } from '../database/entities/queue-entry.entity';
 import { QueueMappers } from './queue-mappers';
 import {
+  DeliveryRouteMode,
+  DeliveryRouteOwnership,
+} from '../database/entities/delivery-registration.entity';
+import {
   InboxMessageDto,
   ListEntriesQuery,
   ListQuery,
@@ -62,9 +66,21 @@ export class QueueReads {
     offset: number;
   }> {
     const page = await this.listEntries(agentId, query);
-    const messages = await this.mappers.toInboxMessages(
-      await this.mappers.loadEntriesByIds(page.data.map((d) => d.id)),
+    let entries = await this.mappers.loadEntriesByIds(
+      page.data.map((d) => d.id),
     );
+    // S1 cutover: pending content for an admission_required
+    // recipient is only released through claim+admission, never by
+    // a legacy inbox pull that could inject around the grant.
+    const route = await this.dataSource
+      .getRepository(DeliveryRouteOwnership)
+      .findOne({ where: { recipientAgentId: agentId } });
+    if (route?.routeMode === DeliveryRouteMode.AdmissionRequired) {
+      entries = entries.filter(
+        (e) => e.status !== QueueEntryStatus.Pending,
+      );
+    }
+    const messages = await this.mappers.toInboxMessages(entries);
     return { messages, total: page.total, limit: page.limit, offset: page.offset };
   }
 

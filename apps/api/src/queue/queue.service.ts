@@ -7,6 +7,7 @@ import {
   IAuditLogger,
   IAgentResolver,
 } from '../ports/policy-audit.port';
+import { CLAIM_LEASE_SECONDS } from '@kanso-relay/shared';
 import { QueueAck } from './queue-ack';
 import { QueueClaim } from './queue-claim';
 import { QueueMappers } from './queue-mappers';
@@ -52,6 +53,7 @@ export class QueueService {
   private readonly claimOps: QueueClaim;
   private readonly ackOps: QueueAck;
   private readonly readOps: QueueReads;
+  private readonly mappers: QueueMappers;
 
   constructor(
     dataSource: DataSource,
@@ -60,8 +62,9 @@ export class QueueService {
     @Inject(AUDIT_LOGGER) audit: IAuditLogger,
   ) {
     const mappers = new QueueMappers(dataSource, crypto, agents, this.logger);
+    this.mappers = mappers;
     this.requeueOps = new QueueRequeue(dataSource, audit, this.logger);
-    this.claimOps = new QueueClaim(dataSource, this.requeueOps, mappers);
+    this.claimOps = new QueueClaim(dataSource, this.requeueOps);
     this.ackOps = new QueueAck(dataSource);
     this.readOps = new QueueReads(dataSource, mappers, (agentId, now) =>
       this.requeueOps.requeueExpired(agentId, now),
@@ -79,8 +82,26 @@ export class QueueService {
     return this.requeueOps.requeueExpired(recipientAgentId, now);
   }
 
-  claim(recipientAgentId: string, limit?: number): Promise<ClaimResponse> {
-    return this.claimOps.claim(recipientAgentId, limit);
+  async claim(
+    recipientAgentId: string,
+    limit?: number,
+    registrationId?: string,
+  ): Promise<ClaimResponse> {
+    const { claimed, attempts, batchId, leasedUntil } =
+      await this.claimOps.claim(recipientAgentId, limit, registrationId);
+    const entries = await this.mappers.toEntryDtos(claimed);
+    for (const entry of entries) {
+      entry.deliveryAttempt = attempts.get(entry.id) ?? null;
+    }
+    const messages = await this.mappers.toInboxMessages(claimed);
+    return {
+      batchId,
+      leaseSeconds: CLAIM_LEASE_SECONDS,
+      leasedUntil: leasedUntil.toISOString(),
+      entries,
+      messages,
+      count: claimed.length,
+    };
   }
 
   renew(agentId: string, batchId: string): Promise<RenewResponse> {

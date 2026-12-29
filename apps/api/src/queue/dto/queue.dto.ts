@@ -21,6 +21,15 @@ export class ClaimDto {
   @Min(1)
   @Max(100)
   limit?: number;
+
+  /**
+   * S1: registration claiming for an admission_required recipient.
+   * Required (and must be the route's active registration) once a
+   * recipient is cut over; ignored on the legacy route.
+   */
+  @IsOptional()
+  @IsUUID()
+  registrationId?: string;
 }
 
 export class AckDto {

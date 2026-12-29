@@ -75,6 +75,9 @@ describe('QueueService (mocked repositories)', () => {
       // manager.query calls in order: requeue branch ([rows, rowCount]
       // for UPDATE), dead-letter branch, then the SELECT of pending ids.
       db.manager.query
+        // S1 expireAttempts: admitted select, close-not-admitted update
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([[], 0])
         .mockResolvedValueOnce([[], 0])
         .mockResolvedValueOnce([[], 0])
         .mockResolvedValue([]);
@@ -103,6 +106,9 @@ describe('QueueService (mocked repositories)', () => {
         id: '88888888-8888-4888-8888-888888888888',
       });
       db.manager.query
+        // S1 expireAttempts: admitted select, close-not-admitted update
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([[], 0])
         .mockResolvedValueOnce([[], 0])
         .mockResolvedValueOnce([[], 0])
         .mockResolvedValue([{ id: entry.id }, { id: entry2.id }]);
@@ -216,6 +222,9 @@ describe('QueueService (mocked repositories)', () => {
         messageId: unknownId,
       });
       db.manager.query
+        // S1 expireAttempts: admitted select, close-not-admitted update
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([[], 0])
         .mockResolvedValueOnce([[], 0])
         .mockResolvedValueOnce([[], 0])
         .mockResolvedValue([{ id: entry.id }, { id: entry2.id }]);
@@ -462,16 +471,20 @@ describe('QueueService (mocked repositories)', () => {
       // computed in SQL, so the fake asserts the counts here; the SQL
       // itself is covered by the e2e suite.
       db.manager.query
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([[], 0])
         .mockResolvedValueOnce([[{ id: ENTRY_ID, message_id: MESSAGE_ID, tenant_id: '00000000-0000-4000-8000-000000000001' }], 1])
         .mockResolvedValueOnce([[], 0]);
       const res = await service.requeueExpired(PETER.id);
       expect(res).toEqual({ requeued: 1, deadLettered: 0 });
-      expect(db.manager.query).toHaveBeenCalledTimes(2);
+      expect(db.manager.query).toHaveBeenCalledTimes(4);
     });
 
     it('dead-letters an entry at 5 attempts and audits it', async () => {
       const { db, service, audit } = buildService();
       db.manager.query
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([[], 0])
         .mockResolvedValueOnce([[], 0])
         .mockResolvedValueOnce([[{ id: ENTRY_ID, message_id: MESSAGE_ID, tenant_id: '00000000-0000-4000-8000-000000000001' }], 1]);
       const res = await service.requeueExpired(PETER.id);

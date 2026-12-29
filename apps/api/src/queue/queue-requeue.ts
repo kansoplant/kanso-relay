@@ -5,6 +5,10 @@ import { Message, MessageStatus } from '../database/entities/message.entity';
 import { QueueEntry, QueueEntryStatus } from '../database/entities/queue-entry.entity';
 import { IAuditLogger } from '../ports/policy-audit.port';
 import { auditQueueBestEffort } from './queue-audit';
+import {
+  NO_BLOCKING_ATTEMPT_SQL,
+  expireAttempts,
+} from '../delivery/delivery-attempts';
 import { RequeueResult, addDays } from './queue.types';
 
 /** Expired-lease requeue and dead-letter transitions. */
@@ -20,6 +24,9 @@ export class QueueRequeue {
     now: Date = new Date(),
   ): Promise<RequeueResult> {
     const result = await this.dataSource.transaction(async (manager) => {
+      // S1: admitted attempts with an expired lease become
+      // in_doubt holds first; they must never requeue (§6.1).
+      await expireAttempts(manager, recipientAgentId, now);
       const requeuedRows = await this.requeueExpiredBatch(
         manager,
         recipientAgentId,
@@ -80,6 +87,7 @@ export class QueueRequeue {
     recipientAgentId: string,
     now: Date,
   ): Promise<RequeueResult> {
+    await expireAttempts(manager, recipientAgentId, now);
     const requeuedRows = await this.requeueExpiredBatch(
       manager,
       recipientAgentId,
@@ -129,6 +137,7 @@ export class QueueRequeue {
           WHERE status = 'claimed'
             AND leased_until IS NOT NULL AND leased_until <= $1
             AND attempt_count >= $2 ${recipientPredicate}
+            AND ${NO_BLOCKING_ATTEMPT_SQL}
           RETURNING id, message_id, tenant_id`,
           recipientAgentId
             ? [now, MAX_QUEUE_ATTEMPTS, recipientAgentId]
@@ -148,6 +157,7 @@ export class QueueRequeue {
         WHERE status = 'claimed'
           AND leased_until IS NOT NULL AND leased_until <= $1
           AND attempt_count < $4 ${recipientPredicate}
+          AND ${NO_BLOCKING_ATTEMPT_SQL}
         RETURNING id, message_id, tenant_id`,
         recipientAgentId
           ? [

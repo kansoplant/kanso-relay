@@ -1,0 +1,18 @@
+{
+  "description": "KANSO Relay local node daemon sidecar slice: durable journal with external continuity anchor, static registration, C2 Pool lease check with expected-lease fencing, admission grant + fresh inject-permission pre-submit gate with one-shot SubmitPermit, canonical-gated settlement, in_doubt handling. No credential access, no account selection.",
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "typescript": "^5.7.3"
+  },
+  "main": "dist/index.js",
+  "name": "@kanso-relay/local-daemon",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "eslint src",
+    "test": "pnpm build && node --test test/journal.test.cjs test/recovery.test.cjs test/registration-pool.test.cjs test/windows-policy.test.cjs test/sidecar.test.cjs test/pre-submit-gate.test.cjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "types": "dist/index.d.ts",
+  "version": "0.1.0"
+}

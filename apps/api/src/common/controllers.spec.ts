@@ -231,7 +231,7 @@ describe('QueueController', () => {
   it('forwards claim/ack/requeue to the service', async () => {
     queue.claim.mockResolvedValue({ count: 0 });
     await c.claim(AGENT, { limit: 10 });
-    expect(queue.claim).toHaveBeenCalledWith(AGENT.agentId, 10);
+    expect(queue.claim).toHaveBeenCalledWith(AGENT.agentId, 10, undefined);
     queue.ack.mockResolvedValue({ acked: [], missing: [] });
     await c.ack(AGENT, {
       batchId: '55555555-5555-4555-8555-555555555555',

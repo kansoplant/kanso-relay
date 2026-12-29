@@ -83,6 +83,14 @@ const OWNERSHIP: Record<string, string> = {
   DecisionCard: 'decisions',
   DecisionTombstone: 'decisions',
   DecisionIdempotency: 'decisions',
+  // S1 admission/evidence (ADR-0035): node, registration, route
+  // ownership, attempt and evidence-event tables are owned by the
+  // delivery module; queue calls its tx helpers on claim/requeue.
+  DeliveryNode: 'delivery',
+  DeliveryRegistration: 'delivery',
+  DeliveryRouteOwnership: 'delivery',
+  DeliveryAttempt: 'delivery',
+  DeliveryEvidenceEvent: 'delivery',
 };
 
 interface WriteException {
