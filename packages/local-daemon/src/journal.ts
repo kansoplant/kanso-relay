@@ -15,9 +15,12 @@
 // Single writer: O_EXCL lock held for the process lifetime; on POSIX a
 // crash leaves it behind, failing closed until an operator confirms the
 // old process is dead. Windows needs its native binding (LockFileEx,
-// write-through anchor replace, FlushFileBuffers directory flush)
-// during Windows qualification (spec 4.6/10.2); no Windows durability
-// claim is made here.
+// handle-based inspection, FlushFileBuffers file flush) qualified at
+// Gate 3 under contract freeze v1 (packet R4, durability-contract.ts):
+// REPLACEFILE_WRITE_THROUGH is forbidden, FlushFileBuffers proves a
+// file flush only and never namespace persistence, and no Windows
+// durability claim is made here. Until the native binding is linked,
+// Windows fails closed with native_unavailable.
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -32,6 +35,10 @@ import { deriveAttempts, isClosed } from './attempt-machine';
 import {
   JournalConstruction, JournalOptions, RecoveryInfo, openJournal,
 } from './journal-open';
+import {
+  AppendHandle, DurabilityBinding, DurabilityCapabilities,
+  SingleWriterLock,
+} from './durability-contract';
 
 export type { JournalOptions, RecoveryInfo } from './journal-open';
 
@@ -50,9 +57,10 @@ export class Journal {
   private readonly inspector: PathInspector;
   private readonly guard: GuardOptions;
   private readonly anchorParentIdentity: string;
-  private readonly fd: number;
+  private readonly appendHandle: AppendHandle;
   private readonly segmentName: string;
-  private readonly lockFd: number;
+  private readonly lock: SingleWriterLock;
+  private readonly durability: DurabilityBinding;
   private records: JournalRecord[];
   private totalBytes: number;
   private closed = false;
@@ -65,9 +73,10 @@ export class Journal {
     this.inspector = construction.inspector;
     this.guard = construction.guard;
     this.anchorParentIdentity = construction.anchorParentIdentity;
-    this.fd = construction.fd;
+    this.appendHandle = construction.appendHandle;
     this.segmentName = construction.segmentName;
-    this.lockFd = construction.lockFd;
+    this.lock = construction.lock;
+    this.durability = construction.durability;
     this.records = construction.records;
     for (const record of this.records) freezeRecord(record);
     this.totalBytes = construction.totalBytes;
@@ -119,6 +128,7 @@ export class Journal {
     writeContinuityAnchor(
       this.options.continuityAnchorPath, next,
       this.inspector, this.guard, this.anchorParentIdentity,
+      this.durability,
     );
     this.anchor = next;
   }
@@ -157,8 +167,9 @@ export class Journal {
     });
     const frame = encodeFrame(record);
     freezeRecord(record);
-    fs.writeSync(this.fd, frame);
-    fs.fsyncSync(this.fd);
+    // Append + flush through the durability binding; the anchor is
+    // published through the same binding before this returns.
+    this.appendHandle.appendAndFlush(frame);
     this.records.push(record);
     this.totalBytes += frame.length;
     this.advanceAnchorToTail();
@@ -221,12 +232,16 @@ export class Journal {
     }
   }
 
+  /** What the linked durability binding actually proves (no claim). */
+  durabilityCapabilities(): DurabilityCapabilities {
+    return this.durability.capabilities();
+  }
+
   close(): void {
     if (this.closed) return;
     this.closed = true;
-    try { fs.closeSync(this.fd); } catch { /* already closed */ }
-    try { fs.closeSync(this.lockFd); } catch { /* already closed */ }
-    try { fs.unlinkSync(path.join(this.options.dir, 'writer.lock')); } catch { /* gone */ }
+    try { this.appendHandle.close(); } catch { /* already closed */ }
+    try { this.lock.release(); } catch { /* already released */ }
   }
 
   /**
@@ -236,8 +251,7 @@ export class Journal {
    */
   simulateCrashForTest(): void {
     this.closed = true;
-    try { fs.closeSync(this.fd); } catch { /* already closed */ }
-    try { fs.closeSync(this.lockFd); } catch { /* already closed */ }
-    try { fs.unlinkSync(path.join(this.options.dir, 'writer.lock')); } catch { /* gone */ }
+    try { this.appendHandle.close(); } catch { /* already closed */ }
+    try { this.lock.release(); } catch { /* already released */ }
   }
 }

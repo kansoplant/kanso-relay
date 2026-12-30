@@ -6,6 +6,136 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (Local Node Daemon runtime fingerprint drift, AC-03-R1)
+
+- The `single_route` run loop now pins a SHA-256 runtime
+  fingerprint derived from the validated original config used to
+  construct the Relay client and composition, and compares every
+  config re-read — including the first, closing the startup gap —
+  before `runOnce`. Only disabling the daemon and
+  `shadow.intervalMs` are live-editable; any other drift (identity,
+  route, `baseUrl`, token env-var references, paths, expected/local
+  binding, provider session, node, Pool/native/durability
+  declarations) stops held `identity_changed` with no in-process
+  rebind. ADR-0041 now describes the composed production handler
+  instead of the former `handler_not_composed` refusal.
+
+### Fixed (Local Node Daemon activation Gate 1, AC-02–AC-04)
+
+- Pool fencing is rechecked synchronously after the final admission
+  await and again at permit consumption, so takeover/release/quota
+  exhaustion/expiry during the final gate refuse with zero sends.
+- The production entrypoint composes the journal/state/anchor/
+  registration boundary with the exact-binding Codex adapter and an
+  external Pool authority; missing native/Pool/durability components
+  fail closed before claim and live execution stays disabled.
+- Shadow summary counts only an explicit 1–16 sender UUID allowlist
+  (`shadow.senderAgentIds` -> repeated `senderId`), echoes the scope,
+  and documents the auth-bookkeeping exception requiring Owner
+  acceptance before Gate 2; it is handler-passive, not whole-HTTP
+  side-effect-free.
+
+### Fixed (Local Node Daemon ACK recovery, AC-01)
+
+- Settled/delivered journal attempts without a proven ACK-completion
+  marker bound to the exact journal + command/entry/batch are now
+  pending ACK: recovery reconstructs the exact intent from the
+  journal (crash/write failure between journal-settled and
+  intent-write, or a lost state file), reconciles the server ACK by
+  lookup, and blocks any new claim until every such attempt
+  resolves. Completion is recorded atomically with intent-clear
+  only after the ACK is proven; failure at completion/intent-clear
+  stays `ack_unknown`. Unbound/mismatched intents hold and are never
+  ACKed from the store alone.
+
+### Added (Local Node Daemon entrypoint + passive shadow summary, ADR-0041)
+
+- `GET /queue/shadow-summary`: handler-passive own-recipient counts
+  (`pending`/`claimed`/`deadLetter` + `snapshotAt` + `version: 1`)
+  from one SELECT scoped by the token's recipient + tenant and the
+  explicit sender allowlist; `Cache-Control: no-store`, no requeue/
+  claim/ACK/audit mutation in the queue handler. Shadow no longer uses
+  `GET /queue` (which requeues expired leases).
+- Production daemon entrypoint (`check-config` / `run-once` / `run`)
+  with modes `disabled | shadow | single_route` (default disabled,
+  no network when disabled), versioned config with unknown-field
+  rejection and secret env-var names only, a per-mode client network
+  allowlist (shadow reaches only health + shadow-summary),
+  single-instance lock per registration, bounded shadow loop with
+  config re-read and safe-boundary stop, and metadata-only logging.
+  `single_route` run refuses until the journal handler composition
+  lands; nothing is merged, deployed or run against the live queue
+  by this slice.
+### Added (Local Node Daemon composition + disposition contract v1, ADR-0042)
+
+- Froze the versioned disposition/recovery contract
+  (`apps/local-node-daemon/docs/disposition-contract-v1.md`, packet
+  R2/R3): delivered, deferred, denied, proven_not_submitted,
+  failed_before_effect, admitted_without_submit, evidence_pending,
+  canonical_pending, in_doubt and ack_unknown with exact
+  request/response/auth/binding/idempotency, canonical state,
+  lease/attempt effects, current-permission deadline/fencing,
+  outstanding/continuity, missing journal/anchor, ACK lookup and
+  revoked-node operator path. Server gaps (post-claim defer/release,
+  canonical confirm for deferred/aborted/denied, outstanding
+  enumeration, ACK-status lookup) hold `canonical_pending` instead
+  of synthesizing success and block canary until closed.
+- Production composition root (`apps/local-node-daemon/src/composition/`)
+  wiring `runOnce` single_route to the real journal sidecar:
+  recovery before claim, readiness/Pool/quota/busy pre-check before
+  claim, deterministic per-attempt commandId, S1 admission/canonical
+  adapters with lookup-before-resume and retained byte-identical
+  evidence, one journal permit authority, bounded lease renewal,
+  durable ack intent with lookup-gated reconcile. ACK only after
+  durable settled `delivered`. Fault tests run against a
+  DTO-faithful mock Relay with the real journal on disk. Not merged,
+  deployed, shadowed or canaried by this slice.
+### Added (Local Node Daemon Codex seam adapter + Pool/quota, packet §4C)
+
+- Production adapter (`apps/local-node-daemon/src/codex-seam/`)
+  wrapping the Codex B wrapper's three observations with exact
+  expected-binding validation (registration/recipient/generation/
+  home/thread/workspace/model/policy; mismatch refuses with send
+  count 0), approval-pending deferral, and a fail-closed
+  `native_unavailable` transport: no upstream binary is built,
+  linked or run, and submitted/delivered is never simulated.
+  Transport provenance must match the frozen pin
+  `AgentWorkforce/relay@6c500d5f3b5f1407c476ad84a647087d1840c73a`
+  with `default-features=false`; denied capabilities (steer,
+  queue-send, telemetry, …) are rejected at construction.
+- Daemon-local Pool/quota logic (`apps/local-node-daemon/src/pool/`):
+  eligibility and home selection by fresh quota, lease
+  acquire/renew/release with fencing epochs and bounded renewals,
+  pre-intent and final-gate fencing/expiry/quota checks composed
+  into the permit final gate, quota-low/stale deferral without
+  burning an attempt, quota-exhausted-mid-turn hold with
+  checkpoint and no resubmit to another home until
+  non-injection is proven, and successor registrations inheriting
+  nothing (`successor_not_qualified`, R1 Gate 0).
+- `NOTICE` attribution and `docs/artifact-provenance.md` (pin,
+  features, Apache-2.0-only scope, license-inventory and rebuild
+  plan, Gate 3 evidence list), stating plainly that no native
+  artifact exists yet. Linux unit tests only (simulated seam);
+  no merge, deploy, shadow, canary or native experiment.
+### Added (Local Node Daemon Windows durability contract, workstream D)
+
+- Durability contract freeze v1 (activation packet §4D + R4) in
+  `@kanso-relay/local-daemon`: `DurabilityBinding` seam (handle-based
+  inspector, single-writer lock, append+flush, anchor publication,
+  atomic protected provisioning), exact native Windows plan as data
+  (LockFileEx, GetFileInformationByHandleEx, GetSecurityInfo,
+  FlushFileBuffers file flush, MoveFileExW with no write-through flag),
+  crash/recovery table + pure classification, error classification that
+  keeps recorded intent, and a minimal operator-surface contract
+  (status/stop/health/held metadata/reconcile/rollback, no
+  force-resend). No native Windows binding is linked: `win32` fails
+  closed with `native_unavailable`, `REPLACEFILE_WRITE_THROUGH` is
+  forbidden, namespace persistence is unqualified, and no Windows
+  durability is claimed pending Gate 3 native qualification. POSIX
+  behaviour is unchanged behind the same seam. See
+  `packages/local-daemon/WINDOWS-DURABILITY.md`. Not merged, deployed,
+  shadowed or canaried by this slice.
+
 ### Fixed (trial nginx delivery proxy)
 
 - `apps/web/nginx.trial.conf` now proxies the S1 delivery prefixes

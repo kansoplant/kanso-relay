@@ -28,6 +28,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { DurabilityBinding } from './durability-contract';
 import { randomBytes } from 'node:crypto';
 import { SidecarError, failClosed, isNonEmptyString } from './types';
 import { canonicalJson, sha256Hex } from './journal-record';
@@ -142,6 +143,7 @@ export function writeContinuityAnchor(
   inspector: PathInspector,
   guard: GuardOptions,
   expectedParentIdentity: string,
+  durability?: DurabilityBinding,
 ): void {
   const parentIdentity = guardAnchorParent(anchorPath, inspector, guard);
   if (parentIdentity !== expectedParentIdentity) {
@@ -149,6 +151,20 @@ export function writeContinuityAnchor(
       'journal_continuity_anchor_invalid',
       'continuity anchor parent directory identity changed',
     );
+  }
+  if (durability) {
+    // Publication goes through the durability seam (contract freeze
+    // v1): the binding re-validates the parent identity and owns
+    // tmp/flush/rename semantics for its platform. An unknown
+    // publication outcome surfaces as held, never as success.
+    durability.publishAnchor(
+      anchorPath,
+      Buffer.from(JSON.stringify({
+        ...anchor, checksum: anchorChecksum(anchor),
+      }), 'utf8'),
+      expectedParentIdentity,
+    );
+    return;
   }
   const parent = path.dirname(anchorPath);
   const tmpPath = path.join(

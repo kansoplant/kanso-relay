@@ -10,7 +10,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "lint": "eslint src",
-    "test": "pnpm build && node --test test/journal.test.cjs test/recovery.test.cjs test/registration-pool.test.cjs test/windows-policy.test.cjs test/sidecar.test.cjs test/pre-submit-gate.test.cjs",
+    "test": "pnpm build && node --test test/journal.test.cjs test/recovery.test.cjs test/registration-pool.test.cjs test/windows-policy.test.cjs test/sidecar.test.cjs test/pre-submit-gate.test.cjs test/durability.test.cjs test/operator-surface.test.cjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "types": "dist/index.d.ts",

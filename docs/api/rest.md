@@ -536,6 +536,21 @@ Auth: Bearer agent. Mọi thao tác chỉ trên queue entry mà
 - Lỗi: `403 FORBIDDEN` (kèm `recipientHandle` khác mình trong query —
   không hỗ trợ đọc hộ).
 
+#### `GET /queue/shadow-summary` — đếm passive của chính mình (ADR-0041)
+
+- Cho daemon shadow quan sát mà không chạm hàng đợi: một `SELECT`
+  đếm theo `recipient_agent_id` + `tenant_id` lấy từ token và chỉ
+  các sender trong allowlist tường minh, không
+  requeue/claim/renew/ACK/audit ở queue handler, không đọc nội dung.
+- Bắt buộc 1–16 query `senderId=<uuid>` lặp lại, không trùng; thiếu,
+  sai UUID, trùng hoặc có parameter khác (kể cả recipient) -> `422`.
+  Đọc hộ agent khác là không biểu diễn được.
+- Response `200`, `Cache-Control: no-store`:
+  `{ "version": 1, "senderAgentIds": ["..."], "snapshotAt": "...", "counts": { "pending": 0, "claimed": 0, "deadLetter": 0 } }`.
+- Bearer auth vẫn có thể cập nhật `lastUsedAt`/audit auth failure;
+  handler-passive không đồng nghĩa toàn HTTP side-effect-free. Ngoại
+  lệ auth-bookkeeping này cần Owner chấp nhận trước Gate 2.
+
 #### `POST /queue/claim` — claim batch pending
 
 Request (`ClaimRequest`): `{ "limit": 10 }` — không gửi = toàn bộ pending

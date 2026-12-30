@@ -3,7 +3,51 @@
 // caller must reconcile (lookup / retained identical evidence replay),
 // never blindly resend. Tokens are read from env at call time and are
 // never logged or included in errors.
+//
+// Network allowlist by mode (ADR-0041), enforced here at the client
+// layer before any token is read or fetch is issued, so a wrong or
+// hostile config/caller cannot widen it: disabled calls nothing;
+// shadow calls ONLY GET /health and GET /queue/shadow-summary (the
+// passive endpoint — GET /queue requeues expired leases and is
+// forbidden in shadow); single_route calls exactly the runner's
+// endpoints. Anything else throws relay_endpoint_not_allowed_for_mode.
 import { tokenFromEnv } from "./config.mjs";
+
+const SHADOW_ALLOWED = new Set(["GET /health", "GET /queue/shadow-summary"]);
+const SINGLE_ROUTE_ALLOWED = new Set([
+  "GET /health",
+  "POST /queue/claim", "POST /queue/renew", "POST /queue/ack",
+]);
+const DELIVERY_PATH = /^\/deliveries\/[^/?#]+\/attempts\/[^/?#]+\/(admission|evidence)$/;
+
+export function endpointAllowedForMode(mode, method, path, cfg = null) {
+  const pathname = String(path).split("?")[0];
+  const key = `${method} ${pathname}`;
+  if (mode === "shadow") {
+    if (!SHADOW_ALLOWED.has(key)) return false;
+    if (pathname === "/health") return path === pathname;
+    // AC-04: the only query shadow may send is the exact configured
+    // sender allowlist, repeated as senderId in config order.
+    const expected = cfg?.shadow?.senderAgentIds ?? [];
+    if (expected.length === 0) return false;
+    const query = new URLSearchParams(String(path).split("?")[1] ?? "");
+    const keys = [...query.keys()];
+    const senderIds = query.getAll("senderId");
+    return keys.length === expected.length &&
+      keys.every((k) => k === "senderId") &&
+      senderIds.length === expected.length &&
+      senderIds.every((id, i) => id === expected[i]);
+  }
+  if (mode !== "single_route") return false;
+  if (SINGLE_ROUTE_ALLOWED.has(key)) return path === pathname;
+  // Admission lookup carries ?commandId=; every other call is bare.
+  if (method === "GET" && DELIVERY_PATH.test(pathname)) return pathname.endsWith("/admission");
+  // ACK/in-doubt reconcile lookup (disposition contract v1): bare
+  // GET /deliveries/<id> only, single_route only, no query widening.
+  if (method === "GET" && /^\/deliveries\/[^/?#]+$/.test(pathname)) return path === pathname;
+  if (method === "POST" && DELIVERY_PATH.test(pathname)) return path === pathname;
+  return false;
+}
 
 export class RelayHttpError extends Error {
   constructor(code, status = null) { super(code); this.code = code; this.status = status; }
@@ -15,7 +59,10 @@ export class RelayClient {
     this.#cfg = cfg; this.#fetch = fetchImpl; this.#env = env;
   }
   async #call(method, path, { tokenKind = "agent", body } = {}) {
-    if (!this.#cfg.enabled) throw new RelayHttpError("relay_disabled");
+    if (!this.#cfg.enabled || this.#cfg.mode === "disabled") throw new RelayHttpError("relay_disabled");
+    if (!endpointAllowedForMode(this.#cfg.mode, method, path, this.#cfg)) {
+      throw new RelayHttpError("relay_endpoint_not_allowed_for_mode");
+    }
     const token = tokenFromEnv(this.#cfg, tokenKind, this.#env);
     let res;
     try {
@@ -44,14 +91,31 @@ export class RelayClient {
       if (!res.ok) throw new RelayHttpError("relay_http_error", res.status);
       throw new RelayHttpError("relay_response_malformed", res.status);
     }
-    if (!res.ok) throw new RelayHttpError(data?.code ?? data?.error?.code ?? "relay_http_error", res.status);
+    if (!res.ok) {
+      // Delivery denial codes ride in error.code; guard detail codes
+      // (e.g. registration_revoked on a revoked node) in
+      // error.details.code. Surface the most specific code so the
+      // composition can tell definite denial from operator path.
+      const detailCode = data?.error?.details?.code;
+      const code = (typeof detailCode === "string" ? detailCode : null) ??
+        data?.code ?? data?.error?.code ?? "relay_http_error";
+      throw new RelayHttpError(code, res.status);
+    }
     if (data === null || typeof data !== "object") {
       throw new RelayHttpError(method === "GET" ? "relay_response_malformed" : "relay_outcome_unknown", res.status);
     }
     return data;
   }
   health() { return this.#call("GET", "/health"); }
-  queuePending(limit = 1) { return this.#call("GET", `/queue?status=pending&limit=${limit}`); }
+  // Handler-passive own-recipient counts for the configured sender
+  // allowlist only (AC-04); the only queue read shadow may make.
+  shadowSummary() {
+    const query = new URLSearchParams();
+    for (const id of this.#cfg.shadow?.senderAgentIds ?? []) {
+      query.append("senderId", id);
+    }
+    return this.#call("GET", `/queue/shadow-summary?${query}`);
+  }
   claimOne() {
     const body = { limit: 1 };
     if (this.#cfg.registrationId) body.registrationId = this.#cfg.registrationId;
@@ -64,6 +128,10 @@ export class RelayClient {
   }
   lookupAdmission(deliveryId, attemptId, commandId) {
     return this.#call("GET", `/deliveries/${deliveryId}/attempts/${attemptId}/admission?commandId=${encodeURIComponent(commandId)}`, { tokenKind: "node" });
+  }
+  deliveryStatus(deliveryId) {
+    // Own-recipient redacted status; ACK reconcile lookup (§4.10).
+    return this.#call("GET", `/deliveries/${deliveryId}`);
   }
   submitEvidence(deliveryId, attemptId, body) {
     // Caller must replay the retained byte-identical payload (I-03).

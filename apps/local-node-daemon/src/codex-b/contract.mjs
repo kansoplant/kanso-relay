@@ -114,6 +114,27 @@ export const Code = Object.freeze({
   RECEIPT_MISMATCH: "receipt_mismatch",
   SUBMIT_AMBIGUOUS: "submit_ambiguous",
   TRANSIENT_NOT_SUBMITTED: "transient_not_submitted",
+  // Production seam / Pool codes (activation packet §4C, R1/R3).
+  // Approval pending and quota states defer (waiting) without
+  // burning an attempt; binding mismatches refuse before submit;
+  // native_unavailable is fail-closed until the pinned native
+  // transport is actually linked and qualified (Gate 3).
+  APPROVAL_PENDING: "approval_pending",
+  NATIVE_UNAVAILABLE: "native_unavailable",
+  QUOTA_LOW: "quota_low",
+  QUOTA_STALE: "quota_stale",
+  QUOTA_EXHAUSTED: "quota_exhausted",
+  REGISTRATION_MISMATCH: "registration_mismatch",
+  RECIPIENT_MISMATCH: "recipient_mismatch",
+  GENERATION_MISMATCH: "generation_mismatch",
+  HOME_MISMATCH: "home_mismatch",
+  THREAD_MISMATCH: "thread_mismatch",
+  POOL_LEASE_UNKNOWN: "pool_lease_unknown",
+  POOL_LEASE_FENCING: "pool_lease_fencing",
+  POOL_HOME_BUSY: "pool_home_busy",
+  POOL_EXHAUSTED: "pool_exhausted",
+  SUCCESSOR_NOT_QUALIFIED: "successor_not_qualified",
+  RESUBMIT_FORBIDDEN: "resubmit_forbidden",
 });
 
 /**

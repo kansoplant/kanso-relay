@@ -13,6 +13,7 @@ import {
   QueueDepth,
   QueueEntryDto,
   RequeueResult,
+  ShadowSummary,
   normalizePaging,
 } from './queue.types';
 
@@ -82,6 +83,49 @@ export class QueueReads {
     }
     const messages = await this.mappers.toInboxMessages(entries);
     return { messages, total: page.total, limit: page.limit, offset: page.offset };
+  }
+
+  /**
+   * Shadow summary (ADR-0041, AC-04): ONE SELECT of own-recipient
+   * counts restricted to the explicit sender allowlist. Handler-
+   * passive in the queue module: no requeueExpired, claim/renew/ACK,
+   * audit write or content read. Recipient and tenant come from the
+   * authenticated token, never parameters. Counts, sender scope and
+   * snapshotAt come from the same statement (one snapshot).
+   */
+  async shadowSummary(
+    agentId: string,
+    tenantId: string,
+    senderAgentIds: string[],
+  ): Promise<ShadowSummary> {
+    const rows: {
+      pending: string;
+      claimed: string;
+      deadLetter: string;
+      snapshotAt: Date | string;
+    }[] = await this.dataSource.query(
+      `SELECT COUNT(*) FILTER (WHERE qe.status = 'pending') AS pending,
+              COUNT(*) FILTER (WHERE qe.status = 'claimed') AS claimed,
+              COUNT(*) FILTER (WHERE qe.status = 'dead_letter') AS "deadLetter",
+              now() AS "snapshotAt"
+         FROM queue_entries qe
+         JOIN messages m ON m.id = qe.message_id
+        WHERE qe.recipient_agent_id = $1 AND qe.tenant_id = $2
+          AND m.tenant_id = $2
+          AND m.sender_agent_id = ANY($3::uuid[])`,
+      [agentId, tenantId, senderAgentIds],
+    );
+    const row = rows[0];
+    return {
+      version: 1,
+      senderAgentIds: [...senderAgentIds],
+      snapshotAt: new Date(row.snapshotAt).toISOString(),
+      counts: {
+        pending: Number(row.pending),
+        claimed: Number(row.claimed),
+        deadLetter: Number(row.deadLetter),
+      },
+    };
   }
 
   /** Queue depth for one tenant + its agents (admin/health). */

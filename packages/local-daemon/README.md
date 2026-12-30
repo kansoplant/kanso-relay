@@ -118,15 +118,52 @@ not enable any active delivery path.
 - **Redacted health** (`src/health.ts`): readiness reason codes and counts
   only (including canonical-pending count) — no thread id, payload digest,
   path, recipient or command id.
+- **Durability contract v1 / Windows plan** (`src/durability*.ts`,
+  `WINDOWS-DURABILITY.md`, activation packet §4D + R4): a
+  `DurabilityBinding` seam (handle-based path inspector with
+  identity/reparse tag/hardlink count/DACL owner SID/ADS, single-writer
+  lock, append+flush, anchor publication, atomic protected provisioning)
+  with an exact native Windows implementation plan as data
+  (`WINDOWS_NATIVE_PLAN`: CreateFileW OPEN_REPARSE_POINT,
+  GetFileInformationByHandleEx, GetSecurityInfo, LockFileEx,
+  FlushFileBuffers file flush, MoveFileExW without any write-through
+  flag). `REPLACEFILE_WRITE_THROUGH` is forbidden,
+  `FlushFileBuffers` proves a file flush only and never namespace
+  persistence, process-kill recovery is kept distinct from power-loss
+  durability, unknown anchor publication is held across restart, and
+  API/disk-full/sharing-violation errors keep the recorded intent
+  (`classifyDurabilityError`, never a fresh submit). The crash/recovery
+  table for every append/flush/publish step is data
+  (`CRASH_RECOVERY_TABLE`) with a pure classifier
+  (`classifyDurabilityRecovery`); anchor mismatch is held/refused.
+  **No native Windows binding is linked** — Node's standard library has
+  no LockFileEx/handle-inspection/DACL APIs and path-based tools would
+  reintroduce TOCTOU — so on `win32` every operation fails closed with
+  `native_unavailable` and **no Windows durability is claimed**; Linux
+  mock-native tests prove logic only, Gate 3 qualification on real
+  Windows/NTFS/storage is still required. POSIX keeps the reviewed
+  behaviour behind the same seam (`src/durability-posix.ts`).
+- **Operator surface contract** (`src/operator-surface.ts`): status /
+  health reason codes, stop/disable semantics (stop new claims first,
+  never kill mid-submit without a journal hold), held/in-doubt metadata
+  (no payload/token/path/digest), reconcile only by exact receipt or
+  server-confirmed proven-not-injected, and route rollback refused
+  while admitted/in-doubt/canonical-pending attempts are unresolved.
+  There is deliberately **no force-resend action** in the surface.
 
 ## Limitations / not in this slice
 
-- No native Windows binding (ACL read, reparse tag, LockFileEx, directory
-  flush via FlushFileBuffers, write-through anchor/snapshot replace) and
-  therefore **no Windows durability or fsync claim**: journal open on
-  Windows fails closed without a native inspector, and Windows
-  qualification per spec §10.2 is still required before any active use.
-  Process-kill tests are not power-loss proof.
+- No native Windows binding is linked (ACL read, reparse tag, LockFileEx,
+  FlushFileBuffers file flush, anchor publication) and therefore **no
+  Windows durability claim of any kind**: every durability operation on
+  `win32` fails closed with `native_unavailable`, namespace persistence
+  is unqualified, and Gate 3 native qualification on real
+  Windows/NTFS/storage is still required before any active use.
+  Process-kill tests are not power-loss proof. See
+  `WINDOWS-DURABILITY.md` for the contract, crash table and Gate 3
+  checklist. The durability seam is not yet wired into `Journal` open/
+  append (composition decision at Gate 1 review); the journal's existing
+  POSIX path and Windows fail-closed inspector are unchanged.
 - Server admission/canonical-confirmation wire contract (open point O1),
   Pool API shape (O3), route choice (O4), retention horizon (O6), operator
   health/reconcile channel and manual disposition (O7), installer/ACL
@@ -147,4 +184,7 @@ Node's built-in test runner over `test/*.test.cjs` (journal durability,
 continuity-anchor loss/replacement, torn/corrupt handling, recovery table,
 registration/Pool C2/R6 policy, pre-submit gate invalidation/expiry,
 Windows policy, sidecar canonical ordering,
-concurrent-call idempotency and `in_doubt` behaviour).
+concurrent-call idempotency, `in_doubt` behaviour, durability contract
+(mock native inspector: ACL/reparse/hardlink/ADS/lock/anchor-mismatch
+fail-closed, error + recovery classification, POSIX binding on a real
+tmpdir) and the operator surface).

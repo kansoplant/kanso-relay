@@ -24,6 +24,7 @@ import {
   QueueEntryDto,
   RenewResponse,
   RequeueResult,
+  ShadowSummary,
   queueBackoffSeconds,
 } from './queue.types';
 
@@ -38,6 +39,7 @@ export type {
   QueueEntryDto,
   RenewResponse,
   RequeueResult,
+  ShadowSummary,
 } from './queue.types';
 
 /**
@@ -140,6 +142,15 @@ export class QueueService {
     offset: number;
   }> {
     return this.readOps.inbox(agentId, query);
+  }
+
+  /** Passive own-recipient shadow counts; see QueueReads.shadowSummary. */
+  shadowSummary(
+    agentId: string,
+    tenantId: string,
+    senderAgentIds: string[],
+  ): Promise<ShadowSummary> {
+    return this.readOps.shadowSummary(agentId, tenantId, senderAgentIds);
   }
 
   queueDepth(tenantId: string): Promise<QueueDepth> {
