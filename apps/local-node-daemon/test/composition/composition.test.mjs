@@ -172,6 +172,55 @@ test("state store: evidence conflict never overwrites; corrupt fails closed", as
     (err) => err.code === "composition_state_corrupt");
 });
 
+test("state store persist: r+ fsync before rename; fsync failure fails closed", async (t) => {
+  // Windows cannot flush a read-only handle, so the tmp file must
+  // be fsynced via "r+" and strictly before the rename; if that
+  // fsync fails, nothing is renamed or published in memory.
+  // Directory fsync stays POSIX-only.
+  const ctx = setupComposition(t);
+  const intent = {
+    commandId: "c1", entryId: "e1", batchId: "b1", journalId: "j1",
+  };
+  const orig = { open: fs.openSync, fsync: fs.fsyncSync, rename: fs.renameSync };
+  const events = [];
+  fs.openSync = (p, flags, ...rest) => {
+    const fd = orig.open(p, flags, ...rest);
+    if (String(p).includes(".tmp-")) events.push(`open:${flags}`);
+    return fd;
+  };
+  fs.fsyncSync = (fd) => { events.push("fsync"); return orig.fsync(fd); };
+  fs.renameSync = (a, b) => { events.push("rename"); return orig.rename(a, b); };
+  const storePath = path.join(ctx.root, "store-fsync.json");
+  try {
+    new CompositionStateStore(storePath).setAckIntent(intent);
+  } finally {
+    Object.assign(fs, {
+      openSync: orig.open, fsyncSync: orig.fsync, renameSync: orig.rename,
+    });
+  }
+  assert.ok(!events.includes("open:r"), events.join(","));
+  assert.ok(events.indexOf("open:r+") < events.indexOf("fsync"));
+  assert.ok(events.indexOf("fsync") < events.indexOf("rename"));
+  assert.equal(
+    new CompositionStateStore(storePath).ackIntent().commandId, "c1");
+
+  const failPath = path.join(ctx.root, "store-fsync-fail.json");
+  const failing = new CompositionStateStore(failPath);
+  let renamed = false;
+  fs.fsyncSync = () => {
+    throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+  };
+  fs.renameSync = (...a) => { renamed = true; return orig.rename(...a); };
+  try {
+    assert.throws(() => failing.setAckIntent(intent), /EPERM/);
+  } finally {
+    Object.assign(fs, { fsyncSync: orig.fsync, renameSync: orig.rename });
+  }
+  assert.equal(renamed, false);
+  assert.equal(failing.ackIntent(), null);
+  assert.equal(fs.existsSync(failPath), false);
+});
+
 test("lease keeper: bounded renewals, validated response, exhaustion", async (t) => {
   const ctx = setupComposition(t);
   const entry = ctx.relay.seedMessage();

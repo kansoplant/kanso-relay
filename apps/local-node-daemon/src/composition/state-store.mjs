@@ -2,8 +2,10 @@
 // evidence payloads (minted once, replayed byte-identical), the
 // pending-ACK intent and proven ACK-completion markers. One
 // versioned JSON file beside the journal, published by tmp-write +
-// fsync + rename + directory fsync (POSIX; Windows native durability
-// is team D and is not claimed here). Metadata/evidence only: no
+// fsync + rename + directory fsync (POSIX only; the tmp file is
+// fsynced through a read/write handle because Windows cannot flush
+// a read-only one, and Windows directory durability is not claimed
+// here). Metadata/evidence only: no
 // message content, tokens or paths. A corrupt store fails closed;
 // it never guesses a payload.
 //
@@ -123,7 +125,11 @@ export class CompositionStateStore {
   #persist(next) {
     const tmp = `${this.#path}.tmp-${process.pid}`;
     fs.writeFileSync(tmp, JSON.stringify(next), { mode: 0o600 });
-    const fd = fs.openSync(tmp, "r");
+    // "r+", not "r": Windows FlushFileBuffers (fsync) requires a
+    // handle opened with write access, so fsyncing a read-only
+    // handle fails there and every persist would abort. Same
+    // pattern as the gatekeeper persist.
+    const fd = fs.openSync(tmp, "r+");
     try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     fs.renameSync(tmp, this.#path);
     if (process.platform !== "win32") {
