@@ -1,5 +1,10 @@
 // Journal open/provisioning: the continuity gate (J2).
 //
+// The durability binding (contract freeze v1) is resolved and gated
+// here, inside open: lock, append+flush and anchor publication all
+// go through it, and an unlinked native binding refuses
+// `native_unavailable` before any filesystem mutation.
+//
 // Normal open never creates anything: missing journal directory,
 // missing anchor, missing/empty segment and truncated/replaced journal
 // all fail closed. Only explicit provisioning creates a journal+anchor
@@ -22,6 +27,10 @@ import {
   listSegments, scanJournalSegments, segmentName,
   validateAnchorAgainstRecords,
 } from './journal-scan';
+import {
+  AppendHandle, DurabilityBinding, SingleWriterLock,
+} from './durability-contract';
+import { defaultDurabilityBinding } from './durability';
 
 export interface JournalOptions {
   /** Directory dedicated to this registration. */
@@ -40,6 +49,18 @@ export interface JournalOptions {
   provisionNewJournal?: boolean;
   inspector?: PathInspector;
   guard?: GuardOptions;
+  /**
+   * Durability seam (contract freeze v1): the binding that owns the
+   * single-writer lock, segment append+flush and anchor publication
+   * for this journal. Defaults to `defaultDurabilityBinding` for the
+   * guard platform (POSIX reviewed binding; Windows with no native
+   * primitives linked, so open fails closed `native_unavailable`
+   * before touching the filesystem). An injected binding whose
+   * platform disagrees with the guard, or whose capabilities do not
+   * cover append flush + anchor publication, is refused the same
+   * way: there is no best-effort durability mode.
+   */
+  durability?: DurabilityBinding;
   /** Refuse new intents once the journal reaches this size. */
   maxBytes?: number;
   /** Refuse new intents while this many attempts are unsettled. */
@@ -59,9 +80,10 @@ export interface JournalConstruction {
   inspector: PathInspector;
   guard: GuardOptions;
   anchorParentIdentity: string;
-  fd: number;
+  appendHandle: AppendHandle;
   segmentName: string;
-  lockFd: number;
+  lock: SingleWriterLock;
+  durability: DurabilityBinding;
   records: JournalRecord[];
   totalBytes: number;
   recovery: RecoveryInfo;
@@ -103,6 +125,7 @@ export function openJournal<J extends OpenableJournal>(
   const fallback = defaultInspector();
   const inspector = options.inspector ?? fallback.inspector;
   const guard: GuardOptions = options.guard ?? { platform: fallback.platform };
+  const durability = resolveDurability(options, guard);
   assertAnchorOutsideJournal(options.dir, options.continuityAnchorPath, guard.platform);
   const provision = options.provisionNewJournal === true;
   const dirExists = pathExists(options.dir);
@@ -130,29 +153,57 @@ export function openJournal<J extends OpenableJournal>(
   }
   guardPath(inspector, options.dir, 'directory', guard);
 
-  const lockPath = path.join(options.dir, 'writer.lock');
-  let lockFd: number;
+  const lock = durability.acquireSingleWriterLock(
+    path.join(options.dir, 'writer.lock'),
+  );
   try {
-    lockFd = fs.openSync(lockPath, 'wx', 0o600);
-  } catch {
-    failClosed('single_writer_lock_held', 'another sidecar writer holds this registration');
-  }
-  try {
-    fs.writeSync(lockFd!, `${process.pid}\n`);
-    fs.fsyncSync(lockFd!);
-    return openLocked(options, inspector, guard, lockFd!, anchorExists, create);
+    return openLocked(
+      options, inspector, guard, durability, lock, anchorExists, create,
+    );
   } catch (error) {
-    try { fs.closeSync(lockFd!); } catch { /* already closed */ }
-    try { fs.unlinkSync(lockPath); } catch { /* best effort */ }
+    try { lock.release(); } catch { /* already released */ }
     throw error;
   }
+}
+
+/**
+ * Resolve the durability binding and gate on its capabilities
+ * BEFORE any filesystem mutation: an unlinked/unqualified native
+ * binding (Windows Gate 1) refuses `native_unavailable` with the
+ * journal and anchor untouched, never a half-provisioned pair.
+ */
+function resolveDurability(
+  options: JournalOptions,
+  guard: GuardOptions,
+): DurabilityBinding {
+  const durability = options.durability ?? defaultDurabilityBinding(
+    guard.aclPolicy ?? null,
+    guard.platform === 'windows' ? 'win32' : process.platform,
+  );
+  if (durability.platform !== guard.platform) {
+    failClosed(
+      'durability_platform_mismatch',
+      'durability binding platform disagrees with the path guard',
+    );
+  }
+  const caps = durability.capabilities();
+  if (!caps.nativeAvailable || !caps.appendFlush ||
+      !caps.anchorPublication) {
+    failClosed(
+      'native_unavailable',
+      'no qualified native durability binding is linked; ' +
+        'refusing to open the journal',
+    );
+  }
+  return durability;
 }
 
 function openLocked<J extends OpenableJournal>(
   options: JournalOptions,
   inspector: PathInspector,
   guard: GuardOptions,
-  lockFd: number,
+  durability: DurabilityBinding,
+  lock: SingleWriterLock,
   anchorExists: boolean,
   create: (construction: JournalConstruction) => J,
 ): J {
@@ -168,7 +219,7 @@ function openLocked<J extends OpenableJournal>(
         'journal content exists without a continuity anchor; refusing to adopt it',
       );
     }
-    return provision(options, inspector, guard, lockFd, create);
+    return provision(options, inspector, guard, durability, lock, create);
   }
   const anchorParentIdentity = guardAnchorParent(
     options.continuityAnchorPath, inspector, guard,
@@ -187,7 +238,7 @@ function openLocked<J extends OpenableJournal>(
     );
   }
   return openExisting(
-    options, inspector, guard, lockFd, segmentNames, anchor,
+    options, inspector, guard, durability, lock, segmentNames, anchor,
     anchorParentIdentity, create,
   );
 }
@@ -196,7 +247,8 @@ function provision<J extends OpenableJournal>(
   options: JournalOptions,
   inspector: PathInspector,
   guard: GuardOptions,
-  lockFd: number,
+  durability: DurabilityBinding,
+  lock: SingleWriterLock,
   create: (construction: JournalConstruction) => J,
 ): J {
   const anchorParentIdentity = ensureAnchorParent(
@@ -204,12 +256,15 @@ function provision<J extends OpenableJournal>(
   );
   const journalId = randomBytes(16).toString('hex');
   const name = segmentName(1);
-  const fd = fs.openSync(path.join(options.dir, name), 'wx', 0o600);
+  const segmentPath = path.join(options.dir, name);
+  const fd = fs.openSync(segmentPath, 'wx', 0o600);
   fs.fsyncSync(fd);
+  fs.closeSync(fd);
   fsyncDirectory(options.dir);
   const journal = create({
-    options, inspector, guard, anchorParentIdentity, fd,
-    segmentName: name, lockFd, records: [], totalBytes: 0,
+    options, inspector, guard, anchorParentIdentity,
+    appendHandle: durability.openAppend(segmentPath),
+    segmentName: name, lock, durability, records: [], totalBytes: 0,
     recovery: { tornTailBytes: 0, sealedSegment: null, validRecords: 0 },
     journalId,
     anchor: {
@@ -230,7 +285,8 @@ function openExisting<J extends OpenableJournal>(
   options: JournalOptions,
   inspector: PathInspector,
   guard: GuardOptions,
-  lockFd: number,
+  durability: DurabilityBinding,
+  lock: SingleWriterLock,
   segmentNames: string[],
   anchor: ContinuityAnchor,
   anchorParentIdentity: string,
@@ -245,19 +301,22 @@ function openExisting<J extends OpenableJournal>(
   const { tornTailBytes, sealedSegment, emptyRecoverySegment } = scan;
 
   let currentSegment: string;
-  let fd: number;
   if (tornTailBytes > 0 && !emptyRecoverySegment) {
     currentSegment = segmentName(segmentNames.length + 1);
-    fd = fs.openSync(path.join(options.dir, currentSegment), 'wx', 0o600);
+    const segmentPath = path.join(options.dir, currentSegment);
+    const fd = fs.openSync(segmentPath, 'wx', 0o600);
     fs.fsyncSync(fd);
+    fs.closeSync(fd);
     fsyncDirectory(options.dir);
   } else {
     currentSegment = emptyRecoverySegment ?? segmentNames[segmentNames.length - 1];
-    fd = fs.openSync(path.join(options.dir, currentSegment), 'a', 0o600);
   }
   const journal = create({
-    options, inspector, guard, anchorParentIdentity, fd,
-    segmentName: currentSegment, lockFd, records: scan.records,
+    options, inspector, guard, anchorParentIdentity,
+    appendHandle: durability.openAppend(
+      path.join(options.dir, currentSegment),
+    ),
+    segmentName: currentSegment, lock, durability, records: scan.records,
     totalBytes: scan.totalBytes,
     recovery: {
       tornTailBytes, sealedSegment, validRecords: scan.records.length,

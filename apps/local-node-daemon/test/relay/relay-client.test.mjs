@@ -16,7 +16,9 @@ const THREAD = "44444444-4444-4444-8444-444444444444";
 const NOW = Date.parse("2026-12-29T08:00:00.000Z");
 const env = { KANSO_RELAY_AGENT_TOKEN: "test-agent", KANSO_RELAY_NODE_TOKEN: "test-node" };
 function cfg(over = {}) {
-  return validateRelayConfig({ enabled: true, mode: "shadow", baseUrl: "https://relay.example.test", recipientAgentId: AGENT, ...over }, env);
+  const { shadow, ...rest } = over;
+  return validateRelayConfig({ enabled: true, mode: "shadow", baseUrl: "https://relay.example.test", recipientAgentId: AGENT,
+    shadow: { senderAgentIds: [OTHER], ...shadow }, ...rest }, env);
 }
 function entryDto(over = {}) {
   return {
@@ -71,17 +73,27 @@ test("config disabled by default, rejects http remote and unknown fields", () =>
   assert.equal(validateRelayConfig({ baseUrl: "https://x.test", recipientAgentId: AGENT }, {}).enabled, false);
   assert.throws(() => cfg({ baseUrl: "http://relay.example.test" }), /not_https/);
   assert.throws(() => cfg({ extra: 1 }), /unknown_field/);
-  assert.throws(() => validateRelayConfig({ enabled: true, baseUrl: "https://x.test", recipientAgentId: AGENT }, {}), /token_missing/);
+  assert.throws(() => validateRelayConfig({ enabled: true, mode: "shadow", shadow: { senderAgentIds: [OTHER] }, baseUrl: "https://x.test", recipientAgentId: AGENT }, {}), /token_missing/);
+  assert.throws(() => validateRelayConfig({ enabled: true, mode: "shadow", baseUrl: "https://x.test", recipientAgentId: AGENT }, env), /shadow_sender_scope_required/);
+  assert.throws(() => cfg({ shadow: { senderAgentIds: [OTHER, OTHER] } }), /shadow_sender_scope_invalid/);
 });
 
-test("shadow mode never claims", async () => {
+const SUMMARY = { body: { version: 1, senderAgentIds: [OTHER], snapshotAt: "2026-12-29T08:00:00.000Z",
+  counts: { pending: 1, claimed: 2, deadLetter: 3 } } };
+
+test("shadow mode never claims, only health + shadow-summary", async () => {
   const calls = [];
   const client = new RelayClient(cfg(), { env, fetchImpl: fakeFetch({
     "GET /health": HEALTH,
-    "GET /queue": { body: { items: [{ id: ENTRY }], total: 1 } },
+    "GET /queue/shadow-summary": SUMMARY,
   }, calls) });
-  assert.deepEqual(await runOnce({ cfg: cfg(), client }), { state: "shadow_ok", pendingObserved: 1 });
-  assert.equal(calls.some((c) => c.url.includes("/claim")), false);
+  assert.deepEqual(await runOnce({ cfg: cfg(), client, nowMs: NOW }), {
+    state: "shadow_ok", pendingObserved: 1, claimedObserved: 2,
+    deadLetterObserved: 3, snapshotAt: "2026-12-29T08:00:00.000Z", version: 1,
+  });
+  assert.deepEqual(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`),
+    ["GET /health", "GET /queue/shadow-summary"]);
+  assert.equal(new URL(calls[1].url).search, `?senderId=${OTHER}`);
 });
 
 test("RR-04: Sidecar settled shape ACKs; other outcomes hold", async () => {
@@ -167,12 +179,12 @@ test("lost ACK response is ack_unknown, never retried", async () => {
 
 test("admission/evidence use node token; agent calls use agent token", async () => {
   const calls = [];
-  const client = new RelayClient(cfg(), { env, fetchImpl: fakeFetch({
+  const client = new RelayClient(cfg({ mode: "single_route" }), { env, fetchImpl: fakeFetch({
     "POST /deliveries/d/attempts/a/admission": { body: { admissionId: "x" } },
-    "GET /queue": { body: { items: [] } },
+    "GET /health": HEALTH,
   }, calls) });
   await client.requestAdmission("d", "a", { commandId: "c" });
-  await client.queuePending(1);
+  await client.health();
   assert.equal(calls[0].auth, "Bearer test-node");
   assert.equal(calls[1].auth, "Bearer test-agent");
   assert.ok(calls.every((x) => x.redirect === "error"));
@@ -205,12 +217,14 @@ test("real HTTP roundtrip against a local Relay-shaped server", async () => {
   const server = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
     if (req.url === "/health") return res.end(JSON.stringify({ status: "ok", database: "ok" }));
-    if (req.url.startsWith("/queue")) return res.end(JSON.stringify({ items: [], total: 0 }));
+    if (req.url === `/queue/shadow-summary?senderId=${OTHER}`) return res.end(JSON.stringify({
+      version: 1, senderAgentIds: [OTHER], snapshotAt: new Date().toISOString(),
+      counts: { pending: 0, claimed: 0, deadLetter: 0 } }));
     res.statusCode = 404; res.end("{}");
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   try {
-    const c = validateRelayConfig({ enabled: true, mode: "shadow", baseUrl: `http://127.0.0.1:${server.address().port}`, recipientAgentId: AGENT }, env);
+    const c = validateRelayConfig({ enabled: true, mode: "shadow", shadow: { senderAgentIds: [OTHER] }, baseUrl: `http://127.0.0.1:${server.address().port}`, recipientAgentId: AGENT }, env);
     assert.equal((await runOnce({ cfg: c, client: new RelayClient(c, { env }) })).state, "shadow_ok");
   } finally { server.close(); }
 });
@@ -300,7 +314,7 @@ test("RR-02-R2: unreadable successful POST body is outcome unknown, one request"
   // GET malformed stays distinct; definite HTTP errors keep status/code.
   const getBad = new RelayClient(cfg(), { env, fetchImpl: async () =>
     new Response("not-json", { status: 200 }) });
-  await assert.rejects(getBad.queuePending(1), /relay_response_malformed/);
+  await assert.rejects(getBad.shadowSummary(), /relay_response_malformed/);
   const postErr = new RelayClient(cfg({ mode: "single_route" }), { env, fetchImpl: async () =>
     new Response(JSON.stringify({ code: "registration_revoked" }), { status: 403 }) });
   await assert.rejects(postErr.claimOne(), (e) => e.code === "registration_revoked" && e.status === 403);

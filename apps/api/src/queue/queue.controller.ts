@@ -11,6 +11,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Post,
   Query,
@@ -20,10 +21,11 @@ import { BearerAuthGuard } from '../auth/bearer-auth.guard';
 import { CurrentAgent } from '../auth/current-agent.decorator';
 import { RejectViewerGuard } from '../auth/viewer.guard';
 import type { AuthenticatedAgent } from '../auth/authenticated-agent';
-import { ForbiddenError } from '../common/errors';
+import { ForbiddenError, ValidationError } from '../common/errors';
 import { normalizePagination } from '../common/pagination';
 import { assertEnum } from '../common/validation';
 import { QueueEntryStatus } from '../database/entities/queue-entry.entity';
+import { UUID_RE } from './queue.types';
 import { QueueService } from './queue.service';
 import { AckDto, ClaimDto, RenewDto } from './dto/queue.dto';
 
@@ -49,6 +51,46 @@ export class QueueController {
       assertEnum(query.status, Object.values(QueueEntryStatus), 'status') ??
       QueueEntryStatus.Pending;
     return this.queue.listEntries(agent.agentId, { limit, offset, status });
+  }
+
+  /**
+   * Handler-passive shadow observation (ADR-0041, AC-04):
+   * own-recipient counts derived from the token, restricted to the
+   * explicit sender allowlist in repeated `senderId` query values.
+   * Recipient/tenant parameters are rejected, so cross-recipient
+   * reads are impossible here. Unlike GET /queue it never requeues
+   * expired leases. Auth bookkeeping is outside this handler.
+   */
+  @Get('shadow-summary')
+  @Header('Cache-Control', 'no-store')
+  shadowSummary(
+    @CurrentAgent() agent: AuthenticatedAgent,
+    @Query() query: Record<string, unknown>,
+  ) {
+    const keys = Object.keys(query);
+    if (keys.some((k) => k !== 'senderId')) {
+      throw new ValidationError(
+        'GET /queue/shadow-summary accepts only senderId query parameters',
+      );
+    }
+    const raw = query.senderId;
+    const senderIds = Array.isArray(raw) ? raw : raw === undefined ? [] : [raw];
+    if (
+      senderIds.length < 1 ||
+      senderIds.length > 16 ||
+      senderIds.some((id) => typeof id !== 'string' || !UUID_RE.test(id)) ||
+      new Set(senderIds.map((id) => String(id).toLowerCase())).size !==
+        senderIds.length
+    ) {
+      throw new ValidationError(
+        'GET /queue/shadow-summary requires 1-16 unique senderId UUIDs',
+      );
+    }
+    return this.queue.shadowSummary(
+      agent.agentId,
+      agent.tenantId,
+      senderIds as string[],
+    );
   }
 
   @Post('claim')

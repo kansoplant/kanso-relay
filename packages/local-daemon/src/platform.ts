@@ -3,11 +3,13 @@
 // The Windows policy decisions are pure functions over facts reported by a
 // native inspector, so they are unit-testable on Linux. The native Windows
 // binding (GetFileInformationByHandleEx, DACL read, reparse tag, LockFileEx,
-// FlushFileBuffers on a directory handle) is NOT implemented in this slice:
-// without an injected native inspector the Windows guard refuses to open
-// anything instead of silently passing checks it cannot perform (spec 4.5,
-// 10.2). POSIX gets a real implementation: lstat without following links,
-// owner-only mode bits, fsync of file and containing directory.
+// FlushFileBuffers file flush) is NOT implemented in this slice: without an
+// injected native inspector the Windows guard refuses to open anything
+// instead of silently passing checks it cannot perform. Contract freeze v1
+// (packet R4, durability-contract.ts) governs the binding to come:
+// REPLACEFILE_WRITE_THROUGH is forbidden and FlushFileBuffers never proves
+// namespace persistence. POSIX gets a real implementation: lstat without
+// following links, owner-only mode bits, fsync of file and directory.
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';

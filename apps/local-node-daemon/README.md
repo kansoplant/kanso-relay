@@ -128,6 +128,40 @@ sent.
   client, plugins, telemetry, steer, queue send, …) is rejected
   before it can submit.
 
+## Production seam adapter and Pool (packet §4C)
+
+`src/codex-seam/` wraps the wrapper with the production gates:
+exact expected binding (registration, recipient, generation,
+home, thread, workspace, model, policy — any mismatch refuses
+before submit with send count 0), native-availability check, and
+Pool readiness/pre-intent plus final-gate fencing/expiry/quota
+checks composed into the permit authority's `finalGate`. Busy,
+hidden-waiting, approval-pending and quota-low/stale defer
+(`waiting`) without burning an attempt or consuming a permit;
+receipt mismatch and any post-submit binding/native failure are
+`in_doubt`, never a resubmit. The native transport port
+(`native-transport.mjs`) is where the future Windows artifact
+linking only the Apache-2.0 parts of the pinned upstream
+(`default-features=false`, `send_if_loaded` + `Hide::Never` only)
+will plug in; until it is built and qualified at Gate 3 the
+shipped transport is fail-closed `native_unavailable` and never
+simulates submitted/delivered. Provenance and rebuild plan:
+`docs/artifact-provenance.md`; attribution: `NOTICE`.
+
+`src/pool/` is the daemon-local Pool/quota decision logic: home
+registration bound to one exact registration (a successor
+inherits no token/registration/lease — unregistered successor
+acquire refuses `successor_not_qualified`, R1), quota
+freshness/eligibility, home selection by fresh remaining quota,
+lease acquire/renew/release with fencing epochs and bounded
+renewals, pre-intent vs final-gate checks, and
+quota-exhausted-mid-turn hold with checkpoint (no resend to
+another home until non-injection is proven or an operator
+dispositions it). The Pool/daemon decides rotation; the agent
+in a session never switches accounts, and a running attempt
+keeps its home. This is daemon-local logic only — it adds no
+quota or work-assignment behaviour to the Relay server.
+
 ## Explicitly not in this slice
 
 Linking/building the upstream library, running any upstream or Codex
@@ -136,10 +170,12 @@ settlement/ACK lifecycle and the durable permit authority: the
 in-memory `SidecarPermitAuthority` here is the reference/test
 double for that port — the real authority must persist permit
 consumption before the send, treat a recovered `consumed_unknown`
-permit as locked, and use unguessable permit ids), Pool
-registration mapping, server
+permit as locked, and use unguessable permit ids), durable Pool
+state/quota source wiring, server
 admission implementation, approval routing, footprint/license
-inventory of a built artifact, and every qualification-matrix case
+inventory of a built artifact (plan in
+`docs/artifact-provenance.md`; no artifact exists yet), and every
+qualification-matrix case
 that needs a real Windows/Codex target. Those remain gated on their
 own Owner approval and qualification; the open points in spec §12
 (model-preflight source, correlation marker, approval routing,
@@ -152,10 +188,109 @@ not proof a real rollout can fill them.
 
 `src/relay/` connects to the real Relay HTTP surface for exactly one
 recipient agent: disabled-by-default config, `shadow` mode (health +
-pending only, never claims) and `single_route` mode (claim at most
-one, ACK only after durable settled, no POST auto-retry). Enabling
-against the live queue, S1 deployment and node provisioning remain
-separate Owner gates.
+passive `GET /queue/shadow-summary` counts only, never claims —
+`GET /queue` is forbidden in every mode because it requeues expired
+leases) and `single_route` mode (claim at most one, ACK only after
+durable settled, no POST auto-retry). Enabling against the live
+queue, S1 deployment and node provisioning remain separate Owner
+gates.
+
+## Production entrypoint and shadow loop (ADR-0041)
+
+```bash
+node src/entrypoint.mjs check-config --config <file>
+node src/entrypoint.mjs run-once     --config <file>
+node src/entrypoint.mjs run          --config <file>
+```
+
+Modes are `disabled | shadow | single_route`, default `disabled`;
+disabled makes no network call. Config files must carry
+`version: 1` and an explicit mode, unknown fields are rejected, and
+secrets are referenced by env-var name only (`agentTokenEnv` /
+`nodeTokenEnv`). A per-mode network allowlist is enforced in
+`RelayClient` before any fetch, so shadow cannot reach a write
+endpoint even with a wrong config. `run` loops shadow observations
+(one at a time, config re-read each iteration, interval/backoff/
+jitter/consecutive-error/snapshot-staleness thresholds under
+`shadow:` in config, SIGINT/SIGTERM stop at a safe boundary) under a
+single-instance lock file per registration in `stateDir` (default:
+the config directory). Logs are metadata-only JSON lines.
+
+`single_route` composes the real handler through the production
+composition factory (`src/composition/production.mjs`, AC-03) from
+the versioned `composition` object in config schema v1: journal
+dir, continuity anchor, composition state store and registration
+file paths (relative to the config file), `nodeId`,
+`providerSessionRef`, `expectedSessionGeneration`, local wrapper
+config and the exact expected Codex binding (cross-checked against
+the registration file and the relay identity before the journal is
+opened). `pool.kind` must be `external` and `native.kind` must be
+`unavailable` in Gate 1 — neither is a switch: the external Pool
+authority and the qualified native transport are linked by
+dependency injection, and production defaults refuse pre-claim
+(`composition_config_missing`, `expected_binding_mismatch`,
+`native_unavailable`, `pool_unavailable`) with no claim and, for
+boundary errors, no network call. The in-memory reference Pool is
+rejected by wiring and never substitutes for the external Pool
+authority. `run` loops the composed handler one attempt at a time
+(config re-read each iteration, SIGINT/SIGTERM stop at the next
+safe boundary). The loop is pinned to a SHA-256 runtime
+fingerprint of the full validated original config the client and
+composition were built from (AC-03-R1): every re-read, including
+the first, is compared before `runOnce`, and only disabling the
+daemon or changing `shadow.intervalMs` is live-editable — any
+other drift (identity, route, `baseUrl`, token references, paths,
+expected/local binding, session, node, dependency declarations)
+stops held `identity_changed` with no in-process rebind. Live stays
+disabled unless the operator explicitly enables `single_route`
+with a composition object; no live/shadow/canary activation is
+implied. Native Windows service lifecycle and stale-lock recovery
+are likewise not in this slice — a leftover lock file after a
+crash fails closed for operator removal. No real shadow run is
+approved or claimed by this code.
+
+## Production composition root + disposition contract v1
+
+`src/composition/` connects `runOnce` single_route to the real
+journal sidecar through production adapters (ADR-0042), replacing the
+ADR-0039 test-only adapters for this path: recovery before claim,
+readiness/Pool/quota/busy pre-check before claim (pre-claim defer
+burns no attempt and never ACKs), claim→`AttemptBinding` mapping with
+deterministic per-attempt `commandId`, S1 admission/canonical
+adapters (historical lookup before same-command resume; evidence
+payload retained durably and replayed byte-identical), one journal
+permit authority behind the wrapper port, bounded lease renewal, and
+durable ack intent with lookup-gated ACK reconcile. ACK happens only
+after durable settled `delivered`.
+
+The frozen state table is
+[`docs/disposition-contract-v1.md`](docs/disposition-contract-v1.md):
+delivered, deferred, denied, proven_not_submitted,
+failed_before_effect, admitted_without_submit, evidence_pending,
+canonical_pending, in_doubt, ack_unknown — each with
+request/response/auth/binding/idempotency, canonical state,
+lease/attempt effects and allowed next actions. Where S1 has no
+valid mapping yet (post-claim defer/release, canonical confirm for
+deferred/aborted/denied, outstanding enumeration/continuity,
+dedicated ACK-status lookup), attempts hold `canonical_pending` with
+a reason code instead of synthesizing success; those gaps block
+canary (contract §9). The external Pool authority and the native
+Codex transport are injected ports behind the
+`CodexProductionAdapter` (exact expected binding; Pool fencing and
+final current permission composed over the one journal permit
+authority); absent/unqualified ports fail closed before claim.
+Composition deps are explicit: validated relay config +
+`RelayClient`, journal registration, journal dir + continuity
+anchor path (or an opened journal), composition state store path,
+external Pool authority, native transport, expected binding, local
+wrapper config, `nodeId`, `providerSessionRef` and
+`expectedSessionGeneration`. The journal durability binding is
+resolved and gated inside `Journal.open` (lock, append+flush and
+anchor publication go through it; unlinked Windows native refuses
+`native_unavailable` before any filesystem mutation). It loads the
+journal sidecar from `packages/local-daemon/dist`, so build that
+package first (the test scripts do). No route activation, merge
+or deploy is implied.
 
 ## Tests
 
@@ -171,5 +306,11 @@ through test-only adapters. It imports the journal package's `dist`
 build (gitignored), so the test scripts build
 `@kanso-relay/local-daemon` first; rebuild it after changing journal
 TypeScript before running the rehearsal directly with `node --test`.
+
+`test/composition/` holds the composition fault matrix against a
+DTO-faithful mock Relay (fetch-level) with the real journal on a temp
+disk: crash/response-loss at admission/evidence/ACK/claim, lease
+expiry and permission revoke before submit, duplicate command,
+post-claim deferral and in_doubt without resubmit.
 
 Simulated data only; no real message, home or credential in fixtures.

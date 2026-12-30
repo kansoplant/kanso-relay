@@ -80,6 +80,12 @@ async function verifyLive(seam, registration) {
   const integrity = verifyRolloutSnapshot({ registration, snapshot });
   if (!integrity.ok) return { ok: false, code: integrity.code };
   const view = rolloutSnapshotView(snapshot);
+  // Approval pending is its own deferral (packet §4C): the daemon
+  // surfaces it for the operator/Owner and never auto-accepts.
+  // Waiting, not refused, and no attempt or permit is burned.
+  if (snapshot.approvalPending === true) {
+    return { ok: false, code: Code.APPROVAL_PENDING, busy: true, rollout: view };
+  }
   if (snapshot.hiddenWaiting === true) {
     return { ok: false, code: Code.HIDDEN_WAITING, busy: true, rollout: view };
   }

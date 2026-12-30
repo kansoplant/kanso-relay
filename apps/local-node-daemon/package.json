@@ -1,1 +1,17 @@
-{"description":"Local Node Daemon sidecar contracts. Codex B wrapper interface, mocks and tests only; no upstream binary is linked or run in this slice.","engines":{"node":">=20"},"name":"@kanso-relay/local-node-daemon","private":true,"scripts":{"test":"pnpm --filter @kanso-relay/local-daemon build && node --test \"test/**/*.test.mjs\"","test:integration":"pnpm --filter @kanso-relay/local-daemon build && node --test \"test/integration/*.test.mjs\""},"type":"module","version":"0.1.0"}
+{
+  "description": "Local Node Daemon: Codex B wrapper contracts, real-Relay client/runner and production entrypoint (disabled/shadow/single_route). No upstream binary is linked or run in this slice.",
+  "engines": {
+    "node": ">=20"
+  },
+  "name": "@kanso-relay/local-node-daemon",
+  "private": true,
+  "scripts": {
+    "test": "pnpm --filter @kanso-relay/local-daemon build && node --test \"test/**/*.test.mjs\"",
+    "test:integration": "pnpm --filter @kanso-relay/local-daemon build && node --test \"test/integration/*.test.mjs\""
+  },
+  "type": "module",
+  "version": "0.1.0",
+  "bin": {
+    "kanso-local-node-daemon": "src/entrypoint.mjs"
+  }
+}

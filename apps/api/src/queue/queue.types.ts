@@ -89,6 +89,14 @@ export interface QueueDepth {
   }[];
 }
 
+/** Passive own-recipient counts for daemon shadow mode (ADR-0041). */
+export interface ShadowSummary {
+  version: 1;
+  senderAgentIds: string[];
+  snapshotAt: string;
+  counts: { pending: number; claimed: number; deadLetter: number };
+}
+
 export interface ListQuery {
   limit?: number;
   offset?: number;

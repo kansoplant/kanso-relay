@@ -1,5 +1,7 @@
 // One agent, one route, one message at a time.
-// shadow: health + pending count only; never claims, so it cannot steal
+// shadow: health + passive shadow-summary counts only (ADR-0041;
+// GET /queue is forbidden — it requeues expired leases); never claims,
+// so it cannot steal
 // work from the live hook. single_route: claim at most one entry, hand
 // it to the injected handler (journal/wrapper composition), ACK only
 // after the handler reports a durable settled outcome. Any ambiguity
@@ -91,14 +93,35 @@ function validateAck(ack, batchId, entryId) {
   return "ack_unknown";
 }
 
+function validateShadowSummary(q, cfg, nowMs) {
+  if (!isPlain(q) || q.version !== 1 || !isDate(q.snapshotAt) || !isPlain(q.counts)) return null;
+  const expectedSenders = cfg.shadow?.senderAgentIds ?? [];
+  if (!Array.isArray(q.senderAgentIds) ||
+      q.senderAgentIds.length !== expectedSenders.length ||
+      q.senderAgentIds.some((id, i) => id !== expectedSenders[i])) return null;
+  const { pending, claimed, deadLetter } = q.counts;
+  if (![pending, claimed, deadLetter].every((n) => Number.isInteger(n) && n >= 0)) return null;
+  const ageMs = nowMs - Date.parse(q.snapshotAt);
+  const maxAge = cfg.shadow?.maxSnapshotAgeMs ?? 120000;
+  if (ageMs < -maxAge || ageMs > maxAge) return null;
+  return { pending, claimed, deadLetter, snapshotAt: q.snapshotAt };
+}
+
 export async function runOnce({ cfg, client, handler, nowMs = Date.now() }) {
-  if (!cfg.enabled) return { state: "disabled" };
+  if (!cfg.enabled || cfg.mode === "disabled") return { state: "disabled" };
   const health = await client.health();
   if (health.status !== "ok" || health.database !== "ok") return { state: "unhealthy" };
   if (cfg.mode === "shadow") {
-    const q = await client.queuePending(1);
-    const pending = Array.isArray(q.items) ? q.items.length : (q.total ?? null);
-    return { state: "shadow_ok", pendingObserved: pending };
+    const summary = validateShadowSummary(await client.shadowSummary(), cfg, nowMs);
+    if (!summary) return { state: "held", code: "shadow_summary_invalid" };
+    return {
+      state: "shadow_ok",
+      pendingObserved: summary.pending,
+      claimedObserved: summary.claimed,
+      deadLetterObserved: summary.deadLetter,
+      snapshotAt: summary.snapshotAt,
+      version: 1,
+    };
   }
   if (typeof handler !== "function") return { state: "held", code: "handler_missing" };
   let claim;
