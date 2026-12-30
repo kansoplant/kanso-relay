@@ -14,9 +14,9 @@
 // bundle must still show route `legacy` and daemon `disabled`.
 
 import {
-  EvidenceVerdict, checkFresh, exactKeys, finishVerdict, isBareRef,
-  isFiniteTimestamp, isEvidenceString, isPositiveInteger, isSha256Digest,
-  scanForLeaks,
+  EvidenceVerdict, checkClockOptions, checkFresh, exactKeys, finishVerdict,
+  isCredentialShaped, isFiniteTimestamp, isEvidenceString,
+  isPositiveInteger, isSha256Digest, isTokenRef, scanForLeaks,
 } from './evidence-common';
 
 /** Exact binding the Owner-approved Gate 0 scope names. */
@@ -79,6 +79,8 @@ export function validateSuccessorBindingEvidence(
   options: { nowMs: number; maxVerificationAgeMs?: number },
 ): EvidenceVerdict {
   const reasons: string[] = [];
+  const clockValid = checkClockOptions(
+    options.nowMs, options.maxVerificationAgeMs ?? 15 * 60_000, reasons);
   scanForLeaks(evidence, reasons);
   if (!exactKeys(evidence, TOP_KEYS, 'successor_evidence', reasons)) {
     return finishVerdict(evidence, reasons);
@@ -101,7 +103,7 @@ export function validateSuccessorBindingEvidence(
     expectEqual(approval.sessionRefDigest, expectation.sessionRefDigest,
       'approval_session_mismatch', reasons);
     if (!isFiniteTimestamp(approval.expiresAt) ||
-        approval.expiresAt <= options.nowMs) {
+        (clockValid && approval.expiresAt <= options.nowMs)) {
       reasons.push('approval_expired_or_invalid');
     }
   }
@@ -165,8 +167,10 @@ export function validateSuccessorBindingEvidence(
         credential.provenance !== 'fresh_rotated') {
       reasons.push('credential_provenance_not_fresh');
     }
-    if (!isBareRef(credential.tokenRef)) {
-      reasons.push('token_ref_not_bare_reference');
+    if (isCredentialShaped(credential.tokenRef)) {
+      reasons.push('token_ref_credential_shaped');
+    } else if (!isTokenRef(credential.tokenRef)) {
+      reasons.push('token_ref_not_namespaced_reference');
     }
     if (credential.predecessorTokenReused !== false) {
       reasons.push('predecessor_token_reused');

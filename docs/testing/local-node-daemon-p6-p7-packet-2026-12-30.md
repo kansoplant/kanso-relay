@@ -62,8 +62,10 @@ Bundle `gate0_successor_binding_evidence` (schema v1) gồm:
    workspace, model, policy, version pin khớp exact. Registration
    hoặc node trùng predecessor tk7 bị từ chối.
 3. `credential`: `provenance` là `fresh_provisioned` hoặc
-   `fresh_rotated`; `tokenRef` là bare reference (không bao giờ là
-   giá trị token); `predecessorTokenReused`,
+   `fresh_rotated`; `tokenRef` phải nằm trong namespace
+   `token-ref:<id>` (không bao giờ là giá trị token; chuỗi dạng
+   credential như `kv_…`, `ghp_…`, JWT hay hex dài bị từ chối kể cả
+   trong namespace); `predecessorTokenReused`,
    `predecessorRegistrationReused`, `predecessorLeaseReused` đều
    `false`; `inheritedFrom: null`. Cấm đọc/copy/decrypt/reuse
    token predecessor để chứng minh bất cứ điều gì.
@@ -92,8 +94,15 @@ storage scope và service-account SID, registration/generation,
 daemon build digest, config digest, native artifact), layout
 (state/journal/anchor ba thư mục tách nhau, ngoài project repo,
 nộp dạng digest), và bốn nhóm case — mỗi case `result: pass`,
-reason code quan sát được, evidence digest; thiếu/thừa/trùng case
-đều từ chối:
+`observedReasonCode` đúng semantics của chính case đó (bảng
+`REQUIRED_CASE_REASONS` trong code; `refused_as_expected` chung
+chung hay reason của case khác đều từ chối), evidence digest;
+thiếu/thừa/trùng case đều từ chối. Verdict phân biệt
+`failureKind: schema` (bundle sai hình dạng/clock/ref, chưa chứng
+minh gì) với `qualification` (đúng hình dạng nhưng chưa đạt:
+stale, mismatch, case chưa pass), `mixed` khi cả hai. Clock phía
+validator (`nowMs`, max-age) phải finite — NaN/Infinity/âm fail
+closed, không tắt được cổng freshness:
 
 1. **Guard (14 case):** ACL broad grant, DACL không protected,
    sai owner SID, foreign grant, SYSTEM không có installer

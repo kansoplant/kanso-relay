@@ -16,9 +16,9 @@
 // carrying paths, secrets or a fresh-submit licence is refused.
 
 import {
-  EvidenceVerdict, checkFresh, exactKeys, finishVerdict, isBareRef,
-  isEvidenceString, isPositiveInteger, isRecord, isSha256Digest,
-  scanForLeaks,
+  EvidenceVerdict, checkClockOptions, checkFresh, exactKeys, finishVerdict,
+  isBareRef, isEvidenceString, isPositiveInteger, isRecord,
+  isSha256Digest, scanForLeaks,
 } from './evidence-common';
 
 export const REQUIRED_GUARD_CASES = [
@@ -66,6 +66,47 @@ export const POWER_LOSS_CASES = [
   'machine_restart_recovery', 'vm_hard_power_off_recovery',
   'storage_write_cache_recorded', 'namespace_persistence_proven',
 ] as const;
+
+/**
+ * The only observed reason code each case may report. A generic
+ * `refused_as_expected` proves nothing: guard cases must name the
+ * refusal the platform policy actually returns (`acl_*`,
+ * `reparse_point`, `hardlink_count`, ...), lock/ordering/power-loss
+ * cases must name the positive fact they observed. A case reporting
+ * another case's reason is a semantic mismatch, not a pass.
+ */
+export const REQUIRED_CASE_REASONS: Readonly<Record<string, string>> = {
+  acl_broad_grant_refused: 'acl_broad_grant',
+  acl_unprotected_dacl_refused: 'acl_not_protected',
+  acl_wrong_owner_sid_refused: 'acl_owner_mismatch',
+  acl_foreign_grant_refused: 'acl_foreign_grant',
+  acl_system_without_policy_refused: 'acl_foreign_grant',
+  junction_refused: 'reparse_point',
+  symlink_refused: 'reparse_point',
+  mount_point_refused: 'reparse_point',
+  hardlink_gt1_refused: 'hardlink_count',
+  alternate_data_stream_refused: 'alternate_data_stream',
+  reserved_name_refused: 'reserved_name',
+  long_path_refused: 'path_too_long',
+  identity_swap_refused: 'identity_mismatch',
+  native_inspector_missing_refused: 'native_unavailable',
+  second_writer_refused: 'lock_held',
+  lock_released_on_holder_death: 'lock_released_by_os',
+  no_manual_stale_lock_deletion: 'stale_lock_not_manually_deleted',
+  append_flush_before_anchor_publish:
+    'flush_completed_before_anchor_publish',
+  anchor_tmp_flush_before_move: 'anchor_tmp_flushed_before_move',
+  move_without_replacefile_write_through:
+    'move_completed_without_write_through_flag',
+  anchor_verified_by_handle: 'anchor_identity_verified_by_handle',
+  flush_file_only_not_namespace_claim:
+    'namespace_persistence_not_claimed',
+  protected_dacl_created_atomically: 'protected_dacl_present_at_create',
+  machine_restart_recovery: 'recovered_after_machine_restart',
+  vm_hard_power_off_recovery: 'recovered_after_vm_hard_power_off',
+  storage_write_cache_recorded: 'storage_write_cache_scope_recorded',
+  namespace_persistence_proven: 'namespace_persistence_proven_in_scope',
+};
 
 export interface WindowsDurabilityExpectation {
   registrationId: string;
@@ -115,9 +156,14 @@ function checkCaseSet(
       continue;
     }
     seen.add(entry.caseId);
-    if (entry.result !== 'pass') reasons.push(`${label}_case_not_pass`);
+    if (entry.result !== 'pass') {
+      reasons.push(`${label}_${entry.caseId}_not_pass`);
+    }
     if (!isBareRef(entry.observedReasonCode)) {
-      reasons.push(`${label}_reason_code_invalid`);
+      reasons.push(`${label}_${entry.caseId}_reason_code_invalid`);
+    } else if (required.includes(entry.caseId) &&
+        entry.observedReasonCode !== REQUIRED_CASE_REASONS[entry.caseId]) {
+      reasons.push(`${label}_${entry.caseId}_reason_mismatch`);
     }
     if (!isSha256Digest(entry.evidenceDigest)) {
       reasons.push(`${label}_evidence_digest_invalid`);
@@ -146,7 +192,9 @@ function checkCrashCases(value: unknown, reasons: string[]): void {
       continue;
     }
     seen.add(caseId);
-    if (entry.result !== 'pass') reasons.push('crash_case_not_pass');
+    if (entry.result !== 'pass') {
+      reasons.push(`crash_case_${caseId}_not_pass`);
+    }
     if (entry.classification !== REQUIRED_CRASH_CASES[caseId]) {
       reasons.push(`crash_case_${caseId}_classification_mismatch`);
     }
@@ -181,6 +229,8 @@ export function validateWindowsDurabilityEvidence(
   powerLossDurability: 'qualified_scoped' | 'not_claimed';
 } {
   const reasons: string[] = [];
+  checkClockOptions(
+    options.nowMs, options.maxAgeMs ?? 7 * 24 * 60 * 60_000, reasons);
   scanForLeaks(evidence, reasons);
   const done = () => {
     const verdict = finishVerdict(evidence, reasons);
@@ -201,7 +251,7 @@ export function validateWindowsDurabilityEvidence(
     reasons.push('evidence_kind_mismatch');
   }
   checkFresh(evidence.completedAt, options.nowMs,
-    options.maxAgeMs ?? 7 * 24 * 60 * 60_000, 'qualification', reasons);
+    options.maxAgeMs ?? 7 * 24 * 60 * 60_000, 'completed_at', reasons);
 
   const env = evidence.environment;
   if (exactKeys(env, ENV_KEYS, 'environment', reasons)) {
@@ -284,4 +334,3 @@ export function validateWindowsDurabilityEvidence(
   }
   return done();
 }
-

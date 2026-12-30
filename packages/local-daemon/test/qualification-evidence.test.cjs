@@ -1,3 +1,7 @@
+'use strict';
+/* eslint-disable @typescript-eslint/no-require-imports -- Node built-in test
+ * runner against the CommonJS dist build; require() is the correct loader
+ * here (this package compiles to CommonJS). */
 // P6/P7 qualification evidence validators (plan v3 mục 3).
 // Simulated bundles only: a passing bundle here proves the evidence
 // contract, never Windows durability or a real successor binding.
@@ -6,7 +10,7 @@ const assert = require('node:assert/strict');
 const {
   validateSuccessorBindingEvidence, validateWindowsDurabilityEvidence,
   REQUIRED_GUARD_CASES, REQUIRED_LOCK_CASES, REQUIRED_ORDERING_CASES,
-  REQUIRED_CRASH_CASES, POWER_LOSS_CASES,
+  REQUIRED_CRASH_CASES, POWER_LOSS_CASES, REQUIRED_CASE_REASONS,
 } = require('../dist/index.js');
 
 const NOW = 1_800_000_000_000;
@@ -54,7 +58,7 @@ function successorEvidence() {
       providerVersionPin: e.providerVersionPin,
     },
     credential: {
-      provenance: 'fresh_provisioned', tokenRef: 'node-token-ref-1',
+      provenance: 'fresh_provisioned', tokenRef: 'token-ref:node-successor-1',
       predecessorTokenReused: false,
       predecessorRegistrationReused: false,
       predecessorLeaseReused: false, inheritedFrom: null,
@@ -144,7 +148,8 @@ const windowsExpectation = {
 };
 
 const passCases = (ids) => ids.map((caseId) => ({
-  caseId, result: 'pass', observedReasonCode: 'refused_as_expected',
+  caseId, result: 'pass',
+  observedReasonCode: REQUIRED_CASE_REASONS[caseId],
   evidenceDigest: digest('9'),
 }));
 
@@ -274,4 +279,101 @@ test('P6: wrong build/native/registration, admin, real data refuse', () => {
     mutate(evidence);
     assert.equal(checkWindows(evidence).ok, false);
   }
+});
+
+test('P6/P7: non-finite nowMs/max-age fail closed, never pass stale', () => {
+  for (const nowMs of [NaN, Infinity, -Infinity, 0, -1]) {
+    const verdict = validateSuccessorBindingEvidence(
+      successorEvidence(), successorExpectation, { nowMs });
+    assert.equal(verdict.ok, false, String(nowMs));
+    assert.ok(verdict.reasonCodes.includes('now_ms_invalid'));
+    assert.equal(verdict.failureKind, 'schema');
+  }
+  for (const maxAgeMs of [NaN, Infinity, -1]) {
+    const stale = windowsEvidence();
+    stale.completedAt = NOW - 365 * 24 * 60 * 60_000;
+    const verdict = validateWindowsDurabilityEvidence(
+      stale, windowsExpectation, { nowMs: NOW, maxAgeMs });
+    assert.equal(verdict.ok, false, String(maxAgeMs));
+    assert.ok(verdict.reasonCodes.includes('max_age_invalid'));
+  }
+  const staleVerify = successorEvidence();
+  staleVerify.ownResourceVerification.verifiedAt = NOW - 60 * 60_000;
+  const verdict = validateSuccessorBindingEvidence(
+    staleVerify, successorExpectation,
+    { nowMs: NOW, maxVerificationAgeMs: Infinity });
+  assert.equal(verdict.ok, false);
+  assert.ok(verdict.reasonCodes.includes('max_age_invalid'));
+});
+
+test('P7: tokenRef needs its namespace, credential shapes refuse', () => {
+  for (const tokenRef of [
+    'node-successor-1',
+    'kv_simulatedcredentialvalue',
+    'token-ref:kv_simulatedcredentialvalue',
+    'ghp_simulatedcredentialvalue',
+    'sk-simulatedcredentialvalue',
+    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturepart',
+    'a'.repeat(64),
+    'Bearer simulatedcredentialvalue',
+  ]) {
+    const evidence = successorEvidence();
+    evidence.credential.tokenRef = tokenRef;
+    assert.equal(checkSuccessor(evidence).ok, false, tokenRef);
+  }
+  const shaped = successorEvidence();
+  shaped.credential.tokenRef = 'kv_simulatedcredentialvalue';
+  assert.ok(checkSuccessor(shaped).reasonCodes
+    .includes('token_ref_credential_shaped'));
+  const bare = successorEvidence();
+  bare.credential.tokenRef = 'node-successor-1';
+  assert.ok(checkSuccessor(bare).reasonCodes
+    .includes('token_ref_not_namespaced_reference'));
+});
+
+test('P6: observed reason must match the case semantics', () => {
+  // Pin the platform-policy codes so the fixture map cannot drift.
+  assert.equal(REQUIRED_CASE_REASONS.acl_broad_grant_refused,
+    'acl_broad_grant');
+  assert.equal(REQUIRED_CASE_REASONS.junction_refused, 'reparse_point');
+  assert.equal(REQUIRED_CASE_REASONS.second_writer_refused, 'lock_held');
+  assert.equal(REQUIRED_CASE_REASONS.native_inspector_missing_refused,
+    'native_unavailable');
+
+  const generic = windowsEvidence();
+  generic.guardCases[0].observedReasonCode = 'refused_as_expected';
+  const genericVerdict = checkWindows(generic);
+  assert.equal(genericVerdict.ok, false);
+  assert.ok(genericVerdict.reasonCodes.includes(
+    'guard_cases_acl_broad_grant_refused_reason_mismatch'));
+  assert.equal(genericVerdict.failureKind, 'qualification');
+
+  const swapped = windowsEvidence();
+  const junction = swapped.guardCases
+    .find((c) => c.caseId === 'junction_refused');
+  junction.observedReasonCode = 'acl_broad_grant';
+  assert.equal(checkWindows(swapped).ok, false);
+
+  const ordering = windowsEvidence();
+  ordering.orderingCases[0].observedReasonCode = 'refused_as_expected';
+  assert.equal(checkWindows(ordering).ok, false);
+});
+
+test('P6/P7: failureKind separates schema from qualification', () => {
+  assert.equal(checkWindows(windowsEvidence()).failureKind, 'none');
+
+  const schema = windowsEvidence();
+  schema.extra = true;
+  assert.equal(checkWindows(schema).failureKind, 'schema');
+
+  const stale = windowsEvidence();
+  stale.completedAt = NOW - 8 * 24 * 60 * 60_000;
+  const staleVerdict = checkWindows(stale);
+  assert.equal(staleVerdict.failureKind, 'qualification');
+  assert.ok(staleVerdict.reasonCodes.includes('completed_at_stale'));
+
+  const mixed = successorEvidence();
+  mixed.approval.extra = true;
+  mixed.binding.routeState = 'admission_required';
+  assert.equal(checkSuccessor(mixed).failureKind, 'mixed');
 });

@@ -14,7 +14,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   crash recovery at journal/admission/submit/evidence/ACK
   boundaries; successor evidence must be fresh, own-resource
   verified, route `legacy`, daemon `disabled`, with no predecessor
-  token/registration/lease inheritance. No native Windows binding
+  token/registration/lease inheritance. Validator clock options
+  must be finite, each case must report its own semantic reason
+  code, verdicts separate schema from qualification failures, and
+  `tokenRef` must use the `token-ref:` namespace with
+  credential-shaped values refused. No native Windows binding
   is linked and no durability, exact-run or route change is claimed;
   packet in
   `docs/testing/local-node-daemon-p6-p7-packet-2026-12-30.md`.
