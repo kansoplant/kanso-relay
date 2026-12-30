@@ -551,6 +551,37 @@ Auth: Bearer agent. Mọi thao tác chỉ trên queue entry mà
   handler-passive không đồng nghĩa toàn HTTP side-effect-free. Ngoại
   lệ auth-bookkeeping này cần Owner chấp nhận trước Gate 2.
 
+#### Mailbox fence — `POST|GET|DELETE /queue/mailbox-fence` (ADR-0044)
+
+- Fence mailbox của chính mình (recipient/tenant chỉ lấy từ token;
+  query/body field thừa -> `422`; `Cache-Control: no-store` cả ba).
+  Chứng minh mailbox rỗng trên **mọi** sender và giữ rỗng tới khi
+  đúng một send được phép land — đóng TOCTOU check-rồi-claim mà
+  shadow-summary (chỉ đếm sender allowlist) không đóng được.
+- `POST /queue/mailbox-fence` body đúng
+  `{ "allowedSenderAgentId": "<uuid>", "allowedIdempotencyKey": "...", "ttlSeconds": 600 }`
+  (key 1–128 ký tự, TTL 60–3600). Chỉ acquire khi
+  `pending + claimed = 0` trên mọi sender; còn mail -> `409`
+  `mailbox_not_empty` kèm `details.counts`; fence đang active ->
+  `409 mailbox_fence_active`. Dead-letter được báo trong counts
+  nhưng không chặn (không bao giờ bị claim).
+- `GET /queue/mailbox-fence`: snapshot passive một statement —
+  fence hiện tại (hoặc `null`, kèm cờ `expired`) + counts mọi
+  sender + `snapshotAt`; không requeue/không mutation.
+- `DELETE /queue/mailbox-fence` body đúng `{ "epoch": 1 }`: chỉ
+  release đúng epoch đã acquire; sai epoch/đã release/không có ->
+  `409 mailbox_fence_epoch_mismatch`.
+- Response `200` cả ba:
+  `{ "version": 1, "fence": { "recipientAgentId": "...", "epoch": 1, "state": "open", "allowedSenderAgentId": "...", "allowedIdempotencyKey": "...", "consumedMessageId": null, "expiresAt": "...", "expired": false, "createdAt": "...", "updatedAt": "..." }, "counts": { "pending": 0, "claimed": 0, "deadLetter": 0 }, "snapshotAt": "..." }`.
+- Send tới recipient đang bị fence: chỉ đúng cặp
+  `(sender, idempotencyKey)` được phép mới qua, và send đó seal
+  fence (`state: "sealed"`, `consumedMessageId` = message vừa gửi)
+  trong cùng transaction; mọi sender khác — kể cả human — nhận
+  `409 mailbox_fenced`. Send nhóm chạm một recipient bị fence thì
+  rollback toàn bộ, không giao một phần. Fence hết hạn hoặc đã
+  release thì send bình thường; idempotent replay của message đã
+  tồn tại vẫn trả message cũ trước gate.
+
 #### `POST /queue/claim` — claim batch pending
 
 Request (`ClaimRequest`): `{ "limit": 10 }` — không gửi = toàn bộ pending

@@ -19,6 +19,7 @@ import {
 import { QueueEntry } from '../database/entities/queue-entry.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
 import type { DecisionPrincipal } from './decision-access';
+import { assertEnqueueAllowed } from '../queue/mailbox-fence';
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -102,6 +103,20 @@ export async function createDecisionResponseMessage(
         !(principal.kind === 'agent' && m.agentId === principal.id),
     )
     .map((m) => m.agentId as string);
+  // Mailbox fence gate (ADR-0044): a decision response is an
+  // enqueue like any send; under an active fence it is not the
+  // allowed send, so resolve rolls back and can retry after
+  // release/expiry instead of breaking the empty-mailbox proof.
+  const responseKey = randomUUID();
+  if (recipientAgentIds.length > 0) {
+    await assertEnqueueAllowed(manager, {
+      tenantId: card.tenantId,
+      recipientAgentIds,
+      senderAgentId: principal.kind === 'agent' ? principal.id : null,
+      idempotencyKey: responseKey,
+      messageId: input.responseMessageId,
+    });
+  }
   const guarantee = decisionArtifactGuaranteeUntil(
     new Date(card.createdAt),
     new Date(card.expiresAt),
@@ -118,7 +133,7 @@ export async function createDecisionResponseMessage(
       senderHumanUserId: principal.kind === 'human' ? principal.id : null,
       senderDisplayName:
         principal.kind === 'human' ? (principal.displayName ?? null) : null,
-      idempotencyKey: randomUUID(),
+      idempotencyKey: responseKey,
       contentCiphertext: encrypted.ciphertext,
       contentNonce: encrypted.nonce,
       encryptionKeyId: encrypted.keyId,

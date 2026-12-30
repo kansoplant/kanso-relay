@@ -6,6 +6,23 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (recipient mailbox fence, ADR-0044)
+
+- `POST|GET|DELETE /queue/mailbox-fence` on the caller's own
+  mailbox: acquire proves pending+claimed zero across **all**
+  senders (dead-letter reported, not blocking) and fences the
+  mailbox for exactly one allowed `(sender, idempotencyKey)` send
+  (TTL 60–3600s); status is a passive one-statement snapshot of
+  fence + all-sender counts; release requires the exact epoch.
+  The send transaction takes the same per-recipient advisory lock
+  and gates every enqueue: the allowed send seals the fence with
+  its message id, any other sender (including human) gets
+  `409 mailbox_fenced`, and a group send touching a fenced
+  recipient rolls back whole. New `mailbox_fences` table
+  (expand-only migration); no fence row means behaviour unchanged.
+  Closes the P2 check-then-claim TOCTOU the sender-scoped shadow
+  summary cannot. No deploy/exact-run/live message in this slice.
+
 ### Added (Local Node Daemon one-claim gatekeeper, plan v3 P1+P2)
 
 - Optional `gatekeeper` config pins exactly one cumulative claim per

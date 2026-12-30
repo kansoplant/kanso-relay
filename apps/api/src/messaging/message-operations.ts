@@ -10,6 +10,7 @@ import { ThreadKind } from '../database/entities/thread.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
 import { OrganizationMember } from '../database/entities/organization-member.entity';
 import { assertRecipientsAllowed } from './send-policy-check';
+import { assertEnqueueAllowed } from '../queue/mailbox-fence';
 import type { SenderPrincipal } from './principal';
 import { IAuditLogger, IAgentResolver, IPolicyChecker } from '../ports/policy-audit.port';
 import { assertCanonicalWriteAllowed } from './canonical-write-gate';
@@ -197,6 +198,20 @@ export class MessageOperations {
     let saved: Message;
     try {
       saved = await this.dataSource.transaction(async (manager) => {
+        // Mailbox fence gate (ADR-0044) first, under the same
+        // transaction that enqueues: a fenced recipient rejects
+        // the whole send (group sends roll back whole); the one
+        // allowed send seals its fence here. Idempotent replay
+        // already returned above, before the gate.
+        if (recipientAgentIds.length > 0) {
+          await assertEnqueueAllowed(manager, {
+            tenantId: thread.tenantId,
+            recipientAgentIds,
+            senderAgentId: sender.kind === 'agent' ? sender.agentId : null,
+            idempotencyKey: input.idempotencyKey,
+            messageId,
+          });
+        }
         const message = await manager.getRepository(Message).save(
           manager.getRepository(Message).create({
             id: messageId,

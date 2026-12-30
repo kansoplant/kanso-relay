@@ -21,6 +21,7 @@ import { AUDIT_LOGGER, IAuditLogger } from '../ports/policy-audit.port';
 import { holdAdmittedAttempts } from './delivery-attempts';
 import { appendDeliveryEvent } from './delivery-events';
 import { DeliveryError, assertCode } from './delivery.types';
+import { assertMailboxNotFenced } from '../queue/mailbox-fence';
 
 export interface OperatorActor {
   agentId: string;
@@ -233,6 +234,10 @@ export class DeliveryOperatorService {
           'Redeliver blocked by unresolved in_doubt attempt',
         );
       }
+      // Mailbox fence (ADR-0044): dead-letter did not block fence
+      // acquire, so resurrecting it under an active fence would
+      // break the recipient's empty-mailbox proof.
+      await assertMailboxNotFenced(manager, entry.tenantId, entry.recipientAgentId);
       if (entry.status !== QueueEntryStatus.DeadLetter) {
         throw new DeliveryError(
           'admission_conflict',

@@ -9,6 +9,7 @@ export { Thread, ThreadKind } from './thread.entity';
 export { ThreadMember } from './thread-member.entity';
 export { Message, MessageStatus } from './message.entity';
 export { QueueEntry, QueueEntryStatus } from './queue-entry.entity';
+export { MailboxFence, MailboxFenceState } from './mailbox-fence.entity';
 export {
   MessageDispositionRecord,
   MessageDisposition,

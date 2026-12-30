@@ -34,6 +34,7 @@ import {
   DeliveryRouteOwnership,
   DeliveryAttempt,
   DeliveryEvidenceEvent,
+  MailboxFence,
 } from './entities';
 
 /**
@@ -109,6 +110,7 @@ import {
             DeliveryRouteOwnership,
             DeliveryAttempt,
             DeliveryEvidenceEvent,
+            MailboxFence,
           ],
           synchronize: false,
           migrationsRun: false,
@@ -150,6 +152,7 @@ import {
       DeliveryRouteOwnership,
       DeliveryAttempt,
       DeliveryEvidenceEvent,
+      MailboxFence,
     ]),
   ],
   exports: [TypeOrmModule],
