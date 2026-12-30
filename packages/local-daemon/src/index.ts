@@ -22,3 +22,6 @@ export * from './durability-posix';
 export * from './durability-recovery';
 export * from './durability';
 export * from './operator-surface';
+export * from './evidence-common';
+export * from './successor-binding';
+export * from './windows-durability-evidence';
