@@ -20,8 +20,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 - Switching the Tất cả/Cá nhân/Nhóm filter no longer shows the
   previous kind's rows or total while loading or after a fetch
-  error: the pane shows a `…` total placeholder with a loading
-  label and `aria-busy`, while the open conversation stays put.
+  error: the pane shows a `…` total placeholder, `aria-busy`
+  follows the actual in-flight request, and a settled error is
+  labelled unavailable instead of loading, while the open
+  conversation stays put.
   Search-empty now wins over a zero total (with Hiện tất cả
   clearing the query and an empty kind tab), and an empty kind
   tab names itself instead of claiming no conversations exist.

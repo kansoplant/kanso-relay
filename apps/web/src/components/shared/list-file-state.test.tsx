@@ -153,8 +153,30 @@ describe('stale-kind list gating (section 1)', () => {
     expect(await screen.findByRole('alert'))
       .toHaveTextContent('Mạng chập chờn');
     expect(listText(container)).not.toContain('Peter');
-    expect(screen.getByLabelText('Đang tải hội thoại'))
+    expect(screen.getByLabelText('Hội thoại không khả dụng'))
       .toHaveTextContent('…');
+    expect(container.querySelector('[data-list-scroll]'))
+      .toHaveAttribute('aria-busy', 'false');
+    expect(screen.queryByText('Đang tải hội thoại…'))
+      .not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Đang tải hội thoại'))
+      .not.toBeInTheDocument();
+  });
+
+  it('initial fetch error clears busy and loading status', async () => {
+    const a = adapter(async () => { throw new Error('Mạng chập chờn'); });
+    const { container } = renderWs(a);
+    expect(await screen.findByRole('alert'))
+      .toHaveTextContent('Mạng chập chờn');
+    expect(listText(container)).not.toContain('Peter');
+    expect(screen.getByLabelText('Hội thoại không khả dụng'))
+      .toHaveTextContent('…');
+    expect(container.querySelector('[data-list-scroll]'))
+      .toHaveAttribute('aria-busy', 'false');
+    expect(screen.queryByText('Đang tải hội thoại…'))
+      .not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Đang tải hội thoại'))
+      .not.toBeInTheDocument();
   });
 });
 

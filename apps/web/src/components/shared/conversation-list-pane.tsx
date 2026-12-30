@@ -40,6 +40,7 @@ export function ConversationListPane(props: {
     selected, onSelect, canUnread, unreadByThread, listRef, onScroll,
   } = props;
   const hasQuery = query.trim().length > 0;
+  const unavailable = total === null && !loading;
   const showAll = () => {
     setQuery('');
     // An empty kind tab cannot recover by clearing the query
@@ -60,13 +61,15 @@ export function ConversationListPane(props: {
       {/* Desktop export pill badge; mobile keeps the plain
           count text of its own export (no badge leak, R3). */}
       <span role="status"
-        aria-label={total === null
-          ? 'Đang tải hội thoại' : `${total} hội thoại`}
+        aria-label={unavailable
+          ? 'Hội thoại không khả dụng'
+          : total === null ? 'Đang tải hội thoại' : `${total} hội thoại`}
         className="hidden h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[var(--action-primary)] px-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-inverse)] md:inline-flex">
         {total ?? '…'}
       </span>
       <span aria-hidden className="shrink-0 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium tabular-nums text-[var(--text-secondary)] md:hidden">
-        {total === null ? '… hội thoại' : `${total} hội thoại`}
+        {unavailable ? '— hội thoại'
+          : total === null ? '… hội thoại' : `${total} hội thoại`}
       </span>
     </div>
     {props.headerAction && (
@@ -98,7 +101,7 @@ export function ConversationListPane(props: {
       onChange={onKind} />
   </header>
   <div ref={listRef} data-list-scroll onScroll={onScroll}
-    aria-busy={!loaded}
+    aria-busy={loading}
     className="min-h-0 flex-1 overflow-y-auto" role="list">
     {loading && !loaded
       && <p role="status" className="p-4">Đang tải hội thoại…</p>}
