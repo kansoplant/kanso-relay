@@ -6,6 +6,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (shadow-summary endpoint classification)
+
+- Classified `GET /queue/shadow-summary` as a token endpoint in the
+  ADR-0028 endpoint matrix, closing the CI endpoint-matrix failure
+  for the Local Node Daemon activation PR.
+
 ### Fixed (Local Node Daemon runtime fingerprint drift, AC-03-R1)
 
 - The `single_route` run loop now pins a SHA-256 runtime

@@ -161,6 +161,7 @@ export const ENDPOINT_MATRIX: readonly EndpointMatrixEntry[] = [
     ['POST', '/threads/:threadId/decisions/:decisionId/resolve'],
     ['POST', '/threads/:threadId/decisions/:decisionId/cancel'],
     ['GET', '/queue'],
+    ['GET', '/queue/shadow-summary'],
     ['POST', '/queue/claim'],
     ['POST', '/queue/ack'],
     ['POST', '/queue/renew'],

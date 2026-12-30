@@ -92,7 +92,7 @@ runOnce:
   1. recovery: resolve open journal attempts + pending ACK (section 7)
        blocked -> held {disposition, code}; NO claim
   2. readiness: config/registration consistency, providerSessionRef,
-       Pool pre-check, quota, wrapper verify (busy) 
+       Pool pre-check, quota, wrapper verify (busy)
        not ready -> deferred (pre-claim) or held; NO claim
   3. relay runOnce: health -> claim limit=1 -> validate claim binding
   4. handler: build AttemptBinding -> sidecar.runAttempt
