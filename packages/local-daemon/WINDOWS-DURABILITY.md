@@ -194,6 +194,18 @@ service wiring belongs to the entrypoint workstream).
   (`OPERATOR_ACTIONS`) contains no force/resend/reinject action,
   and tests pin that.
 
+## Evidence bundle (plan v3 P6/P7)
+
+The Gate 3 run hands back a machine-checkable bundle, not prose:
+`validateWindowsDurabilityEvidence`
+(`src/windows-durability-evidence.ts`) requires the exact guard,
+lock, ordering and crash-boundary case sets, bound to the successor
+registration (Gate 0, `src/successor-binding.ts` — no tk7 token,
+registration or lease inheritance), daemon build, config and native
+artifact digest, synthetic data only. Power-loss remains
+`not_claimed` unless the scoped power-loss cases all pass. Packet:
+`docs/testing/local-node-daemon-p6-p7-packet-2026-12-30.md`.
+
 ## Gate 3 qualification checklist (Windows, real machine)
 
 Not run yet. On the exact Windows build, NTFS volume, storage

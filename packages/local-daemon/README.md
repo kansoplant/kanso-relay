@@ -143,6 +143,19 @@ not enable any active delivery path.
   mock-native tests prove logic only, Gate 3 qualification on real
   Windows/NTFS/storage is still required. POSIX keeps the reviewed
   behaviour behind the same seam (`src/durability-posix.ts`).
+- **P6/P7 qualification evidence** (`src/evidence-common.ts`,
+  `src/successor-binding.ts`, `src/windows-durability-evidence.ts`,
+  plan v3 P6/P7): fail-closed validators for the evidence bundles the
+  Windows/Codex side must hand back — Gate 0 successor binding with
+  fresh own-resource verification and no predecessor (tk7) token,
+  registration or lease inheritance, route `legacy` and daemon
+  `disabled`; and Windows durability guard/lock/ordering/crash cases
+  at every journal/admission/submit/evidence/ACK boundary, bound to
+  the exact registration, build, config and native artifact digest.
+  Power-loss stays `not_claimed` unless its scoped cases all pass.
+  Validating a bundle runs no Windows/Codex action and authorises no
+  exact-run or route change. Packet:
+  `docs/testing/local-node-daemon-p6-p7-packet-2026-12-30.md`.
 - **Operator surface contract** (`src/operator-surface.ts`): status /
   health reason codes, stop/disable semantics (stop new claims first,
   never kill mid-submit without a journal hold), held/in-doubt metadata

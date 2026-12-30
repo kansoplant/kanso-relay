@@ -31,6 +31,26 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   before rename, failing closed on fsync error; Windows directory
   durability remains P6, not claimed.
 
+### Added (Local Node Daemon P6/P7 qualification evidence, plan v3)
+
+- Fail-closed evidence validators for Windows durability (P6) and
+  Gate 0 successor binding (P7): exact case sets for ACL/reparse/
+  hardlink/ADS guards, single-writer lock, flush/anchor ordering and
+  crash recovery at journal/admission/submit/evidence/ACK
+  boundaries; successor evidence must be fresh, own-resource
+  verified, route `legacy`, daemon `disabled`, with no predecessor
+  token/registration/lease inheritance. Validator clock options
+  must be finite, each case must report its own semantic reason
+  code, verdicts separate schema from qualification failures, and
+  `tokenRef` must use the `token-ref:` namespace with
+  credential-shaped values refused, and the issued credential
+  full format (`kr_`/`kn_`/`kv_` + 64 hex) is refused in any
+  evidence field or key, including the native `provenanceRef`,
+  without echoing the value. No native Windows binding
+  is linked and no durability, exact-run or route change is claimed;
+  packet in
+  `docs/testing/local-node-daemon-p6-p7-packet-2026-12-30.md`.
+
 ### Changed (desktop decision/composer, link rows, sidebar, agent card, UI fix 2026-12-30 B+C)
 
 - Decision cards render plain on desktop (no avatar/name/bubble
