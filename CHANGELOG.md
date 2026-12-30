@@ -18,7 +18,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   must be finite, each case must report its own semantic reason
   code, verdicts separate schema from qualification failures, and
   `tokenRef` must use the `token-ref:` namespace with
-  credential-shaped values refused. No native Windows binding
+  credential-shaped values refused, and the issued credential
+  full format (`kr_`/`kn_`/`kv_` + 64 hex) is refused in any
+  evidence field or key, including the native `provenanceRef`,
+  without echoing the value. No native Windows binding
   is linked and no durability, exact-run or route change is claimed;
   packet in
   `docs/testing/local-node-daemon-p6-p7-packet-2026-12-30.md`.

@@ -57,9 +57,18 @@ export function isSha256Digest(value: unknown): value is string {
 }
 
 const BARE_REF = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+/**
+ * Issued project credentials are exactly `kr_` (agent), `kn_` (node)
+ * or `kv_` (viewer) + 32 random bytes as 64 hex chars. That full
+ * format anywhere in a string is credential material, never a ref,
+ * even embedded in an otherwise-valid opaque/provenance ref. A short
+ * `kr_`/`kn_`/`kv_` prefix alone is not an issued credential, and
+ * `sha256:<64 hex>` digest fields carry no such prefix.
+ */
+const ISSUED_CREDENTIAL = /k[rnv]_[0-9a-f]{64}/i;
 export function isBareRef(value: unknown): value is string {
   return typeof value === 'string' && BARE_REF.test(value) &&
-    !value.includes('..');
+    !value.includes('..') && !ISSUED_CREDENTIAL.test(value);
 }
 
 export function isPositiveInteger(value: unknown): value is number {
@@ -104,7 +113,8 @@ export function isCredentialShaped(value: unknown): boolean {
   if (typeof value !== 'string') return false;
   const bare = value.startsWith('token-ref:')
     ? value.slice('token-ref:'.length) : value;
-  return CREDENTIAL_SHAPED.test(bare) || LONG_HEX.test(bare) ||
+  return ISSUED_CREDENTIAL.test(bare) ||
+    CREDENTIAL_SHAPED.test(bare) || LONG_HEX.test(bare) ||
     LONG_OPAQUE.test(bare) || JWT_SHAPED.test(bare) ||
     isSha256Digest(bare);
 }
@@ -125,10 +135,16 @@ const SECRET_KEY =
   /^(token|tokenValue|secret|password|privateKey|credentialValue|apiKey|authorization)$/i;
 const ABSOLUTE_PATH = /^([A-Za-z]:[\\/]|\\\\|\/(home|Users|etc|var|tmp|root)\/)/;
 
-/** Reject secret-bearing keys and absolute paths anywhere nested. */
+/**
+ * Reject secret-bearing keys, absolute paths and issued-credential
+ * full format (`kr_`/`kn_`/`kv_` + 64 hex) anywhere nested, in keys
+ * or values. Reason codes are fixed strings: the offending value is
+ * never echoed into a verdict.
+ */
 export function scanForLeaks(value: unknown, reasons: string[]): void {
   if (typeof value === 'string') {
-    if (ABSOLUTE_PATH.test(value) || /^Bearer\s/i.test(value)) {
+    if (ABSOLUTE_PATH.test(value) || /^Bearer\s/i.test(value) ||
+        ISSUED_CREDENTIAL.test(value)) {
       reasons.push('evidence_contains_path_or_credential');
     }
     return;
@@ -140,6 +156,9 @@ export function scanForLeaks(value: unknown, reasons: string[]): void {
   if (!isRecord(value)) return;
   for (const [key, child] of Object.entries(value)) {
     if (SECRET_KEY.test(key)) reasons.push('evidence_contains_secret_field');
+    if (ISSUED_CREDENTIAL.test(key)) {
+      reasons.push('evidence_contains_path_or_credential');
+    }
     scanForLeaks(child, reasons);
   }
 }

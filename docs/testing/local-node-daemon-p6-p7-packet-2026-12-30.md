@@ -65,7 +65,11 @@ Bundle `gate0_successor_binding_evidence` (schema v1) gồm:
    `fresh_rotated`; `tokenRef` phải nằm trong namespace
    `token-ref:<id>` (không bao giờ là giá trị token; chuỗi dạng
    credential như `kv_…`, `ghp_…`, JWT hay hex dài bị từ chối kể cả
-   trong namespace); `predecessorTokenReused`,
+   trong namespace); định dạng credential thật của issuer —
+   `kr_`/`kn_`/`kv_` + 64 hex — bị từ chối ở mọi field/key trong
+   bundle (kể cả `provenanceRef` phía P6), không echo giá trị lỗi,
+   còn prefix ngắn đơn độc không phải credential đã cấp;
+   `predecessorTokenReused`,
    `predecessorRegistrationReused`, `predecessorLeaseReused` đều
    `false`; `inheritedFrom: null`. Cấm đọc/copy/decrypt/reuse
    token predecessor để chứng minh bất cứ điều gì.

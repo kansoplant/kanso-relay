@@ -331,6 +331,43 @@ test('P7: tokenRef needs its namespace, credential shapes refuse', () => {
     .includes('token_ref_not_namespaced_reference'));
 });
 
+test('P6/P7: issued credential full format in refs refuses, no echo', () => {
+  // Exact issued format (kr_/kn_/kv_ + 64 hex), dummy pattern only.
+  for (const prefix of ['kr', 'kn', 'kv']) {
+    const dummy = `${prefix}_${'a1'.repeat(32)}`;
+
+    const provenance = windowsEvidence();
+    provenance.environment.nativeArtifact.provenanceRef = dummy;
+    const verdict = checkWindows(provenance);
+    assert.equal(verdict.ok, false, prefix);
+    assert.equal(verdict.processKillRecovery, 'not_qualified');
+    assert.ok(verdict.reasonCodes
+      .includes('evidence_contains_path_or_credential'));
+    assert.ok(verdict.reasonCodes.includes('native_provenance_invalid'));
+    assert.ok(!JSON.stringify(verdict).includes(dummy));
+
+    const embedded = windowsEvidence();
+    embedded.environment.windowsBuild = `build-${dummy}`;
+    const embeddedVerdict = checkWindows(embedded);
+    assert.equal(embeddedVerdict.ok, false, prefix);
+    assert.ok(!JSON.stringify(embeddedVerdict).includes(dummy));
+
+    for (const tokenRef of [dummy, `token-ref:${dummy}`]) {
+      const successor = successorEvidence();
+      successor.credential.tokenRef = tokenRef;
+      const successorVerdict = checkSuccessor(successor);
+      assert.equal(successorVerdict.ok, false, prefix);
+      assert.ok(!JSON.stringify(successorVerdict).includes(dummy));
+    }
+  }
+  // A short prefix alone is not an issued credential: still a valid
+  // provenance ref (full-format boundary, no over-blocking), and
+  // sha256:<64 hex> digest fields keep passing in the base bundle.
+  const shortRef = windowsEvidence();
+  shortRef.environment.nativeArtifact.provenanceRef = 'kr_short-ref';
+  assert.equal(checkWindows(shortRef).ok, true);
+});
+
 test('P6: observed reason must match the case semantics', () => {
   // Pin the platform-policy codes so the fixture map cannot drift.
   assert.equal(REQUIRED_CASE_REASONS.acl_broad_grant_refused,
