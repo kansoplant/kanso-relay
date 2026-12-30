@@ -6,6 +6,25 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Local Node Daemon one-claim gatekeeper, plan v3 P1+P2)
+
+- Optional `gatekeeper` config pins exactly one cumulative claim per
+  run ID across restarts: a durable, digest-sealed reserve record
+  (recipient/registration/generation/expected route epoch/sender/
+  message/deadline) is created before any claim, `claim_in_flight`
+  is persisted before the claim request is sent, and only proven
+  `not_claimed` may relaunch — lost response, crash mid-request,
+  definite denial, idle and pin-mismatch claims all spend the
+  budget and fence later launches. Pre-claim ingress check (passive
+  shadow summary for exactly the pinned sender, now allowlisted in
+  `single_route` only under a declared gatekeeper) requires
+  `pending: 1, claimed: 0, deadLetter: 0`; sender/message/epoch/
+  generation are pinned again after claim, before the handler. The
+  `run` loop stops terminally once the budget is spent. ADR-0043;
+  ingress/legacy-reader-fence procedure in
+  `apps/local-node-daemon/docs/one-message-ingress-procedure.md`.
+  No exact-run, real message or route change in this slice.
+
 ### Changed (desktop decision/composer, link rows, sidebar, agent card, UI fix 2026-12-30 B+C)
 
 - Decision cards render plain on desktop (no avatar/name/bubble

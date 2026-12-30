@@ -134,7 +134,34 @@ export async function runSingleRouteLoop({
       entryId: result.entryId, mode: "single_route",
       registrationId: cfg.registrationId,
       recipientAgentId: cfg.recipientAgentId,
+      gatekeeperRunId: cfg.gatekeeper?.runId ?? null,
     });
+    // One-claim gatekeeper (plan v3 §1): once the budget is spent
+    // (acked/settled/ack_unknown, or any gatekeeper hold other
+    // than a pre-claim ingress hold that may resume) the loop
+    // stops instead of iterating into the fence. Ingress holds
+    // are pre-claim and may resume until the deadline; deferred
+    // (readiness) likewise. Deadline/budget/unknown/pin holds and
+    // every post-claim state are terminal for this run ID.
+    if (cfg.gatekeeper) {
+      const terminalCodes = new Set([
+        "gatekeeper_budget_consumed", "gatekeeper_claim_outcome_unknown",
+        "gatekeeper_deadline_exceeded", "gatekeeper_pin_mismatch",
+        "gatekeeper_claim_idle", "gatekeeper_binding_mismatch",
+        "gatekeeper_state_corrupt", "gatekeeper_missing",
+        "relay_outcome_unknown",
+      ]);
+      const terminal = ["acked", "settled", "ack_unknown"]
+        .includes(result.state) || terminalCodes.has(result.code);
+      if (terminal) {
+        return {
+          state: result.state === "acked" || result.state === "settled"
+            ? "stopped" : "held",
+          code: result.code ?? result.state,
+          observations,
+        };
+      }
+    }
     if (signal?.aborted) {
       return { state: "stopped", code: "signal", observations };
     }

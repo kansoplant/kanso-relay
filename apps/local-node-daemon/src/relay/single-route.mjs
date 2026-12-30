@@ -14,6 +14,8 @@
 // binding is validated before the handler runs (RR-02) and the ACK
 // result is validated before reporting acked (RR-01): HTTP 200 alone
 // proves nothing, an expired/foreign entry lands in `missing`.
+import { evaluateIngress } from "./gatekeeper.mjs";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isUuid = (v) => typeof v === "string" && UUID.test(v);
 const isPlain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -107,7 +109,7 @@ function validateShadowSummary(q, cfg, nowMs) {
   return { pending, claimed, deadLetter, snapshotAt: q.snapshotAt };
 }
 
-export async function runOnce({ cfg, client, handler, nowMs = Date.now() }) {
+export async function runOnce({ cfg, client, handler, gatekeeper, nowMs = Date.now() }) {
   if (!cfg.enabled || cfg.mode === "disabled") return { state: "disabled" };
   const health = await client.health();
   if (health.status !== "ok" || health.database !== "ok") return { state: "unhealthy" };
@@ -124,18 +126,104 @@ export async function runOnce({ cfg, client, handler, nowMs = Date.now() }) {
     };
   }
   if (typeof handler !== "function") return { state: "held", code: "handler_missing" };
+  // Gatekeeper budget (plan v3 §1): a declared gatekeeper that was
+  // not built holds here — the claim path never runs ungated.
+  const gated = cfg.gatekeeper != null;
+  if (gated && !gatekeeper) return { state: "held", code: "gatekeeper_missing" };
+  if (gated) {
+    // Reserve durably before any claim; a relaunch whose budget is
+    // consumed or outcome-unknown is fenced here, after restart
+    // too. Only proven not_claimed resumes.
+    try { gatekeeper.reserve(); }
+    catch (e) { return { state: "held", code: e.code ?? "gatekeeper_unavailable" }; }
+    // Ingress exclusivity before claim (§1.3): exactly the one
+    // expected pending entry from the pinned sender, nothing of
+    // that sender claimed or dead-lettered. A hold here is
+    // pre-claim: budget stays not_claimed, relaunch may resume.
+    let ingress;
+    try {
+      ingress = evaluateIngress(await client.shadowSummary(), cfg.gatekeeper, nowMs);
+    } catch {
+      ingress = { ok: false, code: "gatekeeper_ingress_unavailable" };
+    }
+    if (!ingress.ok) {
+      try { gatekeeper.recordPreClaimHold(ingress.code); } catch { /* hold stands */ }
+      return { state: "held", code: ingress.code };
+    }
+    // claim_in_flight is durable BEFORE the request is sent, so a
+    // crash during the request is outcome-unknown, not a retry.
+    try { gatekeeper.beginClaim(); }
+    catch (e) { return { state: "held", code: e.code ?? "gatekeeper_unavailable" }; }
+  }
   let claim;
   try { claim = await client.claimOne(); }
   catch (e) {
     // RR-02-R2: a lost/unreadable claim response may already have
     // committed a lease server-side. Hold as unknown; never idle and
-    // never blindly claim again in this run.
+    // never blindly claim again in this run. Under the gatekeeper
+    // the budget is consumed either way: definite 4xx denial is
+    // recorded as rejected, everything else outcome-unknown.
+    if (gated) {
+      const definite = Number.isInteger(e?.status) &&
+        e.status >= 400 && e.status < 500 &&
+        e.code !== "relay_outcome_unknown";
+      try {
+        if (definite) gatekeeper.recordClaimRejectedDefinite(e.code);
+        else gatekeeper.recordClaimOutcomeUnknown(e.code ?? "relay_outcome_unknown");
+      } catch { /* in_flight on disk still fences the next launch */ }
+    }
     return { state: "held", code: e.code ?? "relay_outcome_unknown" };
   }
   const checked = validateClaim(claim, cfg, nowMs);
-  if (!checked.ok) return { state: "held", code: checked.code };
+  if (gated && checked.idle) {
+    // Ingress proved one pending expected entry, so an idle claim
+    // is an anomaly (raced reader/expiry), not a free retry: the
+    // one claim request is spent and the run stops to reconcile.
+    try {
+      gatekeeper.recordClaimed(
+        { idle: true, batchId: claim.batchId }, "gatekeeper_claim_idle");
+    } catch { /* in_flight on disk still fences the next launch */ }
+    return { state: "held", code: "gatekeeper_claim_idle" };
+  }
+  if (!checked.ok) {
+    if (gated) {
+      try {
+        gatekeeper.recordClaimed({
+          entryId: claim?.entries?.[0]?.id ?? null,
+          messageId: claim?.entries?.[0]?.messageId ?? null,
+          batchId: claim?.batchId ?? null,
+        }, checked.code);
+      } catch { /* in_flight on disk still fences the next launch */ }
+    }
+    return { state: "held", code: checked.code };
+  }
   if (checked.idle) return { state: "idle" };
   const { entry, message } = checked;
+  if (gated) {
+    // Pin sender/message/epoch/generation to the exact-run packet
+    // before the handler (and any submit) can run. The claim is
+    // recorded first: budget consumed even on pin mismatch, the
+    // foreign entry is held un-ACKed for reconcile.
+    const attempt = entry.deliveryAttempt;
+    const pinOk = message.senderAgentId === cfg.gatekeeper.expectedSenderAgentId &&
+      (cfg.gatekeeper.expectedMessageId === null ||
+        entry.messageId === cfg.gatekeeper.expectedMessageId) &&
+      attempt?.routeEpoch === cfg.gatekeeper.expectedRouteEpoch &&
+      attempt?.sessionGeneration === cfg.gatekeeper.sessionGeneration;
+    try {
+      gatekeeper.recordClaimed({
+        entryId: entry.id, messageId: entry.messageId,
+        attemptId: attempt?.attemptId ?? null, batchId: claim.batchId,
+        routeEpoch: attempt?.routeEpoch ?? null,
+        sessionGeneration: attempt?.sessionGeneration ?? null,
+      }, pinOk ? null : "gatekeeper_pin_mismatch");
+    } catch {
+      return { state: "held", code: "gatekeeper_unavailable", entryId: entry.id };
+    }
+    if (!pinOk) {
+      return { state: "held", code: "gatekeeper_pin_mismatch", entryId: entry.id };
+    }
+  }
   let outcome;
   try { outcome = await handler({ entry, message, batchId: claim.batchId }); }
   catch { return { state: "held", code: "handler_error", entryId: entry.id }; }

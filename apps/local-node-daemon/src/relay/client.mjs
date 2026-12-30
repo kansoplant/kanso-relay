@@ -40,6 +40,18 @@ export function endpointAllowedForMode(mode, method, path, cfg = null) {
   }
   if (mode !== "single_route") return false;
   if (SINGLE_ROUTE_ALLOWED.has(key)) return path === pathname;
+  // Gatekeeper ingress check (plan v3 §1.3): with a declared
+  // one-claim gatekeeper, single_route may read the passive
+  // shadow summary for exactly the pinned expected sender —
+  // the same exact-query rule as shadow, nothing wider.
+  if (key === "GET /queue/shadow-summary" && cfg?.gatekeeper) {
+    const query = new URLSearchParams(String(path).split("?")[1] ?? "");
+    const keys = [...query.keys()];
+    const senderIds = query.getAll("senderId");
+    return keys.length === 1 && keys[0] === "senderId" &&
+      senderIds.length === 1 &&
+      senderIds[0] === cfg.gatekeeper.expectedSenderAgentId;
+  }
   // Admission lookup carries ?commandId=; every other call is bare.
   if (method === "GET" && DELIVERY_PATH.test(pathname)) return pathname.endsWith("/admission");
   // ACK/in-doubt reconcile lookup (disposition contract v1): bare
@@ -111,9 +123,12 @@ export class RelayClient {
   // allowlist only (AC-04); the only queue read shadow may make.
   shadowSummary() {
     const query = new URLSearchParams();
-    for (const id of this.#cfg.shadow?.senderAgentIds ?? []) {
-      query.append("senderId", id);
-    }
+    // single_route reads only the gatekeeper-pinned sender scope;
+    // shadow reads its configured allowlist (AC-04).
+    const senderIds = this.#cfg.mode === "single_route"
+      ? [this.#cfg.gatekeeper?.expectedSenderAgentId].filter(Boolean)
+      : this.#cfg.shadow?.senderAgentIds ?? [];
+    for (const id of senderIds) query.append("senderId", id);
     return this.#call("GET", `/queue/shadow-summary?${query}`);
   }
   claimOne() {

@@ -6,7 +6,9 @@
 const SAFE_TOKEN = /^[a-z][a-z0-9_]{0,63}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN_FIELDS = ["event", "state", "code", "mode", "command"];
-const ID_FIELDS = ["registrationId", "recipientAgentId", "entryId"];
+const ID_FIELDS = [
+  "registrationId", "recipientAgentId", "entryId", "gatekeeperRunId",
+];
 const NUMBER_FIELDS = [
   "pending", "claimed", "deadLetter", "latencyMs",
   "consecutiveErrors", "observations", "version", "pid",
