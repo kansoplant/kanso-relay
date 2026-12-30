@@ -73,11 +73,19 @@ export async function setupMemberAdminPg(
 
   const ds = await resetTestDb();
   if (options.checkMigrations) {
-    // Delivery admission/evidence (ADR-0035) + Decision cards
-    // (ADR-0034) + Human chat principal (ADR-0033)
-    // + Message dispositions (ADR-0031) + Agent title + Slice 4
-    // mail + reconcile + session-revoke operations + Slice 3
-    // migrations down/up before any data exists (newest first).
+    // Mailbox fences (ADR-0044) + Delivery admission/evidence
+    // (ADR-0035) + Decision cards (ADR-0034) + Human chat
+    // principal (ADR-0033) + Message dispositions (ADR-0031)
+    // + Agent title + Slice 4 mail + reconcile + session-revoke
+    // operations + Slice 3 migrations down/up before any data
+    // exists (newest first; a new migration on top of
+    // TEST_MIGRATIONS must add its undo step here, or every
+    // expectation below shifts by one migration).
+    await ds.undoLastMigration();
+    const mailboxGone = await ds.query(
+      `SELECT table_name FROM information_schema.tables
+        WHERE table_name = 'mailbox_fences'`);
+    expect(mailboxGone).toHaveLength(0);
     await ds.undoLastMigration();
     const deliveryGone = await ds.query(
       `SELECT table_name FROM information_schema.tables
@@ -173,6 +181,10 @@ export async function setupMemberAdminPg(
           'delivery_registrations', 'delivery_route_ownership',
           'delivery_attempts', 'delivery_evidence_events')`);
     expect(deliveryBack).toHaveLength(5);
+    const mailboxBack = await ds.query(
+      `SELECT table_name FROM information_schema.tables
+        WHERE table_name = 'mailbox_fences'`);
+    expect(mailboxBack).toHaveLength(1);
   }
   const dbOptions = testDbOptions();
   process.env.DATABASE_URL =

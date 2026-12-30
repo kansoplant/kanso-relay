@@ -75,7 +75,8 @@ export function runtimeFingerprint(cfg) {
     e.code = "runtime_fingerprint_invalid";
     throw e;
   }
-  const { intervalMs: _liveEditableInterval, ...pinnedShadow } = cfg.shadow;
+  const pinnedShadow = { ...cfg.shadow };
+  delete pinnedShadow.intervalMs;
   const pinned = { ...cfg, shadow: pinnedShadow };
   return createHash("sha256")
     .update(JSON.stringify(canonical(pinned)))

@@ -197,7 +197,7 @@ test("shadow loop backoff, error limit and reset on success", async () => {
 });
 
 test("run-once shadow validates summary; stale/malformed holds", async () => {
-  const { dir, path, write } = tempConfig({ mode: "shadow", enabled: true });
+  const { dir, path } = tempConfig({ mode: "shadow", enabled: true });
   try {
     const okFetch = async (url) => new Response(JSON.stringify(
       url.endsWith("/health") ? { status: "ok", database: "ok" } : summary()), { status: 200 });

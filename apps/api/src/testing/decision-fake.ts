@@ -207,6 +207,7 @@ export function createDecisionFake(
     const text = sql.replace(/\s+/g, ' ');
     if (text.includes('clock_timestamp() AS now')) return [{ now: clock.now }];
     if (text.includes('pg_try_advisory_xact_lock')) return [{ locked: true }];
+    if (/pg_advisory_xact_lock|mailbox_fences/.test(text)) return []; // ADR-0044 unfenced
     if (text.includes('SELECT * FROM decision_cards WHERE decision_id')) {
       const row = cardTable().get(String(params[0]));
       return row ? [cardToSnake(clone(row))] : [];

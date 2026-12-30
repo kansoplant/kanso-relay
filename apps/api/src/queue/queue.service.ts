@@ -9,6 +9,11 @@ import {
 } from '../ports/policy-audit.port';
 import { CLAIM_LEASE_SECONDS } from '@kanso-relay/shared';
 import { QueueAck } from './queue-ack';
+import {
+  AcquireMailboxFenceInput,
+  MailboxFenceOps,
+  MailboxFenceStatus,
+} from './mailbox-fence';
 import { QueueClaim } from './queue-claim';
 import { QueueMappers } from './queue-mappers';
 import { QueueReads } from './queue-reads';
@@ -28,6 +33,7 @@ import {
   queueBackoffSeconds,
 } from './queue.types';
 
+export type { MailboxFenceStatus } from './mailbox-fence';
 export type {
   AckResponse,
   ClaimResponse,
@@ -55,6 +61,7 @@ export class QueueService {
   private readonly claimOps: QueueClaim;
   private readonly ackOps: QueueAck;
   private readonly readOps: QueueReads;
+  private readonly fenceOps: MailboxFenceOps;
   private readonly mappers: QueueMappers;
 
   constructor(
@@ -68,6 +75,7 @@ export class QueueService {
     this.requeueOps = new QueueRequeue(dataSource, audit, this.logger);
     this.claimOps = new QueueClaim(dataSource, this.requeueOps);
     this.ackOps = new QueueAck(dataSource);
+    this.fenceOps = new MailboxFenceOps(dataSource);
     this.readOps = new QueueReads(dataSource, mappers, (agentId, now) =>
       this.requeueOps.requeueExpired(agentId, now),
     );
@@ -151,6 +159,23 @@ export class QueueService {
     senderAgentIds: string[],
   ): Promise<ShadowSummary> {
     return this.readOps.shadowSummary(agentId, tenantId, senderAgentIds);
+  }
+
+  /** Own-recipient mailbox fence (ADR-0044); see mailbox-fence.ts. */
+  acquireMailboxFence(
+    agentId: string, tenantId: string, input: AcquireMailboxFenceInput,
+  ): Promise<MailboxFenceStatus> {
+    return this.fenceOps.acquire(agentId, tenantId, input);
+  }
+
+  mailboxFenceStatus(agentId: string, tenantId: string): Promise<MailboxFenceStatus> {
+    return this.fenceOps.status(agentId, tenantId);
+  }
+
+  releaseMailboxFence(
+    agentId: string, tenantId: string, epoch: number,
+  ): Promise<MailboxFenceStatus> {
+    return this.fenceOps.release(agentId, tenantId, epoch);
   }
 
   queueDepth(tenantId: string): Promise<QueueDepth> {

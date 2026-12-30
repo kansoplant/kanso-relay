@@ -53,6 +53,7 @@ import { MessageDispositions20261225210000 } from '../src/database/migrations/20
 import { HumanChatPrincipal20261227160000 } from '../src/database/migrations/20261227160000-HumanChatPrincipal';
 import { DecisionCards20261228150000 } from '../src/database/migrations/20261228150000-DecisionCards';
 import { DeliveryAdmissionEvidence20261229110000 } from '../src/database/migrations/20261229110000-DeliveryAdmissionEvidence';
+import { MailboxFences20261230190000 } from '../src/database/migrations/20261230190000-MailboxFences';
 import {
   Department,
   DepartmentMember,
@@ -74,6 +75,7 @@ import {
   DeliveryRouteOwnership,
   DeliveryAttempt,
   DeliveryEvidenceEvent,
+  MailboxFence,
 } from '../src/database/entities';
 
 export const TEST_DB_HOST = process.env.TEST_DATABASE_HOST ?? 'localhost';
@@ -124,6 +126,7 @@ export const TEST_ENTITIES = [
   DeliveryRouteOwnership,
   DeliveryAttempt,
   DeliveryEvidenceEvent,
+  MailboxFence,
 ];
 
 export const TEST_MIGRATIONS = [
@@ -149,6 +152,7 @@ export const TEST_MIGRATIONS = [
   HumanChatPrincipal20261227160000,
   DecisionCards20261228150000,
   DeliveryAdmissionEvidence20261229110000,
+  MailboxFences20261230190000,
 ];
 
 export function testDbOptions(): {

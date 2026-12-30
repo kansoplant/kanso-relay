@@ -10,6 +10,7 @@ import { ThreadKind } from '../database/entities/thread.entity';
 import { ThreadMember } from '../database/entities/thread-member.entity';
 import { OrganizationMember } from '../database/entities/organization-member.entity';
 import { assertRecipientsAllowed } from './send-policy-check';
+import { assertEnqueueAllowed, MailboxFenceError } from '../queue/mailbox-fence';
 import type { SenderPrincipal } from './principal';
 import { IAuditLogger, IAgentResolver, IPolicyChecker } from '../ports/policy-audit.port';
 import { assertCanonicalWriteAllowed } from './canonical-write-gate';
@@ -197,6 +198,20 @@ export class MessageOperations {
     let saved: Message;
     try {
       saved = await this.dataSource.transaction(async (manager) => {
+        // Mailbox fence gate (ADR-0044) first, under the same
+        // transaction that enqueues: a fenced recipient rejects
+        // the whole send (group sends roll back whole); the one
+        // allowed send seals its fence here. Idempotent replay
+        // already returned above, before the gate.
+        if (recipientAgentIds.length > 0) {
+          await assertEnqueueAllowed(manager, {
+            tenantId: thread.tenantId,
+            recipientAgentIds,
+            senderAgentId: sender.kind === 'agent' ? sender.agentId : null,
+            idempotencyKey: input.idempotencyKey,
+            messageId,
+          });
+        }
         const message = await manager.getRepository(Message).save(
           manager.getRepository(Message).create({
             id: messageId,
@@ -254,6 +269,18 @@ export class MessageOperations {
       // (sender, idempotencyKey) constraint — return its message.
       if (isDecisionIdConflict(err)) {
         throw new DecisionError('decision_validation_failed', 'decision_id is already in use');
+      }
+      // R1: concurrent same-key replay of the one allowed send can
+      // reach the gate after the winner sealed the fence and get
+      // mailbox_fenced instead of hitting the unique constraint.
+      // That is the winner's replay, not a new enqueue: resolve the
+      // committed same-principal/key winner. A genuinely different
+      // sender/key finds no winner here and stays rejected.
+      if (err instanceof MailboxFenceError && err.code === 'mailbox_fenced') {
+        const winner = await this.dataSource
+          .getRepository(Message)
+          .findOne({ where: idempotencyWhere });
+        if (winner) return toSendResponse(winner, true);
       }
       if (err instanceof QueryFailedError && (err as { code?: string }).code === '23505') {
         const winner = await this.dataSource
