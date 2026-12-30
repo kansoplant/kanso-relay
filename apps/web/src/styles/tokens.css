@@ -167,7 +167,7 @@
   --button-padding-x: var(--space-4); --input-padding-x: var(--space-3);
 
   /* Layout columns */
-  --sidebar-width: 76px; --sidebar-expanded-width: 232px;
+  --sidebar-width: 88px; --sidebar-expanded-width: 232px;
   --conversation-list-width: 340px; --conversation-list-min: 300px;
   --conversation-list-width-xl: 340px;
   --timeline-min-width: 420px; --timeline-max-width: 880px;
@@ -242,11 +242,10 @@
 
 :root{
  --breakpoint-sm:640px;--breakpoint-md:900px;--breakpoint-lg:1200px;--breakpoint-xl:1440px;
- --sidebar-width:76px;--conversation-list-width:340px;--right-rail-width:384px;
+ --sidebar-width:88px;--conversation-list-width:340px;--right-rail-width:384px;
  --conversation-list-width-compact:300px;--right-rail-width-compact:340px;
 }
 @media (max-width:1199px){:root{--conversation-list-width:var(--conversation-list-width-compact);--right-rail-width:var(--right-rail-width-compact)}}
-@media (max-width:899px){:root{--sidebar-width:64px}}
 
 /* Desktop Monitor/Messenger scope (D1-D4, Codex R3): the export
    type scale, columns and font stack apply ONLY inside

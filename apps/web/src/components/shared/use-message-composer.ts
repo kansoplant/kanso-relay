@@ -23,7 +23,7 @@ import type {
   AssetMessagePart, SendHumanMessageInput,
 } from '@/lib/human-chat-api';
 import { adapterErrorStatus } from '@/lib/conversation-adapter';
-import { showMobileSendButton } from './message-composer-view';
+import { showSendButton } from './message-composer-view';
 
 export interface ComposerAttachment {
   id: string;
@@ -77,9 +77,9 @@ export function useMessageComposer(opts: UseMessageComposerOptions) {
   const uploading = attachments.some((a) => a.status === 'uploading');
   const canSend = !sending && !uploading
     && (draft.trim().length > 0 || readyParts.length > 0);
-  // Mobile pill view-state (ES-22): the component renders this
+  // Pill view-state (ES-22): the component renders this
   // boolean, it never re-derives visibility from draft/files.
-  const mobileSendVisible = showMobileSendButton({
+  const sendVisible = showSendButton({
     draft,
     attachmentStatuses: attachments.map((a) => a.status),
     sending,
@@ -171,6 +171,6 @@ export function useMessageComposer(opts: UseMessageComposerOptions) {
 
   return {
     draft, setDraft, attachments, addFiles, removeAttachment,
-    sending, uploading, error, canSend, mobileSendVisible, send,
+    sending, uploading, error, canSend, sendVisible, send,
   };
 }

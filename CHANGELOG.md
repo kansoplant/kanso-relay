@@ -6,6 +6,34 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (desktop decision/composer, link rows, sidebar, agent card, UI fix 2026-12-30 B+C)
+
+- Decision cards render plain on desktop (no avatar/name/bubble
+  chrome, sr-only name/time, Monitor keeps one disposition line);
+  the desktop composer is a full-width pill with `+` attach and a
+  round send button, no mic. Link rows share the file-row frame
+  with one-line small metadata. The left sidebar is 88px with
+  token-sized labels, and Settings agent cards lead with the role
+  over up to two lines via shared `AgentNameTitle`.
+
+### Fixed (conversation list/File stale states, UI fix 2026-12-30 A)
+
+- Switching the Tất cả/Cá nhân/Nhóm filter no longer shows the
+  previous kind's rows or total while loading or after a fetch
+  error: the pane shows a `…` total placeholder, `aria-busy`
+  follows the actual in-flight request, and a settled error is
+  labelled unavailable instead of loading, while the open
+  conversation stays put.
+  Search-empty now wins over a zero total (with Hiện tất cả
+  clearing the query and an empty kind tab), and an empty kind
+  tab names itself instead of claiming no conversations exist.
+- The File tab distinguishes loading (`Đang tải file…`) and
+  error (`Không tải được file…`) from a genuinely empty list,
+  resets its filter when mode/identity/access/thread changes
+  (a same-thread refresh keeps it), names the empty kind per
+  filter with a Hiện tất cả action, and counts in the filter's
+  unit (`3 liên kết`; Tất cả counts `mục`).
+
 ### Fixed (shadow-summary endpoint classification)
 
 - Classified `GET /queue/shadow-summary` as a token endpoint in the

@@ -180,7 +180,6 @@ export function useConversationWorkspace(opts: {
       adapter, mode, railTab, selected: state.selected, contextKey,
       epochRef, clearSignal: contextEpoch, onFailure: handleFailure,
     });
-
   const viewersState = useThreadViewers(
     observerManager ?? null, state.selected,
     mode === 'monitor' && !!capabilities?.observerManagement,
@@ -195,6 +194,7 @@ export function useConversationWorkspace(opts: {
     railTab, setRailTab, activity, activityState, activityError,
     viewersState, downloadAsset, clearContext, contextEpoch, handleFailure,
     refreshConversation: conv.refreshConversation,
+    conversationState: conv.conversationState,
     refreshThreadList: () => setListRefresh((n) => n + 1),
   };
 }

@@ -35,6 +35,27 @@ describe('agent name main line, job title small below', () => {
       .toHaveLength(1);
   });
 
+  it('table + sublineTwoLines: role-led subline wraps ≤2 lines', () => {
+    const role = 'Trưởng phòng vận hành hệ thống agent rất dài';
+    render(
+      <AgentNameTitle size="table" sublineTwoLines name="Hanah"
+        title={role} meta="@muse-hanah · Chưa có mã"
+        nameSuffix={<span>Hoạt động</span>} />,
+    );
+    expect(screen.getByText('Hanah').className)
+      .toContain('text-[length:var(--text-title-sm)]');
+    expect(screen.getByText('Hoạt động')).toBeTruthy();
+    const sub = screen.getByText(`${role} · @muse-hanah · Chưa có mã`);
+    expect(sub.className)
+      .toContain('text-[length:var(--text-body-sm)]');
+    expect(sub.className).toContain('line-clamp-2');
+    // No md truncation: the role survives at desktop widths.
+    expect(sub.className).not.toContain('md:truncate');
+    expect(sub.className).not.toContain('md:line-clamp-1');
+    expect(sub).toHaveAttribute(
+      'title', `${role} · @muse-hanah · Chưa có mã`);
+  });
+
   it('conversation row: title subline replaces kind/count preview', () => {
     render(
       <ConversationListItem title="Peter" time="21:32"

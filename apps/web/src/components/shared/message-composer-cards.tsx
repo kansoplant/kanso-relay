@@ -1,8 +1,8 @@
 /**
- * Floating cards above the mobile composer pill (reply bar,
- * attachment chips, error/retry): each is its own translucent
- * card 8px above the pill on mobile, plain blocks in the
- * desktop footer. Split from message-composer.tsx for ES-21;
+ * Floating cards above the composer pill at every width
+ * (reply bar, attachment chips, error/retry): each is its own
+ * translucent rounded-24 card 8px above the pill (desktop
+ * pill chốt 30/12/2026). Split from message-composer.tsx;
  * display only (ES-22) — state and handlers come from the
  * composer hook via props.
  */
@@ -15,7 +15,8 @@ export const FLOATING_CARD_CLASS = [
   'rounded-[var(--radius-2xl)] border border-[var(--border-default)]',
   'bg-[var(--bg-surface-translucent)] shadow-[var(--shadow-md)]',
   'backdrop-blur-[16px]',
-  'md:rounded-[var(--radius-sm)] md:shadow-none md:backdrop-blur-none',
+  'md:bg-[var(--bg-surface)] md:shadow-[var(--shadow-sm)]',
+  'md:backdrop-blur-none',
 ].join(' ');
 
 export interface MessageComposerCardsProps {
@@ -37,8 +38,7 @@ export function MessageComposerCards(props: MessageComposerCardsProps) {
     <div className={cn(FLOATING_CARD_CLASS,
       'flex min-h-11 items-center gap-2 px-3 py-1',
       'text-[length:var(--text-caption1)] leading-[var(--leading-caption1)]',
-      'text-[var(--text-secondary)] md:mb-2 md:border-0',
-      'md:bg-[var(--bg-subtle)]')}>
+      'text-[var(--text-secondary)]')}>
       <span className="min-w-0 flex-1 truncate">
         Trả lời: {props.replyTo.label}
       </span>
@@ -52,8 +52,7 @@ export function MessageComposerCards(props: MessageComposerCardsProps) {
   {props.attachments.length > 0 && (
     <ul aria-label="Tệp đính kèm"
       className={cn(FLOATING_CARD_CLASS,
-        'flex flex-wrap gap-2 p-2 md:mb-2 md:border-0',
-        'md:bg-transparent md:p-0')}>
+        'flex flex-wrap gap-2 p-2')}>
       {props.attachments.map((attachment) => (
         <li key={attachment.id}
           className="flex min-h-11 max-w-full items-center gap-2 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-canvas)] py-1 pr-1 pl-3 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)]">
@@ -87,7 +86,7 @@ export function MessageComposerCards(props: MessageComposerCardsProps) {
         'flex min-h-11 flex-wrap items-center gap-2 px-3 py-1',
         'border-[var(--status-error)]',
         'text-[length:var(--text-caption1)] leading-[var(--leading-caption1)]',
-        'text-[var(--status-error)] md:mb-2 md:bg-transparent')}>
+        'text-[var(--status-error)]')}>
       <span className="min-w-0 flex-1">{props.error}</span>
       <button type="button" onClick={props.onRetry}
         onPointerDown={props.onRetryPointerDown}

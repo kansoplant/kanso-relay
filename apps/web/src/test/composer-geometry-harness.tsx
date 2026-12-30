@@ -135,7 +135,8 @@ function measure(): ComposerGeometry {
     const card = name === 'reply' ? el.parentElement! : el;
     return [{ name, rect: rectOf(card) }];
   });
-  const label = send.querySelector('span')!;
+  // Round up-arrow send has no text label (chốt 30/12/2026).
+  const label = send.querySelector('span');
   return {
     innerWidth: window.innerWidth,
     innerHeight: window.innerHeight,
@@ -156,7 +157,8 @@ function measure(): ComposerGeometry {
       document.querySelector('[data-last-message]')!),
     sendDisplay,
     sendDisabled: send.disabled,
-    sendLabelVisible: window.getComputedStyle(label).display !== 'none',
+    sendLabelVisible: label !== null
+      && window.getComputedStyle(label).display !== 'none',
     activeId: (document.activeElement as HTMLElement)?.id ?? '',
     lastPointerType: window.__lastPointerType ?? '',
     draft: input.value,

@@ -76,6 +76,7 @@ export function useWorkspaceThreadList(opts: {
           ...prev,
           [mode]: {
             ...prev[mode], threads: page.data, loaded: true,
+            loadedKind: kind,
             total: page.total, selected,
             pinned: keep ? prev[mode].pinned : selected,
           },

@@ -32,6 +32,11 @@ export function useWorkspaceConversation(opts: {
   const { adapter, mode, selected, contextKey, epochRef, setError } = opts;
   const [conversation, setConversation] =
     useState<ViewerConversationDto | null>(null);
+  // File tab state: loading until this thread's messages land,
+  // error when they fail; a same-thread refresh keeps 'ready'
+  // (stale-while-revalidate) so File never flashes empty.
+  const [conversationState, setConversationState] =
+    useState<'loading' | 'ready' | 'error'>('loading');
   // Bumped after a successful human send so the timeline
   // refetches the server-ordered conversation (no fake local
   // bubble, no invented seen/ACK state).
@@ -40,6 +45,7 @@ export function useWorkspaceConversation(opts: {
   if (seen.contextKey !== contextKey || seen.selected !== selected) {
     setSeen({ contextKey, selected });
     setConversation(null);
+    setConversationState('loading');
   }
   const latestRef = useRef({ adapter, mode, selected, contextKey });
   latestRef.current = { adapter, mode, selected, contextKey };
@@ -57,10 +63,14 @@ export function useWorkspaceConversation(opts: {
     };
     adapter.getConversation(mode, selected, { limit: 50, offset: 0 })
       .then((result) => {
-        if (isCurrent()) { setConversation(result); setError(null); }
+        if (isCurrent()) {
+          setConversation(result); setConversationState('ready');
+          setError(null);
+        }
       })
       .catch((err: unknown) => {
         if (!isCurrent()) return;
+        setConversationState('error');
         if (!failureRef.current(err, selected)) {
           setError(err instanceof Error
             ? err.message : 'Không mở được hội thoại này.');
@@ -72,5 +82,8 @@ export function useWorkspaceConversation(opts: {
   const clearConversation = useCallback(() => setConversation(null), []);
   const refreshConversation = useCallback(
     () => setRefreshNonce((n) => n + 1), []);
-  return { conversation, clearConversation, refreshConversation };
+  return {
+    conversation, conversationState, clearConversation,
+    refreshConversation,
+  };
 }

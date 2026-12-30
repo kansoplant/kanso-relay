@@ -209,10 +209,14 @@ vùng, không chỉ bố cục từ ảnh chụp.
   font riêng. Chỉ thang chữ/cột desktop mới scope như trên.
   Thang chữ export (title 22/28,
   17/22, 15/20; body 15/21, 13/18; label 13/18, 12/16, 12/14;
-  mono 12/18). Cột: sidebar 76 + danh sách 300 (md) / 340 (xl) +
+  mono 12/18). Cột: sidebar 88 (nới từ 76 của export để nhãn
+  token 12/14 vừa, không hạ bề rộng dưới 900px; nhãn cắt
+  `truncate` + `title` đủ chữ, `aria-label` đầy đủ) + danh
+  sách 300 (md) / 340 (xl) +
   timeline + cột phải 320 từ xl; dưới xl cột phải là slide-over,
   dưới md một cột + bottom nav. Sidebar nền `#F0F3F2`, item
-  68×56 radius 16, icon 20 stroke 1.75, nhãn 12/14, gap 8, brand
+  hết bề ngang ×56 radius 16, icon 20 stroke 1.75, nhãn token
+  12/14, gap 8, brand
   40 radius 16, đáy avatar 36 + "Hồ sơ" trên border-top; mục
   thiếu capability vẫn ẩn theo chốt, nút đăng xuất giữ dạng nút
   nhỏ có nhãn dưới khối hồ sơ.

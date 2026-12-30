@@ -5,12 +5,15 @@ import type { ThreadKindFilter } from '@/lib/conversation-adapter';
 export interface ModeState {
   threads: ThreadDto[]; selected: string | null;
   pinned: string | null; kind: ThreadKindFilter; loaded: boolean;
+  /** Kind the loaded threads/total actually belong to. */
+  loadedKind: ThreadKindFilter | null;
   /** Server total for the current filter (not the loaded page size). */
   total: number;
 }
 
 export const emptyMode = (): ModeState => ({
   threads: [], selected: null, pinned: null, kind: 'all', loaded: false,
+  loadedKind: null,
   total: 0,
 });
 
@@ -33,6 +36,16 @@ export interface SelectThreadOptions {
 export function isWideViewport(): boolean {
   return typeof window.matchMedia !== 'function'
     || window.matchMedia('(min-width: 768px)').matches;
+}
+
+/**
+ * True only when the loaded threads/total match the requested
+ * kind. While a kind switch is in flight (or failed) the pane
+ * must not present the previous kind's rows or total as current;
+ * the old threads stay in state so selection/timeline survive.
+ */
+export function isCurrentList(state: ModeState): boolean {
+  return state.loaded && state.loadedKind === state.kind;
 }
 
 /** Diacritic-insensitive fold for metadata search (tên/thành viên). */

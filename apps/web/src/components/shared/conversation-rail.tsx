@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import type { ActivityEvent, ActivityEventType, MessagePart, ThreadDto } from '@kanso-relay/shared';
 import { RailFileRow } from './rail-file-row';
+import { RailLinkRow } from './rail-link-row';
 import { RailInfo } from './rail-info';
 import { ActivityRow, EmptyState, type RailTab } from './right-rail';
 import { cn } from '@/lib/utils';
+
+export { compactLinkLabel } from './rail-link-row';
 
 /**
  * M8.5 slice 3 — right-rail content on real data.
@@ -68,7 +71,11 @@ const FILTERS = [
   { value: 'link', label: 'Liên kết' },
 ] as const;
 type DocFilter = (typeof FILTERS)[number]['value'];
-const KIND_LABEL = { image: 'Hình', video: 'Video', file: 'File', link: 'Liên kết' } as const;
+const COUNT_UNIT = { all: 'mục', image: 'hình', video: 'video', file: 'file', link: 'liên kết' } as const;
+const EMPTY_TITLE = {
+  all: 'Chưa có file', image: 'Chưa có hình', video: 'Chưa có video',
+  file: 'Chưa có file', link: 'Chưa có liên kết',
+} as const;
 
 /**
  * Disposition events are Monitor-only (ADR-0031): strip them for
@@ -80,15 +87,6 @@ export function activityForMode(
   return monitor ? activity : activity?.filter((e) =>
     e.eventType !== 'message.quarantined'
     && e.eventType !== 'message.rejected');
-}
-
-export function compactLinkLabel(raw: string): string {
-  try {
-    const url = new URL(raw);
-    const path = url.pathname === '/' ? '' : url.pathname;
-    const label = `${url.host}${path}`;
-    return label.length > 42 ? `${label.slice(0, 41)}…` : label;
-  } catch { return raw.length > 42 ? `${raw.slice(0, 41)}…` : raw; }
 }
 
 function formatTime(iso: string): string {
@@ -122,13 +120,16 @@ export const ACTIVITY_LABEL: Record<ActivityEventType, string> = {
   'token.revoked': 'Token đã bị thu hồi',
 };
 
-export function ConversationRailContent({ tab, thread, permission, documents, onDownload, activity, activityState = 'ok', activityError, sideLabels }: {
+export function ConversationRailContent({ tab, thread, permission, documents, documentsState = 'ready', onDownload, activity, activityState = 'ok', activityError, sideLabels }: {
   tab: RailTab;
   thread: ThreadDto | null;
   /** e.g. 'Tham gia' | 'Chỉ xem · Được cấp Monitor' | 'Metadata only' */
   permission: string;
   /** null = caller has no content authority (admin metadata view). */
   documents: RailDocument[] | null;
+  /** Message load state behind `documents`; default ready keeps
+   *  the admin metadata (documents=null) surface unchanged. */
+  documentsState?: 'loading' | 'ready' | 'error';
   onDownload?: (assetId: string) => Promise<Blob>;
   /** Recorded Relay events for this thread; null/undefined = not loaded. */
   activity?: ActivityEvent[] | null;
@@ -171,12 +172,18 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
       return <EmptyState title="File cần quyền xem nội dung"
         hint="Phiên admin chỉ xem metadata, không hiện file/link trong hội thoại. Dùng viewer token được cấp quyền để xem File." />;
     }
+    if (documentsState === 'loading') {
+      return <p role="status" className="p-[var(--space-4)] text-[var(--text-secondary)]">Đang tải file…</p>;
+    }
+    if (documentsState === 'error') {
+      return <p role="alert" className="p-[var(--space-4)] text-[var(--status-error)]">Không tải được file…</p>;
+    }
     const shown = documents.filter((d) => filter === 'all' || d.kind === filter);
     return (
       <div className="flex flex-col gap-[var(--space-3)] p-4">
         <div className="flex items-center justify-between">
           <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium uppercase tracking-wider text-[var(--text-secondary)]">Tệp đã trao đổi</span>
-          <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] tabular-nums text-[var(--text-muted)]">{documents.length} tệp</span>
+          <span className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] tabular-nums text-[var(--text-muted)]">{shown.length} {COUNT_UNIT[filter]}</span>
         </div>
         <p className="text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] text-[var(--text-muted)]">
           File trong tối đa 50 tin đã tải gần nhất
@@ -192,7 +199,18 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
           ))}
         </div>
         {shown.length === 0
-          ? <EmptyState title="Chưa có file" hint="File, hình, video và liên kết trong tối đa 50 tin đã tải sẽ hiện ở đây." />
+          ? (
+            <div className="grid place-items-center gap-2 text-center">
+              <EmptyState title={EMPTY_TITLE[filter]}
+                hint="File, hình, video và liên kết trong tối đa 50 tin đã tải gần nhất sẽ hiện ở đây." />
+              {filter !== 'all' && (
+                <button type="button" onClick={() => setFilter('all')}
+                  className="min-h-11 rounded-[var(--radius-md)] px-3 font-semibold text-[var(--primary-900)] hover:bg-[var(--bg-hover)]">
+                  Hiện tất cả
+                </button>
+              )}
+            </div>
+          )
           : (
             <ul className="flex flex-col gap-[var(--space-3)]">
               {shown.map((doc) => (
@@ -202,16 +220,8 @@ export function ConversationRailContent({ tab, thread, permission, documents, on
                         sender={doc.sender} time={formatTime(doc.createdAt)}
                         onDownload={onDownload} />
                     : doc.url
-                      ? <>
-                          <a href={doc.url} target="_blank" rel="noreferrer" title={doc.url}
-                            className="-mx-1 flex min-h-11 min-w-0 items-center gap-1.5 rounded-[var(--radius-md)] px-1 text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] font-medium text-[var(--primary-900)] transition-[background-color,opacity] hover:underline active:bg-[var(--bg-hover)] active:opacity-80 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
-                            <span className="min-w-0 flex-1 truncate">{compactLinkLabel(doc.url)}</span>
-                            <span aria-hidden className="shrink-0 text-[var(--text-muted)]">↗</span>
-                          </a>
-                          <small className="block text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] text-[var(--text-muted)]">
-                            {KIND_LABEL[doc.kind]} · {doc.sender} · {formatTime(doc.createdAt)}
-                          </small>
-                        </>
+                      ? <RailLinkRow url={doc.url} sender={doc.sender}
+                          createdAt={doc.createdAt} />
                       : <span className="font-medium">{doc.part?.filename}</span>}
                 </li>
               ))}

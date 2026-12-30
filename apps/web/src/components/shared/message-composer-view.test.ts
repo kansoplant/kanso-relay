@@ -7,50 +7,50 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  isMultilineMeasure, resolveMultiline, showMobileSendButton,
+  isMultilineMeasure, resolveMultiline, showSendButton,
 } from './message-composer-view';
 
-describe('showMobileSendButton (simulated)', () => {
+describe('showSendButton, every width (simulated)', () => {
   it('hides when empty or whitespace-only with nothing attached', () => {
-    expect(showMobileSendButton({
+    expect(showSendButton({
       draft: '', attachmentStatuses: [], sending: false,
     })).toBe(false);
-    expect(showMobileSendButton({
+    expect(showSendButton({
       draft: '   \n\t ', attachmentStatuses: [], sending: false,
     })).toBe(false);
   });
 
   it('shows with text, even beside an uploading attachment', () => {
-    expect(showMobileSendButton({
+    expect(showSendButton({
       draft: 'Chào', attachmentStatuses: [], sending: false,
     })).toBe(true);
-    expect(showMobileSendButton({
+    expect(showSendButton({
       draft: 'Chào', attachmentStatuses: ['uploading'],
       sending: false,
     })).toBe(true);
   });
 
   it('shows for a ready attachment without text (file-only send)', () => {
-    expect(showMobileSendButton({
+    expect(showSendButton({
       draft: '', attachmentStatuses: ['ready'], sending: false,
     })).toBe(true);
-    expect(showMobileSendButton({
+    expect(showSendButton({
       draft: ' ', attachmentStatuses: ['error', 'ready'],
       sending: false,
     })).toBe(true);
   });
 
   it('hides while only uploading or only errored, no text', () => {
-    expect(showMobileSendButton({
+    expect(showSendButton({
       draft: '', attachmentStatuses: ['uploading'], sending: false,
     })).toBe(false);
-    expect(showMobileSendButton({
+    expect(showSendButton({
       draft: '', attachmentStatuses: ['error'], sending: false,
     })).toBe(false);
   });
 
   it('stays visible while sending, whatever the draft now holds', () => {
-    expect(showMobileSendButton({
+    expect(showSendButton({
       draft: '', attachmentStatuses: [], sending: true,
     })).toBe(true);
   });

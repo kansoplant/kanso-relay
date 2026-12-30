@@ -201,7 +201,14 @@ describe('desktop visual D1-D4', () => {
     expect(screen.getByText('Cập nhật cuối')).toBeInTheDocument();
   });
 
-  it('sidebar: sidebar bg, full-width items, Hồ sơ identity block', () => {
+  it('sidebar: 88px token, token labels, Hồ sơ identity block', () => {
+    // Both --sidebar-width declarations are 88px and the old
+    // 64px step-down at ≤899px is gone.
+    expect(tokensCss.match(/--sidebar-width:\s*88px/g)).toHaveLength(2);
+    expect(tokensCss).not.toContain('--sidebar-width: 76px');
+    expect(tokensCss).not.toContain('--sidebar-width:76px');
+    expect(tokensCss).not.toMatch(
+      /@media \(max-width:899px\)\{:root\{--sidebar-width/);
     const { container } = render(
       <DesktopSidebar route="monitor" onRoute={vi.fn()}
         items={[{ route: 'messages', label: 'Messenger' },
@@ -209,12 +216,28 @@ describe('desktop visual D1-D4', () => {
         profileName="Trần Lập" onProfile={vi.fn()} onLogout={vi.fn()} />);
     const aside = container.querySelector('aside')!;
     expect(aside.className).toContain('bg-[var(--bg-sidebar)]');
+    expect(aside.className).toContain('w-[var(--sidebar-width)]');
     expect(screen.getByRole('button', { name: 'Monitor' }).className)
       .toContain('w-full');
-    expect(screen.getByText('Messenger').className)
-      .toContain('whitespace-nowrap');
-    expect(screen.getByText('Hồ sơ')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Đăng xuất' }))
-      .toBeInTheDocument();
+    // Labels at token 12/14, truncating with full-text title so
+    // text zoom cannot overflow the rail; aria-labels stay full.
+    const label = screen.getByText('Messenger');
+    expect(label.className).toContain('truncate');
+    expect(label.className)
+      .toContain('text-[length:var(--text-label-sm)]');
+    expect(label.className)
+      .toContain('leading-[var(--leading-label-sm)]');
+    expect(label).toHaveAttribute('title', 'Messenger');
+    const profile = screen.getByText('Hồ sơ');
+    expect(profile.className)
+      .toContain('text-[length:var(--text-label-sm)]');
+    expect(profile).toHaveAttribute('title', 'Hồ sơ');
+    expect(screen.getByRole('button',
+      { name: 'Hồ sơ cá nhân (Trần Lập)' })).toBeInTheDocument();
+    const logout = screen.getByRole('button', { name: 'Đăng xuất' });
+    expect(logout.className)
+      .toContain('text-[length:var(--text-label-sm)]');
+    expect(logout.className).toContain('truncate');
+    expect(logout).toHaveAttribute('title', 'Đăng xuất');
   });
 });

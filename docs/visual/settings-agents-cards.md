@@ -13,9 +13,13 @@ short description, one card per agent with icon actions.
   stays as the secondary outline action beside the search box;
   creating an agent is not hidden behind the issue-code button.
 - Card (every width, replacing the desktop table): avatar,
-  name with a pill status badge beside it (Hoạt động /
-  Tạm ngưng), subline `@handle · số mã` with the job title kept
-  after the count, and two square icon buttons — pause/play
+  shared `AgentNameTitle` at table size — name with a pill
+  status badge beside it (Hoạt động / Tạm ngưng, via
+  `nameSuffix`), subline led by the job title, then
+  `@handle · số mã` meta, wrapping to at most two lines at
+  every width (`sublineTwoLines`) so a long role is never
+  truncated away; with no title the meta alone fills the
+  subline. Two square icon buttons — pause/play
   (tạm ngưng / kích hoạt lại, with the existing suspend
   confirm) and ⓘ chi tiết. Icon buttons keep full aria-labels
   and hover titles; the card itself also opens the detail.

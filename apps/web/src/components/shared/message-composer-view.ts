@@ -1,6 +1,7 @@
 /**
- * Pure view-state for the mobile composer pill (plan
- * docs/plans/mobile-composer-pill-v0.1.md, ES-22): the hook /
+ * Pure view-state for the composer pill (mobile plan
+ * docs/plans/mobile-composer-pill-v0.1.md; desktop pill chốt
+ * 30/12/2026, ES-22): the hook /
  * this helper think, the component only renders the booleans.
  * Keeping the decisions here makes every state unit-testable
  * without layout: empty / whitespace draft, attachment
@@ -10,22 +11,22 @@
 
 export type ComposerAttachmentStatus = 'uploading' | 'ready' | 'error';
 
-export interface MobileSendVisibilityInput {
+export interface SendVisibilityInput {
   draft: string;
   attachmentStatuses: readonly ComposerAttachmentStatus[];
   sending: boolean;
 }
 
 /**
- * The mobile send button appears only when there is something
+ * The send button (every width) appears only when there is
  * sendable: non-whitespace text, a ready attachment (file-only
  * sends stay reachable), or a send already in flight (so the
  * button does not vanish mid-send). An attachment still
  * uploading, with no text and nothing ready, shows no send
  * button yet — its chip already reports the upload.
  */
-export function showMobileSendButton(
-  input: MobileSendVisibilityInput,
+export function showSendButton(
+  input: SendVisibilityInput,
 ): boolean {
   return input.sending
     || input.draft.trim().length > 0
@@ -124,7 +125,7 @@ function widestLineWidth(
  * and resolve the multiline boolean from the same layout
  * pass. Re-run when the send button appears/disappears (the
  * single-line text width narrows) and when the expanded form
- * toggles (hysteresis above). Mobile single-line chrome is
+ * toggles (hysteresis above). Single-line chrome is
  * 44px attach + 44px send when visible + 4px text padding
  * per side; the form padding comes from computed style.
  */

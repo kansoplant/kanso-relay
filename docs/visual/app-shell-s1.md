@@ -68,8 +68,8 @@ bằng bánh răng trên header mobile (Owner/Admin), Profile bằng avatar.
   route hiện tại sau border-top, không tiêu đề trong cột.
 - Nội dung Settings: p24 desktop, max-w1600 căn trái (Thành viên/
   Agent/Bảo mật/Nhật ký; Owner 25/12/2026 — màn 24 inch 1920px
-  cột nội dung còn ~1556px sau sidebar app 76 + menu 240 + đệm
-  48, trần 1040 cũ dư ~516px bên phải), lưới 2 cột từ lg.
+  cột nội dung còn ~1544px sau sidebar app 88 + menu 240 + đệm
+  48, trần 1040 cũ dư ~504px bên phải), lưới 2 cột từ lg.
 - Chi tiết thành viên và chi tiết agent/mã: cùng một modal
   max-w672 căn giữa từ sm, bottom sheet trượt lên dưới sm
   (Owner 25/12/2026) — bỏ slide-over phải của thành viên và
