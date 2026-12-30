@@ -152,10 +152,15 @@ export function validateDispositionConfirm(binding, disposition, result) {
 // --- G3: outstanding enumeration + continuity -------------------------
 // Complete single-snapshot enumeration for the caller's registration plus
 // a matching journal anchor. Every page is schema-checked (registration,
-// snapshot, anchor, attempts array); the cursor chain must be non-empty
-// distinct cursors then exactly null last. Attempts must carry binding ids
-// and a known open state — unknown/malformed states block, never filter
-// away. A fresh empty journal (lastSeq 0) proves nothing.
+// snapshot, anchor, attempts array) and carries the `requestCursor` it was
+// fetched with: the first page's is exactly null, each later page's equals
+// the previous page's `nextCursor`, and the final `nextCursor` is exactly
+// null (non-final cursors non-empty and distinct). Linkage is what makes
+// the enumeration complete — without it a dropped, spliced-in, or
+// reordered page would still look like a well-formed page set. Attempts
+// must carry binding ids and a known open state — unknown/malformed states
+// block, never filter away. A fresh empty journal (lastSeq 0) proves
+// nothing.
 export const OUTSTANDING_STATES = Object.freeze([
   "admitted", "in_doubt", "canonical_pending", "ack_pending",
 ]);
@@ -188,6 +193,10 @@ export function outstandingGate(input = {}) {
   const seenAttempts = new Set();
   let snapshotVersion = null;
   let openCount = 0;
+  // Cursor the current page must have been fetched with: null first, then
+  // exactly the previous page's nextCursor. A missing requestCursor
+  // (undefined) never equals either, so unlinked pages fail closed.
+  let expectedRequestCursor = null;
   for (let i = 0; i < pages.length; i += 1) {
     const page = pages[i];
     const isLast = i === pages.length - 1;
@@ -196,6 +205,9 @@ export function outstandingGate(input = {}) {
         || !isNonEmptyString(page.snapshotVersion)
         || !Array.isArray(page.attempts)) {
       return hold(HOLD.CANONICAL_PENDING, "outstanding_page_invalid");
+    }
+    if (page.requestCursor !== expectedRequestCursor) {
+      return hold(HOLD.CANONICAL_PENDING, "outstanding_cursor_chain_invalid");
     }
     if (snapshotVersion === null) snapshotVersion = page.snapshotVersion;
     if (page.snapshotVersion !== snapshotVersion) {
@@ -217,6 +229,7 @@ export function outstandingGate(input = {}) {
       }
       seenCursors.add(page.nextCursor);
     }
+    expectedRequestCursor = page.nextCursor;
     for (const attempt of page.attempts) {
       if (!isPlainObject(attempt)
           || !isNonEmptyString(attempt.deliveryId)

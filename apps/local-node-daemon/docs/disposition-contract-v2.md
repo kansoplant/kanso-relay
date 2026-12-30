@@ -13,7 +13,7 @@ no route change is authorized by this document.
 
 Client rules are implemented and tested in
 `src/composition/disposition-v2.mjs`
-(`test/composition/disposition-v2.test.mjs`, 23 tests). V1 invariants
+(`test/composition/disposition-v2.test.mjs`, 24 tests). V1 invariants
 §1 and order of operations §3 remain normative; v2 only adds the
 missing disposition paths. Guarantee remains at-least-once with
 idempotent processing; nothing here claims exactly-once.
@@ -86,8 +86,10 @@ it never throws and never passes by filtering or coercion.
 - Endpoint: `GET /node/outstanding?cursor=…` (node auth,
   caller-derived registration scope, metadata only, no content).
   Response pages carry `registrationId`, one `snapshotVersion`,
-  `nextCursor` (null on the last page), the registered
-  `continuityAnchor` `{journalId,lastSeq,lastHash}`, and attempts
+  `requestCursor` (the cursor the page was fetched with, echoed by
+  the server; null for the first page), `nextCursor` (null on the
+  last page), the registered `continuityAnchor`
+  `{journalId,lastSeq,lastHash}`, and attempts
   (`{deliveryId,attemptId,commandId,state}`) in states
   `admitted|in_doubt|canonical_pending|ack_pending`.
 - Admission registers the journal anchor (`journalId/lastSeq/
@@ -95,10 +97,16 @@ it never throws and never passes by filtering or coercion.
   validates every page: same `registrationId`, same snapshot
   version, same well-formed anchor on every page (`journalId`
   non-empty, `lastSeq` a safe integer ≥ 1, `lastHash` a SHA-256
-  digest), an `attempts` array, and a well-formed cursor chain
-  (non-empty distinct cursors on every page but the last, exactly
-  null on the last — a premature null, repeated cursor, or pages
-  after the end block). Every attempt must carry its binding ids
+  digest), an `attempts` array, and a linked cursor chain — the
+  first page's `requestCursor` is exactly null, every later page's
+  `requestCursor` equals the previous page's `nextCursor`, and the
+  final `nextCursor` is exactly null (non-final cursors non-empty
+  and distinct). Linkage, not just cursor shape, is what proves
+  completeness: a dropped middle page, a page spliced in from
+  another enumeration, or reordered pages break a link and block
+  (`outstanding_cursor_chain_invalid`), as do a premature null, a
+  repeated cursor, a missing `requestCursor`, or pages after the
+  end. Every attempt must carry its binding ids
   and a known open state; unknown/malformed states and duplicate
   `attemptId`s across pages block instead of being filtered away.
   Anchor mismatch, partial pagination, or a snapshot-version

@@ -96,7 +96,8 @@ test("G2 confirm result must echo full binding", () => {
 // G3
 const anchor = { journalId: "j1", lastSeq: 7, lastHash: digest };
 const page = (over = {}) => ({
-  registrationId: "r1", snapshotVersion: "s1", nextCursor: null,
+  registrationId: "r1", snapshotVersion: "s1",
+  requestCursor: null, nextCursor: null,
   continuityAnchor: anchor, attempts: [], ...over,
 });
 const gate = (pages, over = {}) =>
@@ -107,11 +108,19 @@ const attempt = (over = {}) => ({
 
 test("G3 complete single-snapshot enumeration with anchor opens gate", () => {
   assert.equal(gate([page()]).ok, true);
-  assert.equal(gate([page({ nextCursor: "c-1" }), page()]).ok, true);
+  assert.equal(gate([page({ nextCursor: "c-1" }),
+    page({ requestCursor: "c-1" })]).ok, true);
+  // Three-page chain: null -> c-1 -> c-2 -> null.
+  assert.equal(gate([
+    page({ nextCursor: "c-1" }),
+    page({ requestCursor: "c-1", nextCursor: "c-2" }),
+    page({ requestCursor: "c-2" }),
+  ]).ok, true);
 });
 test("G3 partial pages, version change, anchor mismatch, open attempt all block", () => {
   assert.equal(gate([page({ nextCursor: "x" })]).ok, false);
-  assert.equal(gate([page({ nextCursor: "c-1" }), page({ snapshotVersion: "s2" })]).ok, false);
+  assert.equal(gate([page({ nextCursor: "c-1" }),
+    page({ requestCursor: "c-1", snapshotVersion: "s2" })]).ok, false);
   assert.equal(gate([page()], { journalAnchor: { ...anchor, lastSeq: 8 } }).ok, false);
   assert.equal(gate([page({ attempts: [attempt()] })]).count, 1);
   assert.equal(gate([]).ok, false);
@@ -120,11 +129,38 @@ test("G3 pagination chain must be well-formed and cursor-distinct", () => {
   // Premature null cursor followed by more pages.
   assert.equal(gate([page(), page()]).code, "outstanding_pagination_invalid");
   // Repeated cursor (cycle / replayed page).
-  assert.equal(gate([page({ nextCursor: "c-1" }), page({ nextCursor: "c-1" }), page()]).ok, false);
+  assert.equal(gate([page({ nextCursor: "c-1" }),
+    page({ requestCursor: "c-1", nextCursor: "c-1" }),
+    page({ requestCursor: "c-1" })]).ok, false);
   // Non-string / empty cursors.
-  assert.equal(gate([page({ nextCursor: "" }), page()]).ok, false);
+  assert.equal(gate([page({ nextCursor: "" }), page({ requestCursor: "" })]).ok, false);
   assert.equal(gate([page({ nextCursor: 7 }), page()]).ok, false);
   assert.equal(gate([page({ nextCursor: undefined })]).ok, false);
+});
+test("G3 cursor chain linkage blocks dropped, spliced, reordered pages", () => {
+  const chain = "outstanding_cursor_chain_invalid";
+  const p1 = page({ nextCursor: "c-1" });
+  const p2 = page({ requestCursor: "c-1", nextCursor: "c-2" });
+  const p3 = page({ requestCursor: "c-2" });
+  assert.equal(gate([p1, p2, p3]).ok, true);
+  // Dropped middle page: p3 was fetched with c-2, previous nextCursor c-1.
+  assert.equal(gate([p1, p3]).code, chain);
+  // Spliced page from another enumeration (same snapshot/anchor shape).
+  assert.equal(gate([p1, page({ requestCursor: "x-9" })]).code, chain);
+  assert.equal(gate([p1, p2, page({ requestCursor: "x-9" })]).code, chain);
+  // Reordered pages: p3 before p2 breaks both links.
+  assert.equal(gate([p1, p3, p2]).code, chain);
+  assert.equal(gate([p2, p1, p3]).code, chain);
+  // First page must start the chain at exactly null.
+  assert.equal(gate([page({ requestCursor: "c-1" })]).code, chain);
+  assert.equal(gate([page({ requestCursor: undefined })]).code, chain);
+  const { requestCursor: _dropped, ...noRequestCursor } = page();
+  assert.equal(gate([noRequestCursor]).code, chain);
+  // Later page missing its requestCursor cannot prove linkage.
+  const { requestCursor: _d2, ...unlinked } = p3;
+  assert.equal(gate([p1, p2, unlinked]).code, chain);
+  // Final page must end the chain: non-null nextCursor is incomplete.
+  assert.equal(gate([p1, p2]).code, "outstanding_pagination_incomplete");
 });
 test("G3 anchor schema and per-page anchor are validated", () => {
   for (const bad of [
@@ -143,7 +179,7 @@ test("G3 anchor schema and per-page anchor are validated", () => {
   // Second page carrying a different anchor blocks even if first matches.
   const other = { ...anchor, lastSeq: 9 };
   assert.equal(gate([page({ nextCursor: "c-1" }),
-    page({ continuityAnchor: other })]).code, "continuity_anchor_mismatch");
+    page({ requestCursor: "c-1", continuityAnchor: other })]).code, "continuity_anchor_mismatch");
 });
 test("G3 page and attempt schema/state are validated, nothing filtered", () => {
   assert.equal(gate([null]).ok, false);
@@ -160,7 +196,7 @@ test("G3 page and attempt schema/state are validated, nothing filtered", () => {
   assert.equal(gate([page({ attempts: [attempt({ attemptId: "" })] })]).ok, false);
   // Duplicate attempt across pages: pagination overlap blocks.
   assert.equal(gate([page({ nextCursor: "c-1", attempts: [attempt()] }),
-    page({ attempts: [attempt()] })]).code, "outstanding_attempt_duplicate");
+    page({ requestCursor: "c-1", attempts: [attempt()] })]).code, "outstanding_attempt_duplicate");
   assert.equal(outstandingGate(null).ok, false);
   assert.equal(outstandingGate().ok, false);
 });

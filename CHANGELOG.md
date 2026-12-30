@@ -16,7 +16,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   ACK-status lookup, claim/grant provenance, evidence thread-ref
   alignment, and digest-only receipt recovery. Validation is
   schema-first and fail-closed (exact full binding on every result,
-  own-key disposition enum, well-formed anchor/state/pagination);
+  own-key disposition enum, well-formed anchor/state, and a linked
+  outstanding cursor chain — first `requestCursor` null, each later
+  page's `requestCursor` equal to the previous `nextCursor`, final
+  `nextCursor` null, so dropped/spliced/reordered pages block);
   defer builds only on explicit pre-inject proof, and G3
   outstanding evidence is nonwaivable in the pre-claim gate.
   Server endpoints remain pending, so the gate stays shut for a
