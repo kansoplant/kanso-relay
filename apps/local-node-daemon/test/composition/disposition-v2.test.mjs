@@ -53,7 +53,8 @@ test("G1 defer result must prove release + budget restore + full binding", () =>
   assert.equal(validateDeferResult(binding, { ...good, nextRetryAt: "t" }).ok, false);
   assert.equal(validateDeferResult(binding, { ...good, registrationId: "other" }).code, "defer_result_binding_mismatch");
   assert.equal(validateDeferResult(binding, { ...good, claimLeaseId: "other" }).ok, false);
-  const { claimLeaseId, ...missingLease } = good;
+  const missingLease = { ...good };
+  delete missingLease.claimLeaseId;
   assert.equal(validateDeferResult(binding, missingLease).ok, false);
   assert.equal(validateDeferResult(binding, null).ok, false);
   assert.equal(validateDeferResult(binding, []).ok, false);
@@ -87,7 +88,8 @@ test("G2 confirm result must echo full binding", () => {
   for (const field of ["deliveryId", "attemptId", "commandId", "registrationId", "claimLeaseId"]) {
     assert.equal(validateDispositionConfirm(binding, "aborted_before_effect",
       { ...good, [field]: "other" }).code, "confirm_result_binding_mismatch");
-    const { [field]: _dropped, ...missing } = good;
+    const missing = { ...good };
+    delete missing[field];
     assert.equal(validateDispositionConfirm(binding, "aborted_before_effect", missing).ok, false);
   }
   assert.equal(buildDispositionConfirm(binding, { disposition: "denied", reasonCode: " " }).ok, false);
@@ -154,10 +156,12 @@ test("G3 cursor chain linkage blocks dropped, spliced, reordered pages", () => {
   // First page must start the chain at exactly null.
   assert.equal(gate([page({ requestCursor: "c-1" })]).code, chain);
   assert.equal(gate([page({ requestCursor: undefined })]).code, chain);
-  const { requestCursor: _dropped, ...noRequestCursor } = page();
+  const noRequestCursor = page();
+  delete noRequestCursor.requestCursor;
   assert.equal(gate([noRequestCursor]).code, chain);
   // Later page missing its requestCursor cannot prove linkage.
-  const { requestCursor: _d2, ...unlinked } = p3;
+  const unlinked = { ...p3 };
+  delete unlinked.requestCursor;
   assert.equal(gate([p1, p2, unlinked]).code, chain);
   // Final page must end the chain: non-null nextCursor is incomplete.
   assert.equal(gate([p1, p2]).code, "outstanding_pagination_incomplete");
