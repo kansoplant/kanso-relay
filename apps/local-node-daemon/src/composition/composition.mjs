@@ -295,6 +295,9 @@ export class DaemonComposition {
         cfg: deps.cfg,
         client: deps.client,
         handler: (claim) => this.#handler(claim),
+        // One-claim gatekeeper (plan v3 §1); absent while config
+        // declares one holds gatekeeper_missing before claim.
+        gatekeeper: deps.gatekeeper ?? null,
         nowMs: this.#now(),
       });
       return this.#translateRunResult(result);

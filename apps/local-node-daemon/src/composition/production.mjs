@@ -28,6 +28,7 @@ import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { createComposition } from "./composition.mjs";
 import { Reason } from "./disposition.mjs";
+import { ClaimGatekeeper } from "../relay/gatekeeper.mjs";
 
 function fail(code) { const e = new Error(code); e.code = code; throw e; }
 
@@ -92,9 +93,27 @@ export function createProductionComposition({
         },
       }
     : undefined;
+  // One-claim gatekeeper (plan v3 §1): built from the declared
+  // config, state beside the config file unless statePath pins
+  // it. A build failure throws before any claim; an injected
+  // gatekeeper (tests) never widens the declared binding.
+  const gatekeeper = dependencies.gatekeeper ?? (cfg.gatekeeper
+    ? new ClaimGatekeeper({
+        config: cfg.gatekeeper,
+        recipientAgentId: cfg.recipientAgentId,
+        registrationId: cfg.registrationId,
+        statePath: resolvePath(
+          configDir,
+          cfg.gatekeeper.statePath ??
+            `gatekeeper-${cfg.gatekeeper.runId}.json`,
+        ),
+        now: dependencies.now,
+      })
+    : null);
   return createComposition({
     cfg,
     client,
+    gatekeeper,
     registration,
     journalDir: resolvePath(configDir, composition.journalDir),
     continuityAnchorPath:

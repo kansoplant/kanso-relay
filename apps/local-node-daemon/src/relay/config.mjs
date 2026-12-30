@@ -7,6 +7,7 @@
 // rejected at every level, and secrets are referenced by
 // environment-variable NAME only — never stored or printed.
 import { validateCompositionConfig } from "./composition-config.mjs";
+import { validateGatekeeperConfig } from "./gatekeeper-config.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ENV_NAME = /^[A-Z][A-Z0-9_]*$/;
@@ -54,7 +55,7 @@ function validateShadow(raw) {
 
 export function validateRelayConfig(raw, env = process.env) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail("relay_config_invalid");
-  const allowed = new Set(["version","enabled","mode","baseUrl","recipientAgentId","registrationId","agentTokenEnv","nodeTokenEnv","timeoutMs","shadow","stateDir","composition"]);
+  const allowed = new Set(["version","enabled","mode","baseUrl","recipientAgentId","registrationId","agentTokenEnv","nodeTokenEnv","timeoutMs","shadow","stateDir","composition","gatekeeper"]);
   for (const k of Object.keys(raw)) if (!allowed.has(k)) fail("relay_config_unknown_field");
   const version = raw.version ?? 1;
   if (version !== 1) fail("relay_config_version_unsupported");
@@ -94,6 +95,14 @@ export function validateRelayConfig(raw, env = process.env) {
     // (AC-03); null when undeclared, in which case single_route
     // refuses composition_config_missing before any claim.
     composition: validateCompositionConfig(raw.composition, {
+      recipientAgentId: raw.recipientAgentId,
+      registrationId: raw.registrationId ?? null,
+    }),
+    // One-claim gatekeeper budget (plan v3 §1); null when
+    // undeclared. Declaring it pins run/sender/epoch/deadline and
+    // the claim path then refuses to run ungated.
+    gatekeeper: validateGatekeeperConfig(raw.gatekeeper, {
+      mode,
       recipientAgentId: raw.recipientAgentId,
       registrationId: raw.registrationId ?? null,
     }),

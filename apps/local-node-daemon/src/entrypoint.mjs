@@ -100,6 +100,7 @@ export async function main(argv, {
   const identity = {
     mode: cfg.mode, enabled: cfg.enabled, version: cfg.version,
     registrationId: cfg.registrationId, recipientAgentId: cfg.recipientAgentId,
+    gatekeeperRunId: cfg.gatekeeper?.runId ?? null,
   };
   if (command === "check-config") {
     // An enabled single_route config without the composition
