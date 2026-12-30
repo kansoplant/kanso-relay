@@ -63,10 +63,19 @@ closes none of this.
   idle claim and a foreign claim all spend the budget: the trial
   stops and reconciles instead of retrying. That is the intended
   fail-closed cost of a one-message window.
-- Residuals stay open and are named in the procedure: no server-side
-  producer gate, foreign-sender queue totals not observable through
-  the sender-scoped summary, Windows durability (P6) not claimed for
-  the gatekeeper record, G1–G7 (P3) unaffected.
+- **P2 is BLOCKED for exact-run: there is no pre-claim proof of
+  mailbox exclusivity.** No server-side producer gate exists and
+  foreign-sender queue totals are not observable through the
+  sender-scoped summary, so the ingress check cannot prove the
+  mailbox holds only the approved message before the claim; the
+  post-claim pin is containment, not proof. This slice widens no
+  permission (no `GET /queue`, broader sender scope or totals
+  endpoint) to close the gap — an own-recipient totals read or a
+  server producer gate needs its own approval. Windows durability
+  (P6) is likewise not claimed: the tmp file is fsynced via a
+  read/write (`r+`) handle before rename and an fsync failure
+  aborts the transition, but Windows gets no directory fsync here.
+  G1–G7 (P3) unaffected.
 
 ## Alternatives considered
 

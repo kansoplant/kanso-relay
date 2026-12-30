@@ -1,12 +1,15 @@
 # One-message window: ingress exclusivity + legacy-reader fence procedure
 
-Status: **procedure for the exact-run packet; nothing here authorizes a
-real message, a route change, provisioning or an exact-run.** Those stay
-separately approved (one-message plan v3 §5). This document is the P2
-artifact: how the trial window proves the Coordinator mailbox contains
-exactly the one approved message, that no producer can add another, and
-that the legacy reader cannot claim/ACK during the window — and how the
-mailbox is handed back afterwards.
+Status: **BLOCKED for exact-run — no pre-claim proof of mailbox
+exclusivity exists yet (§5, §8).** This is the procedure for the
+exact-run packet; nothing here authorizes a real message, a route
+change, provisioning or an exact-run. Those stay separately approved
+(one-message plan v3 §5). This document is the P2 artifact: how the
+trial window would prove the Coordinator mailbox contains exactly the
+one approved message, that no producer can add another, and that the
+legacy reader cannot claim/ACK during the window — and how the mailbox
+is handed back afterwards. Until the §8 blocker closes, that proof
+cannot be made before the claim, so the window must not open.
 
 Companion mechanism: the P1 gatekeeper (`src/relay/gatekeeper.mjs`,
 ADR-0043). The procedure is the first layer, the gatekeeper's
@@ -104,8 +107,19 @@ recorded in §8 and must be accepted or closed before exact-run.
    immediately before claiming, on a fresh snapshot
    (`ingressMaxSnapshotAgeMs`).
 
-Known visibility limit: the shadow summary is sender-scoped (AC-04),
-so pending entries from a *foreign* sender are not counted here. The
+**BLOCKED — missing pre-claim proof:** the shadow summary is
+sender-scoped (AC-04), so pending entries from a *foreign* sender are
+not counted here, and there is no server-side producer gate (§3).
+Nothing available to the daemon before the claim can therefore prove
+the mailbox holds exactly the one approved message and nothing else;
+the sender-scoped check plus producer discipline only bound the risk,
+and the post-claim pin is containment after the budget is spent, not
+proof before it. This slice deliberately does **not** widen any
+permission to close the gap — no `GET /queue`, no broader sender
+scope, no new totals endpoint in the client allowlist. Closing it
+needs a separately approved own-recipient totals read or server
+producer gate; until then P2 is BLOCKED and exact-run must not
+proceed on this procedure. The
 producer gate (§3) is what excludes them; if one nevertheless queues
 ahead of the trial message, FIFO claim returns it and the gatekeeper
 pin (sender/message/epoch/generation) stops the run before the
@@ -153,11 +167,18 @@ server producer gate — see §8.
 - **No server-side producer gate**: §3 is operational discipline plus
   evidence. A producer outside the packet's list can still enqueue;
   the pin prevents injection but the window (and budget) is spent.
-- **Foreign-sender queue totals are not observable** through the
-  sender-scoped shadow summary (§5). An own-recipient totals read
-  would let the ingress check prove exclusivity across all senders.
+- **BLOCKED: no pre-claim proof of exclusivity.** Foreign-sender
+  queue totals are not observable through the sender-scoped shadow
+  summary (§5) and there is no server-side producer gate, so
+  exclusivity across all senders cannot be proven before the claim.
+  An own-recipient totals read or a server producer gate — each a
+  separate approval, neither built nor permissioned here — would
+  close this. Until one lands and is evidenced, exact-run is
+  BLOCKED on P2; do not substitute the post-claim pin for proof.
 - **Windows durability** of the gatekeeper record (native flush/ACL/
-  lock) is plan P6; the current store is POSIX fsync + rename and
-  fails closed on corruption, but does not claim Windows guarantees.
+  lock) is plan P6. The store fsyncs the tmp file through a
+  read/write (`r+`) handle before rename and fails closed if that
+  fsync fails, but Windows gets no directory fsync here and no
+  Windows durability guarantee is claimed.
 - G1–G7 disposition (plan P3) is unaffected by P1/P2 and still gates
   the exact-run.

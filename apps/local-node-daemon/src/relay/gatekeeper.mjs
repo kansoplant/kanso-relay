@@ -26,8 +26,13 @@
 //                           Budget consumed.
 //
 // Every transition is tmp-write + fsync + rename + directory
-// fsync (POSIX; Windows native durability is P6 and is not
-// claimed here), and the record carries a SHA-256 digest over its
+// fsync (POSIX). The tmp file is fsynced through a read/write
+// ("r+") handle before the rename: a read-only handle cannot be
+// flushed on Windows, and any fsync failure aborts the transition
+// before the rename, so no claim may follow an unpersisted state.
+// Windows still gets no directory fsync here — native Windows
+// durability (flush/ACL/lock) is P6 and is not claimed. The
+// record carries a SHA-256 digest over its
 // canonical form so corruption/tampering fails closed. Metadata
 // only: ids, epoch, timestamps, reason codes — no content, token
 // or path is stored or logged. Concurrent processes for one
@@ -140,7 +145,7 @@ export class ClaimGatekeeper {
     const tmp = `${this.#statePath}.tmp-${process.pid}`;
     try {
       fs.writeFileSync(tmp, `${JSON.stringify(record)}\n`, { mode: 0o600 });
-      const fd = fs.openSync(tmp, "r");
+      const fd = fs.openSync(tmp, "r+");
       try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
       fs.renameSync(tmp, this.#statePath);
       this.#fsyncDir();
@@ -284,9 +289,13 @@ export class ClaimGatekeeper {
  * claim only when the one expected message is the sole pending
  * entry from that sender, nothing from that sender is already
  * claimed (legacy reader quiescent) and nothing is dead-lettered.
- * Foreign-sender totals are not visible in this scoped summary;
- * producers gating + queue drain in the procedure are the first
- * layer and the post-claim sender/message pin is the last.
+ * Foreign-sender totals are not visible in this scoped summary,
+ * so this is NOT a pre-claim proof of mailbox exclusivity: P2
+ * stays BLOCKED for exact-run until an own-recipient totals read
+ * or a server producer gate is separately approved and built
+ * (procedure §8). This slice does not widen the client allowlist
+ * or any permission to close that gap; the post-claim
+ * sender/message pin is containment, not proof.
  */
 export function evaluateIngress(summary, config, nowMs) {
   const bad = (code) => ({ ok: false, code });

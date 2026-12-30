@@ -24,6 +24,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   ingress/legacy-reader-fence procedure in
   `apps/local-node-daemon/docs/one-message-ingress-procedure.md`.
   No exact-run, real message or route change in this slice.
+  P2 is BLOCKED for exact-run: no pre-claim proof of mailbox
+  exclusivity exists (sender-scoped summary, no server producer
+  gate) and no permission is widened to close that gap. The
+  gatekeeper tmp file is fsynced via a read/write (`r+`) handle
+  before rename, failing closed on fsync error; Windows directory
+  durability remains P6, not claimed.
 
 ### Changed (desktop decision/composer, link rows, sidebar, agent card, UI fix 2026-12-30 B+C)
 

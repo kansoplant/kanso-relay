@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateRelayConfig } from "../../src/relay/config.mjs";
@@ -350,6 +350,46 @@ test("deadline, binding mismatch, corrupt state, missing gatekeeper: no claim", 
     cfg: h.cfg, client: c4, handler, nowMs: NOW,
   })).code, "gatekeeper_missing");
   assert.equal(c4.calls.claim, 0);
+});
+
+test("persist: r+ fsync before rename; fsync failure fails closed", (t) => {
+  // Windows cannot flush a read-only handle, so the tmp file must
+  // be fsynced via "r+" and strictly before the rename; if that
+  // fsync fails, the transition must not publish or rename, and
+  // the durable record stays at the previous state (no claim may
+  // follow). Directory fsync stays POSIX-only (P6 limit).
+  const h = harness(t);
+  const gk = h.build();
+  gk.reserve();
+  const events = [];
+  const orig = { open: fs.openSync, fsync: fs.fsyncSync, rename: fs.renameSync };
+  fs.openSync = (p, flags, ...rest) => {
+    const fd = orig.open(p, flags, ...rest);
+    if (String(p).includes(".tmp-")) events.push(`open:${flags}`);
+    return fd;
+  };
+  fs.fsyncSync = (fd) => { events.push("fsync"); return orig.fsync(fd); };
+  fs.renameSync = (a, b) => { events.push("rename"); return orig.rename(a, b); };
+  try { gk.beginClaim(); } finally { Object.assign(fs, {
+    openSync: orig.open, fsyncSync: orig.fsync, renameSync: orig.rename }); }
+  assert.ok(!events.includes("open:r"), events.join(","));
+  assert.ok(events.indexOf("open:r+") < events.indexOf("fsync"));
+  assert.ok(events.indexOf("fsync") < events.indexOf("rename"));
+  assert.equal(h.record().state, "claim_in_flight");
+
+  const h2 = harness(t);
+  const gk2 = h2.build();
+  gk2.reserve();
+  let renamed = false;
+  fs.fsyncSync = () => { throw Object.assign(new Error("EPERM"), { code: "EPERM" }); };
+  fs.renameSync = (...a) => { renamed = true; return orig.rename(...a); };
+  try {
+    assert.throws(() => gk2.beginClaim(), /gatekeeper_unavailable/);
+  } finally { Object.assign(fs, {
+    fsyncSync: orig.fsync, renameSync: orig.rename }); }
+  assert.equal(renamed, false);
+  assert.equal(h2.record().state, "not_claimed");
+  assert.equal(gk2.snapshot().state, "not_claimed");
 });
 
 test("run loop stops terminally under gatekeeper instead of re-claiming", async (t) => {
