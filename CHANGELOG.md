@@ -6,6 +6,19 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (Local Node Daemon gatekeeper budget identity)
+
+- The one-claim gatekeeper budget is now keyed by run ID alone,
+  independent of the configured `statePath`: the record file is
+  always `gatekeeper-<runId>.json` beside the config file (run ID
+  normalized to lowercase), a declared `statePath` that does not
+  resolve to exactly that canonical path fails closed with
+  `gatekeeper_state_path_invalid` before journal open, and reusing
+  one `statePath` for a different run ID gets an independent
+  budget file instead of a binding mismatch. Previously, pointing
+  `statePath` at a fresh file reset a spent budget for the same
+  run ID. No exact-run, merge or deploy in this slice.
+
 ### Added (recipient mailbox fence, ADR-0044)
 
 - `POST|GET|DELETE /queue/mailbox-fence` on the caller's own

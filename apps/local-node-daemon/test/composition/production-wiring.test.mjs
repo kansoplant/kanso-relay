@@ -331,6 +331,46 @@ test("run loop: drift before first iteration holds, zero claims (AC-03-R1)", asy
   assert.equal(ctx.sendCount(), 0);
 });
 
+test("gatekeeper budget path is canonical per run ID, statePath cannot move it", (t) => {
+  const runId = "66666666-6666-4666-8666-666666666666";
+  const gatekeeper = (statePath) => ({
+    runId, maxClaims: 1,
+    expectedSenderAgentId: "55555555-5555-4555-8555-555555555555",
+    expectedMessageId: null, expectedRouteEpoch: 3,
+    sessionGeneration: 7, deadlineAt: "2026-12-30T09:00:00.000Z",
+    ...(statePath === undefined ? {} : { statePath }),
+  });
+  const ctx = setup(t);
+  const build = (statePath) => {
+    ctx.writeConfig({ gatekeeper: gatekeeper(statePath) });
+    const cfg = validateRelayConfig(JSON.parse(
+      fs.readFileSync(ctx.configPath, "utf8")), ENV);
+    return createProductionComposition({
+      cfg,
+      client: new RelayClient(cfg, { env: ENV, fetchImpl: ctx.relay.fetch }),
+      configPath: ctx.configPath,
+      dependencies: ctx.dependencies,
+    });
+  };
+  // Any non-canonical statePath fails closed before journal open:
+  // editing it can never reset or relocate a spent budget.
+  for (const bad of [
+    "gatekeeper.json",
+    "state/gatekeeper.json",
+    path.join(ctx.root, "elsewhere.json"),
+    `gatekeeper-${runId}.json.tmp`,
+  ]) {
+    assert.throws(() => build(bad), /gatekeeper_state_path_invalid/, bad);
+  }
+  assert.equal(fs.existsSync(path.join(ctx.root, "state", "journal")), false);
+  // Omitted, or exactly the canonical run-ID filename beside the
+  // config file, composes.
+  for (const good of [undefined, `gatekeeper-${runId}.json`]) {
+    const composition = build(good);
+    composition.close();
+  }
+});
+
 test("composition config schema rejects drift and unselectable kinds", () => {
   const base = {
     version: 1, enabled: true, mode: "single_route",

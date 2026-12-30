@@ -28,7 +28,9 @@ import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { createComposition } from "./composition.mjs";
 import { Reason } from "./disposition.mjs";
-import { ClaimGatekeeper } from "../relay/gatekeeper.mjs";
+import {
+  ClaimGatekeeper, gatekeeperStatePath,
+} from "../relay/gatekeeper.mjs";
 
 function fail(code) { const e = new Error(code); e.code = code; throw e; }
 
@@ -94,19 +96,30 @@ export function createProductionComposition({
       }
     : undefined;
   // One-claim gatekeeper (plan v3 §1): built from the declared
-  // config, state beside the config file unless statePath pins
-  // it. A build failure throws before any claim; an injected
-  // gatekeeper (tests) never widens the declared binding.
+  // config. The budget record is canonical — beside the config
+  // file, named from the run ID alone — so editing statePath
+  // cannot reset or move a spent budget: a declared statePath
+  // that does not resolve to exactly that canonical path fails
+  // closed here, before journal open and before any claim. The
+  // config file must therefore live on the same durable volume
+  // as the journal/state. An injected gatekeeper (tests) never
+  // widens the declared binding.
+  let canonicalGatekeeperPath = null;
+  if (cfg.gatekeeper) {
+    canonicalGatekeeperPath = gatekeeperStatePath(
+      resolve(configDir, "gatekeeper.json"), cfg.gatekeeper.runId);
+    if (cfg.gatekeeper.statePath !== null &&
+        resolvePath(configDir, cfg.gatekeeper.statePath) !==
+          canonicalGatekeeperPath) {
+      fail("gatekeeper_state_path_invalid");
+    }
+  }
   const gatekeeper = dependencies.gatekeeper ?? (cfg.gatekeeper
     ? new ClaimGatekeeper({
         config: cfg.gatekeeper,
         recipientAgentId: cfg.recipientAgentId,
         registrationId: cfg.registrationId,
-        statePath: resolvePath(
-          configDir,
-          cfg.gatekeeper.statePath ??
-            `gatekeeper-${cfg.gatekeeper.runId}.json`,
-        ),
+        statePath: canonicalGatekeeperPath,
         now: dependencies.now,
       })
     : null);

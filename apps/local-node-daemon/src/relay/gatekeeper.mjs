@@ -38,6 +38,15 @@
 // or path is stored or logged. Concurrent processes for one
 // registration are fenced by the entrypoint instance lock; this
 // store fences every later launch, including after restart.
+//
+// The budget identity is the run ID alone, never the configured
+// statePath filename: the record file is always derived as
+// `gatekeeper-<runId>.json` in the statePath's directory, so
+// renaming statePath cannot reset a spent budget and reusing one
+// statePath for a different run ID cannot couple two budgets.
+// Production additionally pins that directory to the config file's
+// directory (see composition/production.mjs), so a config edit
+// cannot move the budget to a fresh location either.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -99,6 +108,22 @@ function validateRecord(record) {
     record.digest === digestOf(record);
 }
 
+/**
+ * Canonical budget record path for a run ID: the configured
+ * statePath contributes only its directory; the filename is
+ * derived from the (lowercased) run ID alone.
+ */
+export function gatekeeperStatePath(statePath, runId) {
+  if (typeof statePath !== "string" || statePath === "" ||
+      !UUID.test(runId ?? "")) {
+    fail("gatekeeper_config_invalid");
+  }
+  return path.join(
+    path.dirname(statePath),
+    `gatekeeper-${runId.toLowerCase()}.json`,
+  );
+}
+
 export class ClaimGatekeeper {
   #statePath;
   #binding;
@@ -108,7 +133,9 @@ export class ClaimGatekeeper {
   /**
    * config: validated gatekeeper config; recipient/registration
    * come from the validated relay config. statePath is resolved
-   * by the caller (production: beside the config file).
+   * by the caller (production: beside the config file) and
+   * contributes only its directory; the record filename is
+   * derived from the run ID (gatekeeperStatePath).
    */
   constructor({ config, recipientAgentId, registrationId, statePath, now }) {
     if (!config || !UUID.test(recipientAgentId ?? "") ||
@@ -116,10 +143,10 @@ export class ClaimGatekeeper {
         typeof statePath !== "string" || statePath === "") {
       fail("gatekeeper_config_invalid");
     }
-    this.#statePath = statePath;
+    this.#statePath = gatekeeperStatePath(statePath, config.runId);
     this.#now = now ?? (() => Date.now());
     this.#binding = Object.freeze({
-      runId: config.runId,
+      runId: config.runId.toLowerCase(),
       recipientAgentId,
       registrationId,
       sessionGeneration: config.sessionGeneration,
@@ -132,6 +159,8 @@ export class ClaimGatekeeper {
   }
 
   get config() { return this.#binding; }
+  /** Resolved canonical record path (derived from the run ID). */
+  get statePath() { return this.#statePath; }
   snapshot() { return this.#record ? { ...this.#record } : null; }
 
   #fsyncDir() {

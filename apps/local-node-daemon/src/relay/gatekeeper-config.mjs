@@ -58,7 +58,9 @@ export function validateGatekeeperConfig(raw, {
     invalid();
   }
   return Object.freeze({
-    runId: raw.runId,
+    // Run ID is the budget identity; normalize case so the same
+    // UUID written differently is the same budget, never a fresh one.
+    runId: raw.runId.toLowerCase(),
     maxClaims: 1,
     expectedSenderAgentId: raw.expectedSenderAgentId,
     expectedMessageId: raw.expectedMessageId ?? null,
