@@ -6,6 +6,22 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Local Node Daemon P3 disposition contract v2, G1–G7)
+
+- Added the disposition contract v2 (`apps/local-node-daemon/docs/
+  disposition-contract-v2.md`) with a pure client reference
+  implementation and tests closing gaps G1–G7 at contract level:
+  post-claim defer/release, canonical confirm for non-evidence
+  dispositions, outstanding enumeration with journal continuity,
+  ACK-status lookup, claim/grant provenance, evidence thread-ref
+  alignment, and digest-only receipt recovery. Validation is
+  schema-first and fail-closed (exact full binding on every result,
+  own-key disposition enum, well-formed anchor/state/pagination);
+  defer builds only on explicit pre-inject proof, and G3
+  outstanding evidence is nonwaivable in the pre-claim gate.
+  Server endpoints remain pending, so the gate stays shut for a
+  real message; no exact-run or route change is authorized.
+
 ### Changed (desktop decision/composer, link rows, sidebar, agent card, UI fix 2026-12-30 B+C)
 
 - Decision cards render plain on desktop (no avatar/name/bubble
