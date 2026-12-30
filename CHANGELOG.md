@@ -6,6 +6,16 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (Local Node Daemon composition state store fsync on Windows)
+
+- `CompositionStateStore` now fsyncs its tmp file through a
+  read/write (`r+`) handle before rename, like the gatekeeper
+  persist: Windows cannot flush a read-only handle, so the previous
+  `r` handle made every persist fail there. An fsync failure still
+  aborts before rename and publishes nothing in memory; directory
+  fsync remains POSIX-only and Windows directory durability is not
+  claimed.
+
 ### Added (recipient mailbox fence, ADR-0044)
 
 - `POST|GET|DELETE /queue/mailbox-fence` on the caller's own
