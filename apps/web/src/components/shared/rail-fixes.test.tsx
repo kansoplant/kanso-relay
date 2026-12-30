@@ -10,6 +10,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccessibleDialog } from '../AccessibleDialog';
 import { RailFileRow } from './rail-file-row';
+import { RailLinkRow } from './rail-link-row';
+import { formatDateTimeShort } from '@/lib/format';
 import { RailSlideover, useRailSlideover } from './right-rail';
 import { AuthProvider, VIEWER_TOKEN_STORAGE_KEY } from '@/lib/auth';
 import { installFetchMock } from '@/test/fetch-mock';
@@ -35,6 +37,38 @@ describe('R1 File rail row', () => {
     await waitFor(() => expect(onDownload).toHaveBeenCalledTimes(1));
     expect(await screen.findByRole('dialog',
       { name: 'bao-cao.txt' })).toBeInTheDocument();
+  });
+
+  it('link row: one <a> in the file-row frame, short metadata', () => {
+    const url = 'https://example.com/ke-hoach/chi-tiet-rat-dai'
+      + '?utm_source=relay&ref=rail';
+    const createdAt = '2026-12-17T01:00:00Z';
+    const { container } = render(<RailLinkRow url={url}
+      sender="Peter" createdAt={createdAt} />);
+    const link = screen.getByRole('link',
+      { name: /example\.com\/ke-hoach/ });
+    // Whole row is the single external link; full URL in title.
+    expect(container.querySelectorAll('a')).toHaveLength(1);
+    expect(link.getAttribute('href')).toBe(url);
+    expect(link.getAttribute('title')).toBe(url);
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(link.className).toContain('min-h-11');
+    // Shared frame: 36px icon box, one-line name, ↗ trailing.
+    expect(container.querySelector('.size-9')).not.toBeNull();
+    const name = screen.getByText(/example\.com\/ke-hoach/);
+    expect(name.className).toContain('truncate');
+    expect(name.className)
+      .toContain('text-[length:var(--text-footnote)]');
+    expect(screen.getByText('↗')).toBeInTheDocument();
+    // Small one-line metadata: Liên kết · sender · dd/MM/yyyy HH:mm.
+    const meta = screen.getByText(
+      `Liên kết · Peter · ${formatDateTimeShort(createdAt)}`);
+    expect(meta.textContent)
+      .toMatch(/Liên kết · Peter · \d{2}\/\d{2}\/2026 \d{2}:\d{2}$/);
+    expect(meta.className).toContain('truncate');
+    expect(meta.className)
+      .toContain('text-[length:var(--text-caption2)]');
   });
 });
 

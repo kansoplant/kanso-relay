@@ -29,7 +29,8 @@ export interface AgentsPageProps {
  * trong danh sách đã tải", diacritic/case-insensitive on name +
  * handle, no new API, no N+1, clearing restores the loaded
  * list) beside the secondary "Tạo agent" action, one card per
- * agent with avatar/name/status badge/@handle + code count and
+ * agent with avatar/name/status badge, role-led subline
+ * (role · @handle + code count, ≤2 lines) and
  * pause-play + detail icon actions, token detail modal (bottom
  * sheet on phones). The menu is hidden for Admin; the server
  * still enforces Owner-only on every endpoint.

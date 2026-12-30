@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { formatBytes } from '@/lib/format';
 import {
   attachmentTypeLabel, previewKind, type AttachmentPart,
@@ -7,6 +7,39 @@ import { useAttachmentPreview } from '@/lib/use-attachment-preview';
 import {
   AttachmentFileIcon, AttachmentViewerModal,
 } from './attachment-viewer-modal';
+
+/**
+ * Shared file-rail row frame: 36px icon box, one-line name and
+ * one small metadata line. RailFileRow (button, opens the
+ * viewer) and RailLinkRow (one external link) render through
+ * this frame so file and link rows never drift apart.
+ */
+export function RailRowContent({ icon, title, titleAttr, meta, trailing }: {
+  icon: ReactNode;
+  title: string;
+  /** Full text for the native tooltip when the name truncates. */
+  titleAttr?: string;
+  meta: string;
+  trailing?: ReactNode;
+}) {
+  return (
+    <>
+      <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[var(--radius-md)] bg-[var(--action-secondary)] text-[var(--primary-900)]">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <strong title={titleAttr ?? title}
+          className="block truncate text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-semibold text-[var(--text-primary)]">
+          {title}
+        </strong>
+        <small className="block truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-secondary)]">
+          {meta}
+        </small>
+      </span>
+      {trailing}
+    </>
+  );
+}
 
 /**
  * File-rail row (V0 contract): type icon + name + size + sender +
@@ -38,18 +71,12 @@ export function RailFileRow({ part, sender, time, onDownload }: {
       <button type="button" onClick={openViewer}
         aria-label={`Mở ${part.filename}`}
         className="flex min-h-11 w-full min-w-0 items-center gap-[var(--space-3)] rounded-[var(--radius-md)] text-left transition-[transform,opacity] active:scale-[0.99] active:opacity-80 focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]">
-        <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-[var(--radius-md)] bg-[var(--action-secondary)] text-[var(--primary-900)]">
-          <AttachmentFileIcon image={kind === 'image' || part.type === 'image'} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <strong title={part.filename}
-            className="block truncate text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] font-semibold text-[var(--text-primary)]">
-            {part.filename}
-          </strong>
-          <small className="block truncate text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-secondary)]">
-            {meta} · {sender} · {time}
-          </small>
-        </span>
+        <RailRowContent title={part.filename}
+          meta={`${meta} · ${sender} · ${time}`}
+          icon={(
+            <AttachmentFileIcon
+              image={kind === 'image' || part.type === 'image'} />
+          )} />
       </button>
       {open ? (
         <AttachmentViewerModal

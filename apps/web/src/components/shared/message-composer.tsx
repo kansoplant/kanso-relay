@@ -1,11 +1,15 @@
 /**
- * Messenger composer (plan docs/plans/mobile-composer-pill-
- * v0.1.md, Owner chốt 28/12/2026). Desktop `md`: in-flow
- * footer, labelled Gửi. Below `md`: floating pill separate
- * from the bottom menu, attach/send inside, send only when
- * mobileSendVisible; text close to attach on one line,
- * multiline text full-width with buttons on their own row
- * below (Muse reference); cards float above.
+ * Messenger composer pill at every width (mobile plan
+ * docs/plans/mobile-composer-pill-v0.1.md, chốt 28/12/2026;
+ * desktop pill chốt 30/12/2026). Below `md`: floating pill
+ * separate from the bottom menu. From `md`: in-flow footer
+ * with no border/solid background, pill full width minus
+ * 24px margins, light shadow. Attach is `+` on the left (no
+ * paperclip, no mic — voice is a separate slice), send is a
+ * round up-arrow with no text label, shown only when
+ * sendVisible; text close to attach on one line, multiline
+ * text full-width with buttons on their own row below (Muse
+ * reference); reply/attachment/error cards float above.
  */
 import {
   useLayoutEffect, useRef, useState,
@@ -82,10 +86,10 @@ export function MessageComposer(props: MessageComposerProps) {
     if (!el) return;
     const next = layoutComposerTextarea(el, {
       currentMultiline: multiline,
-      sendVisible: composer.mobileSendVisible,
+      sendVisible: composer.sendVisible,
     });
     setMultiline((prev) => (prev === next ? prev : next));
-  }, [composer.draft, composer.mobileSendVisible, multiline]);
+  }, [composer.draft, composer.sendVisible, multiline]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== 'Enter' || event.shiftKey) return;
@@ -116,9 +120,8 @@ export function MessageComposer(props: MessageComposerProps) {
     <footer ref={footerRef} data-message-composer
       className={cn(
         COMPOSER_MOBILE_POSITION_CLASS,
-        'flex flex-col gap-2 md:shrink-0 md:gap-0',
-        'md:border-t md:border-[var(--border-default)]',
-        'md:bg-[var(--bg-surface)] md:px-5 md:py-3',
+        'flex flex-col gap-2',
+        'md:shrink-0 md:px-6 md:pb-5',
       )}>
       <MessageComposerCards
         replyTo={props.replyTo}
@@ -135,12 +138,13 @@ export function MessageComposer(props: MessageComposerProps) {
           'flex flex-wrap items-end border border-[var(--border-default)]',
           'bg-[var(--bg-surface-translucent)] p-1',
           'shadow-[var(--shadow-md)] backdrop-blur-[16px]',
+          'focus-within:border-[var(--border-focus)]',
+          'focus-within:ring-2 focus-within:ring-[var(--primary-200)]',
           multiline
             ? 'rounded-[var(--radius-2xl)]'
             : 'rounded-[var(--radius-pill)]',
-          'md:flex-nowrap md:gap-2 md:rounded-none md:border-0',
-          'md:bg-transparent',
-          'md:p-0 md:shadow-none md:backdrop-blur-none',
+          'md:bg-[var(--bg-surface)] md:shadow-[var(--shadow-sm)]',
+          'md:backdrop-blur-none',
         )}
         onSubmit={(event) => {
           event.preventDefault();
@@ -160,25 +164,19 @@ export function MessageComposer(props: MessageComposerProps) {
             '[transition:var(--transition-interactive)]',
             'hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]',
             'focus-visible:outline-none focus-visible:ring-2',
-            'focus-visible:ring-[var(--border-focus)] md:order-none',
-            'md:min-h-10 md:min-w-10 md:rounded-[var(--radius-sm)]')}>
+            'focus-visible:ring-[var(--border-focus)]')}>
           <svg aria-hidden viewBox="0 0 24 24"
-            className="size-5 md:hidden"
+            className="size-5"
             fill="none" stroke="currentColor" strokeWidth="1.75"
             strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 5v14M5 12h14" />
-          </svg>
-          <svg aria-hidden viewBox="0 0 24 24"
-            className="hidden size-5 md:block"
-            fill="none" stroke="currentColor" strokeWidth="1.75"
-            strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
           </svg>
         </button>
         <label className="sr-only" htmlFor="message-composer-input">
           Nhập tin nhắn
         </label>
         <textarea id="message-composer-input" ref={inputRef} rows={1}
+          aria-describedby="message-composer-hint"
           value={composer.draft}
           onChange={(event) => composer.setDraft(event.target.value)}
           onKeyDown={onKeyDown}
@@ -191,51 +189,32 @@ export function MessageComposer(props: MessageComposerProps) {
             'bg-transparent text-[length:var(--text-body-md)]',
             'leading-[var(--leading-body-md)] text-[var(--text-primary)]',
             'placeholder:text-[var(--text-muted)] focus:outline-none',
-            'md:order-none md:min-h-10 md:w-auto md:shrink md:basis-auto',
-            'md:flex-1',
-            'md:rounded-[var(--radius-sm)] md:border',
-            'md:border-[var(--border-default)] md:bg-[var(--bg-subtle)]',
-            'md:px-3 md:py-2 md:focus:border-[var(--border-focus)]',
-            'md:focus:bg-[var(--bg-surface)] md:focus:ring-2',
-            'md:focus:ring-[var(--primary-200)]',
           )} />
         <button type="submit" aria-label="Gửi tin nhắn"
           onPointerDown={keepInputFocus}
           onMouseDown={keepInputFocusMouse}
           disabled={!composer.canSend}
           className={cn(
-            composer.mobileSendVisible ? 'inline-flex' : 'hidden',
+            composer.sendVisible ? 'inline-flex' : 'hidden',
             multiline ? 'order-3 ml-auto' : 'order-3',
             'coarse-touch-target min-h-11 min-w-11 shrink-0',
-            'items-center justify-center gap-2 rounded-full',
-            'bg-[var(--action-primary)] px-3 text-[var(--text-inverse)]',
+            'items-center justify-center rounded-full',
+            'bg-[var(--action-primary)] text-[var(--text-inverse)]',
             '[transition:var(--transition-interactive)]',
             'hover:bg-[var(--action-primary-hover)]',
             'disabled:cursor-not-allowed disabled:opacity-50',
             'focus-visible:outline-none focus-visible:ring-2',
             'focus-visible:ring-[var(--border-focus)]',
-            'md:order-none md:ml-0 md:inline-flex md:min-h-10',
-            'md:rounded-[var(--radius-sm)] md:px-4',
           )}>
-          <span className="hidden font-medium md:inline">
-            {composer.sending ? 'Đang gửi…' : 'Gửi'}
-          </span>
           <svg aria-hidden viewBox="0 0 24 24"
-            className="size-5 md:hidden"
+            className="size-5"
             fill="none" stroke="currentColor" strokeWidth="2"
             strokeLinecap="round" strokeLinejoin="round">
             <path d="M12 19V5M5 12l7-7 7 7" />
           </svg>
-          <svg aria-hidden viewBox="0 0 24 24"
-            className="hidden size-4 md:block"
-            fill="none" stroke="currentColor" strokeWidth="1.75"
-            strokeLinecap="round" strokeLinejoin="round">
-            <line x1="22" y1="2" x2="11" y2="13" />
-            <polygon points="22 2 15 22 11 13 2 9 22 2" />
-          </svg>
         </button>
       </form>
-      <p className="mt-1 hidden text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] text-[var(--text-muted)] md:block">
+      <p id="message-composer-hint" className="sr-only">
         Enter để gửi · Shift+Enter để xuống dòng
       </p>
       <span role="status" className="sr-only">

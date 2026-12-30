@@ -8,8 +8,11 @@ thống allowlist: the long explanation should not stand under
 the title.
 
 - File filters: five equal columns, one row, including Liên kết.
-- Link row: one-line truncated host/path, body-sm, external mark;
-  full URL remains the link target and title.
+- Link row (`RailLinkRow`, same frame as `RailFileRow`): 36px
+  icon box, one-line truncated host/path, trailing ↗, small
+  one-line metadata `Liên kết · người gửi · dd/MM/yyyy HH:mm`
+  (`formatDateTimeShort`); the whole row is one external
+  link and the full URL remains the link target and title.
 - Mobile shared button/filter/segmented controls: pill radius,
   subtle selected/primary shadow where applicable, press scale;
   coarse-pointer target remains at least 44px. Desktop returns

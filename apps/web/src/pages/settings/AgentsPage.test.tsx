@@ -1,8 +1,9 @@
 /**
  * Settings > Agent và mã (Owner mock 2026-12-26): compact
  * header with "+ Cấp mã" agent picker, short description, one
- * card per agent (avatar/name/status badge/@handle + code
- * count, pause-play + detail icon actions), client search over
+ * card per agent (avatar/name/status badge, role-led
+ * subline role · @handle + code count, pause-play + detail
+ * icon actions), client search over
  * the loaded list, create/suspend/reactivate, token detail
  * modal with one-time issue display, rotate/revoke confirms,
  * error/empty states, step-up retry. No masked-code copy or
@@ -14,6 +15,7 @@ import type {
   IdentityApi, SettingsAgent, SettingsAgentToken,
 } from '@/lib/identity-api';
 import { AgentsPage } from './AgentsPage';
+import { AgentsTable } from './AgentsTable';
 
 const AGENT: SettingsAgent = {
   id: 'agent-1', handle: 'muse-peter', displayName: 'Peter',
@@ -80,9 +82,10 @@ describe('AgentsPage', () => {
     });
     render(<AgentsPage api={api} />);
     expect((await screen.findAllByText('Peter')).length).toBeGreaterThan(0);
-    // Card per the mock: name + pill badge, @handle · code count.
+    // Card: name + pill badge; role leads the subline, then
+    // @handle · code count (shared AgentNameTitle, table size).
     expect(screen.getByText(
-      '@muse-peter · 2 mã hiệu lực · Content Marketing Specialist',
+      'Content Marketing Specialist · @muse-peter · 2 mã hiệu lực',
     )).toBeInTheDocument();
     expect(screen.getByText('@muse-ha · 1 mã tạm khóa'))
       .toBeInTheDocument();
@@ -111,6 +114,27 @@ describe('AgentsPage', () => {
     // No masked-code copy / direct token actions on cards.
     expect(screen.queryByRole('button', { name: /Sao chép mã/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Xoay mã/ })).not.toBeInTheDocument();
+  });
+
+  it('card: long role leads two-line subline; 0 codes; no role', () => {
+    const role = 'Trưởng phòng vận hành hệ thống agent rất dài';
+    render(<AgentsTable emptyTitle="Chưa có agent" busyId={null}
+      selectedId={null} onDetail={vi.fn()} onSuspend={vi.fn()}
+      onReactivate={vi.fn()}
+      agents={[
+        { ...AGENT, title: role, activeTokenCount: 0 },
+        { ...AGENT2, title: null, activeTokenCount: 0 },
+      ]} />);
+    const sub = screen.getByText(`${role} · @muse-peter · Chưa có mã`);
+    expect(sub.className).toContain('line-clamp-2');
+    expect(sub.className).not.toContain('md:truncate');
+    expect(sub).toHaveAttribute(
+      'title', `${role} · @muse-peter · Chưa có mã`);
+    // No role: meta alone fills the subline, still two-line.
+    const bare = screen.getByText('@muse-ha · Chưa có mã');
+    expect(bare.className).toContain('line-clamp-2');
+    expect(screen.getByText('Hoạt động')).toBeInTheDocument();
+    expect(screen.getByText('Tạm ngưng')).toBeInTheDocument();
   });
 
   it('search scope names loaded vs total when paginated', async () => {
@@ -166,7 +190,7 @@ describe('AgentsPage', () => {
     expect((await screen.findAllByText('Peter')).length)
       .toBeGreaterThan(0);
     expect(screen.getByText(
-      '@muse-peter · 2 mã hiệu lực · Content Marketing Specialist',
+      'Content Marketing Specialist · @muse-peter · 2 mã hiệu lực',
     )).toBeInTheDocument();
     // Name is the main line (15/20), larger than the title subline.
     expect(screen.getAllByText('Peter')[0].className)
@@ -271,7 +295,7 @@ describe('AgentsPage', () => {
     render(<AgentsPage api={api} />);
     await screen.findAllByText('Peter');
     expect(screen.getByText(
-      '@muse-peter · 2 mã hiệu lực · Content Marketing Specialist',
+      'Content Marketing Specialist · @muse-peter · 2 mã hiệu lực',
     )).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', {
       name: 'Chi tiết agent muse-peter',
@@ -282,7 +306,7 @@ describe('AgentsPage', () => {
       .toBeInTheDocument();
     // Parent list refetched: card count moves 2 -> 3 behind dialog.
     await waitFor(() => expect(screen.getByText(
-      '@muse-peter · 3 mã hiệu lực · Content Marketing Specialist',
+      'Content Marketing Specialist · @muse-peter · 3 mã hiệu lực',
     )).toBeInTheDocument());
     expect(listSettingsAgents).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole('button', { name: 'Đã lưu — ẩn mã' }));
@@ -294,7 +318,7 @@ describe('AgentsPage', () => {
       .toHaveBeenCalledWith('token-1'));
     // Revoke refetches too: count returns to 2 without a reload.
     await waitFor(() => expect(screen.getByText(
-      '@muse-peter · 2 mã hiệu lực · Content Marketing Specialist',
+      'Content Marketing Specialist · @muse-peter · 2 mã hiệu lực',
     )).toBeInTheDocument());
     expect(listSettingsAgents).toHaveBeenCalledTimes(3);
   });

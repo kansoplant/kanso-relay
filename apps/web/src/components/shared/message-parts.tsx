@@ -17,6 +17,19 @@ import { AttachmentCard } from './attachment-card';
 import { DecisionCard, DecisionResponseNotice } from './decision-card';
 import { useDecisionCard } from './use-decision-card';
 
+/**
+ * Timeline chrome for a message (chốt 30/12/2026): a valid
+ * decision request/response stands plain on desktop; anything
+ * else — ordinary text, attachments, a malformed/unsupported
+ * card keeping its fallback text — keeps the bubble.
+ */
+export function decisionChromeForMessage(
+  message: DecisionMessageDto,
+): 'plain-desktop' | 'bubble' {
+  const view = messageDecisionView(message);
+  return view.request || view.response ? 'plain-desktop' : 'bubble';
+}
+
 export interface MessagePartsProps {
   threadId: string;
   message: DecisionMessageDto;

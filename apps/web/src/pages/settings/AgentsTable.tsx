@@ -1,3 +1,4 @@
+import { AgentNameTitle } from '@/components/shared/agent-name';
 import { Avatar } from '@/components/shared/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -8,13 +9,15 @@ import { avatarToneFor } from './visual-helpers';
 /**
  * Agent cards (Owner mock 2026-12-26, replacing the desktop
  * table + two-tier mobile cards): one card per agent at every
- * width — avatar, name with a pill status badge beside it,
- * `@handle · số mã` subline (job title kept after the count so
- * it never widens the name line), and two square icon actions:
- * tạm ngưng / kích hoạt lại (pause/play) and chi tiết (ⓘ),
- * which opens the token detail where codes are issued, rotated
- * and revoked. The count is the server's `activeTokenCount`
- * (not revoked, not expired); while the agent is suspended the
+ * width — avatar, shared `AgentNameTitle` at table size (name
+ * with the pill status badge beside it via `nameSuffix`, job
+ * title leading the subline, then `@handle · số mã` meta; the
+ * subline wraps to at most two lines so a long role is never
+ * truncated away), and two square icon actions: tạm ngưng /
+ * kích hoạt lại (pause/play) and chi tiết (ⓘ), which opens
+ * the token detail where codes are issued, rotated and
+ * revoked. The count is the server's `activeTokenCount` (not
+ * revoked, not expired); while the agent is suspended the
  * same codes read as temporarily locked.
  */
 export interface AgentsTableProps {
@@ -75,8 +78,6 @@ function AgentCard({
 } & Pick<AgentsTableProps, 'onDetail' | 'onSuspend' | 'onReactivate'>) {
   const { name, title } = agentNameParts(agent.displayName, agent.title);
   const displayName = name ?? agent.handle;
-  const subline = `@${agent.handle} · ${agentCodeLabel(agent)}`
-    + (title ? ` · ${title}` : '');
   const active = agent.status === 'active';
   return (
     <li
@@ -90,11 +91,11 @@ function AgentCard({
         tone={avatarToneFor(agent.id)}
         className="size-11 text-[length:var(--text-label-md)] leading-[var(--leading-label-md)]"
       />
-      <span className="min-w-0 flex-1">
-        <span className="flex min-w-0 flex-wrap items-center gap-x-[var(--space-2)] gap-y-1">
-          <strong className="min-w-0 truncate text-[length:var(--text-title-sm)] leading-[var(--leading-title-sm)] font-semibold text-[var(--text-primary)]">
-            {displayName}
-          </strong>
+      <AgentNameTitle size="table" sublineTwoLines
+        className="min-w-0 flex-1" name={displayName}
+        title={title ?? undefined}
+        meta={`@${agent.handle} · ${agentCodeLabel(agent)}`}
+        nameSuffix={(
           <Badge
             variant={active ? 'success' : 'warning'}
             dot
@@ -102,14 +103,7 @@ function AgentCard({
           >
             {active ? 'Hoạt động' : 'Tạm ngưng'}
           </Badge>
-        </span>
-        <span
-          title={subline}
-          className="mt-0.5 block truncate text-[length:var(--text-body-sm)] leading-[var(--leading-body-sm)] text-[var(--text-secondary)]"
-        >
-          {subline}
-        </span>
-      </span>
+        )} />
       {active ? (
         <Button
           size="icon" variant="outline" className={iconBtnCls}

@@ -15,7 +15,7 @@ import { memberLabelList, memberPrincipalKey, senderLabel, threadNameTitle } fro
 import {
   activityForMode, Avatar, ConversationRailContent, DispositionLabels,
   documentsFromMessages, EmptyState, MessageBubble } from './index';
-import { MessageParts } from './message-parts';
+import { decisionChromeForMessage, MessageParts } from './message-parts';
 import { ConversationHeader, PeopleButton } from './conversation-header';
 import { RailSlideover, useRailSlideover } from './right-rail';
 import { AddObserverDialog, ThreadViewersPanel } from './thread-viewers-panel';
@@ -30,7 +30,7 @@ import { canCompose, ConversationFooter } from './conversation-footer';
 import { useWorkspaceSearch } from './use-workspace-search';
 import { memberSideLabels, senderPrincipalKey, timelineSide } from './conversation-side';
 import { formatClockTime, formatDayLabel } from '@/lib/format';
-import { filterThreadsByQuery } from './workspace-mode-state';
+import { filterThreadsByQuery, isCurrentList } from './workspace-mode-state';
 import { NewConversationControl } from './new-conversation-control';
 
 export type { OpenThreadRequest, SelectThreadOptions };
@@ -65,8 +65,11 @@ export function ConversationWorkspace(props: {
   const { query, setQuery } = useWorkspaceSearch(`${mode}:${props.identityKey}:${props.accessKey ?? ''}:${ws.contextEpoch}`);
   // Search matches label, display name, job title and handle,
   // so "muse-peter" finds Peter even when the label is "Peter".
+  // Stale-kind guard: pane hides previous-kind rows/total while
+  // loading; old threads stay in state for selection/timeline.
+  const currentList = isCurrentList(state);
   const visibleThreads = filterThreadsByQuery(
-    state.threads, query, (t) => [
+    currentList ? state.threads : [], query, (t) => [
       ...memberLabelList(t.members),
       ...t.members.flatMap((m) => [m.principal?.handle ?? m.agentHandle ?? '',
         m.principal?.displayName ?? '', m.agentDisplayName ?? '',
@@ -87,7 +90,6 @@ export function ConversationWorkspace(props: {
   const nameOwnUserId = mode === 'messages' ? props.ownUserId : null;
   const heading = threadNameTitle(members, threadKind, nameOwnAgentId, nameOwnUserId);
   const composing = canCompose({ mode, capabilities, adapter: props.adapter });
-
   useEffect(() => {
     const el = timelineRef.current; if (el) el.scrollTop = el.scrollHeight;
   }, [active, state.selected, mode]);
@@ -104,11 +106,11 @@ export function ConversationWorkspace(props: {
     <div data-conversation-surface
       className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,1fr)] md:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)] xl:grid-cols-[var(--conversation-list-width)_minmax(0,1fr)_var(--right-rail-width)]">
       <ConversationListPane mode={mode} directLabel={directLabel}
-        threads={visibleThreads} threadCount={state.threads.length}
-        total={state.total} kind={state.kind}
+        threads={visibleThreads} kind={state.kind}
+        total={currentList ? state.total : null}
         onKind={(kind) => ws.patch(mode, { kind, pinned: null })}
         query={query} onQuery={setQuery} loading={ws.loading}
-        error={ws.error} loaded={state.loaded}
+        error={ws.error} loaded={currentList}
         selected={state.selected} onSelect={(id) => ws.select(id)}
         canUnread={!!capabilities?.unread} ownAgentId={nameOwnAgentId}
         ownUserId={nameOwnUserId} unreadByThread={props.unreadByThread}
@@ -159,7 +161,7 @@ export function ConversationWorkspace(props: {
                       {day}
                     </p>
                   )}
-                  <MessageBubble
+                  <MessageBubble chrome={decisionChromeForMessage(message)}
                     sender={senderLabel(message, members)}
                     time={formatClockTime(message.createdAt)}
                     meta={mode === 'monitor' && message.dispositions?.length
@@ -198,10 +200,11 @@ export function ConversationWorkspace(props: {
       <RailSlideover rail={rail} tab={ws.railTab}
         onTabChange={ws.setRailTab}>
           <ConversationRailContent tab={ws.railTab}
+            key={`${mode}:${props.identityKey}:${props.accessKey ?? ''}:${ws.contextEpoch}:${state.selected ?? ''}`}
             thread={active?.thread ?? thread ?? null}
             permission={mode === 'monitor' ? 'Chỉ xem · Được cấp Monitor'
               : composing ? 'Tham gia · Gửi được' : 'Tham gia · Chỉ xem'}
-            documents={documents}
+            documents={documents} documentsState={ws.conversationState}
             activity={visibleActivity}
             activityState={ws.activityState}
             activityError={ws.activityError}

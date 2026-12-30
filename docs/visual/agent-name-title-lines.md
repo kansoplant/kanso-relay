@@ -19,8 +19,9 @@ sách hiện thêm chức danh dòng phụ, bong bóng chat vẫn chỉ tên g�
   Không inline lại cặp tên/chức danh ở từng màn.
 - Cỡ chữ theo tokens hiện có, không giá trị mới: danh sách
   15/20 semibold + phụ 12/16; header cuộc chat 17/22 semibold +
-  phụ 12/16; bảng agent Cài đặt 15/20 + phụ 13/18 (chức danh ·
-  handle mono); hàng thành viên rail 13/18 + phụ 11/14; chi tiết
+  phụ 12/16; thẻ agent Cài đặt cỡ table 15/20 + phụ 13/18
+  (chức danh dẫn đầu, meta `@handle · số mã`, badge trạng thái
+  qua `nameSuffix`); hàng thành viên rail 13/18 + phụ 11/14; chi tiết
   Danh bạ 22/28 + phụ 13/18.
 - Chức danh lấy từ trường `title`/`agentTitle` thật; dữ liệu cũ
   dạng "Tên — Chức danh" hoặc "Tên - Chức danh" (gạch ngang có
@@ -33,9 +34,13 @@ sách hiện thêm chức danh dòng phụ, bong bóng chat vẫn chỉ tên g�
 
 ## Theo bề mặt
 
-- **Danh sách agent** (Danh bạ tab Agent, bảng Agent trong Cài
+- **Danh sách agent** (Danh bạ tab Agent, thẻ Agent trong Cài
   đặt): tên dòng chính, chức danh dẫn đầu dòng phụ, meta còn lại
-  (vai trò/phòng ban hoặc handle) nối sau bằng `·`. Chi tiết Danh
+  (vai trò/phòng ban hoặc handle/số mã) nối sau bằng `·`. Thẻ
+  Cài đặt bật prop tuỳ chọn `sublineTwoLines` (mặc định tắt ở
+  các bề mặt khác): dòng phụ xuống tối đa hai dòng ở mọi bề
+  rộng thay vì cắt một dòng từ `md`, để chức danh dài không bị
+  cắt mất. Chi tiết Danh
   bạ hiện chức danh ngay dưới tên và không lặp lại trong mục
   Thông tin.
 - **Danh sách cuộc chat**: DM khi biết agent của mình

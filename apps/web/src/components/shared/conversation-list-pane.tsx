@@ -17,7 +17,9 @@ import {
 
 export function ConversationListPane(props: {
   mode: ViewerMode; directLabel: string;
-  threads: ThreadDto[]; threadCount: number; total: number;
+  threads: ThreadDto[];
+  /** Server total; null while the requested kind has not loaded. */
+  total: number | null;
   kind: ThreadKindFilter; onKind: (kind: ThreadKindFilter) => void;
   query: string; onQuery: (query: string) => void;
   loading: boolean; error: string | null; loaded: boolean;
@@ -33,10 +35,17 @@ export function ConversationListPane(props: {
   headerAction?: ReactNode;
 }) {
   const {
-    mode, directLabel, threads: visibleThreads, threadCount, total,
+    mode, directLabel, threads: visibleThreads, total,
     kind, onKind, query, onQuery: setQuery, loading, error, loaded,
     selected, onSelect, canUnread, unreadByThread, listRef, onScroll,
   } = props;
+  const hasQuery = query.trim().length > 0;
+  const showAll = () => {
+    setQuery('');
+    // An empty kind tab cannot recover by clearing the query
+    // alone, so fall back to Tất cả as well.
+    if (kind !== 'all' && total === 0) onKind('all');
+  };
   return (
 <section aria-label={`${mode} conversations`}
   className={`min-h-0 flex-col border-r border-[var(--border-default)] bg-[var(--bg-surface)] ${selected ? 'hidden md:flex' : 'flex'}`}>
@@ -50,12 +59,14 @@ export function ConversationListPane(props: {
       </div>
       {/* Desktop export pill badge; mobile keeps the plain
           count text of its own export (no badge leak, R3). */}
-      <span role="status" aria-label={`${total} hội thoại`}
+      <span role="status"
+        aria-label={total === null
+          ? 'Đang tải hội thoại' : `${total} hội thoại`}
         className="hidden h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-[var(--action-primary)] px-2 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums text-[var(--text-inverse)] md:inline-flex">
-        {total}
+        {total ?? '…'}
       </span>
       <span aria-hidden className="shrink-0 text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium tabular-nums text-[var(--text-secondary)] md:hidden">
-        {total} hội thoại
+        {total === null ? '… hội thoại' : `${total} hội thoại`}
       </span>
     </div>
     {props.headerAction && (
@@ -87,12 +98,23 @@ export function ConversationListPane(props: {
       onChange={onKind} />
   </header>
   <div ref={listRef} data-list-scroll onScroll={onScroll}
+    aria-busy={!loaded}
     className="min-h-0 flex-1 overflow-y-auto" role="list">
     {loading && !loaded
       && <p role="status" className="p-4">Đang tải hội thoại…</p>}
     {error
       && <p role="alert" className="p-4 text-[var(--status-error)]">{error}</p>}
-    {loaded && threadCount === 0 && (
+    {loaded && visibleThreads.length === 0 && hasQuery && (
+      <div className="grid place-items-center gap-2 p-8 text-center">
+        <EmptyState title="Không tìm thấy hội thoại phù hợp."
+          hint="Tìm theo tên/thành viên trong danh sách đã tải." />
+        <button type="button" onClick={showAll}
+          className="min-h-11 rounded-[var(--radius-md)] px-3 font-semibold text-[var(--primary-900)] hover:bg-[var(--bg-hover)]">
+          Hiện tất cả hội thoại
+        </button>
+      </div>
+    )}
+    {loaded && !hasQuery && total === 0 && kind === 'all' && (
       <EmptyState
         title={mode === 'messages'
           ? 'Chưa có hội thoại nào bạn tham gia.'
@@ -101,12 +123,13 @@ export function ConversationListPane(props: {
           ? 'Khi bạn được thêm vào một hội thoại, hội thoại sẽ hiện ở đây.'
           : 'Khi Chủ sở hữu chia sẻ một hội thoại để bạn giám sát, hội thoại sẽ hiện ở đây.'} />
     )}
-    {loaded && threadCount > 0
-      && visibleThreads.length === 0 && (
+    {loaded && !hasQuery && total === 0 && kind !== 'all' && (
       <div className="grid place-items-center gap-2 p-8 text-center">
-        <EmptyState title="Không tìm thấy hội thoại phù hợp."
-          hint="Tìm theo tên/thành viên trong danh sách đã tải." />
-        <button type="button" onClick={() => setQuery('')}
+        <EmptyState
+          title={kind === 'group'
+            ? 'Chưa có hội thoại nhóm nào.'
+            : `Chưa có hội thoại ${directLabel.toLowerCase()} nào.`} />
+        <button type="button" onClick={() => onKind('all')}
           className="min-h-11 rounded-[var(--radius-md)] px-3 font-semibold text-[var(--primary-900)] hover:bg-[var(--bg-hover)]">
           Hiện tất cả hội thoại
         </button>

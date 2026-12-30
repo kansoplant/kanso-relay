@@ -8,7 +8,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api';
 import type { DecisionMessageDto } from '@/lib/decision-api';
-import { MessageParts, type MessagePartsProps } from './message-parts';
+import {
+  decisionChromeForMessage, MessageParts, type MessagePartsProps,
+} from './message-parts';
+import { MessageBubble } from './conversation';
 
 const requestData = {
   kind: 'decision_request', schema_version: 1,
@@ -308,5 +311,92 @@ describe('message parts around the card', () => {
     expect(screen.getByText(/không hiển thị trực tiếp được/))
       .toBeInTheDocument();
     expect(document.body.textContent).not.toContain('"value"');
+  });
+});
+
+describe('plain-desktop chrome (chốt 30/12/2026)', () => {
+  const responseMessage = {
+    id: 'm3', threadId: 't1',
+    parts: [
+      { type: 'text', text: 'Selected: Phương án A' },
+      { type: 'data', data: {
+        kind: 'decision_response', schema_version: 1,
+        decision_id: 'dec-1', option_id: 'a',
+        resolved_by: 'Anh Trần',
+        resolved_at: '2026-12-28T08:00:00.000Z',
+      } },
+    ],
+  } as DecisionMessageDto;
+
+  it('valid request/response are plain; malformed keeps bubble', () => {
+    expect(decisionChromeForMessage(cardMessage(pending)))
+      .toBe('plain-desktop');
+    expect(decisionChromeForMessage(responseMessage))
+      .toBe('plain-desktop');
+    expect(decisionChromeForMessage(cardMessage(pending,
+      { ...requestData, schema_version: 99 }))).toBe('bubble');
+    expect(decisionChromeForMessage({
+      id: 'm2', threadId: 't1',
+      parts: [{ type: 'text', text: 'A' }],
+    } as DecisionMessageDto)).toBe('bubble');
+  });
+
+  it('desktop: no avatar/name/bg/time shown, name+time sr-only', () => {
+    const { container } = render(
+      <MessageBubble chrome="plain-desktop" sender="Hanah"
+        time="10:40" side="left">
+        <span>Thẻ mô phỏng</span>
+      </MessageBubble>);
+    const article = container.querySelector('article')!;
+    expect(article.getAttribute('data-message-chrome'))
+      .toBe('plain-desktop');
+    expect(article.className).toContain('md:max-w-[560px]');
+    const avatar = container.querySelector('[data-avatar-size]')!;
+    expect(avatar.className).toContain('md:hidden');
+    // Desktop name row: accessible but not displayed.
+    const nameRow = screen.getAllByText('Hanah')
+      .map((el) => el.closest('span[class]')?.parentElement)
+      .find((el) => el?.className.includes('md:sr-only'));
+    expect(nameRow).toBeTruthy();
+    // Bubble surface removed from md, kept below md.
+    const surface = screen.getByText('Thẻ mô phỏng')
+      .closest('div[class*="rounded"]')!;
+    expect(surface.className).toContain('md:bg-transparent');
+    expect(surface.className).toContain('md:px-0');
+    expect(surface.className)
+      .toContain('bg-[var(--message-incoming)]');
+    // Time: mobile inside bubble, desktop row sr-only.
+    const times = container.querySelectorAll('time');
+    expect(times).toHaveLength(2);
+    expect([...times].some((t) => t.className.includes('md:hidden')))
+      .toBe(true);
+    expect([...times].some((t) =>
+      t.closest('span')?.className.includes('md:sr-only'))).toBe(true);
+  });
+
+  it('Monitor disposition stays visible, time sr-only from md', () => {
+    const { container } = render(
+      <MessageBubble chrome="plain-desktop" sender="Hanah"
+        time="10:40" side="left"
+        meta={<span data-disposition-label>Đã chuyển tới Peter</span>}>
+        <span>Thẻ mô phỏng</span>
+      </MessageBubble>);
+    const label = screen.getByText('Đã chuyển tới Peter');
+    expect(label.closest('span[class]')?.className ?? '')
+      .not.toContain('sr-only');
+    const time = container.querySelector('time')!;
+    expect(time.className).toContain('md:sr-only');
+  });
+
+  it('ordinary bubble chrome is unchanged on desktop', () => {
+    const { container } = render(
+      <MessageBubble sender="Peter" time="10:40" side="left">
+        Xin chào
+      </MessageBubble>);
+    const article = container.querySelector('article')!;
+    expect(article.getAttribute('data-message-chrome')).toBe('bubble');
+    expect(article.className).toContain('md:max-w-[78%]');
+    expect(container.querySelector('[data-avatar-size]')!.className)
+      .not.toContain('md:hidden');
   });
 });

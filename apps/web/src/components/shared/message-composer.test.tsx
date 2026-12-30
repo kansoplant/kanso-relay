@@ -67,13 +67,15 @@ describe('message composer (simulated)', () => {
     expect((input as HTMLTextAreaElement).value).toBe('');
   });
 
-  it('mobile send hides until sendable; desktop keeps the button', () => {
+  it('send hides until sendable at every width, round, no label', () => {
     const { input } = renderComposer();
     const button = screen.getByRole('button', { name: 'Gửi tin nhắn' });
-    // Empty: hidden on mobile, still present from md (labelled
-    // desktop button), and disabled either way.
+    // Empty: hidden on mobile and desktop alike (chốt
+    // 30/12/2026), disabled, round up-arrow with no text.
     expect(button.className).toContain('hidden');
-    expect(button.className).toContain('md:inline-flex');
+    expect(button.className).not.toContain('md:inline-flex');
+    expect(button.className).toContain('rounded-full');
+    expect(button.textContent).toBe('');
     expect(button).toBeDisabled();
     fireEvent.change(input, { target: { value: '  ' } });
     expect(button.className).toContain('hidden');
@@ -85,6 +87,22 @@ describe('message composer (simulated)', () => {
     expect(button.className).toContain('min-h-11');
     fireEvent.change(input, { target: { value: '' } });
     expect(button.className).toContain('hidden');
+  });
+
+  it('while sending the round send stays visible and disabled', async () => {
+    let settle!: () => void;
+    const send = vi.fn<SendFn>(
+      () => new Promise<unknown>((res) => { settle = () => res({}); }));
+    const { input } = renderComposer({ send });
+    fireEvent.change(input, { target: { value: 'Đang gửi mô phỏng' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+    const button = screen.getByRole('button', { name: 'Gửi tin nhắn' });
+    await waitFor(() => expect(button).toBeDisabled());
+    expect(button.className).toContain('inline-flex');
+    expect(button.className).not.toContain('hidden');
+    settle();
+    await waitFor(() => expect(
+      (input as HTMLTextAreaElement).value).toBe(''));
   });
 
   it('uploading attachment alone shows no send; ready does', async () => {
@@ -276,7 +294,7 @@ describe('composer mobile floating pill (simulated geometry)', () => {
     return container.querySelector('[data-message-composer]')!;
   }
 
-  it('mobile pill floats above the menu; desktop footer in flow', () => {
+  it('mobile pill floats; desktop pill in flow, 24px margins', () => {
     const { container } = renderComposer();
     const footer = composerFooter(container);
     expect(COMPOSER_MOBILE_POSITION_CLASS).toContain('fixed inset-x-3');
@@ -286,16 +304,39 @@ describe('composer mobile floating pill (simulated geometry)', () => {
       + 'calc(var(--keyboard-inset,0px)+8px))]');
     expect(footer.className).toContain('fixed');
     expect(footer.className).toContain('md:static');
-    // No shared background with the menu: the footer itself is
-    // transparent on mobile (no surface bg / top border below
-    // md); the form is the translucent floating pill.
-    expect(footer.className).not.toMatch(/(^| )border-t( |$)/);
-    expect(footer.className).toContain('md:border-t');
+    // Footer transparent at every width: no top border, no
+    // solid desktop background; desktop pill spans the full
+    // width minus 24px margins (md:px-6, pb-5).
+    expect(footer.className).not.toContain('border-t');
+    expect(footer.className).not.toContain('md:bg-');
+    expect(footer.className).toContain('md:px-6');
+    expect(footer.className).toContain('md:pb-5');
     const pill = container.querySelector('[data-composer-pill]')!;
     expect(pill.className).toContain('bg-[var(--bg-surface-translucent)]');
     expect(pill.className).toContain('backdrop-blur-[16px]');
     expect(pill.className).toContain('rounded-[var(--radius-pill)]');
-    expect(pill.className).toContain('md:rounded-none');
+    expect(pill.className).not.toContain('md:rounded-none');
+    expect(pill.className).toContain('border-[var(--border-default)]');
+    expect(pill.className).toContain('md:shadow-[var(--shadow-sm)]');
+    expect(pill.className).toContain('md:bg-[var(--bg-surface)]');
+    expect(pill.className).toContain(
+      'focus-within:border-[var(--border-focus)]');
+    // Attach is a single + (no paperclip), and there is no mic.
+    const attach = screen.getByRole('button', { name: 'Đính kèm tệp' });
+    expect(attach.querySelectorAll('svg')).toHaveLength(1);
+    expect(attach.className).toContain('min-h-11');
+    expect(attach.className).not.toContain('md:min-h-10');
+    expect(screen.queryByRole('button', { name: /mic|giọng nói/i }))
+      .not.toBeInTheDocument();
+    // Textarea borderless; Enter hint is sr-only + describedby.
+    const input = screen.getByLabelText('Nhập tin nhắn');
+    expect(input.className).toContain('border-0');
+    expect(input.className).not.toContain('md:border');
+    expect(input.getAttribute('aria-describedby'))
+      .toBe('message-composer-hint');
+    const hint = container.querySelector('#message-composer-hint')!;
+    expect(hint.className).toContain('sr-only');
+    expect(hint.textContent).toContain('Enter để gửi');
     // Timeline end padding follows the measured composer
     // height over the menu stack; desktop keeps pb-5.
     expect(COMPOSER_TIMELINE_END_PADDING_CLASS).toContain(
@@ -357,8 +398,15 @@ describe('composer mobile floating pill (simulated geometry)', () => {
       .toHaveTextContent('Mạng chập chờn.');
     expect(screen.getByText(/Trả lời: Tin gốc mô phỏng/))
       .toBeInTheDocument();
-    // Cards float above the pill (footer gap-2 = 8px stack).
+    // Cards float above the pill (footer gap-2 = 8px stack),
+    // rounded-24 at every width, no desktop reset.
     expect(composerFooter(container).className).toContain('gap-2');
+    const replyCard = screen.getByText(/Trả lời: Tin gốc mô phỏng/)
+      .closest('div')!;
+    expect(replyCard.className)
+      .toContain('rounded-[var(--radius-2xl)]');
+    expect(replyCard.className).not.toContain('md:rounded-');
+    expect(replyCard.className).not.toContain('md:border-0');
     for (const name of [
       'Huỷ trả lời', 'Gỡ tệp dac-ta.pdf', 'Thử lại',
       'Đính kèm tệp', 'Gửi tin nhắn',

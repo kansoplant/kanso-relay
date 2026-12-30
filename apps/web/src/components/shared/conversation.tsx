@@ -91,14 +91,22 @@ export type BubbleSide = 'left' | 'right' | 'group';
  * the bubble and no avatar on the viewer's own side.
  * `showSender=false` hides the name on the viewer's own messages
  * only — never a fake seen state.
+ * `chrome="plain-desktop"` (valid decision card/response, chốt
+ * 30/12/2026): from `md` the card stands alone (max 560px) with
+ * no avatar, visible name, bubble background or time — name and
+ * time stay screen-reader-only, and a Monitor disposition in
+ * `meta` stays visible as one short line. Mobile is unchanged.
  */
-export function MessageBubble({ sender, role, time, meta, side, showSender = true, children }: {
+export function MessageBubble({ sender, role, time, meta, side, showSender = true, chrome = 'bubble', children }: {
   sender: string; role?: string; time?: string; side: BubbleSide;
   /** Short status beside the time, e.g. a Monitor disposition. */
   meta?: ReactNode;
-  showSender?: boolean; children: ReactNode;
+  showSender?: boolean;
+  chrome?: 'bubble' | 'plain-desktop';
+  children: ReactNode;
 }) {
   const right = side === 'right';
+  const plain = chrome === 'plain-desktop';
   const nameRow = showSender ? (
     <span className={cn('flex items-center gap-2 px-1', right && 'flex-row-reverse')}>
       <strong className="text-[length:var(--text-caption1)] leading-[var(--leading-caption1)] font-medium text-[var(--text-primary)]">{sender}</strong>
@@ -106,12 +114,15 @@ export function MessageBubble({ sender, role, time, meta, side, showSender = tru
     </span>
   ) : null;
   return (
-    <article className={cn('flex items-end gap-2', side === 'group' ? 'max-w-[88%] md:max-w-[82%]' : 'max-w-[88%] md:max-w-[78%]', right ? 'ml-auto flex-row-reverse' : 'mr-auto')}>
-      <Avatar name={sender} size="sm" className={cn('shrink-0', right && 'hidden md:inline-grid')} />
-      <div className={cn('flex min-w-0 flex-col gap-1', right && 'items-end')}>
-        <span className="hidden md:block">{nameRow}</span>
+    <article data-message-chrome={chrome}
+      className={cn('flex items-end gap-2', side === 'group' ? 'max-w-[88%] md:max-w-[82%]' : 'max-w-[88%] md:max-w-[78%]', plain && 'md:w-full md:max-w-[560px] md:gap-0', right ? 'ml-auto flex-row-reverse' : 'mr-auto')}>
+      <Avatar name={sender} size="sm" className={cn('shrink-0', right && 'hidden md:inline-grid', plain && 'md:hidden')} />
+      <div className={cn('flex min-w-0 flex-col gap-1', plain && 'md:flex-1', right && 'items-end')}>
+        {/* md:block + md:sr-only: accessible, not displayed. */}
+        <span className={plain ? 'hidden md:block md:sr-only' : 'hidden md:block'}>{nameRow}</span>
         <div className={cn('min-w-0 rounded-[var(--radius-bubble)] px-3 py-2 text-[length:var(--text-body-md)] leading-[var(--leading-body-md)] text-[var(--text-primary)] md:px-4 md:py-3 [&_code]:rounded-[var(--radius-xs)] [&_code]:border [&_code]:border-[var(--border-default)] [&_code]:bg-[var(--bg-surface)] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[length:var(--text-mono-sm)] [&_code]:leading-[var(--leading-mono-sm)]',
-          right ? 'rounded-br-md bg-[var(--message-outgoing)] md:rounded-br-[var(--radius-xs)]' : 'rounded-bl-md bg-[var(--message-incoming)] md:rounded-bl-[var(--radius-xs)]')}>
+          right ? 'rounded-br-md bg-[var(--message-outgoing)] md:rounded-br-[var(--radius-xs)]' : 'rounded-bl-md bg-[var(--message-incoming)] md:rounded-bl-[var(--radius-xs)]',
+          plain && 'md:w-full md:rounded-none md:rounded-br-none md:rounded-bl-none md:bg-transparent md:px-0 md:py-0')}>
           {showSender && (
             <header className="mb-0.5 flex flex-wrap items-baseline gap-x-2 md:hidden">
               <strong className="text-[length:var(--text-footnote)] leading-[var(--leading-footnote)] text-[var(--primary-900)]">{sender}</strong>
@@ -130,10 +141,19 @@ export function MessageBubble({ sender, role, time, meta, side, showSender = tru
           <span className={cn('px-1 text-[length:var(--text-caption2)] leading-[var(--leading-caption2)] font-medium tabular-nums',
             // Group dispositions: several labels wrap onto
             // their own lines instead of overflowing/clipping.
-            meta ? 'flex flex-wrap items-center gap-x-1' : 'hidden md:block',
+            // Plain-desktop: disposition stays visible, the
+            // time beside it is screen-reader-only from md;
+            // with no meta the whole row is sr-only from md.
+            meta ? 'flex flex-wrap items-center gap-x-1'
+              : plain ? 'hidden md:block md:sr-only' : 'hidden md:block',
+            plain && 'md:px-0',
             right && meta && 'justify-end',
             right ? 'text-[var(--text-secondary)]' : 'text-[var(--text-muted)]')}>
-            {time ? <time>{time}</time> : null}
+            {time ? (
+              <time className={plain && meta ? 'md:sr-only' : undefined}>
+                {time}
+              </time>
+            ) : null}
             {meta}
           </span>
         ) : null}

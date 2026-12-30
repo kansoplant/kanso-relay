@@ -484,12 +484,19 @@ describe('mobile composer pill states in a real browser (simulated)', () => {
     expect(done.sendDisplay).toBe('none');
   }, 120_000);
 
-  it('desktop footer unchanged: static, labelled send, no menu', async () => {
+  it('desktop pill: static, 24px margins, round send, no menu', async () => {
     const geo = await openCase('&state=desktop', 1280);
     expect(geo.composerPosition).toBe('static');
     expect(geo.navDisplay).toBe('none');
-    expect(geo.sendDisplay).not.toBe('none');
-    expect(geo.sendLabelVisible).toBe(true);
+    // Pill full width minus 24px margins, fully rounded.
+    expect(geo.form.left).toBeCloseTo(24, 0);
+    expect(geo.form.right).toBeCloseTo(1280 - 24, 0);
+    expect(parseFloat(geo.formRadius))
+      .toBeGreaterThanOrEqual(geo.form.height / 2 - 1);
+    // Empty draft: no send button, and never a text label.
+    expect(geo.sendDisplay).toBe('none');
+    expect(geo.sendLabelVisible).toBe(false);
     expect(geo.composer.bottom).toBeCloseTo(VIEWPORT_HEIGHT, 0);
+    expect(geo.form.bottom).toBeCloseTo(VIEWPORT_HEIGHT - 20, 0);
   }, 120_000);
 });
