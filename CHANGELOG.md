@@ -21,7 +21,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   recipient rolls back whole. New `mailbox_fences` table
   (expand-only migration); no fence row means behaviour unchanged.
   Closes the P2 check-then-claim TOCTOU the sender-scoped shadow
-  summary cannot. No deploy/exact-run/live message in this slice.
+  summary cannot. Expiry is fail-closed: an expired but unreleased
+  fence keeps blocking enqueue/redeliver/acquire until explicit
+  epoch release; concurrent same-key replay of the allowed send
+  returns the winner. No deploy/exact-run/live message in this
+  slice.
 
 ### Added (Local Node Daemon one-claim gatekeeper, plan v3 P1+P2)
 

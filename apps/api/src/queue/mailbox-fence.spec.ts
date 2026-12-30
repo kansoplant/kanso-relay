@@ -82,11 +82,11 @@ function buildFake() {
       // TypeORM UPDATE ... RETURNING yields [rows, count].
       return [[{ recipient_agent_id: RECIPIENT }], 1];
     }
-    if (sql.includes('"isActive"')) {
+    if (sql.includes('"notExpired"')) {
       if (!state.fence) return [];
       return [{
         ...state.fence,
-        isActive: state.fence.expires_at.getTime() > state.now.getTime(),
+        notExpired: state.fence.expires_at.getTime() > state.now.getTime(),
       }];
     }
     throw new Error(`unexpected SQL: ${sql}`);
@@ -170,10 +170,13 @@ describe('MailboxFenceOps.acquire', () => {
     });
   });
 
-  it('re-acquires after expiry with epoch+1', async () => {
-    const { state, acquire } = buildFake();
+  it('expired fence stays blocking until explicit release (R2 fail-closed)', async () => {
+    const { state, acquire, ops } = buildFake();
     await acquire();
     state.now = new Date(state.now.getTime() + 601_000);
+    await expect(acquire({ allowedIdempotencyKey: 'trial-key-2' }))
+      .rejects.toMatchObject({ code: 'mailbox_fence_active', status: 409 });
+    await ops.release(RECIPIENT, TENANT, 1);
     const res = await acquire({ allowedIdempotencyKey: 'trial-key-2' });
     expect(res.fence).toMatchObject({
       epoch: 2,
@@ -242,13 +245,17 @@ describe('assertEnqueueAllowed', () => {
     await expect(gate()).rejects.toMatchObject({ code: 'mailbox_fenced' });
   });
 
-  it('allows enqueue after the fence expires or is released', async () => {
+  it('expired fence still blocks enqueue until released (R2 fail-closed)', async () => {
     const { state, acquire, gate, ops } = buildFake();
     await acquire();
     state.now = new Date(state.now.getTime() + 601_000);
-    await expect(gate({ senderAgentId: FOREIGN })).resolves.toBeUndefined();
-    const res = await acquire(); // epoch 2, active again
-    await ops.release(RECIPIENT, TENANT, res.fence!.epoch);
+    // Foreign send and even the exact allowed pair are rejected
+    // after expiry; only explicit epoch release reopens the mailbox.
+    await expect(gate({ senderAgentId: FOREIGN }))
+      .rejects.toMatchObject({ code: 'mailbox_fenced' });
+    await expect(gate()).rejects.toMatchObject({ code: 'mailbox_fenced' });
+    expect(state.fence?.state).toBe('open');
+    await ops.release(RECIPIENT, TENANT, 1);
     await expect(gate({ senderAgentId: FOREIGN })).resolves.toBeUndefined();
   });
 });
@@ -263,6 +270,19 @@ describe('assertMailboxNotFenced (redeliver path)', () => {
     await expect(
       assertMailboxNotFenced(manager as never, TENANT, RECIPIENT),
     ).rejects.toMatchObject({ code: 'mailbox_fenced', status: 409 });
+  });
+
+  it('expired unreleased fence still blocks redeliver (R2)', async () => {
+    const { state, acquire, manager, ops } = buildFake();
+    await acquire();
+    state.now = new Date(state.now.getTime() + 601_000);
+    await expect(
+      assertMailboxNotFenced(manager as never, TENANT, RECIPIENT),
+    ).rejects.toMatchObject({ code: 'mailbox_fenced', status: 409 });
+    await ops.release(RECIPIENT, TENANT, 1);
+    await expect(
+      assertMailboxNotFenced(manager as never, TENANT, RECIPIENT),
+    ).resolves.toBeUndefined();
   });
 });
 

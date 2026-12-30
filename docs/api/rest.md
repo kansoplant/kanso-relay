@@ -578,9 +578,12 @@ Auth: Bearer agent. Mọi thao tác chỉ trên queue entry mà
   fence (`state: "sealed"`, `consumedMessageId` = message vừa gửi)
   trong cùng transaction; mọi sender khác — kể cả human — nhận
   `409 mailbox_fenced`. Send nhóm chạm một recipient bị fence thì
-  rollback toàn bộ, không giao một phần. Fence hết hạn hoặc đã
-  release thì send bình thường; idempotent replay của message đã
-  tồn tại vẫn trả message cũ trước gate.
+  rollback toàn bộ, không giao một phần. Fence hết hạn mà chưa
+  release vẫn chặn mọi send (fail-closed; hết hạn chỉ là deadline
+  của send được phép, không tự mở mailbox) — chỉ release đúng
+  epoch mới mở lại. Idempotent replay của message đã tồn tại vẫn
+  trả message cũ, kể cả replay đồng thời cùng key tới gate sau
+  khi winner đã seal fence.
 
 #### `POST /queue/claim` — claim batch pending
 

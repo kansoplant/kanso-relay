@@ -158,7 +158,7 @@ describe('MessagingService (mocked repositories)', () => {
       // gate runs first inside the send transaction, so nothing is
       // written for any recipient (real transaction rolls back).
       db.manager.query.mockImplementation(async (sql: string) =>
-        sql.includes('"isActive"')
+        sql.includes('"notExpired"')
           ? [{
               recipient_agent_id: PETER.id, epoch: 1, state: 'open',
               allowed_sender_agent_id: ETHAN.id,
@@ -166,13 +166,54 @@ describe('MessagingService (mocked repositories)', () => {
               consumed_message_id: null,
               expires_at: new Date(Date.now() + 600_000),
               created_at: new Date(), updated_at: new Date(),
-              isActive: true,
+              notExpired: true,
             }]
           : [],
       );
       await expect(
         service.sendMessage(HANAH.id, THREAD_ID, 'hello group', KEY()),
       ).rejects.toMatchObject({ code: 'mailbox_fenced', status: 409 });
+      expect(messageRepo.save).not.toHaveBeenCalled();
+      expect(queueRepo.save).not.toHaveBeenCalled();
+    });
+    it('same-key concurrent replay returns the sealed winner (R1)', async () => {
+      const { db, service } = buildService();
+      const threadRepo = db.repoFor(Thread);
+      const memberRepo = db.repoFor(ThreadMember);
+      const messageRepo = db.repoFor(Message);
+      const queueRepo = db.repoFor(QueueEntry);
+      threadRepo.findOne.mockResolvedValue({ id: THREAD_ID, kind: ThreadKind.Direct, tenantId: '00000000-0000-4000-8000-000000000001' });
+      memberRepo.findOne.mockResolvedValue({ threadId: THREAD_ID, agentId: HANAH.id });
+      memberRepo.find.mockResolvedValue([
+        { threadId: THREAD_ID, agentId: HANAH.id },
+        { threadId: THREAD_ID, agentId: PETER.id },
+      ]);
+      const winnerId = randomUUID();
+      const winnerKey = randomUUID();
+      // Pre-transaction lookup misses (winner not yet committed);
+      // after the gate rejects, the committed winner resolves.
+      messageRepo.findOne
+        .mockResolvedValueOnce(null)
+        .mockResolvedValue({
+          id: winnerId, threadId: THREAD_ID, status: 'queued',
+          contentFormat: 'legacy_text', contentSchemaVersion: null,
+          createdAt: new Date(), expiresAt: null,
+        });
+      db.manager.query.mockImplementation(async (sql: string) =>
+        sql.includes('"notExpired"')
+          ? [{
+              recipient_agent_id: PETER.id, epoch: 1, state: 'sealed',
+              allowed_sender_agent_id: HANAH.id,
+              allowed_idempotency_key: winnerKey,
+              consumed_message_id: winnerId,
+              expires_at: new Date(Date.now() + 600_000),
+              created_at: new Date(), updated_at: new Date(),
+              notExpired: true,
+            }]
+          : [],
+      );
+      const res = await service.sendMessage(HANAH.id, THREAD_ID, 'hello', winnerKey);
+      expect(res).toMatchObject({ messageId: winnerId, duplicate: true });
       expect(messageRepo.save).not.toHaveBeenCalled();
       expect(queueRepo.save).not.toHaveBeenCalled();
     });

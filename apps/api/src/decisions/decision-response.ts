@@ -106,7 +106,7 @@ export async function createDecisionResponseMessage(
   // Mailbox fence gate (ADR-0044): a decision response is an
   // enqueue like any send; under an active fence it is not the
   // allowed send, so resolve rolls back and can retry after
-  // release/expiry instead of breaking the empty-mailbox proof.
+  // explicit release instead of breaking the empty-mailbox proof.
   const responseKey = randomUUID();
   if (recipientAgentIds.length > 0) {
     await assertEnqueueAllowed(manager, {

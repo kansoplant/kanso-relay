@@ -51,20 +51,25 @@ counts) was rejected: the proof must stay recipient-scoped.
   empty except for the allowed send.
 - Enqueue gate in the send transaction (`sendAsPrincipal`, before
   any write; idempotent replay still returns the existing message
-  before the gate): recipients locked in sorted order. No,
-  released or expired fence → proceed. Active fence → only the
+  before the gate, and a concurrent same-key replay that reaches
+  the gate after the winner sealed resolves to that winner instead
+  of `mailbox_fenced`): recipients locked in sorted order. No or
+  released fence → proceed. Unreleased fence → only the
   exact allowed `(senderAgentId, idempotencyKey)` send proceeds,
+  and only before expiry,
   sealing the fence with its preallocated message id in the same
   transaction; every other sender, including a human principal,
   gets `409 mailbox_fenced`. A group send touching one fenced
-  recipient rolls back whole — no partial delivery. The sealed
-  fence keeps rejecting until release or expiry, so a second
-  allowed send cannot slip in behind the first.
+  recipient rolls back whole — no partial delivery. The fence
+  keeps rejecting until explicit epoch release — expiry is only
+  the deadline for the allowed send, never an automatic release
+  (fail closed) — so a second send cannot slip in behind the
+  first and protection cannot lapse while an outcome is open.
   The same gate covers the other enqueue path, decision-response
   fanout (its random idempotency key is never the allowed one, so
-  resolve rolls back and retries after release/expiry), and
+  resolve rolls back and retries after release), and
   operator redeliver of a dead-letter entry is rejected under an
-  active fence — dead-letter did not block acquire, so
+  unreleased fence, expired or not — dead-letter did not block acquire, so
   resurrecting it would break the proof.
 - Errors use the standard Relay error shape with stable codes
   (`mailbox_not_empty`, `mailbox_fence_active`, `mailbox_fenced`,
@@ -80,12 +85,14 @@ counts) was rejected: the proof must stay recipient-scoped.
 - The trial can now: acquire (proving all-sender empty), send the
   one allowed message, observe `sealed` + `consumedMessageId` and
   counts `pending: 1, claimed: 0`, then claim — with no window for
-  a foreign enqueue. Release by epoch (or TTL expiry) restores
-  normal delivery; a forgotten fence self-expires within an hour.
+  a foreign enqueue. Only explicit release by epoch restores
+  normal delivery; a forgotten fence blocks that one recipient
+  until released (deliberate fail-closed handback, R2).
 - Senders to a fenced recipient see a definite `409
-  mailbox_fenced` and must retry after release/expiry; group sends
+  mailbox_fenced` and must retry after release; group sends
   including that recipient fail whole rather than delivering
-  partially. This is deliberate and time-bounded by the TTL.
+  partially. This is deliberate: expiry never reopens the mailbox
+  on its own.
 - Every send now takes one advisory lock + one indexed fence
   lookup per recipient inside its transaction, even when unfenced.
   That is the price of closing the TOCTOU without a global lock;

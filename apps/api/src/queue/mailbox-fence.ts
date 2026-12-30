@@ -128,8 +128,12 @@ function toStatus(snap: Snapshot): MailboxFenceStatus {
   };
 }
 
-function isActive(row: FenceRow, at: Date): boolean {
-  return row.state !== 'released' && new Date(row.expires_at).getTime() > at.getTime();
+function isBlocking(row: FenceRow): boolean {
+  // Fail closed (R2): expiry is only the deadline for the one allowed
+  // send, never an automatic release. An unreleased fence keeps
+  // blocking enqueue/redeliver/acquire until explicit epoch release,
+  // so protection cannot lapse silently while an outcome is open.
+  return row.state !== 'released';
 }
 
 function assertScope(recipientAgentId: string, tenantId: string): void {
@@ -169,7 +173,7 @@ export class MailboxFenceOps {
           { counts: { ...snap.counts } },
         );
       }
-      if (snap.fence && isActive(snap.fence, snap.snapshotAt)) {
+      if (snap.fence && isBlocking(snap.fence)) {
         throw new MailboxFenceError(
           'mailbox_fence_active',
           'A mailbox fence is already active for this recipient',
@@ -257,11 +261,13 @@ export class MailboxFenceOps {
 /**
  * Enqueue gate at the start of the send transaction (locks held to
  * commit/rollback; recipients locked sorted, so group sends cannot
- * deadlock). No/released/expired fence: proceed. Active fence: only
- * the exact allowed (sender, idempotency key) send proceeds, sealing
- * the fence with its preallocated message id in the same transaction;
- * any other sender, including a human principal (null), is rejected
- * and a group send touching one fenced recipient rolls back whole.
+ * deadlock). No/released fence: proceed. Unreleased fence: only the
+ * exact allowed (sender, idempotency key) send proceeds, and only
+ * before expiry, sealing the fence with its preallocated message id
+ * in the same transaction; any other sender, including a human
+ * principal (null), is rejected and a group send touching one fenced
+ * recipient rolls back whole. Expired-but-unreleased still rejects
+ * (fail closed, R2) until explicit epoch release.
  */
 export async function assertEnqueueAllowed(
   manager: EntityManager,
@@ -280,9 +286,10 @@ export async function assertEnqueueAllowed(
   for (const recipientAgentId of recipients) {
     await lockRecipient(query, recipientAgentId);
     const fence = await loadFence(query, input.tenantId, recipientAgentId);
-    if (!fence || fence.state === 'released' || !fence.isActive) continue;
+    if (!fence || fence.state === 'released') continue;
     const allowed =
       fence.state === 'open' &&
+      fence.notExpired &&
       input.senderAgentId !== null &&
       input.senderAgentId.toLowerCase() ===
         fence.allowed_sender_agent_id.toLowerCase() &&
@@ -321,11 +328,11 @@ export async function assertEnqueueAllowed(
 
 async function loadFence(query: QueryFn, tenantId: string, recipientAgentId: string) {
   const rows = (await query(
-    `SELECT ${FENCE_COLUMNS}, (expires_at > now()) AS "isActive"
+    `SELECT ${FENCE_COLUMNS}, (expires_at > now()) AS "notExpired"
        FROM mailbox_fences
       WHERE tenant_id = $1 AND recipient_agent_id = $2`,
     [tenantId, recipientAgentId],
-  )) as (FenceRow & { isActive: boolean })[];
+  )) as (FenceRow & { notExpired: boolean })[];
   return rows[0] ?? null;
 }
 
@@ -341,7 +348,7 @@ export async function assertMailboxNotFenced(
   const query: QueryFn = (sql, params) => manager.query(sql, params);
   await lockRecipient(query, recipientAgentId);
   const fence = await loadFence(query, tenantId, recipientAgentId);
-  if (fence && fence.state !== 'released' && fence.isActive) {
+  if (fence && fence.state !== 'released') {
     throw new MailboxFenceError(
       'mailbox_fenced', 'Recipient mailbox is fenced for a single allowed send',
       { recipientAgentId, epoch: Number(fence.epoch), state: fence.state },
