@@ -77,7 +77,7 @@ async function snapshot(
   recipientAgentId: string,
 ): Promise<Snapshot> {
   const rows = (await query(
-    `SELECT now() AS "snapshotAt",
+    `SELECT clock_timestamp() AS "snapshotAt",
             COUNT(qe.id) FILTER (WHERE qe.status = 'pending') AS pending,
             COUNT(qe.id) FILTER (WHERE qe.status = 'claimed') AS claimed,
             COUNT(qe.id) FILTER (WHERE qe.status = 'dead_letter')
@@ -191,7 +191,7 @@ export class MailboxFenceOps {
             allowed_sender_agent_id, allowed_idempotency_key,
             consumed_message_id, expires_at)
          VALUES ($1, $2, 1, 'open', $3, $4, NULL,
-                 now() + ($5 || ' seconds')::interval)
+                 clock_timestamp() + ($5 || ' seconds')::interval)
          ON CONFLICT (tenant_id, recipient_agent_id) DO UPDATE SET
            epoch = mailbox_fences.epoch + 1,
            state = 'open',
@@ -199,8 +199,8 @@ export class MailboxFenceOps {
            allowed_idempotency_key = EXCLUDED.allowed_idempotency_key,
            consumed_message_id = NULL,
            expires_at = EXCLUDED.expires_at,
-           created_at = now(),
-           updated_at = now()`,
+           created_at = clock_timestamp(),
+           updated_at = clock_timestamp()`,
         [
           tenantId,
           recipientAgentId,
@@ -249,7 +249,7 @@ export class MailboxFenceOps {
       }
       await query(
         `UPDATE mailbox_fences
-            SET state = 'released', updated_at = now()
+            SET state = 'released', updated_at = clock_timestamp()
           WHERE tenant_id = $1 AND recipient_agent_id = $2 AND epoch = $3`,
         [tenantId, recipientAgentId, epoch],
       );
@@ -263,7 +263,8 @@ export class MailboxFenceOps {
  * commit/rollback; recipients locked sorted, so group sends cannot
  * deadlock). No/released fence: proceed. Unreleased fence: only the
  * exact allowed (sender, idempotency key) send proceeds, and only
- * before expiry, sealing the fence with its preallocated message id
+ * before expiry (database wall clock evaluated after the
+ * advisory lock is held, never transaction-start now()), sealing the fence with its preallocated message id
  * in the same transaction; any other sender, including a human
  * principal (null), is rejected and a group send touching one fenced
  * recipient rolls back whole. Expired-but-unreleased still rejects
@@ -308,7 +309,7 @@ export async function assertEnqueueAllowed(
     const sealed = await query(
       `UPDATE mailbox_fences
           SET state = 'sealed', consumed_message_id = $3,
-              updated_at = now()
+              updated_at = clock_timestamp()
         WHERE tenant_id = $1 AND recipient_agent_id = $2
           AND state = 'open'
         RETURNING recipient_agent_id`,
@@ -328,7 +329,7 @@ export async function assertEnqueueAllowed(
 
 async function loadFence(query: QueryFn, tenantId: string, recipientAgentId: string) {
   const rows = (await query(
-    `SELECT ${FENCE_COLUMNS}, (expires_at > now()) AS "notExpired"
+    `SELECT ${FENCE_COLUMNS}, (expires_at > clock_timestamp()) AS "notExpired"
        FROM mailbox_fences
       WHERE tenant_id = $1 AND recipient_agent_id = $2`,
     [tenantId, recipientAgentId],

@@ -25,7 +25,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   fence keeps blocking enqueue/redeliver/acquire until explicit
   epoch release; concurrent same-key replay of the allowed send
   returns the winner. No deploy/exact-run/live message in this
-  slice.
+  slice. Deadline checks use the database wall clock after the
+  advisory lock, so a send that waited past expiry is refused.
 
 ### Added (Local Node Daemon one-claim gatekeeper, plan v3 P1+P2)
 
