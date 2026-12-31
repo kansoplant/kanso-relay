@@ -27,7 +27,7 @@ Windows/Codex behaviour yet.
 | Send route | send-if-loaded only, always `Hide::Never`, into the existing session via `app-server proxy` |
 | API allowlist | `SEAM_ALLOWLIST` in `../src/codex-b/contract.mjs` (behaviour allowlist) |
 | Implementation | ADR-0045: zero-dependency Rust reimplementation over public protocol/Win32; **no upstream crate depended on, linked or attested** (`nativeLinked: false`) |
-| Unqualified | Windows inspection (`inspection_unknown`), process env provenance (`unknown`), proxy/session and durability matrix — all fail closed until Gate 3 |
+| Unqualified | Windows handle inspection and the journal/anchor primitives are implemented (helper ops + `src/durability/helper-primitives.mjs` adapter) but unqualified; process env provenance (`unknown`), proxy/session and the frozen guard/lock/ordering/crash matrix — all fail closed until Gate 3 reruns on real Windows/NTFS |
 
 Bumping the pin, the feature set, the Codex version, model,
 policy, home or thread is a spec change that re-runs the

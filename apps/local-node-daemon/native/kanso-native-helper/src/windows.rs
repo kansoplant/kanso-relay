@@ -2,6 +2,9 @@
 //! Handle-based Win32 only, no path-based shell tools. On non-Windows
 //! every operation fails closed with `native_unavailable` so Linux
 //! builds/tests can never manufacture a Windows durability claim.
+//! Inspection lives in `windows_inspect`, the persistent lock holder
+//! in `windows_lock`, anchor bytes in `windows_anchor`; this module
+//! holds the shared types, pure policy logic and core file ops.
 
 #[derive(Debug)]
 pub struct PrimitiveError {
@@ -10,9 +13,17 @@ pub struct PrimitiveError {
 }
 
 impl PrimitiveError {
+    #[allow(dead_code)] // non-Windows stubs only
     pub fn unavailable(operation: &str) -> Self {
         PrimitiveError {
             code: format!("native_unavailable:{operation}"),
+            errno: 0,
+        }
+    }
+    #[allow(dead_code)] // Windows build + tests
+    pub fn guard(reason: &str) -> Self {
+        PrimitiveError {
+            code: format!("guard_{reason}"),
             errno: 0,
         }
     }
@@ -31,22 +42,208 @@ pub struct ProcessFacts {
     pub identity: String,
 }
 
-/// Handle inspection is not implemented to the contract surface
-/// (ADS enumeration, handle-observed ACL/owner/protected-DACL,
-/// persistent LockFileEx, anchor lifecycle). Until it is, every
-/// inspection is explicitly unknown/unavailable — never a
-/// clean-looking successful result for unobserved properties. An
-/// empty alternateDataStreams list would read as "absent", so no
-/// such success is emitted on any platform.
-pub fn inspect_by_handle(_path: &str) -> PrimitiveResult<()> {
-    Err(PrimitiveError {
-        code: "inspection_unknown:inspectByHandle".to_string(),
-        errno: 0,
-    })
+#[derive(Debug, Clone, PartialEq)]
+pub struct AclAceFact {
+    pub sid: String,
+    pub deny: bool,
+    /// Coarse rights: read | write | read_write | full | none.
+    pub rights: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AclFacts {
+    pub protected_dacl: bool,
+    pub owner_sid: String,
+    pub aces: Vec<AclAceFact>,
+}
+
+/// Handle-observed path facts (NativePathFacts in the JS contract).
+/// `acl`/`final_path` are None only for a missing path, where no
+/// handle exists to observe; every other failure is an error, never
+/// clean-looking partial facts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PathFacts {
+    pub exists: bool,
+    pub kind: &'static str, // file | directory | other | missing
+    pub is_reparse: bool,
+    pub reparse_tag: u32,
+    pub hard_link_count: u32,
+    pub identity: String,
+    pub acl: Option<AclFacts>,
+    pub alternate_data_streams: Vec<String>,
+    pub final_path: Option<String>,
+}
+
+impl PathFacts {
+    #[allow(dead_code)] // Windows inspector only
+    pub fn missing() -> Self {
+        PathFacts {
+            exists: false,
+            kind: "missing",
+            is_reparse: false,
+            reparse_tag: 0,
+            hard_link_count: 0,
+            identity: String::new(),
+            acl: None,
+            alternate_data_streams: Vec::new(),
+            final_path: None,
+        }
+    }
+}
+
+/// ACL policy for guarded append (mirrors JS AclPolicy).
+#[derive(Debug, Clone)]
+pub struct GuardPolicy {
+    pub owner_sid: String,
+    pub allow_system: bool,
+}
+
+pub const SID_EVERYONE: &str = "S-1-1-0";
+const SID_SYSTEM: &str = "S-1-5-18";
+const BROAD_SIDS: [&str; 3] = [SID_EVERYONE, "S-1-5-11", "S-1-5-32-545"];
+
+/// Strict SID shape `S-<rev>-<authority>(-<sub>)+`. The owner SID is
+/// interpolated into an SDDL string at creation time, so anything
+/// else (quotes, parentheses, aliases) is refused, never escaped
+/// into a different descriptor than the caller asked for.
+#[allow(dead_code)] // Windows build + tests
+pub fn validate_sid(sid: &str) -> bool {
+    let mut parts = sid.split('-');
+    if parts.next() != Some("S") {
+        return false;
+    }
+    let numbers: Vec<&str> = parts.collect();
+    numbers.len() >= 3
+        && numbers
+            .iter()
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Protected owner-only DACL SDDL; SYSTEM only when policy allows.
+#[allow(dead_code)] // Windows build + tests
+pub fn protected_sddl(owner_sid: &str, allow_system: bool) -> PrimitiveResult<String> {
+    if !validate_sid(owner_sid) {
+        return Err(PrimitiveError::guard("acl_owner_sid_invalid"));
+    }
+    let mut sddl = format!("O:{owner_sid}D:P(A;;FA;;;{owner_sid})");
+    if allow_system {
+        sddl.push_str("(A;;FA;;;SY)");
+    }
+    Ok(sddl)
+}
+
+/// Coarse rights from an ACE access mask. Conservative: execute
+/// counts as read access, powerful/unknown bits count as full, so
+/// a foreign grant can never hide behind an unmapped bit. Only
+/// SYNCHRONIZE-only (or empty) masks map to `none`.
+#[allow(dead_code)]
+pub fn rights_from_mask(mask: u32) -> &'static str {
+    const GENERIC_ALL: u32 = 0x1000_0000;
+    const MAXIMUM_ALLOWED: u32 = 0x0200_0000;
+    const FILE_ALL_ACCESS: u32 = 0x001f_01ff;
+    const READ_BITS: u32 = 0x8000_0000 // GENERIC_READ
+        | 0x2000_0000 // GENERIC_EXECUTE (access, counts as read)
+        | 0x0000_0001 // FILE_READ_DATA / LIST_DIRECTORY
+        | 0x0000_0008 // FILE_READ_EA
+        | 0x0000_0020 // FILE_EXECUTE / TRAVERSE
+        | 0x0000_0080 // FILE_READ_ATTRIBUTES
+        | 0x0002_0000; // READ_CONTROL
+    const WRITE_BITS: u32 = 0x4000_0000 // GENERIC_WRITE
+        | 0x0000_0002 // FILE_WRITE_DATA / ADD_FILE
+        | 0x0000_0004 // FILE_APPEND_DATA / ADD_SUBDIRECTORY
+        | 0x0000_0010 // FILE_WRITE_EA
+        | 0x0000_0040 // FILE_DELETE_CHILD
+        | 0x0000_0100 // FILE_WRITE_ATTRIBUTES
+        | 0x0001_0000 // DELETE
+        | 0x0004_0000 // WRITE_DAC
+        | 0x0008_0000 // WRITE_OWNER
+        | 0x0100_0000; // ACCESS_SYSTEM_SECURITY
+    const KNOWN_BITS: u32 =
+        READ_BITS | WRITE_BITS | GENERIC_ALL | MAXIMUM_ALLOWED | FILE_ALL_ACCESS | 0x0010_0000;
+    if mask & (GENERIC_ALL | MAXIMUM_ALLOWED) != 0
+        || mask & FILE_ALL_ACCESS == FILE_ALL_ACCESS
+        || mask & !KNOWN_BITS != 0
+    {
+        return "full";
+    }
+    match (mask & READ_BITS != 0, mask & WRITE_BITS != 0) {
+        (true, true) => "read_write",
+        (true, false) => "read",
+        (false, true) => "write",
+        (false, false) => "none",
+    }
+}
+
+/// The unnamed default stream is the file itself, not an ADS.
+#[allow(dead_code)]
+pub fn is_default_stream(name: &str) -> bool {
+    name == "::$DATA"
+}
+
+/// Append guard over handle-observed facts, evaluated on the same
+/// open handle before any byte is written. Mirrors the JS policy
+/// (evaluatePathFacts + evaluateWindowsAcl + ADS refusal) so the
+/// native side refuses even if the caller skipped its own checks.
+/// Returns the distinct guard reason, or None when acceptable.
+#[allow(dead_code)]
+pub fn evaluate_append_guard(facts: &PathFacts, policy: &GuardPolicy) -> Option<&'static str> {
+    if !facts.exists || facts.kind == "missing" {
+        return Some("path_missing");
+    }
+    if facts.is_reparse || facts.reparse_tag != 0 {
+        return Some("reparse_point");
+    }
+    if facts.kind != "file" {
+        return Some("path_kind_mismatch");
+    }
+    if facts.hard_link_count != 1 {
+        return Some("hardlink_count");
+    }
+    if !facts.alternate_data_streams.is_empty() {
+        return Some("alternate_data_stream");
+    }
+    let acl = match &facts.acl {
+        Some(acl) => acl,
+        None => return Some("acl_unavailable"),
+    };
+    if !acl.protected_dacl {
+        return Some("acl_not_protected");
+    }
+    if acl.owner_sid != policy.owner_sid {
+        return Some("acl_owner_mismatch");
+    }
+    for ace in &acl.aces {
+        if ace.deny {
+            return Some("acl_deny_ace_unexpected");
+        }
+        if ace.rights == "none" {
+            continue;
+        }
+        if BROAD_SIDS.contains(&ace.sid.as_str()) {
+            return Some("acl_broad_grant");
+        }
+        if ace.sid == policy.owner_sid {
+            continue;
+        }
+        if ace.sid == SID_SYSTEM && policy.allow_system {
+            continue;
+        }
+        return Some("acl_foreign_grant");
+    }
+    None
+}
+
+#[cfg(not(windows))]
+pub fn append_write_through(
+    _path: &str,
+    _bytes: &[u8],
+    _guard: Option<&GuardPolicy>,
+) -> PrimitiveResult<()> {
+    Err(PrimitiveError::unavailable("openAppendWriteThrough"))
 }
 #[cfg(not(windows))]
-pub fn append_write_through(_path: &str, _bytes: &[u8]) -> PrimitiveResult<()> {
-    Err(PrimitiveError::unavailable("openAppendWriteThrough"))
+pub fn flush_file(_path: &str) -> PrimitiveResult<()> {
+    Err(PrimitiveError::unavailable("flushFile"))
 }
 #[cfg(not(windows))]
 pub fn move_replace(_tmp: &str, _final_path: &str) -> PrimitiveResult<()> {
@@ -67,278 +264,116 @@ pub fn verify_process(_pid: u32) -> PrimitiveResult<ProcessFacts> {
 }
 
 #[cfg(windows)]
-mod imp {
-    use super::{PrimitiveError, PrimitiveResult, ProcessFacts};
-    use std::ffi::OsStr;
-    use std::os::windows::ffi::OsStrExt;
-    use std::ptr;
-
-    type Handle = *mut core::ffi::c_void;
-    const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
-    const GENERIC_WRITE: u32 = 0x4000_0000;
-    const FILE_SHARE_READ: u32 = 0x1;
-    const OPEN_EXISTING: u32 = 3;
-    const CREATE_NEW: u32 = 1;
-    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-    const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
-    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
-    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-
-    #[repr(C)]
-    struct SecurityAttributes {
-        length: u32,
-        security_descriptor: *mut core::ffi::c_void,
-        inherit_handle: i32,
-    }
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn CreateFileW(
-            name: *const u16,
-            access: u32,
-            share: u32,
-            security: *mut SecurityAttributes,
-            disposition: u32,
-            flags: u32,
-            template: Handle,
-        ) -> Handle;
-        fn CreateDirectoryW(
-            name: *const u16,
-            security: *mut SecurityAttributes,
-        ) -> i32;
-        fn CloseHandle(handle: Handle) -> i32;
-        fn WriteFile(
-            handle: Handle,
-            buffer: *const u8,
-            bytes_to_write: u32,
-            bytes_written: *mut u32,
-            overlapped: *mut core::ffi::c_void,
-        ) -> i32;
-        fn FlushFileBuffers(handle: Handle) -> i32;
-        fn SetFilePointerEx(
-            handle: Handle,
-            distance: i64,
-            new_pointer: *mut i64,
-            method: u32,
-        ) -> i32;
-        fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
-        fn GetLastError() -> u32;
-        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
-        fn QueryFullProcessImageNameW(
-            process: Handle,
-            flags: u32,
-            name: *mut u16,
-            size: *mut u32,
-        ) -> i32;
-        fn GetProcessTimes(
-            process: Handle,
-            creation: *mut [u32; 2],
-            exit: *mut [u32; 2],
-            kernel: *mut [u32; 2],
-            user: *mut [u32; 2],
-        ) -> i32;
-    }
-
-    #[link(name = "advapi32")]
-    extern "system" {
-        fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            string_sd: *const u16,
-            revision: u32,
-            security_descriptor: *mut *mut core::ffi::c_void,
-            size: *mut u32,
-        ) -> i32;
-    }
-
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn LocalFree(memory: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
-    }
-
-    fn wide(text: &str) -> Vec<u16> {
-        OsStr::new(text).encode_wide().chain([0]).collect()
-    }
-
-    fn last_error(operation: &str) -> PrimitiveError {
-        let errno = unsafe { GetLastError() } as i64;
-        PrimitiveError {
-            code: format!("win32:{operation}"),
-            errno,
-        }
-    }
-
-    struct OwnedHandle(Handle);
-    impl Drop for OwnedHandle {
-        fn drop(&mut self) {
-            if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
-                unsafe { CloseHandle(self.0) };
-            }
-        }
-    }
-
-    fn open(path: &str, access: u32, share: u32, disposition: u32, flags: u32) -> PrimitiveResult<OwnedHandle> {
-        let name = wide(path);
-        let handle = unsafe {
-            CreateFileW(
-                name.as_ptr(),
-                access,
-                share,
-                ptr::null_mut(),
-                disposition,
-                flags,
-                ptr::null_mut(),
-            )
-        };
-        if handle == INVALID_HANDLE_VALUE {
-            return Err(last_error("CreateFileW"));
-        }
-        Ok(OwnedHandle(handle))
-    }
-
-    pub fn append_write_through(path: &str, bytes: &[u8]) -> PrimitiveResult<()> {
-        let handle = open(
-            path,
-            GENERIC_WRITE,
-            FILE_SHARE_READ,
-            OPEN_EXISTING,
-            FILE_FLAG_WRITE_THROUGH | FILE_FLAG_OPEN_REPARSE_POINT,
-        )?;
-        // FILE_END = 2
-        if unsafe { SetFilePointerEx(handle.0, 0, ptr::null_mut(), 2) } == 0 {
-            return Err(last_error("SetFilePointerEx"));
-        }
-        let mut written_total = 0usize;
-        while written_total < bytes.len() {
-            let mut written = 0u32;
-            let ok = unsafe {
-                WriteFile(
-                    handle.0,
-                    bytes[written_total..].as_ptr(),
-                    (bytes.len() - written_total) as u32,
-                    &mut written,
-                    ptr::null_mut(),
-                )
-            };
-            if ok == 0 || written == 0 {
-                return Err(last_error("WriteFile"));
-            }
-            written_total += written as usize;
-        }
-        if unsafe { FlushFileBuffers(handle.0) } == 0 {
-            return Err(last_error("FlushFileBuffers"));
-        }
-        Ok(())
-    }
-
-    pub fn move_replace(tmp: &str, final_path: &str) -> PrimitiveResult<()> {
-        let from = wide(tmp);
-        let to = wide(final_path);
-        // No MOVEFILE_WRITE_THROUGH: unsupported for replace moves;
-        // namespace persistence stays unqualified (WINDOWS-DURABILITY.md).
-        if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_REPLACE_EXISTING) } == 0 {
-            return Err(last_error("MoveFileExW"));
-        }
-        Ok(())
-    }
-
-    pub fn create_protected(
-        path: &str,
-        directory: bool,
-        owner_sid: &str,
-        allow_system: bool,
-    ) -> PrimitiveResult<()> {
-        // Protected DACL, owner full control, optional SYSTEM.
-        let mut sddl = format!("O:{owner_sid}D:P(A;;FA;;;{owner_sid})");
-        if allow_system {
-            sddl.push_str("(A;;FA;;;SY)");
-        }
-        let sddl_wide = wide(&sddl);
-        let mut descriptor: *mut core::ffi::c_void = ptr::null_mut();
-        let ok = unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                sddl_wide.as_ptr(),
-                1,
-                &mut descriptor,
-                ptr::null_mut(),
-            )
-        };
-        if ok == 0 {
-            return Err(last_error("ConvertStringSecurityDescriptor"));
-        }
-        let mut attrs = SecurityAttributes {
-            length: std::mem::size_of::<SecurityAttributes>() as u32,
-            security_descriptor: descriptor,
-            inherit_handle: 0,
-        };
-        let name = wide(path);
-        let result = if directory {
-            if unsafe { CreateDirectoryW(name.as_ptr(), &mut attrs) } == 0 {
-                Err(last_error("CreateDirectoryW"))
-            } else {
-                Ok(())
-            }
-        } else {
-            let handle = unsafe {
-                CreateFileW(
-                    name.as_ptr(),
-                    GENERIC_WRITE,
-                    0,
-                    &mut attrs,
-                    CREATE_NEW,
-                    FILE_FLAG_OPEN_REPARSE_POINT,
-                    ptr::null_mut(),
-                )
-            };
-            if handle == INVALID_HANDLE_VALUE {
-                Err(last_error("CreateFileW(CREATE_NEW)"))
-            } else {
-                unsafe { CloseHandle(handle) };
-                Ok(())
-            }
-        };
-        unsafe { LocalFree(descriptor) };
-        result
-    }
-
-    /// Exact process identity: pid + creation time + image path.
-    /// A recycled pid never matches a previously recorded identity.
-    pub fn verify_process(pid: u32) -> PrimitiveResult<ProcessFacts> {
-        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-        if process.is_null() {
-            return Err(last_error("OpenProcess"));
-        }
-        let process = OwnedHandle(process);
-        let mut creation = [0u32; 2];
-        let mut exit = [0u32; 2];
-        let mut kernel = [0u32; 2];
-        let mut user = [0u32; 2];
-        if unsafe {
-            GetProcessTimes(process.0, &mut creation, &mut exit, &mut kernel, &mut user)
-        } == 0
-        {
-            return Err(last_error("GetProcessTimes"));
-        }
-        let mut buffer = vec![0u16; 1024];
-        let mut size = buffer.len() as u32;
-        if unsafe {
-            QueryFullProcessImageNameW(process.0, 0, buffer.as_mut_ptr(), &mut size)
-        } == 0
-        {
-            return Err(last_error("QueryFullProcessImageNameW"));
-        }
-        let image = String::from_utf16_lossy(&buffer[..size as usize]);
-        // FILETIME creation stamp as observed; JS compares it
-        // exactly against the registered expected process.
-        let start_time = format!("{:08x}{:08x}", creation[1], creation[0]);
-        Ok(ProcessFacts {
-            pid,
-            identity: format!("{pid}:{start_time}:{image}"),
-            start_time,
-            executable: image,
-        })
-    }
-}
-
+pub(crate) mod imp;
 #[cfg(windows)]
 pub use imp::{
-    append_write_through, create_protected, move_replace, verify_process,
+    append_write_through, create_protected, flush_file, move_replace, verify_process,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(aces: Vec<AclAceFact>) -> PathFacts {
+        PathFacts {
+            exists: true,
+            kind: "file",
+            is_reparse: false,
+            reparse_tag: 0,
+            hard_link_count: 1,
+            identity: "vol:file".to_string(),
+            acl: Some(AclFacts {
+                protected_dacl: true,
+                owner_sid: "S-1-5-21-1".to_string(),
+                aces,
+            }),
+            alternate_data_streams: Vec::new(),
+            final_path: Some("\\\\?\\Volume{guid}\\journal".to_string()),
+        }
+    }
+    fn ace(sid: &str, deny: bool, rights: &'static str) -> AclAceFact {
+        AclAceFact {
+            sid: sid.to_string(),
+            deny,
+            rights,
+        }
+    }
+    fn policy(allow_system: bool) -> GuardPolicy {
+        GuardPolicy {
+            owner_sid: "S-1-5-21-1".to_string(),
+            allow_system,
+        }
+    }
+
+    #[test]
+    fn rights_mapping_is_conservative() {
+        assert_eq!(rights_from_mask(0x001f_01ff), "full"); // FILE_ALL_ACCESS
+        assert_eq!(rights_from_mask(0x1000_0000), "full"); // GENERIC_ALL
+        assert_eq!(rights_from_mask(0x0012_0089), "read"); // FILE_GENERIC_READ
+        assert_eq!(rights_from_mask(0x0012_0116), "read_write"); // GENERIC_WRITE set
+        assert_eq!(rights_from_mask(0x0000_0002), "write");
+        assert_eq!(rights_from_mask(0x0000_0020), "read"); // execute is access
+        assert_eq!(rights_from_mask(0x0010_0000), "none"); // SYNCHRONIZE only
+        assert_eq!(rights_from_mask(0), "none");
+        assert_eq!(rights_from_mask(0x0000_0200), "full"); // unknown bit
+    }
+
+    #[test]
+    fn sid_validation_blocks_sddl_injection() {
+        assert!(validate_sid("S-1-5-21-100-200-300-1001"));
+        assert!(validate_sid("S-1-5-18"));
+        for bad in ["SY", "S-1-5", "S-1-5-18)(A;;FA;;;WD", "s-1-5-18", "", "S--5-18"] {
+            assert!(!validate_sid(bad), "{bad}");
+        }
+        assert_eq!(
+            protected_sddl("S-1-5-18", true).unwrap(),
+            "O:S-1-5-18D:P(A;;FA;;;S-1-5-18)(A;;FA;;;SY)"
+        );
+        assert!(protected_sddl("WD", false).is_err());
+    }
+
+    #[test]
+    fn append_guard_mirrors_js_policy() {
+        let owner = ace("S-1-5-21-1", false, "full");
+        assert_eq!(evaluate_append_guard(&facts(vec![owner.clone()]), &policy(false)), None);
+        // NULL DACL as synthesized by the inspector: Everyone full.
+        assert_eq!(
+            evaluate_append_guard(&facts(vec![ace(SID_EVERYONE, false, "full")]), &policy(false)),
+            Some("acl_broad_grant")
+        );
+        assert_eq!(
+            evaluate_append_guard(
+                &facts(vec![owner.clone(), ace(SID_SYSTEM, false, "full")]),
+                &policy(false)
+            ),
+            Some("acl_foreign_grant")
+        );
+        assert_eq!(
+            evaluate_append_guard(
+                &facts(vec![owner.clone(), ace(SID_SYSTEM, false, "full")]),
+                &policy(true)
+            ),
+            None
+        );
+        assert_eq!(
+            evaluate_append_guard(
+                &facts(vec![owner.clone(), ace("S-1-5-21-2", true, "write")]),
+                &policy(false)
+            ),
+            Some("acl_deny_ace_unexpected")
+        );
+        let mut f = facts(vec![owner.clone()]);
+        f.hard_link_count = 2;
+        assert_eq!(evaluate_append_guard(&f, &policy(false)), Some("hardlink_count"));
+        let mut f = facts(vec![owner.clone()]);
+        f.alternate_data_streams = vec![":hidden:$DATA".to_string()];
+        assert_eq!(
+            evaluate_append_guard(&f, &policy(false)),
+            Some("alternate_data_stream")
+        );
+        let mut f = facts(vec![owner]);
+        f.is_reparse = true;
+        f.reparse_tag = 0xa000_000c;
+        assert_eq!(evaluate_append_guard(&f, &policy(false)), Some("reparse_point"));
+    }
+}

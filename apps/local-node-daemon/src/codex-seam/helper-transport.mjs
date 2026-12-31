@@ -119,7 +119,7 @@ export class HelperNativeTransport {
       relaycast: false,
       helper: "kanso-native-helper",
       sessionMode: "existing-proxy",
-      inspection: "unknown",
+      inspection: "handle",
       code: this.available ? "ready" : Code.NATIVE_UNAVAILABLE,
     });
   }

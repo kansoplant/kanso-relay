@@ -1,17 +1,24 @@
 //! kanso-native-helper: one JSON request on stdin, one JSON response
-//! on stdout, then exit. The daemon owns claim/admission/journal/ACK;
-//! this helper only observes and, for sendIfLoaded, submits into an
+//! on stdout, then exit — except `lockHold`, which stays alive
+//! holding the single-writer lock until stdin EOF or a `release`
+//! line. The daemon owns claim/admission/journal/ACK; this helper
+//! only observes and, for sendIfLoaded, submits into an
 //! already-loaded Codex thread. No Relaycast, telemetry or plugins.
 
 mod app_server;
+mod base64;
 mod json;
+mod primitives;
 mod proxy_io;
 mod rollout;
 mod sha256;
 mod windows;
+mod windows_anchor;
+mod windows_inspect;
+mod windows_lock;
 mod ws;
 
-use std::io::Read;
+use std::io::{BufRead, BufReader, Write};
 
 use app_server::{AppServer, SendRefusal};
 use json::Json;
@@ -20,18 +27,46 @@ const UPSTREAM_REPOSITORY: &str = "AgentWorkforce/relay";
 const UPSTREAM_REVISION: &str = "6c500d5f3b5f1407c476ad84a647087d1840c73a";
 
 fn main() {
+    let stdin = std::io::stdin();
+    let mut reader = BufReader::new(stdin.lock());
+    // Read until one complete JSON request parses. One-shot callers
+    // send a single line (or close stdin); lockHold sends one line
+    // and keeps stdin open as its release channel, so reading to
+    // EOF here would deadlock the lock protocol.
     let mut input = String::new();
-    if std::io::stdin().read_to_string(&mut input).is_err() {
-        respond(error("invalid_request", true));
-        return;
-    }
-    let request = match json::parse(input.trim()) {
-        Ok(value) => value,
-        Err(_) => {
+    let request = loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) => break json::parse(input.trim()).ok(),
+            Ok(_) => {
+                input.push_str(&line);
+                if let Ok(value) = json::parse(input.trim()) {
+                    break Some(value);
+                }
+            }
+            Err(_) => break None,
+        }
+    };
+    let request = match request {
+        Some(value) => value,
+        None => {
             respond(error("invalid_request", true));
             return;
         }
     };
+    if request.get("op").and_then(Json::as_str) == Some("lockHold") {
+        let (Ok(path), Ok(ready_path)) =
+            (field(&request, "path"), field(&request, "readyPath"))
+        else {
+            respond(error("invalid_request", true));
+            return;
+        };
+        let (path, ready_path) = (path.to_string(), ready_path.to_string());
+        let mut stdout = std::io::stdout().lock();
+        let code = windows_lock::lock_hold(&path, &ready_path, &mut reader, &mut stdout);
+        let _ = stdout.flush();
+        std::process::exit(code);
+    }
     respond(dispatch(&request));
 }
 
@@ -39,11 +74,11 @@ fn respond(value: Json) {
     println!("{}", value.to_string_compact());
 }
 
-fn ok(result: Json) -> Json {
+pub(crate) fn ok(result: Json) -> Json {
     Json::obj(vec![("ok", Json::Bool(true)), ("result", result)])
 }
 
-fn error(code: &str, proven_not_submitted: bool) -> Json {
+pub(crate) fn error(code: &str, proven_not_submitted: bool) -> Json {
     Json::obj(vec![
         ("ok", Json::Bool(false)),
         ("code", Json::string(code)),
@@ -51,7 +86,7 @@ fn error(code: &str, proven_not_submitted: bool) -> Json {
     ])
 }
 
-fn field<'a>(request: &'a Json, name: &str) -> Result<&'a str, Json> {
+pub(crate) fn field<'a>(request: &'a Json, name: &str) -> Result<&'a str, Json> {
     request
         .get(name)
         .and_then(Json::as_str)
@@ -85,7 +120,19 @@ fn dispatch(request: &Json) -> Json {
             ("relaycast", Json::Bool(false)),
             ("helper", Json::string("kanso-native-helper")),
             ("sessionMode", Json::string("existing-proxy")),
-            ("inspection", Json::string("unknown")),
+            // Handle-based inspection is implemented; it is only
+            // available in the Windows build (else native_unavailable).
+            ("inspection", Json::string("handle")),
+            ("inspectionAvailable", Json::Bool(cfg!(windows))),
+            (
+                "ops",
+                Json::Arr(
+                    primitives::OPS
+                        .iter()
+                        .map(|op| Json::string(op))
+                        .collect(),
+                ),
+            ),
             ("platform", Json::string(std::env::consts::OS)),
         ])),
         "loadedThreads" => match connect(request) {
@@ -232,97 +279,7 @@ fn dispatch(request: &Json) -> Json {
                 Err(_) => error("receipt_unreadable", false),
             }
         }
-        "inspectByHandle" => {
-            // Not implemented to contract: explicit unknown, never a
-            // clean-looking success (see windows::inspect_by_handle).
-            let path = match field(request, "path") {
-                Ok(v) => v,
-                Err(e) => return e,
-            };
-            match windows::inspect_by_handle(path) {
-                Ok(()) => ok(Json::obj(vec![])),
-                Err(e) => primitive_error(e),
-            }
-        }
-        "appendWriteThrough" => {
-            let path = match field(request, "path") {
-                Ok(v) => v,
-                Err(e) => return e,
-            };
-            let text = match field(request, "text") {
-                Ok(v) => v,
-                Err(e) => return e,
-            };
-            match windows::append_write_through(path, text.as_bytes()) {
-                Ok(()) => ok(Json::obj(vec![])),
-                Err(e) => primitive_error(e),
-            }
-        }
-        "moveReplace" => {
-            let tmp = match field(request, "tmpPath") {
-                Ok(v) => v,
-                Err(e) => return e,
-            };
-            let final_path = match field(request, "finalPath") {
-                Ok(v) => v,
-                Err(e) => return e,
-            };
-            match windows::move_replace(tmp, final_path) {
-                Ok(()) => ok(Json::obj(vec![])),
-                Err(e) => primitive_error(e),
-            }
-        }
-        "createProtected" => {
-            let path = match field(request, "path") {
-                Ok(v) => v,
-                Err(e) => return e,
-            };
-            let owner_sid = match field(request, "ownerSid") {
-                Ok(v) => v,
-                Err(e) => return e,
-            };
-            let directory = request.get("kind").and_then(Json::as_str) == Some("directory");
-            let allow_system =
-                request.get("allowSystem") == Some(&Json::Bool(true));
-            match windows::create_protected(path, directory, owner_sid, allow_system) {
-                Ok(()) => ok(Json::obj(vec![])),
-                Err(e) => primitive_error(e),
-            }
-        }
-        "verifyProcess" => {
-            let pid = match request.get("pid") {
-                Some(Json::Num(n)) if *n > 0.0 => *n as u32,
-                _ => return error("invalid_request", true),
-            };
-            match windows::verify_process(pid) {
-                Ok(facts) => ok(Json::obj(vec![
-                    ("pid", Json::Num(facts.pid as f64)),
-                    ("startTime", Json::string(&facts.start_time)),
-                    ("executable", Json::string(&facts.executable)),
-                    ("identity", Json::string(&facts.identity)),
-                    // Env of the target process is not observed.
-                    ("envProvenance", Json::string("unknown")),
-                ])),
-                Err(e) => primitive_error(e),
-            }
-        }
-        _ => error("invalid_request", true),
+        _ => primitives::dispatch(request, op)
+            .unwrap_or_else(|| error("invalid_request", true)),
     }
-}
-
-fn primitive_error(e: windows::PrimitiveError) -> Json {
-    let code = if e.code.starts_with("native_unavailable") {
-        "native_unavailable"
-    } else if e.code.starts_with("inspection_unknown") {
-        "inspection_unknown"
-    } else {
-        "native_primitive_failed"
-    };
-    Json::obj(vec![
-        ("ok", Json::Bool(false)),
-        ("code", Json::string(code)),
-        ("detail", Json::string(&e.code)),
-        ("errno", Json::Num(e.errno as f64)),
-        ("provenNotSubmitted", Json::Bool(true)),
-    ])
 }

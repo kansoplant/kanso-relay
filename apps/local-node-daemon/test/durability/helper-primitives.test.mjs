@@ -1,0 +1,306 @@
+// HelperWindowsPrimitives tests with injected fake run/spawnLock
+// (explicit testInjection): proves JS<->helper protocol mapping and
+// fail-closed gating, never native Windows behaviour. The helper
+// file is real bytes so digest verification is exercised, and the
+// factory test uses the real WindowsDurabilityBinding from dist
+// (test script builds packages/local-daemon first).
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, unlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+import {
+  HelperWindowsPrimitives, createHelperDurabilityBinding,
+} from "../../src/durability/helper-primitives.mjs";
+
+const require = createRequire(import.meta.url);
+const { WindowsDurabilityBinding } = require(
+  "../../../../packages/local-daemon/dist/durability-windows.js");
+
+const POLICY = { ownerSid: "S-1-5-21-1000", allowSystem: false };
+const digest = (d) => `sha256:${createHash("sha256").update(d).digest("hex")}`;
+const ACL = { protectedDacl: true, ownerSid: POLICY.ownerSid,
+  aces: [{ sid: POLICY.ownerSid, type: "allow", rights: "full" }] };
+const FILE_FACTS = { exists: true, kind: "file", isReparse: false,
+  reparseTag: 0, hardLinkCount: 1, identity: "vol1:file42", mode: null,
+  acl: ACL, alternateDataStreams: [], finalPath: "C:\\kanso\\segment.log" };
+const DIR_FACTS = { ...FILE_FACTS, kind: "directory", identity: "vol1:dir7",
+  finalPath: "C:\\kanso" };
+const MISSING_FACTS = { exists: false, kind: "missing", isReparse: false,
+  reparseTag: 0, hardLinkCount: 0, identity: "", mode: null, acl: null,
+  alternateDataStreams: [], finalPath: null };
+
+function fakeLockChild(request, behavior) {
+  const child = { writes: [], ended: 0, kills: 0 };
+  child.stdin = {
+    write(s) { child.writes.push(s); return true; },
+    end() {
+      child.ended += 1;
+      if (behavior === "locked") {
+        try { unlinkSync(request.readyPath); } catch { /* gone */ }
+      }
+    },
+  };
+  child.kill = () => { child.kills += 1; };
+  if (behavior === "locked" || behavior === "stuck") {
+    writeFileSync(request.readyPath, JSON.stringify({ locked: true }));
+  } else if (behavior === "held" || behavior === "sharing") {
+    writeFileSync(request.readyPath, JSON.stringify(
+      { locked: false, errno: behavior === "held" ? 33 : 32 }));
+  } // "silent": never reports
+  return child;
+}
+
+function setup({ qualified = true, responses = {}, lockBehavior = "locked",
+  helperBytes = "helper-v1", helperSha256 = null } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "kanso-durability-"));
+  const helperPath = join(dir, "kanso-native-helper");
+  writeFileSync(helperPath, helperBytes);
+  const calls = []; const lockCalls = []; const children = [];
+  const run = (request) => {
+    calls.push(request);
+    const r = responses[request.op];
+    return typeof r === "function" ? r(request) : r ?? { ok: true, result: {} };
+  };
+  const spawnLock = (request) => {
+    lockCalls.push(request);
+    const child = fakeLockChild(request, lockBehavior);
+    children.push(child);
+    return child;
+  };
+  const options = { helperPath, qualified,
+    helperSha256: helperSha256 ?? (qualified ? digest(helperBytes) : null),
+    aclPolicy: POLICY, testInjection: true, run, spawnLock,
+    lockTimeoutMs: 200, releaseTimeoutMs: 200 };
+  return { dir, helperPath, helperBytes, calls, lockCalls, children,
+    responses, options, primitives: new HelperWindowsPrimitives(options) };
+}
+
+const throwsCode = (fn, code) =>
+  assert.throws(fn, (e) => e.code === code, `expected code ${code}`);
+
+test("unqualified: every op refuses native_unavailable, zero spawns", () => {
+  const { primitives: p, calls, lockCalls } = setup({ qualified: false });
+  assert.equal(p.available, false);
+  for (const op of [
+    () => p.inspectByHandle("C:\\kanso\\segment.log"),
+    () => p.lockFileEx("C:\\kanso\\writer.lock"),
+    () => p.openAppendWriteThrough("C:\\kanso\\segment.log"),
+    () => p.createProtected("C:\\kanso\\state", "directory", POLICY),
+    () => p.writeAnchorTmp("C:\\kanso\\a.tmp", Buffer.from("x"), POLICY),
+    () => p.flushAnchorTmp("C:\\kanso\\a.tmp"),
+    () => p.moveReplace("C:\\kanso\\a.tmp", "C:\\kanso\\a.json"),
+    () => p.readAnchor("C:\\kanso\\a.json"),
+    () => p.removeTmp("C:\\kanso\\a.tmp"),
+  ]) throwsCode(op, "native_unavailable");
+  assert.equal(calls.length, 0);
+  assert.equal(lockCalls.length, 0);
+});
+
+test("injection must be explicit; qualified needs hash and policy", () => {
+  const { helperPath } = setup();
+  const base = { helperPath, aclPolicy: POLICY };
+  assert.throws(() => new HelperWindowsPrimitives(
+    { ...base, run: () => ({}) }), /testInjection/);
+  assert.throws(() => new HelperWindowsPrimitives(
+    { ...base, spawnLock: () => ({}) }), /testInjection/);
+  assert.throws(() => new HelperWindowsPrimitives(
+    { ...base, qualified: true }), /helperSha256/);
+  assert.throws(() => new HelperWindowsPrimitives(
+    { helperPath: "relative-helper", aclPolicy: POLICY }), /absolute/);
+  assert.throws(() => new HelperWindowsPrimitives(
+    { helperPath, aclPolicy: { ownerSid: "S-1-5-21-1" } }), /aclPolicy/);
+});
+
+test("digest mismatch and replaced binary never run; factory null", () => {
+  const wrong = setup({ helperSha256: digest("other-bytes") });
+  assert.equal(wrong.primitives.available, false);
+  throwsCode(() => wrong.primitives.inspectByHandle("C:\\kanso\\s.log"),
+    "native_unavailable");
+  assert.equal(wrong.calls.length, 0);
+  assert.equal(createHelperDurabilityBinding(
+    { WindowsDurabilityBinding, ...wrong.options }), null);
+
+  const replaced = setup();
+  assert.equal(replaced.primitives.available, true);
+  writeFileSync(replaced.helperPath, "tampered");
+  throwsCode(() => replaced.primitives.lockFileEx("C:\\kanso\\w.lock"),
+    "native_unavailable");
+  assert.equal(replaced.primitives.available, false);
+  assert.equal(replaced.lockCalls.length, 0);
+});
+
+test("inspect passthrough: exact facts and request, missing included", () => {
+  const s = setup({ responses: {
+    inspectByHandle: { ok: true, result: FILE_FACTS } } });
+  assert.deepEqual(s.primitives.inspectByHandle("C:\\kanso\\segment.log"),
+    FILE_FACTS);
+  assert.deepEqual(s.calls,
+    [{ op: "inspectByHandle", path: "C:\\kanso\\segment.log" }]);
+  s.responses.inspectByHandle = { ok: true, result: MISSING_FACTS };
+  assert.deepEqual(s.primitives.inspectByHandle("C:\\kanso\\gone.log"),
+    MISSING_FACTS);
+});
+
+test("inspect malformed facts refuse inspection_unknown, never clean", () => {
+  const s = setup();
+  const variants = [
+    null, {}, { ...FILE_FACTS, kind: "bogus" },
+    { ...FILE_FACTS, exists: false },
+    { ...FILE_FACTS, identity: "" },
+    { ...FILE_FACTS, mode: 0o600 },
+    { ...FILE_FACTS, acl: null },
+    { ...FILE_FACTS, acl: { ...ACL, aces: "owner" } },
+    { ...FILE_FACTS, acl: { ...ACL,
+      aces: [{ sid: POLICY.ownerSid, type: "allow", rights: "all" }] } },
+    { ...FILE_FACTS, alternateDataStreams: "hidden" },
+    { ...FILE_FACTS, hardLinkCount: 1.5 },
+    { ...FILE_FACTS, finalPath: 42 },
+  ];
+  for (const result of variants) {
+    s.responses.inspectByHandle = { ok: true, result };
+    throwsCode(() => s.primitives.inspectByHandle("C:\\kanso\\s.log"),
+      "inspection_unknown");
+  }
+});
+
+test("helper error mapping preserves errno/detail/provenNotSubmitted", () => {
+  const s = setup({ responses: {
+    appendWriteThrough: { ok: false, code: "disk_full",
+      detail: "ERROR_DISK_FULL", errno: 112, provenNotSubmitted: false },
+    createProtected: { ok: false, code: "acl_violation", detail: "bad dacl" },
+    flushFile: { nope: true },
+  } });
+  const handle = s.primitives.openAppendWriteThrough("C:\\kanso\\s.log");
+  assert.throws(() => handle.writeAll(Buffer.from("frame")), (e) =>
+    e.errno === 112 && e.code === undefined &&
+    e.detail === "ERROR_DISK_FULL" && e.provenNotSubmitted === false);
+  throwsCode(() => s.primitives.createProtected(
+    "C:\\kanso\\state", "directory", POLICY), "acl_violation");
+  throwsCode(() => handle.flushFileBuffers(), "native_unavailable");
+});
+
+test("lock acquire/release: ready sibling, request line, idempotent", () => {
+  const s = setup();
+  const lockPath = join(s.dir, "writer.lock");
+  const held = s.primitives.lockFileEx(lockPath);
+  assert.equal(s.lockCalls.length, 1);
+  const [request] = s.lockCalls;
+  assert.equal(request.op, "lockHold");
+  assert.equal(request.path, lockPath);
+  assert.ok(request.readyPath.startsWith(`${lockPath}.lock-ready-`));
+  const [child] = s.children;
+  assert.deepEqual(JSON.parse(child.writes[0]), request);
+  held.release();
+  assert.equal(child.writes[1], "release\n");
+  assert.equal(child.ended, 1);
+  assert.equal(existsSync(request.readyPath), false);
+  held.release();
+  assert.equal(child.ended, 1);
+});
+
+test("lock held/sharing throw numeric errno 33/32, child cleaned up", () => {
+  for (const [behavior, errno] of [["held", 33], ["sharing", 32]]) {
+    const s = setup({ lockBehavior: behavior });
+    assert.throws(
+      () => s.primitives.lockFileEx(join(s.dir, "writer.lock")),
+      (e) => e.errno === errno && e.code === undefined);
+    assert.equal(s.children[0].kills, 1);
+    assert.equal(existsSync(s.lockCalls[0].readyPath), false);
+  }
+});
+
+test("lock timeout kills child; stuck release falls back to kill", () => {
+  const silent = setup({ lockBehavior: "silent" });
+  assert.throws(
+    () => silent.primitives.lockFileEx(join(silent.dir, "writer.lock")),
+    (e) => e.code === "io_error" && e.errno === 1460);
+  assert.equal(silent.children[0].kills, 1);
+
+  const stuck = setup({ lockBehavior: "stuck" });
+  const held = stuck.primitives.lockFileEx(join(stuck.dir, "writer.lock"));
+  held.release(); // stdin end ignored: kill, then adapter unlinks ready
+  assert.equal(stuck.children[0].kills, 1);
+  assert.equal(existsSync(stuck.lockCalls[0].readyPath), false);
+  held.release();
+  assert.equal(stuck.children[0].kills, 1);
+});
+
+test("append and anchor ops map to helper requests incl. base64", () => {
+  const s = setup({ responses: {
+    readAnchor: { ok: true,
+      result: { bytesBase64: Buffer.from("anchor").toString("base64") } },
+  } });
+  const p = s.primitives;
+  const handle = p.openAppendWriteThrough("C:\\kanso\\segment.log");
+  handle.writeAll(Buffer.from("frame-1"));
+  handle.flushFileBuffers();
+  handle.close();
+  handle.close();
+  throwsCode(() => handle.writeAll(Buffer.from("late")), "journal_closed");
+  p.createProtected("C:\\kanso\\state", "directory", POLICY);
+  p.writeAnchorTmp("C:\\kanso\\a.tmp", Buffer.from("anchor"), POLICY);
+  p.flushAnchorTmp("C:\\kanso\\a.tmp");
+  p.moveReplace("C:\\kanso\\a.tmp", "C:\\kanso\\a.json");
+  assert.deepEqual(p.readAnchor("C:\\kanso\\a.json"), Buffer.from("anchor"));
+  p.removeTmp("C:\\kanso\\a.tmp");
+  const b64 = (t) => Buffer.from(t).toString("base64");
+  assert.deepEqual(s.calls, [
+    { op: "appendWriteThrough", path: "C:\\kanso\\segment.log",
+      bytesBase64: b64("frame-1"), ...POLICY },
+    { op: "flushFile", path: "C:\\kanso\\segment.log" },
+    { op: "createProtected", path: "C:\\kanso\\state",
+      kind: "directory", ...POLICY },
+    { op: "writeAnchorTmp", path: "C:\\kanso\\a.tmp",
+      bytesBase64: b64("anchor"), ...POLICY },
+    { op: "flushAnchorTmp", path: "C:\\kanso\\a.tmp" },
+    { op: "moveReplace", tmpPath: "C:\\kanso\\a.tmp",
+      finalPath: "C:\\kanso\\a.json" },
+    { op: "readAnchor", path: "C:\\kanso\\a.json" },
+    { op: "removeTmp", path: "C:\\kanso\\a.tmp" },
+  ]);
+  s.responses.readAnchor = { ok: true, result: { bytesBase64: "!!!" } };
+  throwsCode(() => p.readAnchor("C:\\kanso\\a.json"), "inspection_unknown");
+});
+
+test("factory: null unqualified, real binding when qualified", () => {
+  const unqualified = setup({ qualified: false });
+  assert.equal(createHelperDurabilityBinding(
+    { WindowsDurabilityBinding, ...unqualified.options }), null);
+
+  const anchorBytes = Buffer.from("anchor-bytes");
+  const s = setup({ responses: {
+    inspectByHandle: (req) => ({ ok: true, result:
+      req.path === "C:\\kanso" ? DIR_FACTS : FILE_FACTS }),
+    readAnchor: { ok: true, result:
+      { bytesBase64: anchorBytes.toString("base64") } },
+  } });
+  const binding = createHelperDurabilityBinding(
+    { WindowsDurabilityBinding, ...s.options });
+  assert.ok(binding instanceof WindowsDurabilityBinding);
+  const caps = binding.capabilities();
+  assert.equal(caps.nativeAvailable, true);
+  assert.equal(caps.powerLossDurability, "not_claimed");
+  assert.deepEqual(binding.inspectPath("C:\\kanso\\segment.log", "file"),
+    FILE_FACTS);
+  const append = binding.openAppend("C:\\kanso\\segment.log");
+  append.appendAndFlush(Buffer.from("frame"));
+  append.close();
+  assert.deepEqual(s.calls.map((c) => c.op),
+    ["inspectByHandle", "inspectByHandle", "appendWriteThrough", "flushFile"]);
+  const published = binding.publishAnchor(
+    "C:\\kanso\\a.json", anchorBytes, DIR_FACTS.identity);
+  assert.equal(published.state, "published_verified");
+  assert.equal(published.namespacePersistenceClaimed, false);
+});
+
+test("binding maps lock errno 33 to single_writer_lock_held", () => {
+  const s = setup({ lockBehavior: "held" });
+  const binding = createHelperDurabilityBinding(
+    { WindowsDurabilityBinding, ...s.options });
+  throwsCode(() => binding.acquireSingleWriterLock(
+    join(s.dir, "writer.lock")), "single_writer_lock_held");
+});

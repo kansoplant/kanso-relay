@@ -6,6 +6,42 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Local Node Daemon Windows durability primitives)
+
+- `kanso-native-helper` now implements the full
+  `NativeWindowsPrimitives` surface in dependency-free Rust,
+  handle-based Win32 only: `inspectByHandle` (reparse tag,
+  hardlink count, volume+file-id identity, owner/DACL ACEs with
+  protected-DACL flag, alternate-data-stream names, GUID final
+  path; missing path returns `exists: false` facts, a NULL DACL
+  is reported as Everyone-full so policy refuses, unparseable
+  ACE types refuse as `inspection_unknown`), persistent
+  `lockHold` (`LockFileEx` exclusive/fail-immediately at share
+  mode 0, ready-file sync point, release on `release` line or
+  stdin EOF, OS release on process death), guarded
+  `appendWriteThrough` (base64 or legacy text payload; optional
+  same-handle reparse/hardlink/ADS/ACL guard refusing before any
+  byte is written), `flushFile`, anchor tmp
+  write/flush/read/remove with CREATE_NEW protected DACLs, and
+  the existing `createProtected`/`moveReplace`/`verifyProcess`.
+  Owner SIDs are validated before SDDL interpolation. Non-Windows
+  builds fail closed with `native_unavailable` for every
+  primitive op (`lockHold` still writes its ready file so a
+  waiting parent terminates). Implemented is not qualified: the
+  frozen guard/lock/ordering/crash matrix must rerun on real
+  Windows/NTFS (Gate 3) before any durability claim; power-loss
+  durability remains not claimed and namespace persistence
+  unqualified. The production linkage is
+  `apps/local-node-daemon/src/durability/helper-primitives.mjs`:
+  `HelperWindowsPrimitives` implements the synchronous
+  `NativeWindowsPrimitives` seam over the helper (persistent
+  `lockHold` child for the single-writer lock, ready-file sync,
+  release on stdin close so daemon death releases the lock), and
+  `createHelperDurabilityBinding` returns null while unqualified
+  or digest-mismatched, so production stays `native_unavailable`
+  until Gate 3 records the exact binary digest. No merge, deploy
+  or live run in this slice.
+
 ### Added (Local Node Daemon native helper, Step A extraction)
 
 - `apps/local-node-daemon/native/kanso-native-helper`: zero-dependency
