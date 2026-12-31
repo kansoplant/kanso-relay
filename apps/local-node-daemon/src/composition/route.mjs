@@ -177,7 +177,7 @@ export class WrapperSubmitRoute {
       permit,
       attemptBinding: binding,
       wrapperBinding: permitBinding(registration, delivery),
-      finalGate: () => this.finalPermissionFor(binding, permit),
+      finalGate: (context) => this.finalPermissionFor(binding, permit, context),
     });
     const submitted = await this.wrapper.submit({ registration, delivery, permitId });
     this.observations.push(submitted);

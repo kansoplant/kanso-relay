@@ -1,21 +1,30 @@
 # One-message window: ingress exclusivity + legacy-reader fence procedure
 
-Status: **BLOCKED for exact-run — no pre-claim proof of mailbox
-exclusivity exists yet (§5, §8).** This is the procedure for the
-exact-run packet; nothing here authorizes a real message, a route
-change, provisioning or an exact-run. Those stay separately approved
-(one-message plan v3 §5). This document is the P2 artifact: how the
-trial window would prove the Coordinator mailbox contains exactly the
-one approved message, that no producer can add another, and that the
-legacy reader cannot claim/ACK during the window — and how the mailbox
-is handed back afterwards. Until the §8 blocker closes, that proof
-cannot be made before the claim, so the window must not open.
+Status: **pre-claim proof implemented (Step E gate closure,
+2026-12-31): server mailbox fence (ADR-0044) + daemon fence verify
++ pre-claim gate.** This is the procedure for the exact-run packet;
+nothing here authorizes a real message, a route change,
+provisioning or an exact-run. Those stay separately approved, and
+the window opens only in the approved exact-run window with fresh
+evidence (fence epoch/TTL, zero-outstanding, route CAS). This
+document is the P2 artifact: how the trial window proves the
+Coordinator mailbox contains exactly the one approved message,
+that no producer can add another, and that the legacy reader
+cannot claim/ACK during the window — and how the mailbox is
+handed back afterwards.
 
-Companion mechanism: the P1 gatekeeper (`src/relay/gatekeeper.mjs`,
-ADR-0043). The procedure is the first layer, the gatekeeper's
-pre-claim ingress check and post-claim pin are the enforcing layers
-inside the daemon. Neither layer alone is sufficient; the exact-run
-packet must evidence both.
+Companion mechanisms: the P1 gatekeeper
+(`src/relay/gatekeeper.mjs`, ADR-0043), the server mailbox fence
+(ADR-0044) and the daemon pre-claim gate
+(`src/composition/preclaim-gate.mjs`: fence verify, G3
+outstanding-check, G5 provenance, G6 evidence mode,
+dispositionGate). The procedure is the first layer; the fence +
+pre-claim gate + ingress check + post-claim pin are the enforcing
+layers. Neither layer alone is sufficient; the exact-run packet
+must evidence both. The operator holds the recipient token for
+fence acquire/release — the node credential cannot acquire,
+release or read the fence; the daemon only verifies the sealed
+fence with the agent token before claim.
 
 ## 1. Roles and window definition
 
@@ -38,7 +47,13 @@ packet must evidence both.
    message identity (or the rule that mints it), build + config digest,
    deadline, operator/kill switch, reconcile owner.
 2. Gatekeeper declared in the daemon config (`gatekeeper` object,
-   `maxClaims: 1` — the only accepted value); `check-config` passes and
+   `maxClaims: 1` — the only accepted value) with the fence pins
+   `expectedFenceEpoch`, `expectedIdempotencyKey` and
+   `expectedMessageId` (the consumed message identity, known only
+   after the pinned send lands — a config authored before that is
+   not yet a claimable window and fails closed); owner-risk gaps,
+   if ever accepted, are named per gap in `ownerAcceptedGaps`
+   (default empty; G3 can never be named). `check-config` passes and
    logs the `gatekeeperRunId`. The config must declare
    `budgetRoot`: an absolute path to the fixed, protected state
    directory that owns the budget record — the same directory that
@@ -56,9 +71,12 @@ packet must evidence both.
    gets its own record file. No gatekeeper config = no
    window: the daemon would run ungated and the procedure does not
    cover it.
-3. No outstanding work in scope (plan P8): no `ackPending`, `in_doubt`
-   or `canonical_pending` attempt for the recipient, evidenced from
-   journal/state + permitted metadata, not from an empty new journal.
+3. No outstanding work in scope (plan P8/G3): the pre-claim gate's
+   `POST /node/outstanding-check` proves zero outstanding
+   (admitted/in_doubt/ack_pending/canonical_pending) for the
+   recipient/registration with a matching journal continuity
+   anchor, fresh inside the window — not from an empty new journal
+   and never waivable.
 4. Native/Pool/durability readiness gates (plan P4–P7) already passed;
    readiness defer is pre-claim and must be resolved before the trial
    message is sent, so the window is not spent waiting.
@@ -82,10 +100,12 @@ the exact-run packet and gated for the whole window, including:
 
 Gating means the producer is stopped or its sends are held before the
 window opens, with the hold evidenced (process/loop state or queue
-metadata), not merely requested. A producer that cannot be gated or
-evidenced keeps the window closed. There is currently **no server-side
-producer gate** in Relay: this layer is operational. That residual is
-recorded in §8 and must be accepted or closed before exact-run.
+metadata), not merely requested. The server mailbox fence (§4) is
+the enforcing producer gate inside Relay: once acquired on a
+provably empty mailbox, every enqueue except the one allowed
+(sender, idempotency key) send is rejected `mailbox_fenced` until
+explicit epoch release. The operational freeze above remains as
+defence in depth so producers do not burn errors against the fence.
 
 ## 4. Legacy reader quiesce + fence
 
@@ -101,7 +121,17 @@ recorded in §8 and must be accepted or closed before exact-run.
    a legacy reader that restarts mid-window gets `admission_conflict`,
    it cannot claim or ACK the trial entry. Legacy inbox pull also
    withholds pending content for an `admission_required` recipient.
-3. **Daemon-side check**: the gatekeeper ingress check requires
+3. **Mailbox fence**: the operator (recipient token) acquires the
+   fence on the provably empty mailbox, pinning the allowed sender
+   + idempotency key; the one pinned send seals it with
+   `consumedMessageId`. The daemon verifies pre-claim
+   (`GET /queue/mailbox-fence`, agent token): state `sealed`, epoch
+   / sender / idempotency key / consumed message exactly as pinned
+   in gatekeeper config, not expired, all-sender counts
+   `pending: 1, claimed: 0`. Any mismatch holds before claim,
+   budget unspent. The node credential cannot acquire/release/read
+   the fence.
+4. **Daemon-side check**: the gatekeeper ingress check requires
    `claimed: 0` in the expected-sender scope immediately before the
    claim; a legacy claim that raced the quiesce holds the window
    pre-claim (`gatekeeper_ingress_not_exclusive`), budget unspent.
@@ -121,37 +151,31 @@ recorded in §8 and must be accepted or closed before exact-run.
    immediately before claiming, on a fresh snapshot
    (`ingressMaxSnapshotAgeMs`).
 
-**BLOCKED — missing pre-claim proof:** the shadow summary is
-sender-scoped (AC-04), so pending entries from a *foreign* sender are
-not counted here, and there is no server-side producer gate (§3).
-Nothing available to the daemon before the claim can therefore prove
-the mailbox holds exactly the one approved message and nothing else;
-the sender-scoped check plus producer discipline only bound the risk,
-and the post-claim pin is containment after the budget is spent, not
-proof before it. This slice deliberately does **not** widen any
-permission to close the gap — no `GET /queue`, no broader sender
-scope, no new totals endpoint in the client allowlist. Closing it
-needs a separately approved own-recipient totals read or server
-producer gate; until then P2 is BLOCKED and exact-run must not
-proceed on this procedure. The
-producer gate (§3) is what excludes them; if one nevertheless queues
-ahead of the trial message, FIFO claim returns it and the gatekeeper
-pin (sender/message/epoch/generation) stops the run before the
-handler/submit, budget consumed, entry held un-ACKed for reconcile.
-That outcome fails the window but cannot inject the foreign message.
-Closing the visibility gap needs an own-recipient totals read or a
-server producer gate — see §8.
+The pre-claim proof is the sealed fence itself: acquire proved the
+mailbox empty across **all** senders, the enqueue gate kept it that
+way, and the daemon's fence verify (§4.3) re-proves sealed + pins +
+`pending: 1, claimed: 0` immediately before claim. The
+sender-scoped shadow summary and the post-claim pin remain defence
+in depth, not the proof.
 
 ## 6. Window execution order
 
 1. Producers gated + evidenced (§3); legacy reader quiesced (§4.1).
-2. Drain verified (§5.2); route transition `legacy` →
-   `admission_required` with expected epoch/CAS + audit (§4.2).
-3. Trial message sent (sole producer act in the window).
+2. Drain verified (§5.2); operator acquires the mailbox fence
+   (recipient token, allowed sender + idempotency key pinned);
+   route transition `legacy` → `admission_required` with expected
+   epoch/CAS + audit (§4.2).
+3. Trial message sent with the pinned idempotency key (sole
+   producer act in the window); the fence seals with its message
+   ID. Gatekeeper config is pinned to the fence epoch + consumed
+   message ID; daemon reports READY_FOR_PINNED_SEND evidence
+   (fence epoch/TTL, route epoch, zero-outstanding) per packet.
 4. Daemon launch (`run-once`, or `run` — the gatekeeper loop stops
    terminally once the budget is spent): recovery → readiness →
-   gatekeeper reserve → ingress check → `claim_in_flight` durable →
-   one claim → pin check → handler → settlement → ACK.
+   pre-claim gate (fence verify + outstanding-check + provenance +
+   evidence mode) → gatekeeper reserve → ingress check →
+   `claim_in_flight` durable → one claim → pin check → handler →
+   settlement → ACK.
 5. Any hold stops the window at that layer with its reason code;
    nobody retries the claim under the same run ID. Pre-claim holds
    (ingress/defer/unhealthy) may relaunch under the same approval
@@ -168,9 +192,11 @@ server producer gate — see §8.
    owner. While uncertainty stands, the route stays
    `admission_required` and the legacy reader stays fenced — never
    roll back by blind requeue.
-3. Only then: route back to `legacy` (epoch CAS + audit), legacy
-   reader restarted, producer gate lifted, deferred coordination
-   messages released.
+3. Only then: route back to `legacy` (epoch CAS + audit) with the
+   fence still held, then the operator releases the fence by exact
+   epoch (recipient token), legacy reader restarted, producer gate
+   lifted, deferred coordination messages released, queues clean
+   and health ok confirmed.
 4. Evidence pack: gatekeeper state record (run ID, state, entry/
    message/attempt IDs, launch count), ingress observations, route
    transition audit, claim/submit/receipt/ACK markers, the one reply
@@ -178,21 +204,17 @@ server producer gate — see §8.
 
 ## 8. Open residuals (not closed by this procedure)
 
-- **No server-side producer gate**: §3 is operational discipline plus
-  evidence. A producer outside the packet's list can still enqueue;
-  the pin prevents injection but the window (and budget) is spent.
-- **BLOCKED: no pre-claim proof of exclusivity.** Foreign-sender
-  queue totals are not observable through the sender-scoped shadow
-  summary (§5) and there is no server-side producer gate, so
-  exclusivity across all senders cannot be proven before the claim.
-  An own-recipient totals read or a server producer gate — each a
-  separate approval, neither built nor permissioned here — would
-  close this. Until one lands and is evidenced, exact-run is
-  BLOCKED on P2; do not substitute the post-claim pin for proof.
+- **Fence release is operator-held**: expiry never auto-releases
+  (fail closed); a forgotten fence blocks that one recipient until
+  explicit epoch release with the recipient token. The daemon
+  cannot release it.
 - **Windows durability** of the gatekeeper record (native flush/ACL/
   lock) is plan P6. The store fsyncs the tmp file through a
   read/write (`r+`) handle before rename and fails closed if that
   fsync fails, but Windows gets no directory fsync here and no
   Windows durability guarantee is claimed.
-- G1–G7 disposition (plan P3) is unaffected by P1/P2 and still gates
-  the exact-run.
+- G1–G7 disposition closure is implemented daemon-side (defer /
+  confirm / outstanding-check / ack lookup / provenance / evidence
+  mode / receipt anchor) against the PR1 server contract; it gates
+  the exact-run until the server side is merged, deployed to trial
+  and evidenced fresh inside the window. G3 remains nonwaivable.

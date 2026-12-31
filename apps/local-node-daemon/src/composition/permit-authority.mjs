@@ -76,13 +76,13 @@ export class JournalPermitAuthority {
    * The deadline is rechecked synchronously by the wrapper and again
    * in consumePermit; no await follows this gate in the wrapper.
    */
-  async finalGate({ permitId, binding } = {}) {
+  async finalGate({ permitId, binding, registration, delivery, rollout } = {}) {
     const check = this.#entry(permitId, binding);
     if (!check.ok) return check;
     if (typeof check.entry.finalGate !== "function") {
       return { ok: false, code: "inject_permission_unknown" };
     }
-    const gate = await check.entry.finalGate();
+    const gate = await check.entry.finalGate({ registration, delivery, rollout });
     if (!gate?.ok) return gate ?? { ok: false, code: "inject_permission_unknown" };
     check.entry.finalPermissionValidUntilMs = gate.validUntilMs;
     return gate;

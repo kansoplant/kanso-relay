@@ -14,6 +14,8 @@ import { S1AdmissionAdapter, S1CanonicalConfirmer } from "./s1-adapters.mjs";
 import {
   CachedPoolChecker, WrapperPreflightAdapter, WrapperSubmitRoute,
 } from "./route.mjs";
+import { buildReceiptAnchor } from "./receipt-anchor.mjs";
+import { ackStatusDecision } from "./disposition-v2.mjs";
 
 export function serverProjectionOf(binding) {
   return {
@@ -64,6 +66,7 @@ export function wireComposition(ctx) {
   const admission = new S1AdmissionAdapter({
     client: deps.client,
     registration,
+    store: ctx.store,
     now,
     maxClockSkewMs: deps.maxClockSkewMs ?? 30_000,
     evaluatePermission: pkg.evaluateInjectPermission,
@@ -72,7 +75,9 @@ export function wireComposition(ctx) {
     client: deps.client,
     store: ctx.store,
     providerSessionRef: deps.providerSessionRef ?? null,
-    providerThreadRef: deps.evidenceProviderThreadRef ?? null,
+    // G6: no evidenceProviderThreadRef config guess; the mode is
+    // fixed by the pre-claim gate and persisted in the store.
+    deferNotBeforeMs: deps.deferNotBeforeMs ?? 30_000,
     now,
   });
   const externalPool = isExternalPoolAuthority(deps.pool)
@@ -110,9 +115,34 @@ export function wireComposition(ctx) {
         payloadFor,
         poolLeaseFor: ctx.poolLeaseFor,
         localConfig: deps.localConfig,
-        finalPermissionFor: (binding, permit) =>
-          admission.finalPermission(
-            serverProjectionOf(binding), permit.facts.admissionId),
+        finalPermissionFor: async (binding, permit, context) => {
+          const permission = await admission.finalPermission(
+            serverProjectionOf(binding), permit.facts.admissionId);
+          if (!permission.ok) return permission;
+          // G7: persist the receipt anchor before the send. No
+          // anchor or a persist failure refuses proven-not-
+          // submitted; a submitted attempt always has its
+          // digest-only recovery anchor durable.
+          const built = buildReceiptAnchor({
+            binding,
+            registration: context?.registration,
+            delivery: context?.delivery,
+            rollout: context?.rollout,
+            evidenceThreadRef:
+              ctx.store.evidenceContext()?.evidenceThreadRef ?? null,
+          });
+          if (!built.ok) return { ok: false, code: built.code };
+          try {
+            const retained = ctx.store.retainReceiptAnchor(built.anchor);
+            if (!retained.ok) return { ok: false, code: retained.code };
+          } catch (err) {
+            return {
+              ok: false,
+              code: err?.code ?? "receipt_anchor_unpersisted",
+            };
+          }
+          return permission;
+        },
       })
     : {
         submit: async () => ({
@@ -206,14 +236,17 @@ export async function reconcileAckIntent(
   } catch (err) {
     return { state: "ack_unknown", code: err?.code ?? "ack_lookup_unknown" };
   }
-  if (!status || status.deliveryId !== intent.entryId ||
-      typeof status.queueState !== "string") {
-    return { state: "ack_unknown", code: "ack_lookup_malformed" };
+  // G4: ackStatusDecision over the extended delivery status
+  // (batchId/ackedAt/attemptEvidenceState). Acked+exact batch+
+  // ackedAt proves completion; claimed under the same batch
+  // permits exactly one lookup-gated re-ACK; anything else holds
+  // ack_unknown — never a resubmit, never a blind duplicate ACK.
+  const decision = ackStatusDecision(
+    { deliveryId: intent.entryId, claimLeaseId: intent.batchId }, status);
+  if (!decision.ok) {
+    return { state: "ack_unknown", code: decision.code };
   }
-  if (status.queueState === "acked") return proven(true);
-  if (status.queueState !== "claimed") {
-    return { state: "ack_unknown", code: Reason.ACK_ENTRY_MISSING };
-  }
+  if (decision.action === "complete") return proven(true);
   let ack;
   try {
     ack = await client.ack(intent.batchId, [intent.entryId]);

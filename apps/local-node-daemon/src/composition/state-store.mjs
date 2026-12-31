@@ -20,6 +20,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { evidencePayloadHashFor } from "./s1-mapping.mjs";
+import { validateReceiptAnchor } from "./receipt-anchor.mjs";
 
 export class CompositionStateError extends Error {
   constructor(code) {
@@ -62,6 +63,26 @@ function validateState(state) {
         state.continuityLostFor.some((id) => !isNonEmptyString(id))) {
       return false;
     }
+  }
+  // G7 receipt anchors + G6 evidence context: absent in older
+  // stores (no anchor = recovery holds in_doubt, never guesses).
+  if (state.receiptAnchors !== undefined) {
+    if (!isPlain(state.receiptAnchors)) return false;
+    for (const [id, anchor] of Object.entries(state.receiptAnchors)) {
+      if (!validateReceiptAnchor(anchor).ok) return false;
+      if (anchor.commandId !== id) return false;
+    }
+  }
+  if (state.evidenceContext !== undefined &&
+      state.evidenceContext !== null) {
+    const c = state.evidenceContext;
+    if (!isPlain(c) || !isNonEmptyString(c.registrationId)) return false;
+    if (c.providerThreadRefHash !== null &&
+        !/^[0-9a-f]{64}$/.test(c.providerThreadRefHash ?? "")) return false;
+    if (c.evidenceThreadRef !== null &&
+        !isNonEmptyString(c.evidenceThreadRef)) return false;
+    if ((c.providerThreadRefHash === null) !==
+        (c.evidenceThreadRef === null)) return false;
   }
   if (state.ackCompletions !== undefined) {
     if (!isPlain(state.ackCompletions)) return false;
@@ -107,12 +128,15 @@ export class CompositionStateStore {
       if (!validateState(parsed)) {
         throw new CompositionStateError("composition_state_corrupt");
       }
-      this.#state = { ackCompletions: {}, continuityLostFor: [], ...parsed };
+      this.#state = {
+        ackCompletions: {}, continuityLostFor: [],
+        receiptAnchors: {}, evidenceContext: null, ...parsed,
+      };
     } else {
       this.#existed = false;
       this.#state = {
         v: 1, evidence: {}, ackIntent: null, ackCompletions: {},
-        continuityLostFor: [],
+        continuityLostFor: [], receiptAnchors: {}, evidenceContext: null,
       };
     }
   }
@@ -268,6 +292,59 @@ export class CompositionStateStore {
 
   continuityLostFor(commandId) {
     return this.#state.continuityLostFor.includes(commandId);
+  }
+
+  /**
+   * G7: persist the receipt anchor BEFORE the one send. A
+   * different anchor under the same commandId is a conflict and
+   * never overwrites; the caller refuses the send on any failure,
+   * so a submitted attempt always has its digest-only recovery
+   * anchor durable. Identical re-retain is a replay.
+   */
+  retainReceiptAnchor(anchor) {
+    const check = validateReceiptAnchor(anchor);
+    if (!check.ok) {
+      throw new CompositionStateError(check.code);
+    }
+    const existing = this.#state.receiptAnchors[anchor.commandId];
+    if (existing) {
+      return JSON.stringify(existing) === JSON.stringify(anchor)
+        ? { ok: true, record: existing, replay: true }
+        : { ok: false, code: "receipt_anchor_conflict", record: existing };
+    }
+    this.#persist({
+      ...this.#state,
+      receiptAnchors: {
+        ...this.#state.receiptAnchors, [anchor.commandId]: anchor,
+      },
+    });
+    return { ok: true, record: anchor, replay: false };
+  }
+
+  receiptAnchorFor(commandId) {
+    return this.#state.receiptAnchors[commandId] ?? null;
+  }
+
+  /**
+   * G6: the evidence thread-ref mode fixed by the pre-claim gate,
+   * durable so canonical resume after restart sends the same
+   * providerThreadRef (or null) the gate decided — never a local
+   * guess made after a real submit.
+   */
+  setEvidenceContext(context) {
+    const next = {
+      registrationId: context.registrationId,
+      providerThreadRefHash: context.providerThreadRefHash ?? null,
+      evidenceThreadRef: context.evidenceThreadRef ?? null,
+    };
+    if (JSON.stringify(this.#state.evidenceContext) ===
+        JSON.stringify(next)) return next;
+    this.#persist({ ...this.#state, evidenceContext: next });
+    return next;
+  }
+
+  evidenceContext() {
+    return this.#state.evidenceContext ?? null;
   }
 
   clearAckIntent(commandId) {

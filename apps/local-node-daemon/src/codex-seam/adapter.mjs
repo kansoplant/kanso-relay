@@ -146,10 +146,12 @@ export class CodexProductionAdapter {
         return authority.consumePermit(args);
       },
       runSubmit: (args) => authority.runSubmit(args),
-      finalGate: async ({ permitId, binding }) => {
+      finalGate: async ({ permitId, binding, registration, delivery, rollout }) => {
         let gate = null;
         if (typeof authority.finalGate === "function") {
-          gate = await authority.finalGate({ permitId, binding });
+          gate = await authority.finalGate({
+            permitId, binding, registration, delivery, rollout,
+          });
           if (!gate?.ok) return gate ?? { ok: false, code: "inject_permission_unknown" };
         }
         const poolCheck = checkPool(binding);
@@ -284,5 +286,44 @@ export class CodexProductionAdapter {
         { provenNotSubmitted: false, attemptBurned: true });
     }
     return this.#wrapper.observe(input);
+  }
+
+  /**
+   * G7 digest-only receipt observe after restart: the anchor must
+   * name exactly the expected registration/recipient/generation/
+   * thread/home; native unavailability or any mismatch is
+   * in_doubt, never a resubmit.
+   */
+  async observeDigest(input = {}) {
+    const anchor = input?.anchor;
+    const registration = anchor && typeof anchor === "object"
+      ? {
+          registrationId: anchor.registrationId,
+          recipientId: anchor.recipientId,
+          generation: anchor.registrationGeneration,
+          threadId: anchor.threadId,
+          homeIdentity: anchor.homeIdentity,
+        }
+      : null;
+    const delivery = anchor && typeof anchor === "object"
+      ? { commandId: anchor.commandId, correlationId: anchor.correlationId }
+      : null;
+    const expected = this.#expected;
+    if (!registration ||
+        registration.registrationId !== expected.registrationId ||
+        registration.recipientId !== expected.recipientId ||
+        registration.generation !== expected.generation ||
+        registration.threadId !== expected.threadId ||
+        registration.homeIdentity !== expected.homeIdentity) {
+      return this.#observation("receipt", Outcome.IN_DOUBT,
+        Code.RECEIPT_MISMATCH, registration, delivery,
+        { provenNotSubmitted: false, attemptBurned: true });
+    }
+    if (this.#transport.available !== true) {
+      return this.#observation("receipt", Outcome.IN_DOUBT,
+        Code.NATIVE_UNAVAILABLE, registration, delivery,
+        { provenNotSubmitted: false, attemptBurned: true });
+    }
+    return this.#wrapper.observeDigest(input);
   }
 }
