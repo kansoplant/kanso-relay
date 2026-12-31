@@ -32,12 +32,13 @@ either express or implied. See the License for the specific
 language governing permissions and limitations under the
 License.
 
-Status at this revision: NO upstream code is vendored, linked or
-executed by this repository slice, and no native binary has been
-built. The shipped transport is fail-closed
-(`native_unavailable`). When the native artifact is built, this
-NOTICE must be extended with the exact upstream copyright
-notices, the full Apache-2.0 license text, and the generated
-dependency/license inventory described in
-docs/artifact-provenance.md, before the artifact is distributed
-or run outside qualification.
+Status at this revision: NO upstream code is vendored or linked.
+The pinned crate pulls Relaycast into its build graph even with
+default-features=false, so the allowlisted seam behaviour is
+reimplemented dependency-free in native/kanso-native-helper against
+the public Codex app-server protocol and Win32 (see native/README.md).
+The shipped transport stays fail-closed (`native_unavailable`) until
+Gate 3 qualification records the exact helper binary SHA-256. Before
+the artifact is distributed or run outside qualification, this NOTICE
+must carry the full Apache-2.0 license text and the dependency
+inventory (currently: zero Cargo dependencies).

@@ -6,6 +6,22 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Local Node Daemon native helper, Step A extraction)
+
+- `apps/local-node-daemon/native/kanso-native-helper`: zero-dependency
+  Rust helper reimplementing the allowlisted AgentWorkforce seam
+  behaviour (loaded-thread/read-thread observation, send only into an
+  already-loaded thread with a visible turn, rollout/receipt
+  observation) over the public Codex app-server protocol, plus Win32
+  durability primitives (handle inspect, write-through append + flush,
+  move-replace, protected owner-only DACL creation, exact process
+  identity). The pinned upstream crate pulls Relaycast into its build
+  graph even with `default-features=false`; Relaycast is excluded
+  entirely and KANSO Relay remains the queue/admission core.
+  `HelperNativeTransport` wires the helper into the seam but stays
+  fail-closed until Gate 3 qualification records the binary SHA-256.
+  No merge, deploy or live run in this slice.
+
 ### Fixed (Local Node Daemon gatekeeper budget identity)
 
 - The one-claim gatekeeper budget is now keyed by run ID alone,

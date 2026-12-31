@@ -9,3 +9,4 @@ export {
   UnavailableNativeTransport,
   assertNativeTransport,
 } from "./native-transport.mjs";
+export { HelperNativeTransport } from "./helper-transport.mjs";

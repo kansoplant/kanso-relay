@@ -1,11 +1,15 @@
 # Native artifact provenance — Codex seam (packet §4C)
 
-Status: **no native binary has been built, linked or run.** This
-document freezes what the future Windows artifact must prove
-before Gate 3 qualification; the code shipped today is the
-adapter/Pool logic around a fail-closed `native_unavailable`
-transport (`src/codex-seam/`), tested on Linux with a simulated
-seam. Nothing here claims native Windows/Codex behaviour.
+Status: **helper source exists, no binary qualified or run live.**
+Step A found the pinned crate pulls Relaycast into its build graph
+even with `default-features=false`. Owner-approved direction
+(2026-12-31): extract the minimal seam behaviour into
+`native/kanso-native-helper`, a zero-dependency Rust reimplementation
+over the public Codex app-server protocol plus Win32 durability
+primitives, excluding Relaycast entirely. Production stays
+fail-closed (`native_unavailable`) until Gate 3 qualification on
+Windows records the exact binary SHA-256. Nothing here claims native
+Windows/Codex behaviour yet.
 
 ## Frozen upstream pin (contract freeze v1)
 

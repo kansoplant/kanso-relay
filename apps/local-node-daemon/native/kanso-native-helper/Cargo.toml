@@ -1,0 +1,16 @@
+[package]
+name = "kanso-native-helper"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Minimal native helper for the KANSO Local Node Daemon: Codex app-server seam plus Windows durability primitives. No Relaycast, no telemetry, no plugins."
+
+# Deliberately zero dependencies. The AgentWorkforce/relay crate at the
+# frozen pin pulls Relaycast into its build graph even with
+# default-features=false, so the minimal seam behaviour is reimplemented
+# here against the public Codex app-server JSON-RPC protocol and Win32,
+# with attribution in ../../NOTICE. Nothing in this crate may gain a
+# dependency without a provenance review (docs/artifact-provenance.md).
+
+[profile.release]
+opt-level = 2
