@@ -3,14 +3,8 @@ import { Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { NotFoundError } from '../common/errors';
 import { Message } from '../database/entities/message.entity';
-import {
-  QueueEntry,
-  QueueEntryStatus,
-} from '../database/entities/queue-entry.entity';
-import {
-  DeliveryAttempt,
-  DeliveryEvidenceState,
-} from '../database/entities/delivery-attempt.entity';
+import { QueueEntry, QueueEntryStatus } from '../database/entities/queue-entry.entity';
+import { DeliveryAttempt, DeliveryEvidenceState } from '../database/entities/delivery-attempt.entity';
 import {
   DeliveryRegistration,
   DeliveryRegistrationStatus,
@@ -18,16 +12,11 @@ import {
   DeliveryRouteOwnership,
 } from '../database/entities/delivery-registration.entity';
 import { appendDeliveryEvent } from './delivery-events';
-import {
-  loadInjectPermission,
-  toAdmissionGrant,
-} from './delivery-inject-permission';
+import { loadInjectPermission, toAdmissionGrant } from './delivery-inject-permission';
+import { applyJournalAnchor, lockRegistration } from './delivery-journal-anchor';
 import { lockDeliveryAttempt } from './delivery-lock';
 import {
-  AdmissionGrant,
-  AdmissionRequest,
-  AuthenticatedNode,
-  DeliveryError,
+  AdmissionGrant, AdmissionRequest, AuthenticatedNode, DeliveryError,
 } from './delivery.types';
 
 /**
@@ -40,9 +29,10 @@ import {
  * the same command_id is response-lost safe only while the live
  * inject permission still holds (lease/revoke/epoch/generation
  * re-checked at replay/lookup); once it is gone, the historical
- * grant is for evidence reconciliation only (lookup body, or
- * error details on a definite 409 replay denial) — never standing
+ * grant is for evidence reconciliation only — never standing
  * permission to inject. A different command after grant conflicts.
+ * A presented journal anchor is validated/advanced in the grant
+ * transaction (G3); grant binding carries G5 provenance hashes.
  */
 @Injectable()
 export class DeliveryAdmissionService {
@@ -67,7 +57,7 @@ export class DeliveryAdmissionService {
         if (attempt.commandId) {
           return this.replayOrConflict(manager, node, entry, attempt, req);
         }
-        await this.assertGrantable(manager, node, entry, attempt, req);
+        const registration = await this.assertGrantable(manager, node, entry, attempt, req);
         const admissionId = randomUUID();
         const now = new Date();
         const [updated]: [{ id: string }[], number] = await manager.query(
@@ -100,8 +90,12 @@ export class DeliveryAdmissionService {
           actorId: node.nodeId,
           serverReceivedAt: now,
         });
+        if (req.journalAnchor) {
+          const locked = await lockRegistration(manager, attempt.registrationId);
+          if (locked) await applyJournalAnchor(manager, locked, req.journalAnchor, now);
+        }
         const permission = await loadInjectPermission(manager, entry, attempt, now);
-        return toAdmissionGrant(attempt, false, permission);
+        return toAdmissionGrant(attempt, false, permission, registration);
       });
     } catch (err) {
       if ((err as { code?: string }).code === '23505') {
@@ -113,7 +107,6 @@ export class DeliveryAdmissionService {
       throw err;
     }
   }
-
   /** Response-lost lookup: owning node only, historical grant +
    * inject permission evaluated now (revoked node is guard-denied). */
   async lookupAdmission(
@@ -142,10 +135,12 @@ export class DeliveryAdmissionService {
         throw new NotFoundError('Admission grant not found');
       }
       const permission = await loadInjectPermission(manager, entry, attempt);
-      return toAdmissionGrant(attempt, true, permission);
+      const registration = await manager
+        .getRepository(DeliveryRegistration)
+        .findOne({ where: { id: attempt.registrationId } });
+      return toAdmissionGrant(attempt, true, permission, registration);
     });
   }
-
   private async replayOrConflict(
     manager: EntityManager,
     node: AuthenticatedNode,
@@ -176,6 +171,14 @@ export class DeliveryAdmissionService {
         'Retry binding does not match the granted owner binding',
       );
     }
+    const registration = req.journalAnchor
+      ? await lockRegistration(manager, attempt.registrationId)
+      : await manager
+          .getRepository(DeliveryRegistration)
+          .findOne({ where: { id: attempt.registrationId } });
+    if (req.journalAnchor && registration) {
+      await applyJournalAnchor(manager, registration, req.journalAnchor);
+    }
     const permission = await loadInjectPermission(manager, entry, attempt);
     if (!permission.allowed) {
       // Fail closed; historical grant rides in details for reconcile.
@@ -186,20 +189,19 @@ export class DeliveryAdmissionService {
         {
           evidenceState: attempt.evidenceState,
           injectPermission: permission,
-          historicalGrant: toAdmissionGrant(attempt, true, permission),
+          historicalGrant: toAdmissionGrant(attempt, true, permission, registration),
         },
       );
     }
-    return toAdmissionGrant(attempt, true, permission);
+    return toAdmissionGrant(attempt, true, permission, registration);
   }
-
   private async assertGrantable(
     manager: EntityManager,
     node: AuthenticatedNode,
     entry: QueueEntry,
     attempt: DeliveryAttempt,
     req: AdmissionRequest,
-  ): Promise<void> {
+  ): Promise<DeliveryRegistration> {
     const now = new Date();
     if (attempt.closedAt || attempt.evidenceState !== DeliveryEvidenceState.NotAdmitted) {
       throw new DeliveryError(
@@ -343,6 +345,6 @@ export class DeliveryAdmissionService {
         'Session generation has been superseded',
       );
     }
+    return registration;
   }
-
 }

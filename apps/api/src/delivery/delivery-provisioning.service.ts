@@ -4,7 +4,6 @@ import { DataSource } from 'typeorm';
 import { hashAgentToken } from '../auth/token.util';
 import { NotFoundError, ValidationError } from '../common/errors';
 import { Agent } from '../database/entities/agent.entity';
-import { DeliveryAttempt } from '../database/entities/delivery-attempt.entity';
 import {
   DeliveryNode,
   DeliveryNodeStatus,
@@ -122,6 +121,11 @@ export class DeliveryProvisioningService {
           providerThreadRefHash: threadRef ? sha256Hex(threadRef) : null,
           accountHomeIdentityHash: sha256Hex(home),
           sessionGeneration: String(rows[0].next_gen),
+          registrationGeneration: String(rows[0].next_gen),
+          journalId: null,
+          journalLastSeq: null,
+          journalLastHash: null,
+          journalAnchorUpdatedAt: null,
           status: DeliveryRegistrationStatus.Active,
           revokedAt: null,
         }),
@@ -146,21 +150,32 @@ export class DeliveryProvisioningService {
         recipientAgentId,
         providerKind,
         sessionGeneration: Number(registration.sessionGeneration),
+        registrationGeneration: Number(registration.registrationGeneration),
+        accountHomeIdentityHash: registration.accountHomeIdentityHash,
+        providerThreadRefHash: registration.providerThreadRefHash,
         status: registration.status,
       };
     });
   }
 
   /**
-   * Route cutover (either direction) increments route_epoch and is
-   * refused while an admitted/in_doubt attempt is unresolved, so a
-   * cutover can never strand or duplicate an in-flight delivery.
+   * Route cutover (either direction, P10): increments route_epoch
+   * under an expectedEpoch CAS when the caller presents one (the
+   * exact-run path always does) — the UPDATE only lands where
+   * route_epoch still equals the expected/current epoch, a mismatch
+   * is 409 route_epoch_mismatch, never a silent second cutover.
+   * Refused while an admitted/in_doubt attempt is unresolved, and
+   * handback to legacy is additionally refused while any attempt is
+   * claimed-unacked or accepted awaiting ACK, so a cutover can
+   * never strand or duplicate an in-flight delivery. Audit records
+   * from/to/expected epochs.
    */
   async setRoute(
     actor: OperatorActor,
     recipientAgentId: string,
     routeMode: DeliveryRouteMode,
     registrationId: string | null,
+    expectedEpoch: number | null = null,
   ) {
     return this.dataSource.transaction(async (manager) => {
       const recipient = await manager
@@ -169,17 +184,39 @@ export class DeliveryProvisioningService {
       if (!recipient || recipient.tenantId !== actor.tenantId) {
         throw new NotFoundError('Recipient not found');
       }
-      const blocking = await manager
-        .getRepository(DeliveryAttempt)
-        .createQueryBuilder('a')
-        .where('a.recipient_agent_id = :recipientAgentId', { recipientAgentId })
-        .andWhere("a.evidence_state IN ('admitted', 'in_doubt')")
-        .andWhere('a.closed_at IS NULL')
-        .getCount();
-      if (blocking > 0) {
+      const repo = manager.getRepository(DeliveryRouteOwnership);
+      const existing = await repo
+        .createQueryBuilder('r')
+        .setLock('pessimistic_write')
+        .where('r.recipient_agent_id = :recipientAgentId', { recipientAgentId })
+        .getOne();
+      const fromRouteMode = existing?.routeMode ?? DeliveryRouteMode.Legacy;
+      const fromEpoch = existing ? Number(existing.routeEpoch) : 0;
+      if (expectedEpoch !== null && expectedEpoch !== fromEpoch) {
+        throw new DeliveryError(
+          'route_epoch_mismatch',
+          'Route epoch has moved; re-read before cutover',
+          { expectedEpoch, currentEpoch: fromEpoch },
+        );
+      }
+      const blocking: { n: string }[] = await manager.query(
+        `SELECT count(*) AS n FROM delivery_attempts a
+           JOIN queue_entries q ON q.id = a.delivery_id
+          WHERE a.recipient_agent_id = $1
+            AND ((a.evidence_state IN ('admitted', 'in_doubt')
+                   AND a.closed_at IS NULL)
+              OR ($2 = 'legacy' AND q.status = 'claimed'
+                   AND (a.closed_at IS NULL
+                        OR a.evidence_state = 'accepted_to_session')))`,
+        [recipientAgentId, routeMode],
+      );
+      if (Number(blocking[0].n) > 0) {
         throw new DeliveryError(
           'in_doubt_hold',
-          'Route cutover blocked by admitted/in_doubt attempt',
+          routeMode === DeliveryRouteMode.Legacy
+            ? 'Route handback blocked by claimed-unacked or ' +
+              'accepted/ack-pending attempt'
+            : 'Route cutover blocked by admitted/in_doubt attempt',
         );
       }
       if (routeMode === DeliveryRouteMode.AdmissionRequired) {
@@ -200,24 +237,45 @@ export class DeliveryProvisioningService {
           );
         }
       }
-      const repo = manager.getRepository(DeliveryRouteOwnership);
-      const existing = await repo.findOne({ where: { recipientAgentId } });
-      const route = await repo.save(
-        repo.create({
-          recipientAgentId,
-          tenantId: actor.tenantId,
-          routeMode,
-          routeEpoch: String(
-            (existing ? Number(existing.routeEpoch) : 0) + 1,
-          ),
-          registrationId:
-            routeMode === DeliveryRouteMode.AdmissionRequired
-              ? registrationId
-              : null,
-          updatedByAgentId: actor.agentId,
-          updatedAt: new Date(),
-        }),
-      );
+      const nextRegistrationId =
+        routeMode === DeliveryRouteMode.AdmissionRequired
+          ? registrationId
+          : null;
+      const now = new Date();
+      const casEpoch = expectedEpoch ?? fromEpoch;
+      const raw: unknown = existing
+        ? await manager.query(
+            `UPDATE delivery_route_ownership
+                SET route_mode = $1, route_epoch = route_epoch + 1,
+                    registration_id = $2, updated_by_agent_id = $3,
+                    updated_at = $4
+              WHERE recipient_agent_id = $5 AND route_epoch = $6
+              RETURNING route_epoch`,
+            [routeMode, nextRegistrationId, actor.agentId, now,
+             recipientAgentId, casEpoch],
+          )
+        : await manager.query(
+            `INSERT INTO delivery_route_ownership
+               (recipient_agent_id, tenant_id, route_mode, route_epoch,
+                registration_id, updated_by_agent_id, updated_at)
+             VALUES ($1, $2, $3, 1, $4, $5, $6)
+             ON CONFLICT (recipient_agent_id) DO NOTHING
+             RETURNING route_epoch`,
+            [recipientAgentId, actor.tenantId, routeMode,
+             nextRegistrationId, actor.agentId, now],
+          );
+      // UPDATE..RETURNING yields [rows, affected]; INSERT yields rows.
+      const updated = (
+        Array.isArray((raw as unknown[])[0]) ? (raw as unknown[])[0] : raw
+      ) as { route_epoch: string }[];
+      if (updated.length === 0) {
+        throw new DeliveryError(
+          'route_epoch_mismatch',
+          'Route epoch changed concurrently; re-read before cutover',
+          { expectedEpoch: casEpoch },
+        );
+      }
+      const toEpoch = Number(updated[0].route_epoch);
       await this.audit.log({
         tenantId: actor.tenantId,
         actor: actor.handle,
@@ -227,15 +285,23 @@ export class DeliveryProvisioningService {
         targetId: recipientAgentId,
         metadata: {
           routeMode,
-          routeEpoch: Number(route.routeEpoch),
-          registrationId: route.registrationId,
+          routeEpoch: toEpoch,
+          fromRouteMode,
+          fromRouteEpoch: fromEpoch,
+          toRouteMode: routeMode,
+          toRouteEpoch: toEpoch,
+          expectedEpoch,
+          registrationId: nextRegistrationId,
         },
       });
       return {
         recipientAgentId,
-        routeMode: route.routeMode,
-        routeEpoch: Number(route.routeEpoch),
-        registrationId: route.registrationId,
+        routeMode,
+        routeEpoch: toEpoch,
+        fromRouteMode,
+        fromRouteEpoch: fromEpoch,
+        expectedEpoch,
+        registrationId: nextRegistrationId,
       };
     });
   }

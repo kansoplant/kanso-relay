@@ -1,7 +1,18 @@
 # Local Node Daemon — disposition contract v2 (G1–G7 closure)
 
 Status: **contract + client reference implementation + tests on branch
-`feat/p3-disposition-g1-g7`, base `main` `b81383d` (2026-12-30).**
+`feat/p3-disposition-g1-g7`, base `main` `b81383d` (2026-12-30);
+server implementation for G1–G5 + P8/P10 in ADR-0046 (Step E PR1,
+2026-12-31, not merged/deployed).** The server shapes differ from
+the sketches below where the gate-closure plan amended them:
+outstanding is `POST /node/outstanding-check {registrationId,
+journalAnchor}` (single capped page, anchor validated/advanced
+server-side, response also carries `providerThreadRefHash`), defer
+proof is `provenNotSubmitted` (including `waiting_before_accept`),
+claim/grant provenance carries home/thread **hashes**, and route
+cutover takes an `expectedEpoch` CAS. Daemon wiring to these
+endpoints is Step E PR2; until it lands and deploys, the pre-claim
+gate stays shut.
 This document closes the seven gaps listed in disposition contract
 v1 §9 at the contract level, per plan v3 §2.2 (one-message plan,
 2026-12-30). It does **not** by itself close them in production:

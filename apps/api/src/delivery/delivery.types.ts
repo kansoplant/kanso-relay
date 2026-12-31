@@ -23,7 +23,10 @@ export type DeliveryErrorCode =
   | 'evidence_conflict'
   | 'receipt_insufficient'
   | 'registration_revoked'
-  | 'terminal_delivery';
+  | 'terminal_delivery'
+  | 'disposition_conflict'
+  | 'outstanding_conflict'
+  | 'route_epoch_mismatch';
 
 export class DeliveryError extends RelayApiError {
   constructor(
@@ -49,17 +52,22 @@ export interface RequestWithNode {
 /** Immutable delivery-owner binding returned with a grant (§2.1). */
 export interface DeliveryOwnerBinding {
   recipientAgentId: string;
+  messageId: string;
   deliveryId: string;
   attemptId: string;
   attemptNo: number;
   nodeId: string;
   registrationId: string;
+  registrationGeneration: number;
   sessionGeneration: number;
   routeEpoch: number;
   leaseId: string;
   commandId: string;
   payloadDigest: string;
   capabilityVersion: number;
+  /** Hashes only (G5/G6): raw home/thread refs never leave the node. */
+  accountHomeIdentityHash: string;
+  providerThreadRefHash: string | null;
 }
 
 /**
@@ -89,6 +97,9 @@ export interface AdmissionGrant {
 
 export interface AdmissionRequest {
   commandId: string;
+  /** Journal continuity anchor carried into the grant transaction
+   * (G3); validated monotonically against the registration. */
+  journalAnchor?: import('./delivery-disposition.types').JournalAnchor | null;
   registrationId: string;
   sessionGeneration: number;
   routeEpoch: number;
@@ -246,6 +257,10 @@ export function validateAdmissionRequest(
   }
   return {
     commandId: body.commandId,
+    journalAnchor:
+      body.journalAnchor == null
+        ? null
+        : validateAdmissionAnchor(body.journalAnchor),
     registrationId: body.registrationId,
     sessionGeneration: assertPositiveInt(
       body.sessionGeneration,
@@ -327,5 +342,30 @@ export function validateEvidenceRequest(
       'outcomeDetailCode',
     ),
     sideEffect: body.sideEffect as EvidenceRequest['sideEffect'],
+  };
+}
+
+function validateAdmissionAnchor(value: unknown): {
+  journalId: string;
+  lastSeq: number;
+  lastHash: string;
+} {
+  const anchor = (value ?? {}) as Record<string, unknown>;
+  if (!Number.isSafeInteger(anchor.lastSeq) || (anchor.lastSeq as number) < 1) {
+    throw new ValidationError(
+      'journalAnchor.lastSeq must be a safe integer >= 1',
+    );
+  }
+  const journalId = assertOpaqueRef(
+    anchor.journalId,
+    'journalAnchor.journalId',
+  );
+  if (journalId.length > 128) {
+    throw new ValidationError('journalAnchor.journalId exceeds 128 chars');
+  }
+  return {
+    journalId,
+    lastSeq: anchor.lastSeq as number,
+    lastHash: assertDigest(anchor.lastHash, 'journalAnchor.lastHash'),
   };
 }

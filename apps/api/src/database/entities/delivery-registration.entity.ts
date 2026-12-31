@@ -70,6 +70,32 @@ export class DeliveryRegistration {
   @Column({ name: 'session_generation', type: 'bigint' })
   sessionGeneration!: string;
 
+  /** Registration generation returned on claim/grant provenance
+   * (G5); issued from the same monotonic counter as
+   * sessionGeneration at provisioning, never reused. */
+  @Column({ name: 'registration_generation', type: 'bigint' })
+  registrationGeneration!: string;
+
+  /** Journal continuity anchor (G3): last journal position the
+   * server has seen for this registration, validated monotonically
+   * by outstanding-check and admission. All four null until first
+   * presentation; a different journal id never replaces it. */
+  @Column({ name: 'journal_id', type: 'varchar', length: 128, nullable: true })
+  journalId!: string | null;
+
+  @Column({ name: 'journal_last_seq', type: 'bigint', nullable: true })
+  journalLastSeq!: string | null;
+
+  @Column({ name: 'journal_last_hash', type: 'char', length: 64, nullable: true })
+  journalLastHash!: string | null;
+
+  @Column({
+    name: 'journal_anchor_updated_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  journalAnchorUpdatedAt!: Date | null;
+
   @Column({
     name: 'status',
     type: 'varchar',

@@ -12,6 +12,7 @@ import {
   DeliveryRouteMode,
   DeliveryRouteOwnership,
 } from '../database/entities/delivery-registration.entity';
+import { commandIdFor } from './delivery-disposition.types';
 import { appendDeliveryEvent } from './delivery-events';
 import {
   DELIVERY_CAPABILITY_VERSION,
@@ -28,6 +29,17 @@ import {
  */
 
 export interface ClaimAttemptInfo {
+  /** Server-bound provenance (G5): message/delivery/node/
+   * registration generation/home+thread hashes, so the daemon
+   * never falls back to local context for these fields. */
+  messageId: string;
+  deliveryId: string;
+  nodeId: string;
+  registrationGeneration: number;
+  accountHomeIdentityHash: string;
+  providerThreadRefHash: string | null;
+  /** Deterministic v1 command identity for this attempt. */
+  commandId: string;
   attemptId: string;
   attemptNo: number;
   capabilityVersion: number;
@@ -138,6 +150,11 @@ export async function createAttemptsOnClaim(
         }),
         admissionId: null,
         admittedAt: null,
+        disposition: null,
+        dispositionReasonCode: null,
+        dispositionAt: null,
+        dispositionNextRetryAt: null,
+        dispositionAttemptCountRestored: false,
         outcomeCode: null,
         outcomeAt: null,
         closedAt: null,
@@ -145,6 +162,13 @@ export async function createAttemptsOnClaim(
       }),
     );
     out.set(entry.id, {
+      messageId: entry.messageId,
+      deliveryId: entry.id,
+      nodeId: registration.nodeId,
+      registrationGeneration: Number(registration.registrationGeneration),
+      accountHomeIdentityHash: registration.accountHomeIdentityHash,
+      providerThreadRefHash: registration.providerThreadRefHash,
+      commandId: commandIdFor(registration.id, attempt.id),
       attemptId: attempt.id,
       attemptNo: attempt.attemptNo,
       capabilityVersion: attempt.capabilityVersion,

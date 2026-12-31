@@ -734,7 +734,8 @@ leaseId/payloadDigest).
   `in_doubt_hold`, `stale_epoch`, `stale_generation`,
   `lease_expired`, `binding_mismatch`, `capability_mismatch`,
   `evidence_conflict`, `receipt_insufficient`,
-  `registration_revoked`, `terminal_delivery` (đều 409, nghĩa là
+  `registration_revoked`, `terminal_delivery`, `disposition_conflict`,
+  `outstanding_conflict`, `route_epoch_mismatch` (đều 409, nghĩa là
   chắc chắn chưa grant; chỉ mất response mới mơ hồ và phải retry
   cùng `commandId`).
 - `in_doubt` (hết lease/revoke sau grant mà chưa có receipt) chặn
@@ -742,6 +743,40 @@ leaseId/payloadDigest).
   bằng chứng `sideEffect=none`, hoặc operator disposition.
 - Đọc trạng thái đã redact: `GET /deliveries/:deliveryId` (recipient
   hoặc admin), `GET /delivery-holds?state=in_doubt` (admin).
+  Status kèm `batchId` (giữ sau ACK), `ackedAt`,
+  `attemptEvidenceState`; alias `GET /deliveries/:deliveryId/ack-status`
+  trả đúng các trường ACK đó (G4).
+- Disposition canonical (ADR-0046, node credential):
+  `POST /deliveries/:deliveryId/attempts/:attemptId/defer`
+  (`{commandId, registrationId, claimLeaseId, reason:
+  busy|quota|not_ready, notBeforeMs, provenNotSubmitted: true,
+  proofOutcome?}` — proof là proven-not-submitted kể cả
+  `waiting_before_accept`, không phải `injectStarted=false`;
+  release về `pending`, khôi phục `attempt_count` đúng một lần,
+  đóng attempt `deferred`),
+  `POST .../disposition-confirm` (`deferred|aborted_before_effect|
+  proven_not_submitted -> pending`, `denied -> claimed` chỉ ghi
+  nhận). Cả hai kiểm exact binding gồm `commandId` suy ra xác định
+  v1, từ chối khi đã có evidence kết luận hoặc `in_doubt`, replay
+  cùng body trả kết quả gốc (`idempotentReplay: true`), cùng
+  identity khác body -> `409 disposition_conflict`.
+  `POST /node/outstanding-check {registrationId, journalAnchor:
+  {journalId, lastSeq, lastHash}}` khóa registration, kiểm anchor
+  đơn điệu (cùng journal, seq không lùi, seq bằng nhau thì hash
+  phải bằng) rồi liệt kê mọi attempt còn mở của recipient trong
+  một trang (cap 1000, vượt cap -> `409 outstanding_conflict`,
+  không bao giờ trả zero một phần) với trạng thái
+  `admitted|in_doubt|canonical_pending|ack_pending`, kèm
+  `providerThreadRefHash`/`accountHomeIdentityHash`. Admission có
+  thể kèm `journalAnchor` để cập nhật anchor trong transaction
+  grant. Claim `deliveryAttempt` và grant binding đều mang
+  provenance server-bound: `messageId/deliveryId/nodeId/
+  registrationGeneration/routeEpoch/accountHomeIdentityHash/
+  providerThreadRefHash` (chỉ hash).
+- Cutover route nhận `expectedEpoch` tùy chọn: khi có, cutover là
+  CAS theo `route_epoch` (lệch -> `409 route_epoch_mismatch`),
+  audit ghi from/to/expected epoch; handback về `legacy` bị chặn
+  khi còn attempt claimed-chưa-ACK hoặc accepted chờ ACK.
 - Operator (admin): `POST /delivery-nodes` (token hiện một lần),
   `POST /delivery-registrations`, `PUT /delivery-routes/:recipientAgentId`
   (cutover, tăng routeEpoch), `POST /delivery-nodes/:id/revoke`,

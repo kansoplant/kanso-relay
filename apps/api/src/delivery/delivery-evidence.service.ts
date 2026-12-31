@@ -138,6 +138,17 @@ export class DeliveryEvidenceService {
           existing.actorKind === 'operator' ? 'operator' : 'node',
         );
       }
+      if (actor.kind === 'node' && attempt.disposition && attempt.disposition !== 'denied') {
+        // A canonical disposition already released this attempt;
+        // late contradictory evidence is operator reconcile, never
+        // a silent transition out of the released state.
+        throw new DeliveryError(
+          'evidence_conflict',
+          'Attempt already has a canonical disposition; ' +
+            'operator reconcile required',
+          { disposition: attempt.disposition },
+        );
+      }
       const registration = await assertExactEvidenceBinding(
         manager,
         actor,

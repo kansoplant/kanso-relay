@@ -119,6 +119,41 @@ export class DeliveryAttempt {
   @Column({ name: 'admitted_at', type: 'timestamptz', nullable: true })
   admittedAt!: Date | null;
 
+  /** Canonical non-evidence disposition (ADR-0046), recorded once
+   * by defer/disposition-confirm; null until then. Independent of
+   * the evidence axis: a denied attempt stays not_admitted+claimed,
+   * a deferred/aborted/proven attempt is closed and released. */
+  @Column({ name: 'disposition', type: 'varchar', length: 32, nullable: true })
+  disposition!: string | null;
+
+  @Column({
+    name: 'disposition_reason_code',
+    type: 'varchar',
+    length: 64,
+    nullable: true,
+  })
+  dispositionReasonCode!: string | null;
+
+  @Column({ name: 'disposition_at', type: 'timestamptz', nullable: true })
+  dispositionAt!: Date | null;
+
+  /** Queue next_retry_at the disposition release set (replay proof). */
+  @Column({
+    name: 'disposition_next_retry_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  dispositionNextRetryAt!: Date | null;
+
+  /** True only when the disposition undid the claim attempt_count
+   * increment exactly once (deferred); replay never restores twice. */
+  @Column({
+    name: 'disposition_attempt_count_restored',
+    type: 'boolean',
+    default: false,
+  })
+  dispositionAttemptCountRestored!: boolean;
+
   /** Classification code only; never message content. */
   @Column({ name: 'outcome_code', type: 'varchar', length: 64, nullable: true })
   outcomeCode!: string | null;

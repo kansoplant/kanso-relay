@@ -1,12 +1,5 @@
 import {
-  Body,
-  Controller,
-  Get,
-  HttpCode,
-  Param,
-  Post,
-  Query,
-  UseGuards,
+  Body, Controller, Get, HttpCode, Param, Post, Query, UseGuards,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AdminGuard } from '../auth/admin.guard';
@@ -108,6 +101,31 @@ export class DeliveryReadController {
           agent.scope === TokenScope.Admin ? undefined : agent.agentId,
       },
     );
+  }
+
+  /** G4 ack-status lookup: same redacted view, ack fields only. */
+  @Get('deliveries/:deliveryId/ack-status')
+  @UseGuards(BearerAuthGuard, RejectViewerGuard)
+  async ackStatus(
+    @CurrentAgent() agent: AuthenticatedAgent,
+    @Param('deliveryId') deliveryId: string,
+  ) {
+    const view = await getDeliveryStatus(
+      this.dataSource,
+      assertUuid(deliveryId, 'deliveryId'),
+      {
+        tenantId: agent.tenantId,
+        recipientAgentId:
+          agent.scope === TokenScope.Admin ? undefined : agent.agentId,
+      },
+    );
+    return {
+      deliveryId: view.deliveryId,
+      queueState: view.queueState,
+      batchId: view.batchId,
+      ackedAt: view.ackedAt,
+      attemptEvidenceState: view.attemptEvidenceState,
+    };
   }
 
   @Get('delivery-holds')
