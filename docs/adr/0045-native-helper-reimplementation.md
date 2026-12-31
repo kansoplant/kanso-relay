@@ -10,11 +10,15 @@ slice).
 The frozen seam (ADR-0038) pinned `AgentWorkforce/relay` at
 `6c500d5f3b5f1407c476ad84a647087d1840c73a` with
 `default-features=false`, expecting a native artifact linking only
-its Apache-2.0 parts. Step A proved the pinned crate still pulls
-Relaycast (BUSL-1.1 message server) into the build graph, and
-Relaycast must not enter KANSO's core: KANSO Relay owns queue,
-admission, claim, journal and ACK. Linking the crate is therefore
-not an option, and the first helper draft additionally failed
+the allowlisted seam (an Apache-2.0 behaviour reference). Step A
+proved the pinned crate still pulls Relaycast (the upstream
+message server) into the build graph. Codex review confirmed
+Relaycast at revision `a7433eb2` is Apache-2.0, not BUSL-1.1, so
+excluding it is not a licence decision: it is an
+architectural/provenance decision. Relaycast must not enter
+KANSO's core: KANSO Relay owns queue, admission, claim, journal
+and ACK. Linking the crate is therefore not an option under that
+boundary, and the first helper draft additionally failed
 review on evidence grounds: synthesized receipt metadata, a fresh
 app-server instead of the existing session, fabricated environment
 provenance, syntactic-only qualification, successful-looking
@@ -61,8 +65,10 @@ idle mid-turn.
   `native/README.md`; the build depends on nothing upstream, so
   the dependency inventory is the zero-dependency `Cargo.lock`.
   Apache-2.0 attribution for the reference behaviour stays in
-  `apps/local-node-daemon/NOTICE`; no BUSL-1.1 code or behaviour
-  beyond the allowlist is reproduced.
+  `apps/local-node-daemon/NOTICE`, scoped to that allowlisted
+  behaviour; no upstream code is reproduced or linked, and
+  Relaycast's exclusion is architectural/provenance, not
+  licence-driven.
 
 ## Consequences
 
@@ -81,7 +87,10 @@ idle mid-turn.
 
 - Depend on the pinned crate with features trimmed: rejected,
   Relaycast remains in the graph (Step A evidence).
-- Vendor/fork the upstream seam modules: rejected, BUSL-1.1
-  boundary and maintenance cost; public protocol suffices.
+- Vendor/fork the upstream seam modules: rejected on provenance
+  and maintenance grounds — it would widen the imported surface
+  beyond the allowlist and blur the queue/admission boundary;
+  public protocol suffices. (Not a licence rejection: Relaycast
+  at `a7433eb2` is Apache-2.0.)
 - Fresh app-server per operation: rejected in review, loaded
   state belongs to the existing process.

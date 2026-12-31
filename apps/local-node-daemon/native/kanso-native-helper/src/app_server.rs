@@ -18,13 +18,14 @@
 //! configured home. `send_if_loaded` refuses before any turn/start
 //! when the thread is not loaded; it never resumes/starts a thread.
 
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use crate::json::{parse, Json};
+use crate::ws::WsClient;
 
 pub struct AppServer {
     child: Child,
+    ws: WsClient<ChildStdout, ChildStdin>,
     next_id: i64,
 }
 
@@ -81,10 +82,15 @@ impl AppServer {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let child = command
+        let mut child = command
             .spawn()
             .map_err(|e| format!("spawn codex app-server proxy: {e}"))?;
-        let mut server = AppServer { child, next_id: 1 };
+        let stdin = child.stdin.take().ok_or("app-server stdin closed")?;
+        let stdout = child.stdout.take().ok_or("app-server stdout closed")?;
+        // The proxy tunnels raw bytes: speak WebSocket through it,
+        // never newline JSON (that is only the stdio:// transport).
+        let ws = WsClient::connect(stdout, stdin)?;
+        let mut server = AppServer { child, ws, next_id: 1 };
         server.request(
             "initialize",
             Json::obj(vec![(
@@ -100,10 +106,7 @@ impl AppServer {
     }
 
     fn send_line(&mut self, value: &Json) -> Result<(), String> {
-        let stdin = self.child.stdin.as_mut().ok_or("app-server stdin closed")?;
-        writeln!(stdin, "{}", value.to_string_compact())
-            .and_then(|_| stdin.flush())
-            .map_err(|e| format!("write app-server: {e}"))
+        self.ws.send_text(&value.to_string_compact())
     }
 
     fn notify(&mut self, method: &str, params: Json) -> Result<(), String> {
@@ -121,17 +124,11 @@ impl AppServer {
             ("method", Json::string(method)),
             ("params", params),
         ]))?;
-        let stdout = self.child.stdout.take().ok_or("app-server stdout closed")?;
-        let mut reader = BufReader::new(stdout);
-        let mut line = String::new();
         let result = loop {
-            line.clear();
-            let read = reader
-                .read_line(&mut line)
-                .map_err(|e| format!("read app-server: {e}"))?;
-            if read == 0 {
-                break Err("app-server closed before responding".to_string());
-            }
+            let line = match self.ws.recv_text() {
+                Ok(line) => line,
+                Err(e) => break Err(e),
+            };
             let Ok(message) = parse(line.trim()) else { continue };
             // Notifications and other ids are observation noise here;
             // only the matching response settles this request.
@@ -146,7 +143,6 @@ impl AppServer {
             }
             break Ok(message.get("result").cloned().unwrap_or(Json::Null));
         };
-        self.child.stdout = Some(reader.into_inner());
         result
     }
 

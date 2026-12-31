@@ -6,7 +6,9 @@ because the AgentWorkforce/relay crate at the frozen pin
 (`6c500d5f3b5f1407c476ad84a647087d1840c73a`) pulls Relaycast into its
 build graph even with `default-features=false`, and Relaycast (the
 upstream message server) must not enter KANSO's core: KANSO Relay owns
-queue, admission, claim, journal and ACK.
+queue, admission, claim, journal and ACK. This exclusion is
+architectural/provenance, not licence-driven: Codex review confirmed
+Relaycast at revision `a7433eb2` is Apache-2.0, not BUSL-1.1.
 
 ## What was extracted, what was not
 
@@ -17,7 +19,11 @@ reimplemented in dependency-free Rust against public interfaces:
   the already-running app-server for the exact home, with a
   scrubbed environment (allowlist inheritance, credential overrides
   removed, both `CODEX_HOME` and `CODEX_SQLITE_HOME` pinned). A
-  fresh `app-server --listen stdio://` is never started,
+  fresh `app-server --listen stdio://` is never started. The proxy
+  tunnels raw bytes to the control socket, so the helper speaks
+  WebSocket through it (HTTP Upgrade, masked text frames, one
+  JSON-RPC message per frame; `src/ws.rs`) — newline JSON is only
+  the `stdio://` transport and would never be answered here,
 - loaded-thread observation (`thread/loaded/list`),
 - read-thread observation (`thread/read`),
 - send only into an already-loaded thread (`turn/start`, visible

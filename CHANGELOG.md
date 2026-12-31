@@ -13,7 +13,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   behaviour over public interfaces (ADR-0045; no upstream crate
   linked, Relaycast excluded entirely, KANSO Relay remains the
   queue/admission core). It joins the existing Codex session via
-  `app-server proxy` with a scrubbed environment (both homes
+  `app-server proxy` (WebSocket framing through the raw-byte
+  tunnel, validated upgrade and masked frames) with a scrubbed
+  environment (both homes
   pinned, credential overrides removed), never a fresh server;
   sends only into an already-loaded thread with a visible turn;
   observes rollout state (idle only on a terminal event) and

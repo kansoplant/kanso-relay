@@ -15,9 +15,13 @@ zero-dependency Rust helper, the allowlisted behaviour of:
 No upstream crate is depended on, linked or shipped. Only the
 Apache License 2.0 licensed behaviour recorded in
 src/codex-b/contract.mjs (SEAM_ALLOWLIST) is reproduced, over
-public interfaces. No BUSL-1.1 licensed component (including
-Relaycast), telemetry, plugin, steer or queue-send capability may
-be included in any artifact.
+public interfaces. Relaycast is not included, but that exclusion
+is architectural/provenance, not license-driven: Codex review
+confirmed Relaycast at revision a7433eb2 is Apache-2.0, not
+BUSL-1.1, and KANSO Relay owns queue, admission, claim, journal
+and ACK, so no second message server/queue enters this artifact.
+Telemetry, plugin, steer and queue-send capabilities likewise may
+not be included in any artifact.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use the Apache-2.0 parts of AgentWorkforce/relay
@@ -35,9 +39,11 @@ License.
 
 Status at this revision: NO upstream code is vendored or linked.
 The pinned crate pulls Relaycast into its build graph even with
-default-features=false, so the allowlisted seam behaviour is
-reimplemented dependency-free in native/kanso-native-helper against
-the public Codex app-server protocol and Win32 (see native/README.md).
+default-features=false, so, under ADR-0045's
+architectural/provenance boundary (not a license bar), the
+allowlisted seam behaviour is reimplemented dependency-free in
+native/kanso-native-helper against the public Codex app-server
+protocol and Win32 (see native/README.md).
 The shipped transport stays fail-closed (`native_unavailable`) until
 Gate 3 qualification records the exact helper binary SHA-256. Before
 the artifact is distributed or run outside qualification, this NOTICE

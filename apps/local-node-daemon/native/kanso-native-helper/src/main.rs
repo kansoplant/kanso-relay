@@ -8,6 +8,7 @@ mod json;
 mod rollout;
 mod sha256;
 mod windows;
+mod ws;
 
 use std::io::Read;
 

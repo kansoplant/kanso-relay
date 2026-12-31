@@ -10,7 +10,7 @@
 // loaded/read thread, rollout and process, and sends only via
 // send_if_loaded with Hide::Never. It must never spawn a session
 // or fresh server, steer, queue-send, auto-accept approval, widen
-// policy, change model, or include BUSL-1.1/Relaycast code.
+// policy, change model, or include Relaycast (excluded on architecture/provenance grounds).
 //
 // Until that artifact is built, linked and qualified at Gate 3,
 // the only transport shipped here is fail-closed:
