@@ -6,6 +6,43 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Local Node Daemon native helper, Step A extraction)
+
+- `apps/local-node-daemon/native/kanso-native-helper`: zero-dependency
+  Rust helper reimplementing the allowlisted AgentWorkforce seam
+  behaviour over public interfaces (ADR-0045; no upstream crate
+  linked, Relaycast excluded entirely, KANSO Relay remains the
+  queue/admission core). It joins the existing Codex session via
+  `app-server proxy` (WebSocket framing through the raw-byte
+  tunnel, validated upgrade and masked frames) with a scrubbed
+  environment (both homes
+  pinned, credential overrides removed), never a fresh server;
+  sends only into an already-loaded thread with a visible turn;
+  observes rollout state (idle only on a terminal event) and
+  receipts over the exact suffix after the pinned snapshot,
+  hash-chained from observed bytes; observes process identity as
+  structured facts with environment provenance `unknown` until
+  actually observed; Windows handle inspection returns
+  `inspection_unknown` until implemented to contract.
+  `HelperNativeTransport` enforces qualification by verifying the
+  exact helper file digest before every spawn and refuses every
+  operation while unqualified/missing/replaced. The proxy child
+  is guard-owned (killed and reaped on every exit path, including
+  handshake/initialize failures) and all proxy reads and writes
+  share a 20s deadline below the daemon's 30s spawn timeout, so a
+  silent or non-reading proxy fails closed inside the helper
+  instead of being orphaned when the daemon kills the helper; the
+  daemon spawn also raises `maxBuffer` so large receipt chains
+  cannot fail as `native_unavailable`. Web test workers are
+  capped at two when `CI` is set, after the
+  visual-remediation deep-link test exceeded its 20s wait in
+  the PR #126 CI run. Adding the local-daemon unit suites to
+  CI is still pending: the CI workflow does not run them yet,
+  so this entry claims no CI pass for the daemon suites.
+  Fail-closed
+  until Gate 3 qualification on Windows. No merge, deploy or live
+  run in this slice.
+
 ### Fixed (Local Node Daemon gatekeeper budget identity)
 
 - The one-claim gatekeeper budget is now keyed by run ID alone,

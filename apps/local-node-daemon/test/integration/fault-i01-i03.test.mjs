@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import {
   CONTENT_CIPHERTEXT, FakeS1, IDS, Journal, PAYLOAD, Sidecar, T0,
   deferred, rehearsalBinding, setupRehearsal, until,
@@ -22,7 +23,18 @@ import { permitBinding } from "../../src/codex-b/permit-authority.mjs";
 const require = createRequire(import.meta.url);
 
 function loadRealS1Types() {
-  const ts = require("../../../../apps/api/node_modules/typescript");
+  // Resolve typescript from whichever workspace layout installed
+  // it (pnpm per-package, hoisted root, or the daemon package);
+  // a hard-coded apps/api/node_modules path breaks under any
+  // other layout even though typescript is a declared devDep.
+  const tsPath = require.resolve("typescript", {
+    paths: [
+      "../../../../apps/api/",
+      "../../../../packages/local-daemon/",
+      "../../../../",
+    ].map((rel) => fileURLToPath(new URL(rel, import.meta.url))),
+  });
+  const ts = require(tsPath);
   const source = fs.readFileSync(
     new URL("../../../../apps/api/src/delivery/delivery.types.ts",
       import.meta.url), "utf8");

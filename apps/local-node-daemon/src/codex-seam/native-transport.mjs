@@ -1,16 +1,16 @@
 // Native transport port for the production Codex seam
 // (activation packet §4C; contract freeze v1).
 //
-// The real transport is a future Windows artifact linking ONLY the
-// Apache-2.0 parts of AgentWorkforce/relay at the frozen pin with
-// `default-features=false` (see NOTICE and
-// docs/artifact-provenance.md). It may call only the allowlisted
-// upstream APIs in contract.mjs SEAM_ALLOWLIST: exact
-// process/thread/home verification, loaded-thread/read-thread
-// observation, rollout state, and `send_if_loaded` with
-// `Hide::Never`. It must never spawn a session, steer, queue-send,
-// auto-accept approval, widen sandbox/network/MCP/hook policy,
-// change model, or include BUSL-1.1 / telemetry / plugin code.
+// Per ADR-0045 the real transport is the zero-dependency Rust
+// helper in native/kanso-native-helper: a reimplementation of the
+// allowlisted seam behaviour (contract.mjs SEAM_ALLOWLIST is the
+// behaviour allowlist; the frozen pin is a reference, no upstream
+// crate is linked — see NOTICE and docs/artifact-provenance.md).
+// It joins the existing session via `app-server proxy`, observes
+// loaded/read thread, rollout and process, and sends only via
+// send_if_loaded with Hide::Never. It must never spawn a session
+// or fresh server, steer, queue-send, auto-accept approval, widen
+// policy, change model, or include Relaycast (excluded on architecture/provenance grounds).
 //
 // Until that artifact is built, linked and qualified at Gate 3,
 // the only transport shipped here is fail-closed:

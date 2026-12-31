@@ -21,13 +21,15 @@ import { HumanWorkspace } from './HumanWorkspace';
 // This file renders the full HumanWorkspace, so its first paint is
 // the heaviest in the suite: under CI parallel load the deep-link
 // findByText exceeded the shared 5s asyncUtilTimeout (5095ms,
-// PR #85) while passing in ~0.3s locally, and later exceeded 10s
-// on PR #94 (CI run 51872167303, 'Nội dung t2' not found while the
-// shell had rendered; the file passes 9/9 locally). Give
-// findBy/waitFor in this file 20s, and the tests 60s so several
-// sequential waits cannot be killed by the shared 15s testTimeout
-// mid-wait. Assertions are unchanged; a real failure still fails,
-// just later.
+// PR #85) while passing in ~0.3s locally, later exceeded 10s on
+// PR #94 (CI run 51872167303), and exceeded even 20s on PR #126
+// (CI run 52884947179, 'Nội dung t2' not found while the shell had
+// rendered; the file passes 9/9 locally). The load side is now
+// addressed in vitest.config.ts (CI maxWorkers cap) instead of
+// raising this timeout again. Give findBy/waitFor in this file
+// 20s, and the tests 60s so several sequential waits cannot be
+// killed by the shared 15s testTimeout mid-wait. Assertions are
+// unchanged; a real failure still fails, just later.
 const ASYNC_TIMEOUT_MS = 20_000;
 configure({ asyncUtilTimeout: ASYNC_TIMEOUT_MS });
 vi.setConfig({ testTimeout: 60_000 });

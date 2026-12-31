@@ -2,21 +2,26 @@ KANSO Relay — Local Node Daemon
 Copyright and attribution notices for third-party components.
 
 ================================================================
-AgentWorkforce/relay (planned native transport dependency)
+AgentWorkforce/relay (behaviour reference only, ADR-0045)
 ================================================================
 
-This product's production Codex seam is designed to link, in a
-future Windows artifact, parts of:
+This product's production Codex seam reimplements, in its own
+zero-dependency Rust helper, the allowlisted behaviour of:
 
   AgentWorkforce/relay
   Revision: 6c500d5f3b5f1407c476ad84a647087d1840c73a
   Features: default-features=false
 
-Only the Apache License 2.0 licensed parts of that project may be
-used, and only through the allowlisted APIs recorded in
-src/codex-b/contract.mjs (SEAM_ALLOWLIST). No BUSL-1.1 licensed
-component (including Relaycast), telemetry, plugin, steer or
-queue-send capability may be included in any artifact.
+No upstream crate is depended on, linked or shipped. Only the
+Apache License 2.0 licensed behaviour recorded in
+src/codex-b/contract.mjs (SEAM_ALLOWLIST) is reproduced, over
+public interfaces. Relaycast is not included, but that exclusion
+is architectural/provenance, not license-driven: Codex review
+confirmed Relaycast at revision a7433eb2 is Apache-2.0, not
+BUSL-1.1, and KANSO Relay owns queue, admission, claim, journal
+and ACK, so no second message server/queue enters this artifact.
+Telemetry, plugin, steer and queue-send capabilities likewise may
+not be included in any artifact.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use the Apache-2.0 parts of AgentWorkforce/relay
@@ -32,12 +37,15 @@ either express or implied. See the License for the specific
 language governing permissions and limitations under the
 License.
 
-Status at this revision: NO upstream code is vendored, linked or
-executed by this repository slice, and no native binary has been
-built. The shipped transport is fail-closed
-(`native_unavailable`). When the native artifact is built, this
-NOTICE must be extended with the exact upstream copyright
-notices, the full Apache-2.0 license text, and the generated
-dependency/license inventory described in
-docs/artifact-provenance.md, before the artifact is distributed
-or run outside qualification.
+Status at this revision: NO upstream code is vendored or linked.
+The pinned crate pulls Relaycast into its build graph even with
+default-features=false, so, under ADR-0045's
+architectural/provenance boundary (not a license bar), the
+allowlisted seam behaviour is reimplemented dependency-free in
+native/kanso-native-helper against the public Codex app-server
+protocol and Win32 (see native/README.md).
+The shipped transport stays fail-closed (`native_unavailable`) until
+Gate 3 qualification records the exact helper binary SHA-256. Before
+the artifact is distributed or run outside qualification, this NOTICE
+must carry the full Apache-2.0 license text and the dependency
+inventory (currently: zero Cargo dependencies).
