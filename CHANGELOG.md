@@ -6,6 +6,32 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+- Contract alignment with daemon PR2: defer requires
+  `proofOutcome` + detailed `reasonCode` (legacy `outcome`
+  rejected), and outstanding-check returns server-bound
+  `provenance` including `routeEpoch`.
+
+### Added (Step E server gates, ADR-0046)
+
+- Delivery disposition endpoints (node credential):
+  `POST /deliveries/:id/attempts/:attemptId/defer` (proven-not-
+  submitted proof, releases to pending, restores `attempt_count`
+  exactly once) and `POST .../disposition-confirm`
+  (`deferred|aborted_before_effect|proven_not_submitted -> pending`,
+  `denied -> claimed`), exact derived-command binding, replay-safe
+  via the evidence ledger, never overriding conclusive evidence.
+- `POST /node/outstanding-check`: journal-anchor continuity
+  (monotonic, sticky per registration) plus single-page capped
+  enumeration of open attempts (`admitted|in_doubt|
+  canonical_pending|ack_pending`); over cap fails closed.
+  Admission carries/updates the anchor in the grant transaction.
+- Claim/grant server-bound provenance (message/delivery/node/
+  registration generation/home+thread hashes), G4 ack fields
+  (`batchId`/`ackedAt`/`attemptEvidenceState` + ack-status alias),
+  and P10 route cutover `expectedEpoch` CAS with from/to/expected
+  audit and claimed-unacked handback block. One expand-only
+  migration. No merge, deploy or live run in this slice.
+
 ### Added (Local Node Daemon Windows durability primitives)
 
 - `kanso-native-helper` now implements the full

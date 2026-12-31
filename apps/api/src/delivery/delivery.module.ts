@@ -7,6 +7,8 @@ import {
   DeliveryNodeController,
   DeliveryReadController,
 } from './delivery.controller';
+import { DeliveryDispositionController } from './delivery-disposition.controller';
+import { DeliveryDispositionService } from './delivery-disposition.service';
 import { DeliveryEvidenceService } from './delivery-evidence.service';
 import { DeliveryNodeGuard } from './delivery-node.guard';
 import { DeliveryOperatorService } from './delivery-operator.service';
@@ -27,9 +29,11 @@ import { DeliveryReconcileEvidenceController } from './delivery-reconcile-eviden
     DeliveryReadController,
     DeliveryAdminController,
     DeliveryReconcileEvidenceController,
+    DeliveryDispositionController,
   ],
   providers: [
     DeliveryAdmissionService,
+    DeliveryDispositionService,
     DeliveryEvidenceService,
     DeliveryOperatorService,
     DeliveryProvisioningService,

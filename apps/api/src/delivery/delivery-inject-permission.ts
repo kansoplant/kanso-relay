@@ -215,6 +215,12 @@ export function toAdmissionGrant(
   attempt: DeliveryAttempt,
   idempotentReplay: boolean,
   injectPermission: InjectPermission,
+  registration: Pick<
+    DeliveryRegistration,
+    | 'registrationGeneration'
+    | 'accountHomeIdentityHash'
+    | 'providerThreadRefHash'
+  > | null,
 ): AdmissionGrant {
   return {
     admissionId: attempt.admissionId as string,
@@ -224,17 +230,23 @@ export function toAdmissionGrant(
     injectPermission,
     binding: {
       recipientAgentId: attempt.recipientAgentId,
+      messageId: attempt.messageId,
       deliveryId: attempt.deliveryId,
       attemptId: attempt.id,
       attemptNo: attempt.attemptNo,
       nodeId: attempt.nodeId as string,
       registrationId: attempt.registrationId,
+      registrationGeneration: registration
+        ? Number(registration.registrationGeneration)
+        : Number(attempt.sessionGeneration),
       sessionGeneration: Number(attempt.sessionGeneration),
       routeEpoch: Number(attempt.routeEpoch),
       leaseId: attempt.leaseId,
       commandId: attempt.commandId as string,
       payloadDigest: attempt.payloadDigest,
       capabilityVersion: attempt.capabilityVersion,
+      accountHomeIdentityHash: registration?.accountHomeIdentityHash ?? '',
+      providerThreadRefHash: registration?.providerThreadRefHash ?? null,
     },
   };
 }

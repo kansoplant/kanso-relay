@@ -54,6 +54,7 @@ import { HumanChatPrincipal20261227160000 } from '../src/database/migrations/202
 import { DecisionCards20261228150000 } from '../src/database/migrations/20261228150000-DecisionCards';
 import { DeliveryAdmissionEvidence20261229110000 } from '../src/database/migrations/20261229110000-DeliveryAdmissionEvidence';
 import { MailboxFences20261230190000 } from '../src/database/migrations/20261230190000-MailboxFences';
+import { StepEServerGates20261231170000 } from '../src/database/migrations/20261231170000-StepEServerGates';
 import {
   Department,
   DepartmentMember,
@@ -153,6 +154,7 @@ export const TEST_MIGRATIONS = [
   DecisionCards20261228150000,
   DeliveryAdmissionEvidence20261229110000,
   MailboxFences20261230190000,
+  StepEServerGates20261231170000,
 ];
 
 export function testDbOptions(): {

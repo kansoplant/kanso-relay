@@ -14,6 +14,10 @@ export interface DeliveryEventInput {
   toState?: string | null;
   actorKind: 'node' | 'operator' | 'system';
   actorId?: string | null;
+  /** Overrides for disposition events on a not-yet-admitted attempt
+   * (attempt node/command are still null there). */
+  nodeId?: string | null;
+  commandId?: string | null;
   evidenceId?: string | null;
   evidencePayloadHash?: string | null;
   providerKind?: string | null;
@@ -43,11 +47,11 @@ export async function appendDeliveryEvent(
       toState: input.toState ?? null,
       actorKind: input.actorKind,
       actorId: input.actorId ?? null,
-      nodeId: attempt.nodeId,
+      nodeId: input.nodeId ?? attempt.nodeId,
       registrationId: attempt.registrationId,
       sessionGeneration: attempt.sessionGeneration,
       routeEpoch: attempt.routeEpoch,
-      commandId: attempt.commandId,
+      commandId: input.commandId ?? attempt.commandId,
       admissionId: attempt.admissionId,
       payloadDigest: attempt.payloadDigest,
       evidencePayloadHash: input.evidencePayloadHash ?? null,

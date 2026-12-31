@@ -23,7 +23,13 @@ export interface DeliveryStatusView {
   messageId: string;
   recipientAgentId: string;
   queueState: string;
+  /** Claim batch (= lease id) retained after ACK, so an ack-status
+   * lookup can prove completion for the exact batch (G4). */
+  batchId: string | null;
+  ackedAt: string | null;
   evidenceState: string;
+  /** Latest attempt evidence state, or unknown_legacy (G4 alias). */
+  attemptEvidenceState: string;
   routeMode: string;
   routeEpoch: number;
   disposition: string | null;
@@ -44,6 +50,7 @@ export interface DeliveryStatusView {
     outcomeCode: string | null;
     outcomeAt: string | null;
     closedAt: string | null;
+    disposition: string | null;
   }[];
 }
 
@@ -87,7 +94,12 @@ export async function getDeliveryStatus(
     messageId: entry.messageId,
     recipientAgentId: entry.recipientAgentId,
     queueState: entry.status,
+    batchId: entry.batchId,
+    ackedAt: entry.ackedAt?.toISOString() ?? null,
     evidenceState: latest ? latest.evidenceState : 'unknown_legacy',
+    attemptEvidenceState: latest
+      ? latest.evidenceState
+      : 'unknown_legacy',
     routeMode: route?.routeMode ?? DeliveryRouteMode.Legacy,
     routeEpoch: route ? Number(route.routeEpoch) : 0,
     disposition: disposition?.disposition ?? null,
@@ -117,6 +129,7 @@ export async function getDeliveryStatus(
       outcomeCode: a.outcomeCode,
       outcomeAt: a.outcomeAt?.toISOString() ?? null,
       closedAt: a.closedAt?.toISOString() ?? null,
+      disposition: a.disposition,
     })),
   };
 }

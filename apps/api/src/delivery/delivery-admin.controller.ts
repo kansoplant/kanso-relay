@@ -97,6 +97,16 @@ export class DeliveryAdminController {
         'routeMode must be legacy|admission_required',
       );
     }
+    const expectedEpoch = body?.expectedEpoch;
+    if (
+      expectedEpoch !== undefined &&
+      expectedEpoch !== null &&
+      (!Number.isSafeInteger(expectedEpoch) || (expectedEpoch as number) < 0)
+    ) {
+      throw new ValidationError(
+        'expectedEpoch must be a non-negative integer when present',
+      );
+    }
     return this.provisioning.setRoute(
       this.actor(agent),
       assertUuid(recipientAgentId, 'recipientAgentId'),
@@ -104,6 +114,7 @@ export class DeliveryAdminController {
       body?.registrationId
         ? assertUuid(body.registrationId, 'registrationId')
         : null,
+      (expectedEpoch as number | null | undefined) ?? null,
     );
   }
 
