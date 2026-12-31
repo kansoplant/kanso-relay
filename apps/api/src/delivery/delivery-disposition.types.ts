@@ -97,7 +97,8 @@ export interface DeferRequest extends DispositionBinding {
   reason: string;
   notBeforeMs: number;
   provenNotSubmitted: true;
-  proofOutcome: string | null;
+  proofOutcome: string;
+  reasonCode: string;
 }
 
 export interface ConfirmRequest extends DispositionBinding {
@@ -150,11 +151,13 @@ export function validateDeferRequest(
         'the attempt holds in_doubt, it is never deferred',
     );
   }
-  const proofOutcome =
-    body.proofOutcome == null
-      ? null
-      : assertCode(body.proofOutcome, 'proofOutcome');
-  if (proofOutcome !== null && !DEFER_PROOF_OUTCOMES.includes(proofOutcome)) {
+  if (body.outcome !== undefined) {
+    throw new ValidationError(
+      'outcome is not part of the defer contract; use proofOutcome',
+    );
+  }
+  const proofOutcome = assertCode(body.proofOutcome, 'proofOutcome');
+  if (!DEFER_PROOF_OUTCOMES.includes(proofOutcome)) {
     throw new ValidationError(
       `proofOutcome must be one of ${DEFER_PROOF_OUTCOMES.join(', ')}`,
     );
@@ -165,6 +168,7 @@ export function validateDeferRequest(
     notBeforeMs: body.notBeforeMs as number,
     provenNotSubmitted: true,
     proofOutcome,
+    reasonCode: assertCode(body.reasonCode, 'reasonCode'),
   };
 }
 

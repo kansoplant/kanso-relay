@@ -750,7 +750,7 @@ leaseId/payloadDigest).
   `POST /deliveries/:deliveryId/attempts/:attemptId/defer`
   (`{commandId, registrationId, claimLeaseId, reason:
   busy|quota|not_ready, notBeforeMs, provenNotSubmitted: true,
-  proofOutcome?}` — proof là proven-not-submitted kể cả
+  proofOutcome, reasonCode}` — proof là proven-not-submitted kể cả
   `waiting_before_accept`, không phải `injectStarted=false`;
   release về `pending`, khôi phục `attempt_count` đúng một lần,
   đóng attempt `deferred`),
@@ -767,7 +767,9 @@ leaseId/payloadDigest).
   một trang (cap 1000, vượt cap -> `409 outstanding_conflict`,
   không bao giờ trả zero một phần) với trạng thái
   `admitted|in_doubt|canonical_pending|ack_pending`, kèm
-  `providerThreadRefHash`/`accountHomeIdentityHash`. Admission có
+  `providerThreadRefHash`/`accountHomeIdentityHash` và
+  `provenance {nodeId, registrationId, registrationGeneration,
+  routeEpoch, accountHomeIdentityHash, providerThreadRefHash}`. Admission có
   thể kèm `journalAnchor` để cập nhật anchor trong transaction
   grant. Claim `deliveryAttempt` và grant binding đều mang
   provenance server-bound: `messageId/deliveryId/nodeId/

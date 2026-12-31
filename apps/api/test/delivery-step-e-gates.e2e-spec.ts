@@ -283,6 +283,7 @@ describe('Delivery Step E server gates (integration)', () => {
     const body = {
       ...binding(attempt), reason: 'busy', notBeforeMs: 60_000,
       provenNotSubmitted: true, proofOutcome: 'waiting_before_accept',
+      reasonCode: 'thread_busy',
     };
     const [res, concurrent] = await Promise.all([
       http().post(url).set(asNode()).send(body),
@@ -333,6 +334,7 @@ describe('Delivery Step E server gates (integration)', () => {
     const wrongCommand = await http().post(deferUrl).set(asNode()).send({
       ...binding(attempt), commandId: randomUUID(), reason: 'busy',
       notBeforeMs: 0, provenNotSubmitted: true,
+      proofOutcome: 'waiting_before_accept', reasonCode: 'thread_busy',
     });
     expect(wrongCommand.status).toBe(409);
     expect(wrongCommand.body.error.code).toBe('binding_mismatch');
@@ -378,6 +380,13 @@ describe('Delivery Step E server gates (integration)', () => {
     anchorSeq += 1;
     const check = await outstanding(anchorSeq).then((r) => r);
     expect(check.status).toBe(200);
+    expect(check.body.provenance).toMatchObject({
+      nodeId, registrationId, registrationGeneration: 1, routeEpoch: 1,
+    });
+    expect(check.body.provenance.accountHomeIdentityHash)
+      .toMatch(/^[0-9a-f]{64}$/);
+    expect(check.body.provenance.providerThreadRefHash)
+      .toMatch(/^[0-9a-f]{64}$/);
     expect(check.body.attempts).toEqual([
       expect.objectContaining({
         deliveryId, attemptId: attempt.attemptId,
@@ -503,6 +512,7 @@ describe('Delivery Step E server gates (integration)', () => {
       .send({
         ...binding(a), reason: 'not_ready', notBeforeMs: 60_000,
         provenNotSubmitted: true,
+        proofOutcome: 'waiting_before_accept', reasonCode: 'not_ready',
       }).expect(200);
     await http()
       .post(`/deliveries/${ids[1]}/attempts/${b.attemptId}/evidence`)

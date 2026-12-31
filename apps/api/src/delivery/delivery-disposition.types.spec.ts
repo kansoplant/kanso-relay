@@ -52,19 +52,26 @@ describe('Step E disposition contract types', () => {
         ...base,
         provenNotSubmitted: true,
         proofOutcome: 'waiting_before_accept',
+        reasonCode: 'thread_busy',
       }).proofOutcome,
     ).toBe('waiting_before_accept');
     throwsWith(() =>
       validateDeferRequest({
         ...base,
         provenNotSubmitted: true,
-        proofOutcome: 'submitted',
+        proofOutcome: 'submitted', reasonCode: 'thread_busy',
+      }), /proofOutcome/);
+    throwsWith(() =>
+      validateDeferRequest({
+        ...base, provenNotSubmitted: true,
+        outcome: 'waiting_before_accept', reasonCode: 'thread_busy',
       }), /proofOutcome/);
     throwsWith(() =>
       validateDeferRequest({
         ...base,
         reason: 'later',
-        provenNotSubmitted: true,
+        provenNotSubmitted: true, proofOutcome: 'waiting_before_accept',
+        reasonCode: 'thread_busy',
       }), /reason/);
   });
 

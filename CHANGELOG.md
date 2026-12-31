@@ -6,6 +6,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+- Contract alignment with daemon PR2: defer requires
+  `proofOutcome` + detailed `reasonCode` (legacy `outcome`
+  rejected), and outstanding-check returns server-bound
+  `provenance` including `routeEpoch`.
+
 ### Added (Step E server gates, ADR-0046)
 
 - Delivery disposition endpoints (node credential):

@@ -52,11 +52,11 @@ export class DeliveryDispositionService {
     const evidenceId = `${req.commandId}:defer`;
     const payloadHash = dispositionPayloadHash([
       'defer', req.commandId, req.registrationId, req.claimLeaseId,
-      req.reason, req.notBeforeMs, req.proofOutcome,
+      req.reason, req.notBeforeMs, req.proofOutcome, req.reasonCode,
     ]);
     return this.apply(node, deliveryId, attemptId, req, {
       disposition: 'deferred',
-      reasonCode: req.reason,
+      reasonCode: req.reasonCode,
       evidenceId,
       payloadHash,
       restoreAttemptCount: true,

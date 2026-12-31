@@ -8,6 +8,7 @@ import {
   applyJournalAnchor,
   lockRegistration,
 } from './delivery-journal-anchor';
+import { DeliveryRouteOwnership } from '../database/entities/delivery-registration.entity';
 import { AuthenticatedNode, DeliveryError, sha256Hex } from './delivery.types';
 
 const OUTSTANDING_CAP = 1000;
@@ -37,6 +38,10 @@ export async function outstandingCheck(
       throw new NotFoundError('Registration not found');
     }
     await applyJournalAnchor(manager, registration, req.journalAnchor);
+    const route = await manager
+      .getRepository(DeliveryRouteOwnership)
+      .findOne({ where: { recipientAgentId: registration.recipientAgentId } });
+    const routeEpoch = route ? Number(route.routeEpoch) : 0;
     const rows: {
       delivery_id: string; attempt_id: string;
       registration_id: string; command_id: string | null;
@@ -88,6 +93,15 @@ export async function outstandingCheck(
       registrationGeneration: Number(registration.registrationGeneration),
       providerThreadRefHash: registration.providerThreadRefHash,
       accountHomeIdentityHash: registration.accountHomeIdentityHash,
+      routeEpoch,
+      provenance: {
+        nodeId: registration.nodeId,
+        registrationId: registration.id,
+        registrationGeneration: Number(registration.registrationGeneration),
+        routeEpoch,
+        accountHomeIdentityHash: registration.accountHomeIdentityHash,
+        providerThreadRefHash: registration.providerThreadRefHash,
+      },
       snapshotVersion,
       requestCursor: null,
       nextCursor: null,
