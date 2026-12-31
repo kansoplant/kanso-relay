@@ -6,6 +6,26 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (Local Node Daemon gatekeeper budget identity)
+
+- The one-claim gatekeeper budget is now keyed by run ID alone,
+  independent of the configured `statePath` and of where the
+  `--config` file sits: the config must declare an absolute
+  `budgetRoot` (the fixed, protected budget directory), production
+  requires it to be the continuity anchor's directory
+  (`gatekeeper_budget_root_invalid` otherwise, before journal
+  open), and the record file is always
+  `gatekeeper-<runId>.json` inside it (run ID normalized to
+  lowercase). A declared `statePath` that does not resolve to
+  exactly that canonical path fails closed with
+  `gatekeeper_state_path_invalid`, copying the config byte-for-byte
+  to another directory still resolves to the same spent budget,
+  and reusing one `statePath` for a different run ID gets an
+  independent budget file instead of a binding mismatch.
+  Previously, pointing `statePath` at a fresh file — or copying
+  the config elsewhere — reset a spent budget for the same run
+  ID. No exact-run, merge or deploy in this slice.
+
 ### Fixed (Local Node Daemon composition state store fsync on Windows)
 
 - `CompositionStateStore` now fsyncs its tmp file through a
