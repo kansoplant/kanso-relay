@@ -6,6 +6,45 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Local Node Daemon Step E gate closure — daemon PR2)
+
+- Daemon side of the Step E gate-closure plan (base `57a3c00`):
+  RelayClient allowlist gains `GET /queue/mailbox-fence`,
+  `POST /node/outstanding-check` and the delivery
+  `defer`/`disposition-confirm` paths in `single_route` only
+  (shadow unchanged, fence acquire/release stay operator-held
+  with the recipient token). Gatekeeper config now pins
+  `expectedFenceEpoch` + `expectedIdempotencyKey` +
+  `expectedMessageId` and named-per-gap `ownerAcceptedGaps`
+  (default empty, G3 nonwaivable).
+- New pre-claim gate at the end of readiness
+  (`src/composition/preclaim-gate.mjs`): sealed-fence verify
+  (epoch/sender/idempotency/consumed message, pending 1 /
+  claimed 0), G3 outstanding-check (zero outstanding + journal
+  anchor match), G5 provenance, G6 evidence thread-ref mode fixed
+  pre-claim from the server-stored hash and persisted, and
+  dispositionGate over G1–G7. Admission carries the journal
+  anchor; claim/grant provenance is validated with no local
+  fallback.
+- `S1CanonicalConfirmer` branches deferred to G1 defer
+  (proven-not-submitted proof) and aborted/proven-not-submitted/
+  denied to G2 disposition-confirm before evidence mapping;
+  response loss replays the identical body once, conflict holds
+  `canonical_pending` with no ACK. ACK reconcile uses
+  `ackStatusDecision` over the extended delivery status.
+- G7 receipt recovery: a digest-only receipt anchor is persisted
+  before the one send (persist failure refuses proven-not-
+  submitted); recovery after restart tries `observeDigest`
+  (same receipt binding/hash-chain, no payload/lease) before the
+  `in_doubt` block and reconciles exact matches through the
+  existing path — never a resubmit or replacement permit.
+- Docs: one-message ingress procedure no longer BLOCKED on
+  pre-claim proof (sealed fence is the proof; operator holds the
+  recipient token), disposition contract v2 updated to the wired
+  contract. No merge, deploy or live change in this slice; the
+  gate holds before claim against a server without the PR1
+  endpoints.
+
 ### Added (Local Node Daemon Windows durability primitives)
 
 - `kanso-native-helper` now implements the full

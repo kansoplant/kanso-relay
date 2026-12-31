@@ -1,11 +1,7 @@
-// Composition root (contract §3): connects runOnce single_route to
-// the real journal sidecar through explicit production adapters.
-// Order is recovery -> readiness/Pool -> claim(1) -> intent ->
-// admission -> final current-permission recheck -> inject_started ->
-// one permit submit -> outcome -> evidence -> settled -> ACK.
-// Any server link that does not exist yet holds fail-closed with a
-// reason code (contract §9); nothing here synthesizes success.
-// Canary concurrency is 1: no general lane/priority in this slice.
+// Composition root (contract §3): recovery -> readiness/pre-claim
+// gate -> claim(1) -> admission -> inject_started -> one permit
+// submit -> outcome -> evidence/confirm -> settled -> ACK.
+// Fail-closed holds with reason codes; concurrency is 1.
 import { createRequire } from "node:module";
 import { runOnce as relayRunOnce } from "../relay/single-route.mjs";
 import {
@@ -13,11 +9,10 @@ import {
 } from "./disposition.mjs";
 import { JournalPermitAuthority } from "./permit-authority.mjs";
 import {
-  ackSettledDelivered, completeRunnerAck, reconcileAckIntent,
-  wireComposition,
+  ackSettledDelivered, reconcileAckIntent, wireComposition,
 } from "./wiring.mjs";
 import {
-  bindingForClaim, checkReadiness, runClaimedAttempt,
+  bindingForClaim, checkReadiness, runClaimedAttempt, translateRunResult,
 } from "./attempt-runner.mjs";
 import { CompositionStateStore } from "./state-store.mjs";
 import { LeaseKeeper } from "./lease-keeper.mjs";
@@ -25,6 +20,7 @@ import {
   markStoreContinuityLoss, recoverOpenAttempts,
 } from "./recovery.mjs";
 import { compositionHealth } from "./health.mjs";
+import { tryReceiptRecovery } from "./receipt-recovery.mjs";
 
 const require = createRequire(import.meta.url);
 const dist = (name) => require(`../../../../packages/local-daemon/dist/${name}.js`);
@@ -58,6 +54,7 @@ export class DaemonComposition {
   #keeper;
   #payloads = new Map();
   #running = false;
+  #preclaim = null;
   #lastHandlerOutcome = null;
   #heldReason = null;
   #ownsJournal = false;
@@ -160,6 +157,7 @@ export class DaemonComposition {
   bindingForClaim(claim) {
     return bindingForClaim(claim, {
       registration: this.registration, nodeId: this.#deps.nodeId,
+      preclaim: this.#preclaim,
     });
   }
 
@@ -173,6 +171,8 @@ export class DaemonComposition {
       adapterError: this.#adapterError,
       evaluatePoolLease: this.#pkg.evaluatePoolLease,
       now: this.#now,
+      journalAnchor: this.#journal?.continuityAnchor ?? null,
+      store: this.#store,
     });
   }
 
@@ -186,6 +186,7 @@ export class DaemonComposition {
       store: this.#store,
       journalId: this.#journal.journalId,
       keeper: this.#keeper,
+      preclaim: this.#preclaim,
       payloads: this.#payloads,
       now: this.#now,
       setOutcome: (outcome) => { this.#lastHandlerOutcome = outcome; },
@@ -228,6 +229,12 @@ export class DaemonComposition {
       expectedLeaseDetail: this.#pkg.expectedLeaseDetail,
       ackSettledDelivered: (binding) => this.#ackSettledDelivered(binding),
       reconcileAckIntent: (intent) => this.reconcileAckIntent(intent),
+      tryReceiptRecovery: (attempt) => tryReceiptRecovery(attempt, {
+        store: this.#store,
+        wrapper: this.#wrapper,
+        sidecar: this.#sidecar,
+        ackSettledDelivered: (binding) => this.#ackSettledDelivered(binding),
+      }),
     });
   }
 
@@ -285,6 +292,7 @@ export class DaemonComposition {
       // a previous held run has nothing left to hold.
       this.#keeper.stop();
       const readiness = await this.readiness();
+      this.#preclaim = readiness.preclaim ?? null;
       if (!readiness.ready) {
         return readiness.deferred
           ? { state: "deferred", disposition: Disposition.DEFERRED, code: readiness.code }
@@ -300,67 +308,14 @@ export class DaemonComposition {
         gatekeeper: deps.gatekeeper ?? null,
         nowMs: this.#now(),
       });
-      return this.#translateRunResult(result);
+      return translateRunResult(result, {
+        outcome: this.#lastHandlerOutcome, store: this.#store,
+        journalId: this.#journal.journalId, now: this.#now,
+        keeper: this.#keeper,
+      });
     } finally {
       this.#running = false;
     }
-  }
-
-  #translateRunResult(result) {
-    const outcome = this.#lastHandlerOutcome;
-    if (result.state === "acked") {
-      // Server ACK proven; locally done only once the completion
-      // marker bound to this journal is durable (AC-01). Failure
-      // or a missing/mismatched intent reports ack_unknown and
-      // recovery reconciles by lookup before any new claim.
-      const completed = completeRunnerAck({
-        store: this.#store, journalId: this.#journal.journalId,
-        now: this.#now, commandId: outcome?.commandId,
-        entryId: result.entryId,
-      });
-      if (!completed) {
-        return {
-          state: "ack_unknown",
-          disposition: Disposition.ACK_UNKNOWN,
-          code: Reason.ACK_COMPLETION_WRITE_FAILED,
-          entryId: result.entryId,
-          commandId: outcome?.commandId ?? null,
-        };
-      }
-      this.#keeper.stop();
-      return { ...result, disposition: Disposition.DELIVERED };
-    }
-    if (result.state === "ack_unknown" || result.state === "ack_missing") {
-      return {
-        state: "ack_unknown",
-        disposition: Disposition.ACK_UNKNOWN,
-        code: result.code ?? "ack_unknown",
-        entryId: result.entryId,
-      };
-    }
-    if (result.state === "held" && result.code === "settled_no_ack" && outcome) {
-      this.#keeper.stop();
-      return {
-        state: "settled",
-        disposition: outcome.disposition,
-        code: outcome.code,
-        ack: "not_required",
-        entryId: result.entryId,
-        commandId: outcome.commandId,
-      };
-    }
-    if (result.state === "held" && outcome) {
-      return {
-        ...result,
-        state: outcome.disposition === Disposition.ACK_UNKNOWN
-          ? "ack_unknown" : result.state,
-        disposition: outcome.disposition,
-        code: outcome.code,
-        commandId: outcome.commandId,
-      };
-    }
-    if (result.state === "idle") this.#keeper.stop();
-    return result;
   }
 
   /** Redacted health: counts + reason codes only (contract §7). */

@@ -15,28 +15,27 @@ const digest = "a".repeat(64);
 const ts = "2026-12-30T09:00:00Z";
 
 // G1
-test("G1 defer builds idempotent node request on explicit pre-inject", () => {
-  const r = buildDeferRequest(binding, { reason: "busy", notBeforeMs: 1000, injectStarted: false });
+test("G1 defer builds idempotent node request on proven-not-submitted", () => {
+  const r = buildDeferRequest(binding, { reason: "busy", notBeforeMs: 1000, provenNotSubmitted: true, outcome: "waiting_before_accept", reasonCode: "thread_busy" });
   assert.equal(r.ok, true);
   assert.equal(r.idempotencyKey, "c1:defer");
   assert.equal(r.auth, "node");
   assert.equal(r.path, "/deliveries/d1/attempts/a1/defer");
 });
-test("G1 defer after inject_started is in_doubt, never built", () => {
-  const r = buildDeferRequest(binding, { reason: "busy", notBeforeMs: 0, injectStarted: true });
-  assert.deepEqual([r.ok, r.hold], [false, "in_doubt"]);
-});
-test("G1 defer without explicit pre-inject proof is in_doubt, never built", () => {
-  for (const injectStarted of [undefined, null, "false", 0, 1]) {
-    const r = buildDeferRequest(binding, { reason: "busy", notBeforeMs: 0, injectStarted });
+test("G1 defer without proven-not-submitted proof is in_doubt, never built", () => {
+  for (const provenNotSubmitted of [undefined, null, "true", 0, 1, false]) {
+    const r = buildDeferRequest(binding, { reason: "busy", notBeforeMs: 0, provenNotSubmitted, outcome: "waiting_before_accept", reasonCode: "thread_busy" });
     assert.deepEqual([r.ok, r.hold, r.code],
-      [false, "in_doubt", "defer_inject_state_unproven"]);
+      [false, "in_doubt", "defer_not_submitted_unproven"]);
   }
+  // inject_started is durable before submit, so it is not the proof:
+  // a waiting_before_accept outcome with provenNotSubmitted builds.
+  assert.equal(buildDeferRequest(binding, { reason: "busy", notBeforeMs: 0, provenNotSubmitted: true, outcome: "ambiguous", reasonCode: "x" }).hold, "in_doubt");
   assert.equal(buildDeferRequest(binding).hold, "in_doubt");
   assert.equal(buildDeferRequest(binding, null).hold, "in_doubt");
 });
 test("G1 defer validates reason, notBeforeMs and binding schema", () => {
-  const base = { reason: "busy", notBeforeMs: 0, injectStarted: false };
+  const base = { reason: "busy", notBeforeMs: 0, provenNotSubmitted: true, outcome: "waiting_before_accept", reasonCode: "thread_busy" };
   assert.equal(buildDeferRequest(binding, { ...base, reason: "later" }).ok, false);
   assert.equal(buildDeferRequest(binding, { ...base, notBeforeMs: -1 }).ok, false);
   assert.equal(buildDeferRequest(binding, { ...base, notBeforeMs: 1.5 }).ok, false);
@@ -223,7 +222,7 @@ test("G4 unknown queue state holds without echoing untrusted state", () => {
 
 // G5
 test("G5 provenance labels local-only fields and holds on mismatch", () => {
-  const expected = { nodeId: "n1", registrationId: "r1", registrationGeneration: "2", messageId: "m1", deliveryId: "d1", attemptId: "a1", routeEpoch: "3", accountHomeIdentity: "h1" };
+  const expected = { nodeId: "n1", registrationId: "r1", registrationGeneration: "2", messageId: "m1", deliveryId: "d1", attemptId: "a1", routeEpoch: "3", accountHomeIdentityHash: digest, providerThreadRefHash: null };
   const full = provenanceCheck(expected, { ...expected });
   assert.equal(full.fullyServerBound, true);
   const partial = provenanceCheck(expected, { registrationId: "r1" });
@@ -239,7 +238,9 @@ test("G5 provenance rejects non-scalar server values and missing expectation", (
   assert.equal(provenanceCheck({}, { nodeId: "undefined" }).ok, false);
   assert.equal(provenanceCheck(null, { nodeId: "n1" }).ok, false);
   assert.equal(provenanceCheck(expected, "n1").ok, false);
-  assert.equal(provenanceCheck(expected, null).localOnly.length, 8);
+  assert.equal(provenanceCheck(expected, null).localOnly.length, 9);
+  // Explicit null thread hash is server-bound null-by-design (G6).
+  assert.equal(provenanceCheck({ ...expected, providerThreadRefHash: null }, { providerThreadRefHash: null }).provenance.providerThreadRefHash, "server");
 });
 
 // G6

@@ -7,12 +7,18 @@ import {
   Disposition, Reason, classifySidecarResult, commandIdFor,
 } from "./disposition.mjs";
 import { wrapperRegistrationFor } from "./route.mjs";
+import { runPreclaimGate } from "./preclaim-gate.mjs";
+import { sha256HexOf } from "./receipt-anchor.mjs";
+import { completeRunnerAck } from "./wiring.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isNonEmptyString = (v) => typeof v === "string" && v.length > 0;
 
 /** Claim -> AttemptBinding (contract §2); throws with reason code. */
-export function bindingForClaim({ entry, message, batchId }, { registration, nodeId }) {
+export function bindingForClaim(
+  { entry, message, batchId },
+  { registration, nodeId, preclaim = null },
+) {
   const a = entry.deliveryAttempt;
   const fail = (code) => {
     const err = new Error(code);
@@ -27,6 +33,20 @@ export function bindingForClaim({ entry, message, batchId }, { registration, nod
   }
   if (!UUID.test(nodeId ?? "")) fail(Reason.NODE_ID_MISSING);
   if (typeof message?.text !== "string") fail("claim_message_unreadable");
+  // G5: claim provenance is server-bound; absent/mismatched holds
+  // before handler/submit instead of falling back to local context.
+  if (a.messageId !== entry.messageId || a.deliveryId !== entry.id ||
+      a.nodeId !== nodeId ||
+      a.registrationGeneration !== registration.registrationGeneration ||
+      a.accountHomeIdentityHash !==
+        sha256HexOf(registration.accountHomeIdentity) ||
+      !Object.hasOwn(a, "providerThreadRefHash") ||
+      (preclaim &&
+        (a.providerThreadRefHash ?? null) !==
+          preclaim.evidenceContext.providerThreadRefHash) ||
+      (preclaim && a.routeEpoch !== preclaim.routeEpoch)) {
+    fail("claim_provenance_mismatch");
+  }
   return {
     recipientId: entry.recipientAgentId,
     messageId: entry.messageId,
@@ -135,7 +155,22 @@ export async function checkReadiness(ctx) {
   });
   if (observation.outcome === "waiting") return deferred(observation.code);
   if (observation.outcome !== "ready") return held(observation.code);
-  return { ready: true };
+  // Step E pre-claim gate, last before claim: fence verify
+  // (gatekeeper windows), G3 outstanding=0 + anchor, G5
+  // provenance, G6 evidence mode, dispositionGate. A hold here
+  // is pre-claim: no claim, no submit, budget unspent.
+  const preclaim = await runPreclaimGate({
+    client: deps.client,
+    cfg: deps.cfg,
+    registration,
+    nodeId: deps.nodeId,
+    providerSessionRef: deps.providerSessionRef,
+    journalAnchor: ctx.journalAnchor,
+    store: ctx.store,
+    ownerAcceptedGaps: deps.ownerAcceptedGaps,
+  });
+  if (!preclaim.ok) return held(preclaim.code);
+  return { ready: true, preclaim };
 }
 
 /**
@@ -145,7 +180,9 @@ export async function checkReadiness(ctx) {
  */
 export async function runClaimedAttempt(claim, ctx) {
   const binding = bindingForClaim(claim, {
-    registration: ctx.registration, nodeId: ctx.deps.nodeId,
+    registration: ctx.registration,
+    nodeId: ctx.deps.nodeId,
+    preclaim: ctx.preclaim ?? null,
   });
   ctx.payloads.set(binding.commandId, claim.message.text);
   ctx.keeper.start({
@@ -207,3 +244,67 @@ export async function runClaimedAttempt(claim, ctx) {
   }
   return { status: result.status, code: classified.code };
 }
+
+/**
+ * Runner result -> composition result. Server ACK proven is only
+ * locally done once the completion marker bound to this journal
+ * is durable (AC-01); failure reports ack_unknown for recovery
+ * lookup. ctx: {outcome, store, journalId, now, keeper}.
+ */
+export function translateRunResult(result, ctx) {
+const outcome = ctx.outcome;
+  if (result.state === "acked") {
+    // Server ACK proven; locally done only once the completion
+    // marker bound to this journal is durable (AC-01). Failure
+    // or a missing/mismatched intent reports ack_unknown and
+    // recovery reconciles by lookup before any new claim.
+    const completed = completeRunnerAck({
+      store: ctx.store, journalId: ctx.journalId,
+      now: ctx.now, commandId: outcome?.commandId,
+      entryId: result.entryId,
+    });
+    if (!completed) {
+      return {
+        state: "ack_unknown",
+        disposition: Disposition.ACK_UNKNOWN,
+        code: Reason.ACK_COMPLETION_WRITE_FAILED,
+        entryId: result.entryId,
+        commandId: outcome?.commandId ?? null,
+      };
+    }
+    ctx.keeper.stop();
+    return { ...result, disposition: Disposition.DELIVERED };
+  }
+  if (result.state === "ack_unknown" || result.state === "ack_missing") {
+    return {
+      state: "ack_unknown",
+      disposition: Disposition.ACK_UNKNOWN,
+      code: result.code ?? "ack_unknown",
+      entryId: result.entryId,
+    };
+  }
+  if (result.state === "held" && result.code === "settled_no_ack" && outcome) {
+    ctx.keeper.stop();
+    return {
+      state: "settled",
+      disposition: outcome.disposition,
+      code: outcome.code,
+      ack: "not_required",
+      entryId: result.entryId,
+      commandId: outcome.commandId,
+    };
+  }
+  if (result.state === "held" && outcome) {
+    return {
+      ...result,
+      state: outcome.disposition === Disposition.ACK_UNKNOWN
+        ? "ack_unknown" : result.state,
+      disposition: outcome.disposition,
+      code: outcome.code,
+      commandId: outcome.commandId,
+    };
+  }
+  if (result.state === "idle") ctx.keeper.stop();
+  return result;
+}
+

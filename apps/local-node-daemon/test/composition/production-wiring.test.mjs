@@ -339,7 +339,9 @@ test("gatekeeper budget is pinned to budgetRoot, statePath cannot move it", (t) 
   const gatekeeper = (over = {}) => ({
     runId, maxClaims: 1,
     expectedSenderAgentId: "55555555-5555-4555-8555-555555555555",
-    expectedMessageId: null, expectedRouteEpoch: 3,
+    expectedMessageId: "33333333-3333-4333-8333-333333333333",
+    expectedFenceEpoch: 1, expectedIdempotencyKey: "pinned-key-1",
+    expectedRouteEpoch: 3,
     sessionGeneration: 7, deadlineAt: "2026-12-30T09:00:00.000Z",
     budgetRoot, ...over,
   });
@@ -390,6 +392,15 @@ test("copied config cannot reset the one-claim budget (entrypoint)", async (t) =
   // Absolute state paths + declared budgetRoot, exactly as the
   // approved exact-run config pins them; only the --config
   // location changes between the two launches.
+  const first = ctx.relay.seedMessage("first simulated");
+  ctx.relay.fence = {
+    recipientAgentId: IDS.recipientId, epoch: 1, state: "sealed",
+    allowedSenderAgentId: senderId,
+    allowedIdempotencyKey: "pinned-key-1",
+    consumedMessageId: first.messageId,
+    expiresAt: "2026-12-30T10:00:00.000Z", expired: false,
+    createdAt: ctx.clock.iso(), updatedAt: ctx.clock.iso(),
+  };
   ctx.writeConfig({
     composition: compositionConfig({
       journalDir: path.join(stateRoot, "journal"),
@@ -399,7 +410,8 @@ test("copied config cannot reset the one-claim budget (entrypoint)", async (t) =
     }),
     gatekeeper: {
       runId: "66666666-6666-4666-8666-666666666666", maxClaims: 1,
-      expectedSenderAgentId: senderId, expectedMessageId: null,
+      expectedSenderAgentId: senderId, expectedMessageId: first.messageId,
+      expectedFenceEpoch: 1, expectedIdempotencyKey: "pinned-key-1",
       expectedRouteEpoch: 2, sessionGeneration: 7,
       deadlineAt: "2026-12-30T09:00:00.000Z", budgetRoot: stateRoot,
     },
@@ -426,7 +438,6 @@ test("copied config cannot reset the one-claim budget (entrypoint)", async (t) =
     ["run-once", "--config", configPath],
     { env: ENV, fetchImpl, log: (f) => ctx.lines.push(f),
       compositionDependencies: ctx.dependencies });
-  const first = ctx.relay.seedMessage("first simulated");
   assert.equal(await runAt(ctx.configPath), 0);
   assert.equal(ctx.lines.at(-1).state, "acked");
   assert.equal(ctx.relay.count("POST", "/queue/claim"), 1);

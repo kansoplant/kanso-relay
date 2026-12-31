@@ -63,6 +63,7 @@ export function validateAttemptDigestBinding(binding, payload, digestBinding) {
 /** Journal AdmissionRequest -> S1 flat admission request. */
 export function mapAdmissionRequestToS1(request) {
   const b = request.binding;
+  const anchor = request.journalAnchor;
   return {
     flat: {
       commandId: b.commandId,
@@ -73,10 +74,15 @@ export function mapAdmissionRequestToS1(request) {
       payloadDigest: SHA256_DIGEST.test(b.payloadDigest)
         ? b.payloadDigest.slice("sha256:".length) : b.payloadDigest,
       capabilityVersion: b.capabilityVersion,
+      // G3: admission carries/updates the journal continuity
+      // anchor in the grant transaction (monotonic server-side).
+      journalAnchor: anchor ? {
+        journalId: anchor.journalId,
+        lastSeq: anchor.lastSeq,
+        lastHash: anchor.lastHash,
+      } : null,
     },
-    // journalAnchor has no S1 field: continuity is unregistered
-    // server-side (gap G3), recorded here instead of dropped silently.
-    droppedFields: ["journalAnchor"],
+    droppedFields: [],
   };
 }
 
@@ -108,6 +114,9 @@ const S1_BINDING_FIELDS = [
   "recipientAgentId", "deliveryId", "attemptId", "attemptNo", "nodeId",
   "registrationId", "sessionGeneration", "routeEpoch", "leaseId",
   "commandId", "payloadDigest", "capabilityVersion",
+  // G5 server-bound provenance (gate-closure plan PR1.4).
+  "messageId", "registrationGeneration", "accountHomeIdentityHash",
+  "providerThreadRefHash",
 ];
 const S1_GRANT_FIELDS = [
   "admissionId", "evidenceState", "admittedAt", "binding",
@@ -160,25 +169,51 @@ export function mapS1GrantToJournalGrant(s1Grant, context) {
   if (mismatches.length > 0) {
     return { ok: false, reasonCode: `admission_grant_binding_mismatch:${mismatches.join(",")}` };
   }
+  // G5: message/generation/home-hash/thread-hash are server-bound
+  // on the grant; absent or mismatched holds — the daemon no
+  // longer falls back to local context for these fields.
+  const gb = s1Grant.binding;
+  const provenanceMismatches = [];
+  if (gb.messageId !== binding.messageId) provenanceMismatches.push("messageId");
+  if (gb.registrationGeneration !== registration.registrationGeneration ||
+      gb.registrationGeneration !== binding.registrationGeneration) {
+    provenanceMismatches.push("registrationGeneration");
+  }
+  if (gb.accountHomeIdentityHash !== sha256Hex(registration.accountHomeIdentity)) {
+    provenanceMismatches.push("accountHomeIdentityHash");
+  }
+  const expectedThreadHash = context.evidenceContext
+    ? context.evidenceContext.providerThreadRefHash ?? null
+    : undefined;
+  if (expectedThreadHash !== undefined &&
+      (gb.providerThreadRefHash ?? null) !== expectedThreadHash) {
+    provenanceMismatches.push("providerThreadRefHash");
+  }
+  if (!Object.hasOwn(gb, "providerThreadRefHash") ||
+      (gb.providerThreadRefHash !== null &&
+        !HEX_DIGEST.test(gb.providerThreadRefHash ?? ""))) {
+    provenanceMismatches.push("providerThreadRefHash");
+  }
+  if (provenanceMismatches.length > 0) {
+    return {
+      ok: false,
+      reasonCode:
+        `admission_grant_provenance_mismatch:${[...new Set(provenanceMismatches)].join(",")}`,
+    };
+  }
   const contextFields = {
-    messageId: binding.messageId,
-    registrationGeneration: registration.registrationGeneration,
+    messageId: gb.messageId,
+    registrationGeneration: gb.registrationGeneration,
     accountHomeIdentity: registration.accountHomeIdentity,
   };
-  const contextMissing = Object.entries(contextFields)
-    .filter(([field, value]) => value === undefined || value === null ||
-      value === "" || value !== binding[field])
-    .map(([field]) => field);
-  if (contextMissing.length > 0) {
-    return { ok: false, reasonCode: `admission_grant_context_missing:${contextMissing.join(",")}` };
-  }
   const provenance = {
     recipientId: "s1_grant_renamed:recipientAgentId",
     claimLeaseId: "s1_grant_renamed:leaseId",
     payloadDigest: "s1_server_delivery_binding_digest",
-    messageId: "local_binding_context",
-    registrationGeneration: "local_registration_context",
-    accountHomeIdentity: "local_registration_context",
+    messageId: "s1_grant",
+    registrationGeneration: "s1_grant",
+    accountHomeIdentity: "s1_grant_hash_verified",
+    providerThreadRefHash: "s1_grant",
   };
   for (const [, journalField] of SERVER_BOUND_PAIRS) {
     provenance[journalField] ??= "s1_grant";
@@ -219,10 +254,10 @@ function outcomeDetailCode(request) {
 
 /**
  * CanonicalConfirmationRequest -> S1 EvidenceRequest, or hold.
- * Unmappable dispositions (deferred, aborted_before_effect, denied
- * without admissionId) hold canonical_pending (gap G2); forcing an
- * evidence kind would corrupt retry semantics. providerThreadRef is
- * null unless composition config explicitly opts in (gap G6).
+ * Deferred/aborted/denied/proven-not-submitted go through the
+ * G1 defer / G2 disposition-confirm endpoints in the confirmer,
+ * never through evidence. providerThreadRef comes from the G6
+ * evidence context fixed pre-claim (ref or null by design).
  */
 export function mapDispositionToEvidence(request, context = {}) {
   const hold = (reasonCode) => ({ ok: false, hold: true, reasonCode });

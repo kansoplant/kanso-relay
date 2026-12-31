@@ -1,19 +1,21 @@
 # Local Node Daemon — disposition contract v2 (G1–G7 closure)
 
-Status: **contract + client reference implementation + tests on branch
-`feat/p3-disposition-g1-g7`, base `main` `b81383d` (2026-12-30).**
-This document closes the seven gaps listed in disposition contract
-v1 §9 at the contract level, per plan v3 §2.2 (one-message plan,
-2026-12-30). It does **not** by itself close them in production:
-each gap below states the server implementation still required, and
-the pre-claim gate (plan v3 §0) stays shut until that implementation
-is merged, deployed to trial, and evidenced — or the Owner accepts
-the named risk for the exact-run. No exact-run, no real message, and
-no route change is authorized by this document.
+Status: **daemon implementation wired (Step E gate closure PR2,
+2026-12-31, base `57a3c00`) against the PR1 server contract in the
+gate-closure plan.** The pre-claim gate
+(`src/composition/preclaim-gate.mjs`) runs at the end of readiness
+before every claim: fence verify (gatekeeper windows), G3
+outstanding-check, G5 provenance, G6 evidence mode,
+dispositionGate with owner-risk gaps defaulting empty and named
+per gap. The gate stays shut for a real message until the server
+side is merged, deployed to trial, and evidenced fresh inside the
+exact-run window. No exact-run, no real message, and no route
+change is authorized by this document.
 
-Client rules are implemented and tested in
-`src/composition/disposition-v2.mjs`
-(`test/composition/disposition-v2.test.mjs`, 24 tests). V1 invariants
+Client rules live in `src/composition/disposition-v2.mjs`; wiring
+in `preclaim-gate.mjs`, `s1-adapters.mjs` (defer/confirm
+branches), `wiring.mjs` (ack lookup, receipt anchor persist),
+`receipt-anchor.mjs` / `receipt-recovery.mjs` (G7). V1 invariants
 §1 and order of operations §3 remain normative; v2 only adds the
 missing disposition paths. Guarantee remains at-least-once with
 idempotent processing; nothing here claims exactly-once.
@@ -41,19 +43,21 @@ it never throws and never passes by filtering or coercion.
   (the claim increment is undone exactly once, guarded by the
   idempotency record), sets `next_retry_at` from `notBeforeMs`, and
   closes the attempt as `deferred`.
-- Client rule: a defer request is built only on explicit
-  pre-inject proof (`injectStarted === false`). After
-  `inject_started` is durable zero-send is unprovable and the
-  attempt holds `in_doubt` (v1 §4.9); a missing or non-boolean
-  inject state proves nothing and also holds `in_doubt` — it never
-  defaults to "not started". A result proves release only with
+- Client rule (gate-closure correction): defer proof is
+  `provenNotSubmitted` with a `waiting_before_accept` outcome —
+  the journal writes `inject_started` before submit, so an
+  `injectStarted === false` condition is unreachable post-claim.
+  The body carries `provenNotSubmitted: true`, `outcome` and
+  `reasonCode`; the server refuses when conclusive evidence
+  exists. Anything else holds `in_doubt`. A result proves release only with
   `disposition:"deferred"`, `queueState:"pending"`,
   `attemptCountRestored:true`, an ISO `nextRetryAt`, and the exact
   full binding; anything else stays `canonical_pending`, no ACK.
-- Still required: server endpoint + migration for the idempotency
-  record, race tests (defer vs lease-expiry sweep, defer vs
-  evidence, double defer). Until then post-claim defer keeps
-  `canonical_pending` exactly as v1 §4.2 describes.
+- Daemon wiring: `S1CanonicalConfirmer` branches deferred to the
+  defer endpoint before evidence mapping; response loss replays
+  the identical body once (server dedupe); conflict/mismatch
+  holds `canonical_pending`, no ACK. Server endpoint/migration is
+  PR1.
 - Owner risk if exact-run proceeds first: a post-claim busy/quota
   discovery burns the single attempt and holds the lane
   `canonical_pending` with no ACK until operator/server resolution;
@@ -78,22 +82,24 @@ it never throws and never passes by filtering or coercion.
   delivery/registration/lease proves nothing.
 - Server must reject confirm for an attempt with recorded evidence
   or an accepted/in-doubt state; confirm never overrides evidence.
-- Still required: server endpoint + tests. Owner risk if deferred:
-  same hold as G1 for denied/aborted attempts.
+- Daemon wiring: aborted/proven-not-submitted/denied branch to
+  disposition-confirm before evidence mapping, same replay/hold
+  rules as G1. Server endpoint is PR1.
 
 ## G3 — Outstanding enumeration + continuity
 
-- Endpoint: `GET /node/outstanding?cursor=…` (node auth,
-  caller-derived registration scope, metadata only, no content).
-  Response pages carry `registrationId`, one `snapshotVersion`,
-  `requestCursor` (the cursor the page was fetched with, echoed by
-  the server; null for the first page), `nextCursor` (null on the
-  last page), the registered `continuityAnchor`
-  `{journalId,lastSeq,lastHash}`, and attempts
-  (`{deliveryId,attemptId,commandId,state}`) in states
-  `admitted|in_doubt|canonical_pending|ack_pending`.
-- Admission registers the journal anchor (`journalId/lastSeq/
-  lastHash`) instead of dropping it (v1 §9 G3). The client gate
+- Endpoint: `POST /node/outstanding-check` (node auth) with body
+  `{registrationId, journalAnchor:{journalId,lastSeq,lastHash}}`,
+  one server transaction: anchor monotonic (same journal, seq
+  non-regressing, equal seq ⇒ equal hash), open attempts scoped
+  to recipient/registration projected to
+  `admitted|in_doubt|ack_pending|canonical_pending`, single page
+  cap 1000 — over cap is a conflict/hold, never a partial zero.
+  The response is one page (`registrationId`, `snapshotVersion`,
+  `requestCursor: null`, `nextCursor: null`, `continuityAnchor`,
+  `attempts`) plus `providerThreadRefHash` (G6) and `provenance`
+  (G5). Admission also carries/updates the journal anchor in the
+  grant transaction. The client gate
   validates every page: same `registrationId`, same snapshot
   version, same well-formed anchor on every page (`journalId`
   non-empty, `lastSeq` a safe integer ≥ 1, `lastHash` a SHA-256
@@ -114,88 +120,86 @@ it never throws and never passes by filtering or coercion.
   (`lastSeq` 0) proves nothing.
 - G3 is **nonwaivable** in the pre-claim gate below: only `closed`
   opens it. Neither named `owner_risk` nor `not_applicable` does.
-- Client gate implemented (`outstandingGate`). Still required:
-  server endpoint, anchor registration at admission, and — at
-  exact-run time — scoped evidence of zero outstanding in the
-  Coordinator scope (plan v3 P8). That evidence cannot be produced
-  in advance; it is an exact-run packet item, not an Owner risk
-  acceptance — this is why G3 is nonwaivable.
+- Client gate implemented and wired pre-claim. Server endpoint +
+  anchor registration are PR1; scoped zero-outstanding evidence
+  is produced fresh inside the exact-run window (plan v3 P8),
+  never in advance — this is why G3 is nonwaivable.
 
 ## G4 — ACK-status lookup
 
-- Endpoint: `GET /deliveries/:deliveryId/ack-status` (agent auth,
-  recipient-scoped, side-effect-free) returning
-  `{deliveryId, queueState, batchId, ackedAt, attemptEvidenceState}`.
+- Lookup: `GET /deliveries/:deliveryId` (agent auth,
+  recipient-scoped, side-effect-free) extended with `batchId`,
+  `ackedAt` and `attemptEvidenceState` (PR1 G4); the daemon's
+  ACK reconcile decides via `ackStatusDecision`.
 - Client decision (`ackStatusDecision`): `acked` with exact batch +
   `ackedAt` proves completion; `claimed` under the same batch
   proves not-acked and permits exactly one lookup-gated re-ACK;
   `pending`/`dead_letter`/unknown/malformed stays `ack_unknown`,
   never a resubmit and never a blind duplicate ACK.
-- Still required: server endpoint (v1 §4.10 partial read remains the
-  fallback until then). Owner risk if deferred: `ack_unknown`
-  reconciliation depends on the partial read; a lost ACK response
-  may need operator confirmation before route rollback.
+- Daemon wiring: ACK reconcile uses `ackStatusDecision`; a
+  status without the extended fields holds `ack_unknown`
+  (fail-closed, no blind re-ACK). Server fields are PR1.
 
 ## G5 — Claim/grant provenance fields
 
 - Claim `deliveryAttempt` and admission grant must both carry
   `nodeId`, `registrationId`, `registrationGeneration`,
   `messageId`, `deliveryId`, `attemptId`, `routeEpoch`,
-  `accountHomeIdentity`, server-bound.
+  `accountHomeIdentityHash`, `providerThreadRefHash`,
+  server-bound. The daemon validates them on claim and grant and
+  no longer falls back to local context; the outstanding-check
+  provenance subset is validated pre-claim.
 - Client check (`provenanceCheck`): a present-but-mismatched field
   holds before handler/submit; an absent field is labelled local
   provenance and must never be presented as server proof (v1 §1.6).
   `fullyServerBound` is required before the exact-run claim.
-- Still required: server fields on claim/grant + contract tests.
-  Owner risk if deferred: binding rests partly on local config; a
-  mis-provisioned registration could pass local checks that server
-  binding would have caught.
+- Server fields on claim/grant/outstanding-check are PR1; the
+  daemon holds on absent/mismatched provenance. Without full
+  server provenance G5 is the one owner-risk candidate, named
+  per gap in gatekeeper config or the claim blocks.
 
 ## G6 — Evidence thread/session-ref alignment
 
-- Rule decided before claim (`evidenceRefGate`): if provisioning
-  stored a `providerThreadRef` hash, evidence must carry the
-  matching thread ref (digest-checked) or the claim is blocked —
-  the failure must not be discovered as `binding_mismatch` after
-  submit. If no hash is stored, evidence sends `null` by design and
-  sending a ref is itself a hold. `providerSessionRef` is required
-  in config before claim in both modes.
-- Still required: provisioning decision — store the thread hash and
-  opt in to sending the ref, or store no hash. That choice belongs
-  to provisioning/Owner scope (plan v3 §5); the contract supports
-  either but not a mix. Owner risk if undecided at exact-run:
-  evidence holds `canonical_pending` after a real submit, blocking
-  ACK and route rollback.
+- Rule decided before claim (`evidenceRefGate` in the pre-claim
+  gate): the outstanding-check returns the server-stored
+  `providerThreadRefHash`; hash-bound mode fixes evidence to carry
+  `registration.providerThreadRef` (digest-checked, mismatch
+  blocks the claim), null-by-design fixes evidence to `null`. The
+  mode is persisted in the composition state store so canonical
+  resume after restart sends the same ref. No local config guess
+  (`evidenceProviderThreadRef`) exists anymore.
+- Provisioning stores the thread hash or not; the daemon reads
+  the stored hash from the outstanding-check and fixes the mode
+  pre-claim either way, never a mix discovered after submit.
 
 ## G7 — Receipt recovery after restart
 
-- Digest-only seam: before submit the journal records
-  `commandId`, `correlationId`, `contentDigest`,
-  `threadRefDigest`, `homeDigest`, `rolloutDigest`. After restart,
-  a digest-only receipt proof (no payload, no rollout snapshot, no
-  absolute paths) is compared field-by-field
-  (`receiptRecoveryDecision`); full match reconciles as delivered
-  (then evidence → settled → ACK per v1), any missing/mismatched
-  digest stays `in_doubt`. Recovery never resubmits and never mints
-  a replacement permit; receipt identity is not duplicated because
-  reconciliation keys on the original `commandId`.
-- Still required: wrapper/native digest-only proof producer (team C
-  seam) and a restart-recovery test on the trial machine. Until
-  then the operator exact-receipt path (v1 §4.9) is the only exit.
-  Owner risk if deferred: a crash after submit leaves `in_doubt`
-  requiring operator proof; route stays held meanwhile.
+- Receipt anchor persisted before send (final gate, after fresh
+  permission, before permit consume): `commandId`,
+  `correlationId`, `contentDigest`, `threadRefDigest`,
+  `homeDigest`, `rolloutDigest`, opaque thread/home ids and
+  `beforeRollout` id/offset/sequence/tail hash, in the composition
+  state store. No anchor or a persist failure refuses the send
+  proven-not-submitted. After restart, recovery tries
+  `observeDigest()` (same `verifyReceipt` binding + hash chain,
+  no payload, no lease) before the `in_doubt` block; exact match
+  reconciles via the existing exact-receipt path (evidence →
+  settled → ACK), any missing/mismatched digest stays `in_doubt`.
+  Recovery never resubmits and never mints a replacement permit.
+- Implemented daemon-side with wiring tests (crash-after-submit
+  restart reconcile, anchor-persist failure refuses send). The
+  operator exact-receipt path (v1 §4.9) remains the fallback when
+  no anchor/receipt proof exists.
 
 ## Pre-claim gate
 
 `dispositionGate` encodes plan v3 §0/§2.2: every gap must be
 `closed` (implemented + evidenced), `not_applicable` with a
 checkable reason, or `owner_risk` **named per gap** in the
-exact-run approval. A blanket acceptance opens nothing. The one
-exception is G3, which is nonwaivable: only `closed` opens it, so
-scoped zero-outstanding evidence can never be accepted away. Current
-classification on this branch: contract+client+tests done for
-G1–G7; server implementation open for G1–G5, provisioning decision
-open for G6, native proof producer open for G7, scoped outstanding
-evidence due at exact-run for G3. The gate therefore remains shut
-for a real message until those land or the Owner accepts the named
-risks above.
+gatekeeper config `ownerAcceptedGaps` (default empty). A blanket
+acceptance opens nothing. The one exception is G3, which is
+nonwaivable: only `closed` opens it, so scoped zero-outstanding
+evidence can never be accepted away. The pre-claim gate computes
+the gap states from live proof on every claim; the gate remains
+shut for a real message until the PR1 server side is merged,
+deployed and evidenced fresh in the window.
