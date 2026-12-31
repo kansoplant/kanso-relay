@@ -137,7 +137,13 @@ export class HelperNativeTransport {
     const result = spawnSync(this.#helperPath, [], {
       input: JSON.stringify(request),
       encoding: "utf8",
+      // The helper bounds its own proxy work to 20s and kills the
+      // proxy child itself; this 30s is only the outer guard so a
+      // hung helper never blocks the daemon lane indefinitely.
       timeout: 30_000,
+      // Receipt chains can exceed spawnSync's 1MB default, which
+      // would fail ENOBUFS and masquerade as native_unavailable.
+      maxBuffer: 8 * 1024 * 1024,
       windowsHide: true,
       cwd: this.#workspaceCwd,
       env,

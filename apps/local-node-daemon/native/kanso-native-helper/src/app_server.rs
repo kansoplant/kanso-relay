@@ -17,16 +17,128 @@
 //! BOTH CODEX_HOME and CODEX_SQLITE_HOME are pinned to the exact
 //! configured home. `send_if_loaded` refuses before any turn/start
 //! when the thread is not loaded; it never resumes/starts a thread.
+//! The proxy child is owned by a guard that kills and reaps it on
+//! every exit path, and all proxy reads share one hard deadline
+//! below the daemon's spawn timeout, so a hung proxy fails closed
+//! here instead of being orphaned when the daemon kills the helper.
 
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::collections::VecDeque;
+use std::io::{self, Read};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 use crate::json::{parse, Json};
 use crate::ws::WsClient;
 
+/// Whole-operation budget for one helper invocation (handshake,
+/// initialize and every request on this connection). It must stay
+/// below the daemon's 30s spawn timeout so a silent or hung proxy
+/// fails here, with the proxy child killed and reaped by this
+/// process, instead of the daemon killing the helper and
+/// orphaning the proxy grandchild.
+const PROXY_TIMEOUT: Duration = Duration::from_secs(20);
+
 pub struct AppServer {
-    child: Child,
-    ws: WsClient<ChildStdout, ChildStdin>,
+    // Field order matters: the guard drops first, killing the
+    // proxy so the reader thread sees EOF and exits.
+    _child: ChildGuard,
+    ws: WsClient<TimedReader, ChildStdin>,
     next_id: i64,
+}
+
+/// Owns the proxy child from spawn to reap. Dropping a bare
+/// `Child` neither kills nor waits, so every early return in
+/// `connect` (handshake refused, initialize error, ...) would
+/// leak a live proxy process; the guard kills and waits on
+/// every path, including panic unwind.
+struct ChildGuard(Option<Child>);
+
+impl ChildGuard {
+    fn shutdown(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+/// Pipe reads with a hard deadline. `ChildStdout` has no read
+/// timeout, so a reader thread forwards chunks over a bounded
+/// channel and reads fail with `TimedOut` once the deadline
+/// passes, however silent the proxy is. The thread ends on EOF
+/// (child killed/exited) or when this reader is dropped.
+struct TimedReader {
+    chunks: Receiver<io::Result<Vec<u8>>>,
+    buffered: VecDeque<u8>,
+    deadline: Instant,
+}
+
+impl TimedReader {
+    fn new(mut source: impl Read + Send + 'static, deadline: Instant) -> Self {
+        // Bounded: a flooding proxy cannot grow memory without
+        // limit while the consumer is stalled.
+        let (sender, chunks) = sync_channel::<io::Result<Vec<u8>>>(64);
+        std::thread::spawn(move || loop {
+            let mut buf = vec![0u8; 8192];
+            match source.read(&mut buf) {
+                Ok(0) => break,
+                Ok(read) => {
+                    buf.truncate(read);
+                    if sender.send(Ok(buf)).is_err() {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    let _ = sender.send(Err(e));
+                    break;
+                }
+            }
+        });
+        Self { chunks, buffered: VecDeque::new(), deadline }
+    }
+}
+
+impl Read for TimedReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() {
+            return Ok(0);
+        }
+        while self.buffered.is_empty() {
+            let remaining = self
+                .deadline
+                .checked_duration_since(Instant::now())
+                .ok_or_else(|| {
+                    io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "app-server proxy timeout",
+                    )
+                })?;
+            match self.chunks.recv_timeout(remaining) {
+                Ok(Ok(chunk)) => self.buffered.extend(chunk),
+                Ok(Err(e)) => return Err(e),
+                // Sender dropped: proxy stdout closed (EOF).
+                Err(RecvTimeoutError::Disconnected) => return Ok(0),
+                Err(RecvTimeoutError::Timeout) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "app-server proxy timeout",
+                    ));
+                }
+            }
+        }
+        let read = out.len().min(self.buffered.len());
+        for slot in &mut out[..read] {
+            *slot = self.buffered.pop_front().expect("buffered non-empty");
+        }
+        Ok(read)
+    }
 }
 
 /// Credential overrides that must never reach the Codex child:
@@ -85,12 +197,18 @@ impl AppServer {
         let mut child = command
             .spawn()
             .map_err(|e| format!("spawn codex app-server proxy: {e}"))?;
-        let stdin = child.stdin.take().ok_or("app-server stdin closed")?;
-        let stdout = child.stdout.take().ok_or("app-server stdout closed")?;
+        let stdin = child.stdin.take();
+        let stdout = child.stdout.take();
+        // From here the guard owns the child: any `?` below kills
+        // and reaps the proxy instead of leaking it.
+        let child = ChildGuard(Some(child));
+        let stdin = stdin.ok_or("app-server stdin closed")?;
+        let stdout = stdout.ok_or("app-server stdout closed")?;
         // The proxy tunnels raw bytes: speak WebSocket through it,
         // never newline JSON (that is only the stdio:// transport).
-        let ws = WsClient::connect(stdout, stdin)?;
-        let mut server = AppServer { child, ws, next_id: 1 };
+        let reader = TimedReader::new(stdout, Instant::now() + PROXY_TIMEOUT);
+        let ws = WsClient::connect(reader, stdin)?;
+        let mut server = AppServer { _child: child, ws, next_id: 1 };
         server.request(
             "initialize",
             Json::obj(vec![(
@@ -193,13 +311,6 @@ impl AppServer {
     }
 }
 
-impl Drop for AppServer {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
 #[derive(Debug)]
 pub enum SendRefusal {
     /// Thread not loaded: proven not submitted, safe to defer.
@@ -256,5 +367,54 @@ mod tests {
         assert_eq!(get("CODEX_ACCESS_TOKEN"), None);
         assert_eq!(get("RANDOM_SECRET"), None);
         assert_eq!(get("PATH"), Some("/bin"));
+    }
+
+    #[test]
+    fn timed_reader_delivers_then_times_out_on_silence() {
+        // Source yields two bytes, then stays open and silent.
+        struct Trickle {
+            sent: bool,
+            gate: std::sync::mpsc::Receiver<()>,
+        }
+        impl Read for Trickle {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                if !self.sent {
+                    self.sent = true;
+                    out[..2].copy_from_slice(b"hi");
+                    return Ok(2);
+                }
+                let _ = self.gate.recv();
+                Ok(0)
+            }
+        }
+        let (_hold, gate) = std::sync::mpsc::channel::<()>();
+        let deadline = Instant::now() + Duration::from_millis(300);
+        let mut reader =
+            TimedReader::new(Trickle { sent: false, gate }, deadline);
+        let mut buf = [0u8; 2];
+        reader.read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"hi");
+        let started = Instant::now();
+        let err = reader.read(&mut buf).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn child_guard_kills_and_reaps_on_drop() {
+        let child = Command::new("sh")
+            .args(["-c", "sleep 60"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let started = Instant::now();
+        drop(ChildGuard(Some(child)));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        // Reaped, not a zombie: /proc entry is gone.
+        assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
     }
 }
