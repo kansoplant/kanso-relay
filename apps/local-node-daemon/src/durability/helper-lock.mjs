@@ -1,21 +1,28 @@
 // Persistent lockHold lifecycle for HelperWindowsPrimitives.
 //
 // Ownership is a state machine, not a ready-file guess:
-//   held -> lost       holder exit/error, ready marker gone or
-//                      malformed, or pid gone while daemon lives.
-//                      Every later mutation must refuse: the OS
-//                      lock may already belong to another daemon.
+//   held -> lost       holder exit, transport error, ready marker
+//                      gone/malformed, or pid gone. Every later
+//                      mutation must refuse: ownership is unknown
+//                      or the OS lock may belong to another daemon.
 //   held -> releasing   release() issued, proof not yet observed.
-//   releasing -> released  positive proof only: helper removed
-//                      its ready file (after UnlockFileEx) AND
-//                      holder exit is proven (exit event/code or
-//                      pid gone). The adapter never deletes the
-//                      ready file to manufacture that proof;
-//                      cleanup unlink happens after proof only.
-// Uncertain release throws and stays `releasing` (mutations
-// fenced, release() retryable) — never a silent success.
+//   releasing/lost -> released
+//                      positive exit proof only (exit/close event,
+//                      exit/signal code, or pid gone). An `error`
+//                      event is uncertainty, never exit proof: it
+//                      fences mutations but the marker is preserved
+//                      and release stays unproven until genuine
+//                      exit. After exit proof the stale ready
+//                      marker is cleanup (a hard-killed helper
+//                      cannot remove it itself), never proof.
+// Mutations while held execute INSIDE the holder process (the
+// LockFileEx owner), dispatched over stdin with request/response
+// files beside the ready marker, so a mutation can never outlive
+// its lock ownership in an independent worker. Holder death
+// mid-mutation yields no response and refuses `lock_lost`.
+// Uncertain release throws and stays fenced/retryable.
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 
 const WAIT_CELL = new Int32Array(new SharedArrayBuffer(4));
 const sleepSync = (ms) => Atomics.wait(WAIT_CELL, 0, 0, ms);
@@ -26,6 +33,7 @@ const endStdin = (c) => { try { c.stdin.end(); } catch { /* gone */ } };
 export function lockLostError(detail) {
   const err = new Error(detail);
   err.code = "lock_lost";
+  err.provenNotSubmitted = false;
   return err;
 }
 
@@ -36,21 +44,33 @@ function pidGone(child) {
 }
 
 export class LockHold {
-  constructor(child, readyPath, releaseTimeoutMs) {
+  constructor(child, readyPath, releaseTimeoutMs, mutationTimeoutMs = 30_000) {
     this.child = child;
     this.readyPath = readyPath;
     this.releaseTimeoutMs = releaseTimeoutMs;
+    this.mutationTimeoutMs = mutationTimeoutMs;
     this.state = "held"; // held | lost | releasing | released
     this.exitObserved = false;
+    this.errorObserved = false;
+    this.pendingPaths = new Set();
     const onExit = () => {
       this.exitObserved = true;
       if (this.state === "held") this.state = "lost";
     };
+    const onError = () => {
+      // Transport/spawn/kill failure: ownership unknown, fence
+      // mutations, but this is NOT evidence the process died.
+      this.errorObserved = true;
+      if (this.state === "held") this.state = "lost";
+    };
     if (typeof child.on === "function") {
       child.on("exit", onExit);
-      child.on("error", onExit);
+      child.on("close", onExit);
+      child.on("error", onError);
     }
-    if (typeof child.stdin.on === "function") child.stdin.on("error", onExit);
+    if (typeof child.stdin.on === "function") {
+      child.stdin.on("error", onError);
+    }
   }
 
   exitProven() {
@@ -73,44 +93,136 @@ export class LockHold {
     }
   }
 
+  #waitExit(ms) {
+    const until = Date.now() + ms;
+    while (!this.exitProven() && Date.now() < until) {
+      sleepSync(Math.min(10, Math.max(1, until - Date.now())));
+    }
+    return this.exitProven();
+  }
+
+  #settleReleased() {
+    unlinkQuiet(this.readyPath); // stale-marker cleanup after proof
+    for (const p of this.pendingPaths) unlinkQuiet(p);
+    this.pendingPaths.clear();
+    this.state = "released";
+  }
+
+  /**
+   * Execute a mutating op in the holder process itself. The
+   * request travels as a file (payloads can exceed pipe buffers
+   * while this sync caller blocks the event loop); a short stdin
+   * line points the holder at it, and the holder writes the
+   * response envelope to a sibling file. No response + proven
+   * exit means the mutation died with its lock owner: refuse.
+   */
+  execute(request) {
+    this.assertHeld();
+    const id = randomBytes(8).toString("hex");
+    const requestPath = `${this.readyPath}.req-${id}`;
+    const responsePath = `${this.readyPath}.res-${id}`;
+    this.pendingPaths.add(requestPath);
+    this.pendingPaths.add(responsePath);
+    try {
+      writeFileSync(requestPath, JSON.stringify(request),
+        { flag: "wx", mode: 0o600 });
+    } catch (cause) {
+      const err = lockLostError("lock mutation request file unwritable");
+      err.cause = cause;
+      throw err;
+    }
+    try {
+      this.child.stdin.write(`${JSON.stringify(
+        { op: "lockMutation", requestPath, responsePath })}\n`);
+    } catch (cause) {
+      this.errorObserved = true;
+      if (this.state === "held") this.state = "lost";
+      const err = lockLostError(
+        "lock holder stdin failed; mutation outcome unknown");
+      err.cause = cause;
+      throw err;
+    }
+    const deadline = Date.now() + this.mutationTimeoutMs;
+    for (;;) {
+      let envelope = null;
+      try { envelope = JSON.parse(readFileSync(responsePath, "utf8")); }
+      catch { /* not written yet or mid-write: keep polling */ }
+      if (isObj(envelope) && typeof envelope.ok === "boolean") {
+        unlinkQuiet(requestPath);
+        unlinkQuiet(responsePath);
+        this.pendingPaths.delete(requestPath);
+        this.pendingPaths.delete(responsePath);
+        // Holder may have died right after answering; the answer
+        // is still the holder's own completed work. Later calls
+        // fence via state/exit proof.
+        if (this.exitProven() && this.state === "held") {
+          this.state = "lost";
+        }
+        return envelope;
+      }
+      if (this.exitProven()) {
+        if (this.state === "held") this.state = "lost";
+        unlinkQuiet(requestPath);
+        unlinkQuiet(responsePath);
+        this.pendingPaths.delete(requestPath);
+        this.pendingPaths.delete(responsePath);
+        throw lockLostError(
+          "lock holder died during mutation; outcome unknown");
+      }
+      if (Date.now() >= deadline) {
+        // Bounded failure: kill the holder so the mutation cannot
+        // outlive ownership, then require exit proof to clean up.
+        if (this.state === "held") this.state = "lost";
+        try { this.child.kill(); } catch { /* unproven below */ }
+        if (this.#waitExit(this.releaseTimeoutMs)) {
+          unlinkQuiet(requestPath);
+          unlinkQuiet(responsePath);
+          this.pendingPaths.delete(requestPath);
+          this.pendingPaths.delete(responsePath);
+        }
+        throw lockLostError(
+          "lock holder mutation timed out; outcome unknown");
+      }
+      sleepSync(Math.min(5, Math.max(1, deadline - Date.now())));
+    }
+  }
+
   release() {
     if (this.state === "released") return;
-    if (this.state === "lost") {
-      // Holder death already released the OS lock; that is proof
-      // only when exit itself is proven, never assumed.
-      if (!this.exitProven()) {
-        const err = new Error("lock holder state unknown; release unproven");
-        err.code = "io_error"; err.errno = 1460;
-        throw err;
-      }
-      unlinkQuiet(this.readyPath); // cleanup after proof
-      this.state = "released";
+    if (this.exitProven()) {
+      this.#settleReleased();
       return;
+    }
+    if (this.state === "lost") {
+      // Uncertainty (e.g. transport error with a living holder):
+      // try to end the holder, but settle only on exit proof and
+      // preserve the marker while unproven.
+      try { this.child.kill(); } catch { /* unproven below */ }
+      if (this.#waitExit(this.releaseTimeoutMs)) {
+        this.#settleReleased();
+        return;
+      }
+      const err = new Error("lock holder state unknown; release unproven");
+      err.code = "io_error"; err.errno = 1460;
+      throw err;
     }
     this.state = "releasing";
     try { this.child.stdin.write("release\n"); } catch { /* gone */ }
     endStdin(this.child);
-    const proven = () => !existsSync(this.readyPath) && this.exitProven();
-    const waitProof = (ms) => {
-      const until = Date.now() + ms;
-      while (!proven() && Date.now() < until) {
-        sleepSync(Math.min(10, Math.max(1, until - Date.now())));
-      }
-      return proven();
-    };
-    if (!waitProof(this.releaseTimeoutMs)) {
+    if (!this.#waitExit(this.releaseTimeoutMs)) {
       // OS releases LockFileEx on process death — but only a
-      // proven exit counts; a throwing kill proves nothing.
+      // proven exit counts; a throwing kill proves nothing. A
+      // hard-killed helper leaves its ready marker behind; that
+      // stale marker is cleaned after proof, not required gone.
       try { this.child.kill(); } catch { /* unproven, handled below */ }
-      if (!waitProof(500)) {
+      if (!this.#waitExit(500)) {
         const err = new Error(
           "native lock helper release unproven; lock held for retry");
         err.code = "io_error"; err.errno = 1460; // ERROR_TIMEOUT
         throw err; // state stays releasing; ready file untouched
       }
     }
-    unlinkQuiet(this.readyPath); // cleanup after proof only
-    this.state = "released";
+    this.#settleReleased();
   }
 }
 
@@ -121,7 +233,7 @@ export class LockHold {
  */
 export function acquireLockHold({
   spawnLock, lockPath, lockTimeoutMs, releaseTimeoutMs,
-  errorFromEnvelope, nativeUnavailable,
+  mutationTimeoutMs, errorFromEnvelope, nativeUnavailable,
 }) {
   let readyPath = null;
   for (let i = 0; i < 5 && readyPath === null; i += 1) {
@@ -146,8 +258,9 @@ export function acquireLockHold({
   }
   try {
     // First stdin line is the request; the pipe then stays open:
-    // EOF or a "release" line releases. Parent death closes the
-    // pipe, so the helper releases and exits on its own.
+    // EOF or a "release" line releases, `lockMutation` lines run
+    // mutations in the holder. Parent death closes the pipe, so
+    // the helper releases and exits on its own.
     child.stdin.write(`${JSON.stringify(request)}\n`);
   } catch {
     try { child.kill(); } catch { /* gone */ }
@@ -179,5 +292,5 @@ export function acquireLockHold({
   }
   // Deliberately NOT unref'd: child holds the OS lock, daemon
   // must release() before clean exit; hard death releases by EOF.
-  return new LockHold(child, readyPath, releaseTimeoutMs);
+  return new LockHold(child, readyPath, releaseTimeoutMs, mutationTimeoutMs);
 }

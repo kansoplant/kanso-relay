@@ -93,7 +93,13 @@ provisioning owns creating it protected beforehand; a reparse
 point or directory refuses), takes `LockFileEx`
 exclusive/fail-immediately over the whole file, writes
 `readyPath` as `{"locked":true}`, prints one ok JSON line, then
-blocks reading stdin. A `release` line or stdin EOF (parent
+blocks reading stdin, serving `lockMutation` lines
+(`{requestPath, responsePath}` ready-siblings): journal/anchor
+mutations dispatch inside this holder process, so their lifetime
+is tied to the `LockFileEx` owner and cannot outlive it in an
+independent worker; the request file is consumed before dispatch
+and the envelope is renamed into the response path. A `release`
+line or stdin EOF (parent
 death closes the pipe) unlocks, deletes `readyPath`, prints a
 released line and exits 0; process death releases the lock via
 the OS regardless. On any failure it writes `readyPath` as

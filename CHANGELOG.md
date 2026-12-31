@@ -39,9 +39,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   `NativeWindowsPrimitives` seam over the helper (persistent
   `lockHold` child for the single-writer lock, ready-file sync,
   release on stdin close so daemon death releases the lock;
-  holder death fences every later journal/anchor mutation, and
-  release requires positive exit proof, never adapter-side
-  ready-file deletion), and
+  while held, journal/anchor mutations execute inside the holder
+  process itself (`lockMutation` request/response files), never
+  an independent worker that could outlive lock ownership;
+  holder death fences every later mutation, transport `error`
+  events fence without counting as exit proof, and release
+  settles only on positive exit proof, cleaning the stale ready
+  marker after proof), and
   `createHelperDurabilityBinding` returns null while unqualified
   or digest-mismatched, so production stays `native_unavailable`
   until Gate 3 records the exact binary digest. No merge, deploy

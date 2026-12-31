@@ -6,7 +6,8 @@
 // (test script builds packages/local-daemon first).
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, unlinkSync,
+  writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,16 +34,37 @@ const MISSING_FACTS = { exists: false, kind: "missing", isReparse: false,
   reparseTag: 0, hardLinkCount: 0, identity: "", mode: null, acl: null,
   alternateDataStreams: [], finalPath: null };
 
-function fakeLockChild(request, behavior) {
+function fakeLockChild(request, behavior, executeInHolder) {
   const child = { writes: [], ended: 0, kills: 0, exitCode: null,
     signalCode: null, handlers: {} };
   child.on = (event, fn) => { (child.handlers[event] ??= []).push(fn); };
   child.emit = (event) => {
     for (const fn of child.handlers[event] ?? []) fn();
   };
+  child.stdinHandlers = {};
+  child.emitStdin = (event) => {
+    for (const fn of child.stdinHandlers[event] ?? []) fn();
+  };
   child.stdin = {
-    on() {},
-    write(s) { child.writes.push(s); return true; },
+    on(event, fn) { (child.stdinHandlers[event] ??= []).push(fn); },
+    write(s) {
+      child.writes.push(s);
+      // Model the holder process: lockMutation executes inside
+      // the holder and answers via the response file. If the
+      // holder died during execution, no response is written.
+      try {
+        const control = JSON.parse(s);
+        if (control.op === "lockMutation" && executeInHolder) {
+          const req = JSON.parse(readFileSync(control.requestPath, "utf8"));
+          unlinkSync(control.requestPath);
+          const envelope = executeInHolder(req);
+          if (child.exitCode == null && child.signalCode == null) {
+            writeFileSync(control.responsePath, JSON.stringify(envelope));
+          }
+        }
+      } catch { /* release line / first request line */ }
+      return true;
+    },
     end() {
       child.ended += 1;
       if (behavior === "locked") {
@@ -57,9 +79,13 @@ function fakeLockChild(request, behavior) {
     child.kills += 1;
     if (behavior === "unkillable") throw new Error("kill refused");
     child.signalCode = "SIGTERM"; // OS releases the lock on death
-    try { unlinkSync(request.readyPath); } catch { /* gone */ }
+    // A hard-killed helper cannot remove its ready marker; only
+    // the polite fake deletes it. "hardkill" models the real case.
+    if (behavior !== "hardkill") {
+      try { unlinkSync(request.readyPath); } catch { /* gone */ }
+    }
   };
-  if (["locked", "stuck", "unkillable"].includes(behavior)) {
+  if (["locked", "stuck", "unkillable", "hardkill"].includes(behavior)) {
     writeFileSync(request.readyPath, JSON.stringify({ locked: true }));
   } else if (behavior === "held" || behavior === "sharing") {
     writeFileSync(request.readyPath, JSON.stringify(
@@ -84,14 +110,15 @@ function setup({ qualified = true, responses = {}, lockBehavior = "locked",
   };
   const spawnLock = (request) => {
     lockCalls.push(request);
-    const child = fakeLockChild(request, lockBehavior);
+    const child = fakeLockChild(request, lockBehavior, run);
     children.push(child);
     return child;
   };
   const options = { helperPath, qualified,
     helperSha256: helperSha256 ?? (qualified ? digest(helperBytes) : null),
     aclPolicy: POLICY, testInjection: true, run, spawnLock,
-    lockTimeoutMs: 200, releaseTimeoutMs: 200 };
+    lockTimeoutMs: 200, releaseTimeoutMs: 200,
+    mutationTimeoutMs: 200 };
   return { dir, helperPath, helperBytes, calls, lockCalls, children,
     responses, options, primitives: new HelperWindowsPrimitives(options) };
 }
@@ -385,4 +412,74 @@ test("append pin refuses missing/unidentifiable target", () => {
   throwsCode(() => s.primitives.openAppendWriteThrough(
     "C:\\kanso\\gone.log"), "inspection_unknown");
   assert.deepEqual(s.calls.map((c) => c.op), ["inspectByHandle"]);
+});
+
+test("error events fence but never prove exit; marker preserved", () => {
+  for (const emitError of [
+    (c) => c.emit("error"),
+    (c) => c.emitStdin("error"),
+  ]) {
+    const s = setup({ lockBehavior: "unkillable" });
+    const held = s.primitives.lockFileEx(join(s.dir, "writer.lock"));
+    const [child] = s.children;
+    child.pid = process.pid; // known-live holder
+    emitError(child);
+    // Mutation fenced as lost, but release cannot settle on an
+    // error event while the holder lives and kill is refused.
+    throwsCode(() => s.primitives.moveReplace(
+      "C:\\kanso\\a.tmp", "C:\\kanso\\a.json"), "lock_lost");
+    assert.throws(() => held.release(),
+      (e) => e.code === "io_error" && e.errno === 1460);
+    assert.equal(existsSync(s.lockCalls[0].readyPath), true);
+    // Genuine exit proof settles and cleans the stale marker.
+    child.signalCode = "SIGTERM";
+    held.release();
+    assert.equal(existsSync(s.lockCalls[0].readyPath), false);
+  }
+});
+
+test("hard-kill release settles on exit proof, marker cleaned", () => {
+  const s = setup({ lockBehavior: "hardkill" });
+  const held = s.primitives.lockFileEx(join(s.dir, "writer.lock"));
+  held.release(); // stdin ignored, kill leaves marker behind
+  assert.equal(s.children[0].kills, 1);
+  assert.equal(existsSync(s.lockCalls[0].readyPath), false);
+  held.release(); // idempotent, no second kill
+  assert.equal(s.children[0].kills, 1);
+});
+
+test("held-lock mutation runs in holder; death mid-mutation refuses", () => {
+  const s = setup();
+  const held = s.primitives.lockFileEx(join(s.dir, "writer.lock"));
+  const handle = s.primitives.openAppendWriteThrough("C:\\kanso\\s.log");
+  handle.writeAll(Buffer.from("frame-1"));
+  // Dispatched to the holder, not a one-shot worker: the holder
+  // stdin carried a lockMutation control line.
+  const [child] = s.children;
+  assert.ok(child.writes.some((w) => w.includes("lockMutation")));
+  // Holder dies during the next mutation: even though the fake
+  // work returns success, no response means lock_lost, never a
+  // reported success after ownership died.
+  s.responses.appendWriteThrough = () => {
+    child.exitCode = 1;
+    child.emit("exit");
+    return { ok: true, result: {} };
+  };
+  throwsCode(() => handle.writeAll(Buffer.from("frame-2")), "lock_lost");
+  throwsCode(() => handle.flushFileBuffers(), "lock_lost");
+  held.release(); // exit proven; stale marker cleaned
+  assert.equal(existsSync(s.lockCalls[0].readyPath), false);
+});
+
+test("holder death at dispatch boundary refuses before success", () => {
+  const s = setup();
+  const held = s.primitives.lockFileEx(join(s.dir, "writer.lock"));
+  const [child] = s.children;
+  child.exitCode = 1;
+  child.emit("exit");
+  const before = s.calls.length;
+  throwsCode(() => s.primitives.moveReplace(
+    "C:\\kanso\\a.tmp", "C:\\kanso\\a.json"), "lock_lost");
+  assert.equal(s.calls.length, before);
+  held.release();
 });

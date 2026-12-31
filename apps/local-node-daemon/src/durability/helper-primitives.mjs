@@ -13,12 +13,17 @@
 // before any spawn. Injection (`run`/`spawnLock`) requires
 // explicit `testInjection: true`, never a production path.
 // Injected `run(request)` returns the wire envelope;
-// `spawnLock(request)` returns child-like {stdin:{write,end},kill}.
+// `spawnLock(request)` returns child-like {stdin:{write,end},kill}
+// whose stdin also serves `lockMutation` lines while held.
 // Facts are the helper's observations, strictly shape-validated,
 // never synthesized. ACL policy travels only as nested `guard`;
 // append handles pin identity/finalPath at open for the helper to
 // re-verify per write/flush. Lock ownership/loss/release proof
 // lives in helper-lock.mjs and fences all mutation on loss.
+// While the lock is held, mutating ops execute inside the holder
+// process itself (never an independent one-shot worker), so a
+// mutation cannot outlive its LockFileEx ownership; one-shot
+// spawns serve reads and pre-lock provisioning only.
 // Power-loss stays not_claimed until Gate 3.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -127,11 +132,13 @@ function validateFacts(f) {
 
 export class HelperWindowsPrimitives {
   #helperPath; #qualified; #helperSha256; #aclPolicy;
-  #run; #spawnLock; #lockTimeoutMs; #releaseTimeoutMs; #lock = null;
+  #run; #spawnLock; #lockTimeoutMs; #releaseTimeoutMs;
+  #mutationTimeoutMs; #lock = null;
 
   constructor({ helperPath, qualified = false, helperSha256 = null, aclPolicy,
     run = null, spawnLock = null, testInjection = false,
-    lockTimeoutMs = 10_000, releaseTimeoutMs = 5_000 } = {}) {
+    lockTimeoutMs = 10_000, releaseTimeoutMs = 5_000,
+    mutationTimeoutMs = 30_000 } = {}) {
     requirePath("helperPath", helperPath);
     if (!isAbsolute(helperPath)) {
       throw new TypeError("HelperWindowsPrimitives: helperPath must be absolute");
@@ -149,7 +156,8 @@ export class HelperWindowsPrimitives {
       throw new TypeError("HelperWindowsPrimitives: qualified requires helperSha256");
     }
     for (const [name, ms] of [["lockTimeoutMs", lockTimeoutMs],
-        ["releaseTimeoutMs", releaseTimeoutMs]]) {
+        ["releaseTimeoutMs", releaseTimeoutMs],
+        ["mutationTimeoutMs", mutationTimeoutMs]]) {
       if (!Number.isFinite(ms) || ms <= 0) {
         throw new TypeError(`HelperWindowsPrimitives: ${name} must be positive`);
       }
@@ -160,6 +168,7 @@ export class HelperWindowsPrimitives {
     this.#run = run ?? ((request) => this.#spawn(request));
     this.#spawnLock = spawnLock ?? (() => this.#spawnLockChild());
     this.#lockTimeoutMs = lockTimeoutMs; this.#releaseTimeoutMs = releaseTimeoutMs;
+    this.#mutationTimeoutMs = mutationTimeoutMs;
     this.available = this.#qualified && this.#digestMatches();
   }
 
@@ -206,11 +215,14 @@ export class HelperWindowsPrimitives {
   #call(request) {
     // Lock-loss fence first: holder death must stop every later
     // journal/anchor mutation, whatever the binary state is.
-    if (MUTATING_OPS.has(request.op) && this.#lock) {
-      this.#assertLockHeld(this.#lock);
-    }
+    const lockedMutation = MUTATING_OPS.has(request.op) && this.#lock;
+    if (lockedMutation) this.#assertLockHeld(this.#lock);
     this.#assertAvailable(request.op);
-    const envelope = this.#run(request);
+    // Held-lock mutations run in the holder process (atomic with
+    // ownership); only reads / pre-lock ops use a one-shot worker.
+    const envelope = lockedMutation
+      ? this.#lock.execute(request)
+      : this.#run(request);
     if (!isObj(envelope) || typeof envelope.ok !== "boolean") {
       throw nativeUnavailable(`native helper ${request.op} malformed envelope`);
     }
@@ -251,6 +263,7 @@ export class HelperWindowsPrimitives {
       spawnLock: this.#spawnLock, lockPath,
       lockTimeoutMs: this.#lockTimeoutMs,
       releaseTimeoutMs: this.#releaseTimeoutMs,
+      mutationTimeoutMs: this.#mutationTimeoutMs,
       errorFromEnvelope, nativeUnavailable,
     });
     this.#lock = lock;
