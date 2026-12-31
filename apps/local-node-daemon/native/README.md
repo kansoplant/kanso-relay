@@ -36,11 +36,21 @@ reimplemented in dependency-free Rust against public interfaces:
 - exact process observation on Windows (pid + creation time +
   image, structured); target-process environment provenance is not
   observed and is reported `unknown`, never asserted,
-- Windows durability primitives: append with
-  `FILE_FLAG_WRITE_THROUGH` + `FlushFileBuffers`, `MoveFileExW`
-  replace (no write-through flag), protected owner-only DACL
-  creation via SDDL `SECURITY_ATTRIBUTES`. Handle inspection is
-  NOT implemented to contract and returns `inspection_unknown`.
+- Windows durability primitives (handle-based Win32, zero
+  dependencies): `inspectByHandle` (reparse tag, hardlink count,
+  volume+file-id identity, owner/DACL ACEs with protected flag,
+  ADS names, GUID final path — all observed on the opened handle
+  except stream enumeration, which is path-based in the native
+  plan and runs while the handle is held), persistent `lockHold`
+  (`LockFileEx` exclusive/fail-immediately, share mode 0), guarded
+  append (`FILE_FLAG_WRITE_THROUGH` + `FlushFileBuffers`, optional
+  same-handle reparse/hardlink/ADS/ACL guard before any byte is
+  written), protected owner-only DACL creation via SDDL
+  `SECURITY_ATTRIBUTES`, anchor tmp write/flush/read/remove, and
+  `MoveFileExW` replace (no write-through flag). A NULL DACL is
+  reported as an explicit Everyone-full ACE with
+  `protectedDacl: false` so policy refuses it; unparseable ACE
+  types refuse as `inspection_unknown` instead of reading absent.
 
 Not included, by design: Relaycast, any message server/queue, fleet,
 plugins, telemetry, sandbox widening, model switching, session spawn.
@@ -51,13 +61,58 @@ future dependency needs a provenance review first
 
 ## Protocol
 
-One JSON request on stdin, one JSON response on stdout, then exit.
-Ops: `describe`, `loadedThreads`, `readThread`, `sendIfLoaded`,
-`rolloutState`, `observeReceipt`, `inspectByHandle`,
-`appendWriteThrough`, `moveReplace`, `createProtected`,
-`verifyProcess`. Errors carry `code` and `provenNotSubmitted`;
-`sendIfLoaded` refusal for a not-loaded thread is proven not
-submitted, anything after the loaded check is `submit_ambiguous`.
+One JSON request on stdin, one JSON response on stdout, then exit
+— except `lockHold`, the one persistent op. Ops: `describe`,
+`loadedThreads`, `readThread`, `sendIfLoaded`, `rolloutState`,
+`observeReceipt`, `inspectByHandle`, `lockHold`,
+`appendWriteThrough`, `flushFile`, `createProtected`,
+`writeAnchorTmp`, `flushAnchorTmp`, `moveReplace`, `readAnchor`,
+`removeTmp`, `verifyProcess` (`describe` also lists them and
+reports `inspection: "handle"` plus `inspectionAvailable`, true
+only in the Windows build; elsewhere every primitive op fails
+closed with `native_unavailable`). Errors carry `code`, `detail`,
+numeric Win32 `errno` when the OS produced one, and
+`provenNotSubmitted`; guard refusals keep their distinct
+`guard_*` reason as the code. `sendIfLoaded` refusal for a
+not-loaded thread is proven not submitted, anything after the
+loaded check is `submit_ambiguous`. Binary payloads travel as
+strict padded base64 (`bytesBase64`); `appendWriteThrough` keeps
+the legacy `text` field and refuses when both are present. ACL
+policy travels only as nested `guard: {ownerSid, allowSystem}`
+(mandatory for `appendWriteThrough`, `flushFile`,
+`createProtected`, `writeAnchorTmp`; legacy top-level policy
+fields refuse `invalid_request`), and append/flush also require
+`expectedIdentity` + `expectedFinalPath` pinned at open and
+re-verified on the exact handle before writing/flushing —
+mismatch refuses `guard_identity_swap`.
+
+`lockHold {path, readyPath}` lifecycle: the request is one JSON
+line and stdin stays open. The helper opens/creates the lock file
+(`OPEN_ALWAYS`, `FILE_FLAG_OPEN_REPARSE_POINT`, share mode 0 —
+provisioning owns creating it protected beforehand; a reparse
+point or directory refuses), takes `LockFileEx`
+exclusive/fail-immediately over the whole file, writes
+`readyPath` as `{"locked":true}`, prints one ok JSON line, then
+polls a file inbox beside `readyPath`: the parent publishes
+`<readyPath>.req-<16 hex>` by temp-sibling + rename (synchronous
+file I/O, because the parent blocks its event loop while waiting
+and an async stdin write queued behind the initial line could
+never flush), journal/anchor mutations dispatch inside this
+holder process, so their lifetime is tied to the `LockFileEx`
+owner and cannot outlive it in an independent worker; the
+request file is consumed before dispatch by an atomic rename
+to a `.claimed` sibling outside the inbox pattern — if that
+rename fails the mutation is not dispatched, the envelope
+reports proven-not-submitted, and the holder never retries
+that request on a later poll — and the envelope is renamed
+into `<readyPath>.res-<16 hex>`. A `<readyPath>.release`
+sibling or stdin EOF (parent
+death closes the pipe) unlocks, deletes `readyPath`, prints a
+released line and exits 0; process death releases the lock via
+the OS regardless. On any failure it writes `readyPath` as
+`{"locked":false,"errno":N}`, leaves that file in place for the
+parent to read and delete, prints an error line and exits
+nonzero. `readyPath` must differ from `path`.
 
 The JS side is `../src/codex-seam/helper-transport.mjs`. It stays
 `available: false` (fail-closed `native_unavailable`) until Gate 3
@@ -80,9 +135,11 @@ build command, binary SHA-256, and this repo revision. Qualification
 evidence still required: proxy joins the exact existing session,
 process env provenance observation, the frozen Windows
 guard/lock/ordering/crash matrix and the P4/P5 schema cases on real
-Windows/NTFS with a dedicated test home/thread. Known gaps:
-`inspectByHandle` returns `inspection_unknown` (ADS enumeration,
-handle-observed ACL/owner/protected-DACL, reparse tag and the
-anchor lifecycle are unimplemented), and `LockFileEx` single-writer
-needs a persistent helper process (this one-shot CLI cannot hold
-the lock for the daemon lifetime) — all fail closed until then.
+Windows/NTFS with a dedicated test home/thread. The Windows
+primitives above are implemented but **unqualified**: the Step A
+build passed while the 36-case matrix was blocked on the missing
+inspector/lock holder/anchor lifecycle, and that matrix must be
+rerun against this binary before any of it is trusted. Until
+Gate 3 passes, `HelperNativeTransport` stays `available: false`,
+power-loss durability is not claimed, and namespace persistence
+stays unqualified — `FlushFileBuffers` proves a file flush only.
