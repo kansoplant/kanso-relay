@@ -13,18 +13,28 @@ queue, admission, claim, journal and ACK.
 Extracted behaviour (allowlist in `../src/codex-b/contract.mjs`),
 reimplemented in dependency-free Rust against public interfaces:
 
+- existing-session connection only: `codex app-server proxy` joins
+  the already-running app-server for the exact home, with a
+  scrubbed environment (allowlist inheritance, credential overrides
+  removed, both `CODEX_HOME` and `CODEX_SQLITE_HOME` pinned). A
+  fresh `app-server --listen stdio://` is never started,
 - loaded-thread observation (`thread/loaded/list`),
 - read-thread observation (`thread/read`),
 - send only into an already-loaded thread (`turn/start`, visible
   turn — the `Hide::Never` equivalent; no resume/start to force a
   thread loaded, no steer, no queue-send, no auto-approval),
-- rollout idle/busy/hidden-waiting/approval observation and receipt
-  search by exact command marker,
-- exact process identity on Windows (pid + creation time + image),
-- Windows durability primitives: handle-based inspect, append with
+- rollout observation (idle only on an authoritative terminal
+  event) and receipt observation over the exact suffix after the
+  pinned snapshot, hash-chained from observed bytes, matching the
+  exact binding trailer,
+- exact process observation on Windows (pid + creation time +
+  image, structured); target-process environment provenance is not
+  observed and is reported `unknown`, never asserted,
+- Windows durability primitives: append with
   `FILE_FLAG_WRITE_THROUGH` + `FlushFileBuffers`, `MoveFileExW`
-  replace (no write-through flag), protected owner-only DACL creation
-  via SDDL `SECURITY_ATTRIBUTES`.
+  replace (no write-through flag), protected owner-only DACL
+  creation via SDDL `SECURITY_ATTRIBUTES`. Handle inspection is
+  NOT implemented to contract and returns `inspection_unknown`.
 
 Not included, by design: Relaycast, any message server/queue, fleet,
 plugins, telemetry, sandbox widening, model switching, session spawn.
@@ -46,8 +56,11 @@ submitted, anything after the loaded check is `submit_ambiguous`.
 The JS side is `../src/codex-seam/helper-transport.mjs`. It stays
 `available: false` (fail-closed `native_unavailable`) until Gate 3
 qualification records the exact binary SHA-256 and the caller passes
-`qualified: true` with that hash. Building this crate alone enables
-nothing.
+`qualified: true` with that hash; the digest is verified against
+the exact file bytes at construction and before every spawn, and
+every operation refuses while unqualified/missing/replaced.
+Building this crate alone enables nothing. Decision record:
+`../../../docs/adr/0045-native-helper-reimplementation.md`.
 
 ## Build (Windows qualification machine)
 
@@ -58,11 +71,12 @@ cargo test --manifest-path native/kanso-native-helper/Cargo.toml
 
 Record with the artifact: Rust toolchain version, target triple,
 build command, binary SHA-256, and this repo revision. Qualification
-evidence still required: the frozen Windows guard/lock/ordering/crash
-matrix and the P4/P5 schema cases on real Windows/NTFS with a
-dedicated test home/thread. Known gaps for that matrix: reparse-tag
-and ADS enumeration in `inspectByHandle` are sentinel-level until the
-exact `FileAttributeTagInfo`/`FindFirstStreamW` surface is pinned by
-qualification, and `LockFileEx` single-writer needs a persistent
-helper process (this one-shot CLI cannot hold the lock for the daemon
-lifetime) — both stay fail-closed claims until then.
+evidence still required: proxy joins the exact existing session,
+process env provenance observation, the frozen Windows
+guard/lock/ordering/crash matrix and the P4/P5 schema cases on real
+Windows/NTFS with a dedicated test home/thread. Known gaps:
+`inspectByHandle` returns `inspection_unknown` (ADS enumeration,
+handle-observed ACL/owner/protected-DACL, reparse tag and the
+anchor lifecycle are unimplemented), and `LockFileEx` single-writer
+needs a persistent helper process (this one-shot CLI cannot hold
+the lock for the daemon lifetime) — all fail closed until then.

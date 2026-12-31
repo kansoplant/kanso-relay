@@ -20,18 +20,29 @@ impl PrimitiveError {
 
 pub type PrimitiveResult<T> = Result<T, PrimitiveError>;
 
-#[derive(Debug, Default)]
-pub struct PathFacts {
+/// Observed process facts only. Environment provenance is NOT
+/// observed by this helper, so it is reported as unknown by the
+/// caller — never asserted from configured strings.
+#[derive(Debug)]
+pub struct ProcessFacts {
+    pub pid: u32,
+    pub start_time: String,
+    pub executable: String,
     pub identity: String,
-    pub is_directory: bool,
-    pub reparse_tag: u32,
-    pub hardlink_count: u32,
-    pub alternate_data_streams: Vec<String>,
 }
 
-#[cfg(not(windows))]
-pub fn inspect_by_handle(_path: &str) -> PrimitiveResult<PathFacts> {
-    Err(PrimitiveError::unavailable("inspectByHandle"))
+/// Handle inspection is not implemented to the contract surface
+/// (ADS enumeration, handle-observed ACL/owner/protected-DACL,
+/// persistent LockFileEx, anchor lifecycle). Until it is, every
+/// inspection is explicitly unknown/unavailable — never a
+/// clean-looking successful result for unobserved properties. An
+/// empty alternateDataStreams list would read as "absent", so no
+/// such success is emitted on any platform.
+pub fn inspect_by_handle(_path: &str) -> PrimitiveResult<()> {
+    Err(PrimitiveError {
+        code: "inspection_unknown:inspectByHandle".to_string(),
+        errno: 0,
+    })
 }
 #[cfg(not(windows))]
 pub fn append_write_through(_path: &str, _bytes: &[u8]) -> PrimitiveResult<()> {
@@ -51,44 +62,27 @@ pub fn create_protected(
     Err(PrimitiveError::unavailable("createProtected"))
 }
 #[cfg(not(windows))]
-pub fn verify_process(_pid: u32) -> PrimitiveResult<String> {
+pub fn verify_process(_pid: u32) -> PrimitiveResult<ProcessFacts> {
     Err(PrimitiveError::unavailable("verifyProcess"))
 }
 
 #[cfg(windows)]
 mod imp {
-    use super::{PathFacts, PrimitiveError, PrimitiveResult};
+    use super::{PrimitiveError, PrimitiveResult, ProcessFacts};
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use std::ptr;
 
     type Handle = *mut core::ffi::c_void;
     const INVALID_HANDLE_VALUE: Handle = -1isize as Handle;
-    const GENERIC_READ: u32 = 0x8000_0000;
     const GENERIC_WRITE: u32 = 0x4000_0000;
     const FILE_SHARE_READ: u32 = 0x1;
     const OPEN_EXISTING: u32 = 3;
     const CREATE_NEW: u32 = 1;
     const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
     const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
-    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
-    const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
     const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-
-    #[repr(C)]
-    struct ByHandleFileInformation {
-        file_attributes: u32,
-        creation_time: [u32; 2],
-        last_access_time: [u32; 2],
-        last_write_time: [u32; 2],
-        volume_serial_number: u32,
-        file_size_high: u32,
-        file_size_low: u32,
-        number_of_links: u32,
-        file_index_high: u32,
-        file_index_low: u32,
-    }
 
     #[repr(C)]
     struct SecurityAttributes {
@@ -113,10 +107,6 @@ mod imp {
             security: *mut SecurityAttributes,
         ) -> i32;
         fn CloseHandle(handle: Handle) -> i32;
-        fn GetFileInformationByHandle(
-            handle: Handle,
-            info: *mut ByHandleFileInformation,
-        ) -> i32;
         fn WriteFile(
             handle: Handle,
             buffer: *const u8,
@@ -202,48 +192,6 @@ mod imp {
             return Err(last_error("CreateFileW"));
         }
         Ok(OwnedHandle(handle))
-    }
-
-    pub fn inspect_by_handle(path: &str) -> PrimitiveResult<PathFacts> {
-        let handle = open(
-            path,
-            GENERIC_READ,
-            FILE_SHARE_READ,
-            OPEN_EXISTING,
-            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
-        )?;
-        let mut info = ByHandleFileInformation {
-            file_attributes: 0,
-            creation_time: [0; 2],
-            last_access_time: [0; 2],
-            last_write_time: [0; 2],
-            volume_serial_number: 0,
-            file_size_high: 0,
-            file_size_low: 0,
-            number_of_links: 0,
-            file_index_high: 0,
-            file_index_low: 0,
-        };
-        if unsafe { GetFileInformationByHandle(handle.0, &mut info) } == 0 {
-            return Err(last_error("GetFileInformationByHandle"));
-        }
-        Ok(PathFacts {
-            identity: format!(
-                "{:08x}:{:08x}{:08x}",
-                info.volume_serial_number, info.file_index_high, info.file_index_low
-            ),
-            is_directory: info.file_attributes & FILE_ATTRIBUTE_DIRECTORY != 0,
-            // Reparse tag needs FileAttributeTagInfo; the reparse
-            // attribute bit is reported via tag=1 sentinel until the
-            // Gate 3 matrix pins the exact tag surface. Fail-closed
-            // policy treats any nonzero tag as a reparse point.
-            reparse_tag: if info.file_attributes & 0x400 != 0 { 1 } else { 0 },
-            hardlink_count: info.number_of_links,
-            // ADS enumeration (FindFirstStreamW) is part of the
-            // Gate 3 surface; empty here means "not enumerated",
-            // never "proven absent" (see README qualification note).
-            alternate_data_streams: Vec::new(),
-        })
     }
 
     pub fn append_write_through(path: &str, bytes: &[u8]) -> PrimitiveResult<()> {
@@ -353,7 +301,7 @@ mod imp {
 
     /// Exact process identity: pid + creation time + image path.
     /// A recycled pid never matches a previously recorded identity.
-    pub fn verify_process(pid: u32) -> PrimitiveResult<String> {
+    pub fn verify_process(pid: u32) -> PrimitiveResult<ProcessFacts> {
         let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         if process.is_null() {
             return Err(last_error("OpenProcess"));
@@ -378,15 +326,19 @@ mod imp {
             return Err(last_error("QueryFullProcessImageNameW"));
         }
         let image = String::from_utf16_lossy(&buffer[..size as usize]);
-        Ok(format!(
-            "{pid}:{:08x}{:08x}:{image}",
-            creation[1], creation[0]
-        ))
+        // FILETIME creation stamp as observed; JS compares it
+        // exactly against the registered expected process.
+        let start_time = format!("{:08x}{:08x}", creation[1], creation[0]);
+        Ok(ProcessFacts {
+            pid,
+            identity: format!("{pid}:{start_time}:{image}"),
+            start_time,
+            executable: image,
+        })
     }
 }
 
 #[cfg(windows)]
 pub use imp::{
-    append_write_through, create_protected, inspect_by_handle, move_replace,
-    verify_process,
+    append_write_through, create_protected, move_replace, verify_process,
 };

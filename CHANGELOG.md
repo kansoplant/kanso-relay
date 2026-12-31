@@ -10,17 +10,23 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 - `apps/local-node-daemon/native/kanso-native-helper`: zero-dependency
   Rust helper reimplementing the allowlisted AgentWorkforce seam
-  behaviour (loaded-thread/read-thread observation, send only into an
-  already-loaded thread with a visible turn, rollout/receipt
-  observation) over the public Codex app-server protocol, plus Win32
-  durability primitives (handle inspect, write-through append + flush,
-  move-replace, protected owner-only DACL creation, exact process
-  identity). The pinned upstream crate pulls Relaycast into its build
-  graph even with `default-features=false`; Relaycast is excluded
-  entirely and KANSO Relay remains the queue/admission core.
-  `HelperNativeTransport` wires the helper into the seam but stays
-  fail-closed until Gate 3 qualification records the binary SHA-256.
-  No merge, deploy or live run in this slice.
+  behaviour over public interfaces (ADR-0045; no upstream crate
+  linked, Relaycast excluded entirely, KANSO Relay remains the
+  queue/admission core). It joins the existing Codex session via
+  `app-server proxy` with a scrubbed environment (both homes
+  pinned, credential overrides removed), never a fresh server;
+  sends only into an already-loaded thread with a visible turn;
+  observes rollout state (idle only on a terminal event) and
+  receipts over the exact suffix after the pinned snapshot,
+  hash-chained from observed bytes; observes process identity as
+  structured facts with environment provenance `unknown` until
+  actually observed; Windows handle inspection returns
+  `inspection_unknown` until implemented to contract.
+  `HelperNativeTransport` enforces qualification by verifying the
+  exact helper file digest before every spawn and refuses every
+  operation while unqualified/missing/replaced. Fail-closed until
+  Gate 3 qualification on Windows. No merge, deploy or live run in
+  this slice.
 
 ### Fixed (Local Node Daemon gatekeeper budget identity)
 

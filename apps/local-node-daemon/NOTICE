@@ -2,21 +2,22 @@ KANSO Relay — Local Node Daemon
 Copyright and attribution notices for third-party components.
 
 ================================================================
-AgentWorkforce/relay (planned native transport dependency)
+AgentWorkforce/relay (behaviour reference only, ADR-0045)
 ================================================================
 
-This product's production Codex seam is designed to link, in a
-future Windows artifact, parts of:
+This product's production Codex seam reimplements, in its own
+zero-dependency Rust helper, the allowlisted behaviour of:
 
   AgentWorkforce/relay
   Revision: 6c500d5f3b5f1407c476ad84a647087d1840c73a
   Features: default-features=false
 
-Only the Apache License 2.0 licensed parts of that project may be
-used, and only through the allowlisted APIs recorded in
-src/codex-b/contract.mjs (SEAM_ALLOWLIST). No BUSL-1.1 licensed
-component (including Relaycast), telemetry, plugin, steer or
-queue-send capability may be included in any artifact.
+No upstream crate is depended on, linked or shipped. Only the
+Apache License 2.0 licensed behaviour recorded in
+src/codex-b/contract.mjs (SEAM_ALLOWLIST) is reproduced, over
+public interfaces. No BUSL-1.1 licensed component (including
+Relaycast), telemetry, plugin, steer or queue-send capability may
+be included in any artifact.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use the Apache-2.0 parts of AgentWorkforce/relay

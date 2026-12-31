@@ -3,12 +3,20 @@
 //! Behaviour mirrors the allowlisted AgentWorkforce/relay seam
 //! (loaded-thread observation, read-thread, send only into an
 //! already-loaded thread, never spawn/steer/queue/auto-approve),
-//! reimplemented over the public app-server JSON-RPC stdio protocol
-//! so Relaycast stays out of the build graph. One helper invocation
-//! opens one app-server connection for the exact CODEX_HOME, performs
-//! exactly the requested operation, and exits. `send_if_loaded`
-//! refuses before any turn/start when the thread is not loaded in
-//! that home; it never resumes or starts a thread to make it loaded.
+//! reimplemented over the public app-server JSON-RPC protocol so
+//! Relaycast stays out of the build graph. The connection is the
+//! frozen existing-session seam: `codex app-server proxy` joins the
+//! already-running app-server for the exact home (the upstream
+//! SystemRunner::proxy_in_home semantics). A fresh
+//! `app-server --listen stdio://` server is never started — loaded
+//! thread state belongs to the existing process, and a fresh server
+//! would silently observe a different session. If no existing
+//! server answers the proxy, the operation fails closed
+//! (native_unavailable). The child environment is scrubbed: only an
+//! allowlist is inherited, credential overrides are removed, and
+//! BOTH CODEX_HOME and CODEX_SQLITE_HOME are pinned to the exact
+//! configured home. `send_if_loaded` refuses before any turn/start
+//! when the thread is not loaded; it never resumes/starts a thread.
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
@@ -20,17 +28,62 @@ pub struct AppServer {
     next_id: i64,
 }
 
+/// Credential overrides that must never reach the Codex child:
+/// they would silently switch the account away from the home login.
+pub const CREDENTIAL_OVERRIDES: [&str; 3] = [
+    "OPENAI_API_KEY",
+    "CODEX_API_KEY",
+    "CODEX_ACCESS_TOKEN",
+];
+
+/// Environment names inherited by the proxy child. Everything else
+/// is dropped (env_clear), so ambient overrides cannot leak in.
+const ENV_ALLOWLIST: [&str; 12] = [
+    "PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE",
+    "HOME", "LANG", "LC_ALL", "COMSPEC", "PATHEXT", "NUMBER_OF_PROCESSORS",
+];
+
+/// Exact argv for the existing-session connection. There is no
+/// fresh-server mode: `--listen` must never appear here.
+pub fn proxy_args() -> [&'static str; 2] {
+    ["app-server", "proxy"]
+}
+
+/// Scrubbed child environment for the exact home: allowlisted
+/// inheritance only, credential overrides removed, both home
+/// bindings pinned to the same configured home.
+pub fn scrubbed_env(
+    parent: &[(String, String)],
+    codex_home: &str,
+) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = parent
+        .iter()
+        .filter(|(name, _)| {
+            ENV_ALLOWLIST.contains(&name.as_str())
+                && !CREDENTIAL_OVERRIDES.contains(&name.as_str())
+        })
+        .cloned()
+        .collect();
+    env.push(("CODEX_HOME".to_string(), codex_home.to_string()));
+    env.push(("CODEX_SQLITE_HOME".to_string(), codex_home.to_string()));
+    env
+}
+
 impl AppServer {
     pub fn connect(codex_bin: &str, codex_home: &str, cwd: &str) -> Result<Self, String> {
-        let mut child = Command::new(codex_bin)
-            .args(["app-server", "--listen", "stdio://"])
+        let parent: Vec<(String, String)> = std::env::vars().collect();
+        let mut command = Command::new(codex_bin);
+        command
+            .args(proxy_args())
             .current_dir(cwd)
-            .env("CODEX_HOME", codex_home)
+            .env_clear()
+            .envs(scrubbed_env(&parent, codex_home))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::null());
+        let child = command
             .spawn()
-            .map_err(|e| format!("spawn codex app-server: {e}"))?;
+            .map_err(|e| format!("spawn codex app-server proxy: {e}"))?;
         let mut server = AppServer { child, next_id: 1 };
         server.request(
             "initialize",
@@ -174,5 +227,38 @@ fn collect_thread_ids(value: &Json, out: &mut Vec<String>) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn proxy_only_never_fresh_server() {
+        assert_eq!(proxy_args(), ["app-server", "proxy"]);
+        assert!(!proxy_args().contains(&"--listen"));
+    }
+
+    #[test]
+    fn env_scrubbed_both_homes() {
+        let parent = vec![
+            ("PATH".to_string(), "/bin".to_string()),
+            ("OPENAI_API_KEY".to_string(), "x".to_string()),
+            ("CODEX_ACCESS_TOKEN".to_string(), "y".to_string()),
+            ("CODEX_HOME".to_string(), "/wrong".to_string()),
+            ("CODEX_SQLITE_HOME".to_string(), "/also-wrong".to_string()),
+            ("RANDOM_SECRET".to_string(), "z".to_string()),
+        ];
+        let env = scrubbed_env(&parent, "/home/.codex-2");
+        let get = |name: &str| {
+            env.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
+        };
+        assert_eq!(get("CODEX_HOME"), Some("/home/.codex-2"));
+        assert_eq!(get("CODEX_SQLITE_HOME"), Some("/home/.codex-2"));
+        assert_eq!(get("OPENAI_API_KEY"), None);
+        assert_eq!(get("CODEX_ACCESS_TOKEN"), None);
+        assert_eq!(get("RANDOM_SECRET"), None);
+        assert_eq!(get("PATH"), Some("/bin"));
     }
 }

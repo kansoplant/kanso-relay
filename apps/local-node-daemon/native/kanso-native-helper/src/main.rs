@@ -6,6 +6,7 @@
 mod app_server;
 mod json;
 mod rollout;
+mod sha256;
 mod windows;
 
 use std::io::Read;
@@ -77,8 +78,12 @@ fn dispatch(request: &Json) -> Json {
             ("repository", Json::string(UPSTREAM_REPOSITORY)),
             ("revision", Json::string(UPSTREAM_REVISION)),
             ("features", Json::string("default-features=false")),
-            ("nativeLinked", Json::Bool(true)),
+            // Reference pin only: no upstream crate is linked.
+            ("nativeLinked", Json::Bool(false)),
             ("relaycast", Json::Bool(false)),
+            ("helper", Json::string("kanso-native-helper")),
+            ("sessionMode", Json::string("existing-proxy")),
+            ("inspection", Json::string("unknown")),
             ("platform", Json::string(std::env::consts::OS)),
         ])),
         "loadedThreads" => match connect(request) {
@@ -134,11 +139,17 @@ fn dispatch(request: &Json) -> Json {
                 Ok(text) => {
                     let state = rollout::rollout_state(&text);
                     ok(Json::obj(vec![
+                        ("known", Json::Bool(state.known)),
                         ("idle", Json::Bool(state.idle)),
                         ("hiddenWaiting", Json::Bool(state.hidden_waiting)),
                         ("approvalPending", Json::Bool(state.approval_pending)),
                         ("tornTail", Json::Bool(state.torn_tail)),
                         ("lastEvent", Json::string(&state.last_event)),
+                        ("sessionId", Json::string(&state.session_id)),
+                        ("offset", Json::Num(state.offset as f64)),
+                        ("sequence", Json::Num(state.sequence as f64)),
+                        ("tailHash", Json::string(&state.tail_hash)),
+                        ("eventComplete", Json::Bool(state.event_complete)),
                     ]))
                 }
                 Err(_) => error("rollout_unreadable", true),
@@ -146,43 +157,88 @@ fn dispatch(request: &Json) -> Json {
         }
         "observeReceipt" => {
             let path = match field(request, "rolloutPath") {
-                Ok(v) => v,
+                Ok(v) => v.to_string(),
                 Err(e) => return e,
             };
-            let command_id = match field(request, "commandId") {
-                Ok(v) => v,
-                Err(e) => return e,
+            let trailer = match (
+                field(request, "commandId"),
+                field(request, "correlationId"),
+                field(request, "payloadDigest"),
+                field(request, "threadId"),
+                field(request, "homeIdentity"),
+            ) {
+                (Ok(c), Ok(r), Ok(d), Ok(t), Ok(h)) => {
+                    rollout::binding_trailer(c, r, d, t, h)
+                }
+                _ => return error("invalid_request", false),
             };
-            match std::fs::read_to_string(path) {
-                Ok(text) => ok(Json::obj(vec![(
-                    "found",
-                    Json::Bool(rollout::find_receipt(&text, command_id).is_some()),
-                )])),
+            let num = |name: &str| match request.get(name) {
+                Some(Json::Num(n)) if *n >= 0.0 => Some(*n as usize),
+                _ => None,
+            };
+            let (Some(after_offset), Some(before_sequence)) =
+                (num("afterOffset"), num("beforeSequence"))
+            else {
+                return error("invalid_request", false);
+            };
+            let before_tail_hash = match field(request, "beforeTailHash") {
+                Ok(v) => v.to_string(),
+                Err(_) => return error("invalid_request", false),
+            };
+            match std::fs::read_to_string(&path) {
+                Ok(text) => match rollout::observe_receipt(
+                    &text,
+                    after_offset,
+                    before_sequence,
+                    &before_tail_hash,
+                    &trailer,
+                ) {
+                    Ok(receipt) => ok(Json::obj(vec![
+                        ("sessionId", Json::string(&receipt.session_id)),
+                        ("payloadText", Json::string(&receipt.payload_text)),
+                        (
+                            "chain",
+                            Json::Arr(
+                                receipt
+                                    .chain
+                                    .iter()
+                                    .map(|entry| {
+                                        Json::obj(vec![
+                                            ("eventId", Json::string(&entry.event_id)),
+                                            ("sequence", Json::Num(entry.sequence as f64)),
+                                            ("startOffset", Json::Num(entry.start_offset as f64)),
+                                            ("endOffset", Json::Num(entry.end_offset as f64)),
+                                            ("prevHash", Json::string(&entry.prev_hash)),
+                                            ("eventHash", Json::string(&entry.event_hash)),
+                                            ("eventComplete", Json::Bool(true)),
+                                        ])
+                                    })
+                                    .collect(),
+                            ),
+                        ),
+                    ])),
+                    Err(rollout::ReceiptError::Missing) => {
+                        error("receipt_missing", false)
+                    }
+                    Err(rollout::ReceiptError::Unreadable) => {
+                        error("receipt_unreadable", false)
+                    }
+                    Err(rollout::ReceiptError::Mismatch) => {
+                        error("receipt_mismatch", false)
+                    }
+                },
                 Err(_) => error("receipt_unreadable", false),
             }
         }
         "inspectByHandle" => {
+            // Not implemented to contract: explicit unknown, never a
+            // clean-looking success (see windows::inspect_by_handle).
             let path = match field(request, "path") {
                 Ok(v) => v,
                 Err(e) => return e,
             };
             match windows::inspect_by_handle(path) {
-                Ok(facts) => ok(Json::obj(vec![
-                    ("identity", Json::string(&facts.identity)),
-                    ("isDirectory", Json::Bool(facts.is_directory)),
-                    ("reparseTag", Json::Num(facts.reparse_tag as f64)),
-                    ("hardlinkCount", Json::Num(facts.hardlink_count as f64)),
-                    (
-                        "alternateDataStreams",
-                        Json::Arr(
-                            facts
-                                .alternate_data_streams
-                                .iter()
-                                .map(|s| Json::string(s))
-                                .collect(),
-                        ),
-                    ),
-                ])),
+                Ok(()) => ok(Json::obj(vec![])),
                 Err(e) => primitive_error(e),
             }
         }
@@ -237,10 +293,14 @@ fn dispatch(request: &Json) -> Json {
                 _ => return error("invalid_request", true),
             };
             match windows::verify_process(pid) {
-                Ok(identity) => ok(Json::obj(vec![(
-                    "identity",
-                    Json::string(&identity),
-                )])),
+                Ok(facts) => ok(Json::obj(vec![
+                    ("pid", Json::Num(facts.pid as f64)),
+                    ("startTime", Json::string(&facts.start_time)),
+                    ("executable", Json::string(&facts.executable)),
+                    ("identity", Json::string(&facts.identity)),
+                    // Env of the target process is not observed.
+                    ("envProvenance", Json::string("unknown")),
+                ])),
                 Err(e) => primitive_error(e),
             }
         }
@@ -251,6 +311,8 @@ fn dispatch(request: &Json) -> Json {
 fn primitive_error(e: windows::PrimitiveError) -> Json {
     let code = if e.code.starts_with("native_unavailable") {
         "native_unavailable"
+    } else if e.code.starts_with("inspection_unknown") {
+        "inspection_unknown"
     } else {
         "native_primitive_failed"
     };

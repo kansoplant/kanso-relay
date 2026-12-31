@@ -20,8 +20,10 @@ Windows/Codex behaviour yet.
 | Cargo features | `default-features=false` |
 | Licence scope | Apache-2.0 parts only; attribution in `../NOTICE` |
 | Excluded | BUSL-1.1 / Relaycast, telemetry, plugins, steer, queue-send, spawn (`send_to_spawned`), auto-accept approval |
-| Send route | `relay::codex::app_server::send_if_loaded` only, always `Hide::Never` |
-| API allowlist | `SEAM_ALLOWLIST` in `../src/codex-b/contract.mjs` |
+| Send route | send-if-loaded only, always `Hide::Never`, into the existing session via `app-server proxy` |
+| API allowlist | `SEAM_ALLOWLIST` in `../src/codex-b/contract.mjs` (behaviour allowlist) |
+| Implementation | ADR-0045: zero-dependency Rust reimplementation over public protocol/Win32; **no upstream crate depended on, linked or attested** (`nativeLinked: false`) |
+| Unqualified | Windows inspection (`inspection_unknown`), process env provenance (`unknown`), proxy/session and durability matrix — all fail closed until Gate 3 |
 
 Bumping the pin, the feature set, the Codex version, model,
 policy, home or thread is a spec change that re-runs the
@@ -32,30 +34,25 @@ above is rejected before it can submit.
 
 ## Build/rebuild plan (Gate 3, Windows)
 
-1. Fetch the upstream repository at exactly the pinned revision
-   on the Windows qualification machine; record the checkout
-   commit and a clean-tree check.
-2. Build the native transport crate that implements the
-   `src/codex-seam/native-transport.mjs` port (loaded threads,
-   read thread, exact process verify, rollout state,
-   `send_if_loaded`/`Hide::Never`, receipt observe) depending on
-   the pinned crate with `default-features=false`. No other
-   upstream feature may be enabled to make the build pass; a
-   build that needs one stops the gate for a spec decision.
-3. Generate the dependency/license inventory from the resolved
-   `Cargo.lock` of that exact build (every crate, version,
-   licence expression, source). Any BUSL-1.1, telemetry or
-   plugin component in the resolved graph fails the build.
-   Append the inventory and upstream copyright notices to
-   `../NOTICE` in the same change that first ships the binary.
-4. Record artifact provenance with the binary: upstream pin,
-   feature flags, Rust toolchain version, target triple, build
-   command, `Cargo.lock` hash, binary SHA-256, and the git
-   revision of this repository that the adapter code came from.
-5. Rebuild reproducibility: a second clean build from the same
-   pin/lockfile/toolchain must produce the same dependency graph;
-   binary hash differences must be explained (timestamps/paths)
-   before the artifact is trusted for canary.
+1. Build only this repository's helper:
+   `cargo build --release --locked --manifest-path native/kanso-native-helper/Cargo.toml`
+   on the Windows qualification machine. There is no upstream
+   checkout and no upstream dependency; `Cargo.lock` is
+   zero-dependency and `cargo tree` must show only
+   `kanso-native-helper`. Any future dependency stops the gate
+   for a provenance review (licence inventory, BUSL-1.1 exclusion)
+   before it may enter the graph.
+2. Record artifact provenance with the binary: reference pin
+   above, Rust toolchain version, target triple, build command,
+   `Cargo.lock` hash, binary SHA-256, and this repository's git
+   revision. The daemon enforces the recorded digest against the
+   exact file bytes before every spawn.
+3. Rebuild reproducibility: a second clean build from the same
+   revision/lockfile/toolchain must produce the same dependency
+   graph; binary hash differences must be explained
+   (timestamps/paths) before the artifact is trusted for canary.
+4. Attribution for the reference behaviour stays in `../NOTICE`.
+   No upstream linked artifact is claimed anywhere.
 
 ## Qualification evidence required (Gate 3)
 
