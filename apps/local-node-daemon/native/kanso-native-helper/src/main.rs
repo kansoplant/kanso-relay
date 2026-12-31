@@ -1,7 +1,7 @@
 //! kanso-native-helper: one JSON request on stdin, one JSON response
 //! on stdout, then exit — except `lockHold`, which stays alive
-//! holding the single-writer lock until stdin EOF or a `release`
-//! line. The daemon owns claim/admission/journal/ACK; this helper
+//! holding the single-writer lock until stdin EOF or a `.release`
+//! inbox sibling. The daemon owns claim/admission/journal/ACK; this helper
 //! only observes and, for sendIfLoaded, submits into an
 //! already-loaded Codex thread. No Relaycast, telemetry or plugins.
 
@@ -62,8 +62,20 @@ fn main() {
             return;
         };
         let (path, ready_path) = (path.to_string(), ready_path.to_string());
+        // StdinLock is not Send, so the holder's EOF watcher
+        // thread cannot own `reader`. The parent sends nothing
+        // after the lockHold line (mutations/release use the
+        // file inbox), so dropping the lock and re-reading stdin
+        // through a fresh handle loses no protocol bytes; EOF
+        // still arrives when the parent dies.
+        drop(reader);
         let mut stdout = std::io::stdout().lock();
-        let code = windows_lock::lock_hold(&path, &ready_path, &mut reader, &mut stdout);
+        let code = windows_lock::lock_hold(
+            &path,
+            &ready_path,
+            BufReader::new(std::io::stdin()),
+            &mut stdout,
+        );
         let _ = stdout.flush();
         std::process::exit(code);
     }

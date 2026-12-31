@@ -17,8 +17,8 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   is reported as Everyone-full so policy refuses, unparseable
   ACE types refuse as `inspection_unknown`), persistent
   `lockHold` (`LockFileEx` exclusive/fail-immediately at share
-  mode 0, ready-file sync point, release on `release` line or
-  stdin EOF, OS release on process death), guarded
+  mode 0, ready-file sync point, release on `.release` inbox
+  sibling or stdin EOF, OS release on process death), guarded
   `appendWriteThrough` (base64 or legacy text payload; mandatory
   nested `guard` ACL policy plus pinned `expectedIdentity`/
   `expectedFinalPath`, re-verified on the exact open handle —
@@ -40,8 +40,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   `lockHold` child for the single-writer lock, ready-file sync,
   release on stdin close so daemon death releases the lock;
   while held, journal/anchor mutations execute inside the holder
-  process itself (`lockMutation` request/response files), never
-  an independent worker that could outlive lock ownership;
+  process itself, dispatched through a request/response file
+  inbox beside the ready marker (synchronous file IPC: the sync
+  contract blocks the Node event loop, so async stdin writes
+  after the initial line could never flush and consecutive
+  append/flush would stall; a real child-pipe regression covers
+  acquire-then-consecutive-mutations with no yield), never an
+  independent worker that could outlive lock ownership;
   holder death fences every later mutation, transport `error`
   events fence without counting as exit proof, and release
   settles only on positive exit proof, cleaning the stale ready

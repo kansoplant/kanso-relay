@@ -1,12 +1,17 @@
 //! Persistent single-writer lock holder. Unlike the one-shot ops,
 //! `lockHold` keeps the process alive holding LockFileEx until the
-//! parent closes stdin (EOF) or sends a `release` line; the OS
+//! parent closes stdin (EOF) or drops a `.release` sibling; the OS
 //! also releases the lock if this process dies, so no stale lock
 //! file is ever deleted by hand. The ready file is the sync point:
 //! the parent waits for it instead of guessing from process state.
-//! While held, `lockMutation` lines dispatch journal/anchor
-//! mutations in THIS process, so a mutation's lifetime is tied to
-//! the LockFileEx owner and can never outlive it in a worker.
+//! While held, a file inbox beside the ready marker dispatches
+//! journal/anchor mutations in THIS process, so a mutation's
+//! lifetime is tied to the LockFileEx owner and can never
+//! outlive it in a worker. File IPC is deliberate: the parent
+//! blocks its event loop while waiting synchronously, so async
+//! stdin writes after the first could never flush; synchronous
+//! file publish/poll progresses regardless. Stdin carries only
+//! the initial request and the parent-death EOF.
 
 use crate::json::Json;
 use std::io::{BufRead, Write};
@@ -49,7 +54,6 @@ fn write_ready(ready_path: &str, locked: bool, errno: i64) -> bool {
     std::fs::write(ready_path, body).is_ok()
 }
 
-
 /// Ops allowed to run inside the holder; reads stay one-shot.
 const MUTATING_OPS: [&str; 7] = [
     "appendWriteThrough",
@@ -72,29 +76,13 @@ fn write_response(response_path: &str, value: Json) {
     }
 }
 
-/// One `lockMutation` line: {requestPath, responsePath} siblings of
-/// the ready marker. The request file is consumed (deleted) before
-/// dispatch so it can never replay; the envelope lands in the
-/// response file. Malformed input still answers when a valid
-/// response path is known, so the parent never waits blind.
-pub fn handle_mutation(line: &str, ready_path: &str) {
-    let Ok(control) = crate::json::parse(line.trim()) else { return };
-    let (Some(request_path), Some(response_path)) = (
-        control.get("requestPath").and_then(Json::as_str),
-        control.get("responsePath").and_then(Json::as_str),
-    ) else {
-        return;
-    };
-    // Only the parent's ready-sibling files are honoured.
-    if !request_path.starts_with(ready_path)
-        || !response_path.starts_with(ready_path)
-    {
-        return;
-    }
-    let (request_path, response_path) =
-        (request_path.to_string(), response_path.to_string());
-    let body = std::fs::read_to_string(&request_path).unwrap_or_default();
-    let _ = std::fs::remove_file(&request_path);
+/// Execute one inbox request file in this holder process. The
+/// request is consumed (deleted) before dispatch so it can never
+/// replay; the envelope is renamed into the response path.
+/// Malformed input still answers, so the parent never waits blind.
+pub fn handle_mutation(request_path: &str, response_path: &str) {
+    let body = std::fs::read_to_string(request_path).unwrap_or_default();
+    let _ = std::fs::remove_file(request_path);
     let envelope = match crate::json::parse(body.trim()) {
         Ok(request) => {
             let op = request.get("op").and_then(Json::as_str).unwrap_or("");
@@ -107,25 +95,76 @@ pub fn handle_mutation(line: &str, ready_path: &str) {
         }
         Err(_) => error_line("invalid_request", "lockMutation:badRequest", 0),
     };
-    write_response(&response_path, envelope);
+    write_response(response_path, envelope);
 }
 
-/// Serve stdin lines until `release`/EOF: mutations dispatch in
-/// this holder process; anything else is ignored, never fatal.
-pub fn serve(stdin: &mut impl BufRead, ready_path: &str) {
-    let mut line = String::new();
-    loop {
-        line.clear();
-        match stdin.read_line(&mut line) {
-            Ok(0) => break, // EOF: parent death releases the lock
-            Ok(_) if line.trim() == "release" => break,
-            Ok(_) if line.contains("\"lockMutation\"") => {
-                handle_mutation(&line, ready_path)
+/// Pending inbox requests: `<ready>.req-<16 hex>` siblings only,
+/// in name order; staging/response/foreign siblings never dispatch.
+fn inbox_requests(ready_path: &str) -> Vec<(String, String)> {
+    let ready = std::path::Path::new(ready_path);
+    let (Some(dir), Some(base)) = (ready.parent(), ready.file_name()) else {
+        return Vec::new();
+    };
+    let prefix = format!("{}.req-", base.to_string_lossy());
+    let mut found = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(id) = name.strip_prefix(&prefix) else { continue };
+            if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                found.push((
+                    entry.path().to_string_lossy().into_owned(),
+                    format!("{ready_path}.res-{id}"),
+                ));
             }
-            Ok(_) => continue,
-            Err(_) => break,
         }
     }
+    found.sort();
+    found
+}
+
+/// Serve the file inbox until release: a `<ready>.release`
+/// sibling, stdin EOF (parent death) or a legacy `release` line.
+/// Mutations dispatch sequentially here; a release observed
+/// mid-mutation applies only after it completes, so unlock
+/// never races an in-flight write. The stdin watcher thread
+/// only flips the closing flag and is detached: process exit
+/// follows unlock regardless.
+pub fn serve(mut stdin: impl BufRead + Send + 'static, ready_path: &str) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let closing = Arc::new(AtomicBool::new(false));
+    let watcher_flag = Arc::clone(&closing);
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            match stdin.read_line(&mut line) {
+                Ok(0) => break, // EOF: parent death
+                Ok(_) if line.trim() == "release" => break,
+                Ok(_) => continue,
+                Err(_) => break,
+            }
+        }
+        watcher_flag.store(true, Ordering::SeqCst);
+    });
+    let release_path = format!("{ready_path}.release");
+    loop {
+        if closing.load(Ordering::SeqCst)
+            || std::path::Path::new(&release_path).exists()
+        {
+            break;
+        }
+        let requests = inbox_requests(ready_path);
+        if requests.is_empty() {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            continue;
+        }
+        for (request_path, response_path) in requests {
+            handle_mutation(&request_path, &response_path);
+        }
+    }
+    let _ = std::fs::remove_file(&release_path);
 }
 
 /// Returns the process exit code: 0 after a clean release, nonzero
@@ -133,7 +172,7 @@ pub fn serve(stdin: &mut impl BufRead, ready_path: &str) {
 pub fn lock_hold(
     path: &str,
     ready_path: &str,
-    stdin: &mut impl BufRead,
+    stdin: impl BufRead + Send + 'static,
     out: &mut impl Write,
 ) -> i32 {
     if same_path_loose(path, ready_path) {
@@ -205,7 +244,7 @@ mod imp {
     pub fn run(
         path: &str,
         ready_path: &str,
-        stdin: &mut impl BufRead,
+        stdin: impl BufRead + Send + 'static,
         out: &mut impl Write,
     ) -> i32 {
         // Share mode 0: a second holder fails at CreateFileW with
@@ -272,7 +311,7 @@ mod imp {
                 ),
             ]),
         );
-        // Block serving lockMutation lines until release/EOF.
+        // Block serving the file inbox until release/EOF.
         // Parent death closes the pipe, so EOF is the
         // crash-release path; process death releases via the OS.
         super::serve(stdin, ready_path);
@@ -300,71 +339,5 @@ mod imp {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ready_path_must_differ_from_lock_path() {
-        assert!(same_path_loose("C:\\State\\lock", "c:/state/lock"));
-        assert!(same_path_loose("C:\\State\\lock\\", "C:\\State\\lock"));
-        assert!(!same_path_loose("C:\\State\\lock", "C:\\State\\lock.ready"));
-    }
-
-    #[cfg(not(windows))]
-    #[test]
-    fn non_windows_lock_hold_fails_closed_with_ready_file() {
-        let dir = std::env::temp_dir().join(format!("kanso-lock-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let ready = dir.join("ready.json");
-        let mut stdin: &[u8] = b"";
-        let mut out: Vec<u8> = Vec::new();
-        let code = lock_hold(
-            dir.join("lock").to_str().unwrap(),
-            ready.to_str().unwrap(),
-            &mut stdin,
-            &mut out,
-        );
-        assert_eq!(code, 1);
-        assert_eq!(
-            std::fs::read_to_string(&ready).unwrap(),
-            "{\"locked\":false,\"errno\":0}"
-        );
-        assert!(String::from_utf8(out).unwrap().contains("native_unavailable"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-    #[test]
-    fn mutation_dispatch_consumes_request_and_writes_response() {
-        let dir = std::env::temp_dir()
-            .join(format!("kanso-mutation-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let ready = dir.join("lock.ready-x");
-        let req = dir.join("lock.ready-x.req-1");
-        let res = dir.join("lock.ready-x.res-1");
-        // Non-mutating op refused inside the holder.
-        std::fs::write(&req, "{\"op\":\"inspectByHandle\",\"path\":\"x\"}")
-            .unwrap();
-        handle_mutation(
-            &format!(
-                "{{\"op\":\"lockMutation\",\"requestPath\":{:?},\"responsePath\":{:?}}}",
-                req.to_str().unwrap(),
-                res.to_str().unwrap()
-            ),
-            ready.to_str().unwrap(),
-        );
-        assert!(!req.exists(), "request consumed, never replayable");
-        let body = std::fs::read_to_string(&res).unwrap();
-        assert!(body.contains("opNotMutating"), "{body}");
-        // Paths outside the ready sibling are ignored entirely.
-        let outside = dir.join("other.res-1");
-        handle_mutation(
-            &format!(
-                "{{\"op\":\"lockMutation\",\"requestPath\":{:?},\"responsePath\":{:?}}}",
-                req.to_str().unwrap(),
-                outside.to_str().unwrap()
-            ),
-            ready.to_str().unwrap(),
-        );
-        assert!(!outside.exists());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+#[path = "windows_lock_tests.rs"]
+mod tests;

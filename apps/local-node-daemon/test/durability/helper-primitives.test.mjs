@@ -5,8 +5,9 @@
 // factory test uses the real WindowsDurabilityBinding from dist
 // (test script builds packages/local-daemon first).
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, unlinkSync,
+import { existsSync, mkdtempSync, readdirSync, unlinkSync,
   writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -34,9 +35,49 @@ const MISSING_FACTS = { exists: false, kind: "missing", isReparse: false,
   reparseTag: 0, hardLinkCount: 0, identity: "", mode: null, acl: null,
   alternateDataStreams: [], finalPath: null };
 
-function fakeLockChild(request, behavior, executeInHolder) {
+// The fake holder is a REAL child process polling the file
+// inbox beside the ready marker, like the Rust holder: a
+// same-process fake answering synchronously inside stdin.write
+// cannot catch IPC that stalls under the blocked event loop
+// (PR #127 second rework). It answers every mutation ok, dies
+// without answering when a `.die-next` flag is present, and
+// honours `.release` only for the polite "locked" behaviour.
+const HOLDER_SCRIPT = `
+const fs = require("node:fs"), path = require("node:path");
+const [ready, behavior] = process.argv.slice(1);
+const base = path.basename(ready), dir = path.dirname(ready);
+const started = Date.now();
+const tick = () => {
+  if (Date.now() - started > 5000) process.exit(0);
+  if (behavior === "locked" && fs.existsSync(ready + ".release")) {
+    try { fs.unlinkSync(ready); } catch {}
+    try { fs.unlinkSync(ready + ".release"); } catch {}
+    process.exit(0);
+  }
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch {}
+  for (const name of names.sort()) {
+    const m = name.match(new RegExp("^" + base.replace(/[][*+?^$\u007b\u007d()|\\\\]/g, "\\$&") + "\\.req-([0-9a-f]{16})$"));
+    if (!m) continue;
+    const req = path.join(dir, name);
+    try { fs.readFileSync(req, "utf8"); fs.unlinkSync(req); } catch { continue; }
+    if (fs.existsSync(ready + ".die-next")) {
+      try { fs.unlinkSync(ready + ".die-next"); } catch {}
+      process.exit(1); // holder death mid-mutation: no response
+    }
+    const res = ready + ".res-" + m[1];
+    fs.writeFileSync(res + ".tmp-" + process.pid,
+      JSON.stringify({ ok: true, result: {} }));
+    fs.renameSync(res + ".tmp-" + process.pid, res);
+  }
+  setTimeout(tick, 2);
+};
+tick();
+`;
+
+function fakeLockChild(request, behavior) {
   const child = { writes: [], ended: 0, kills: 0, exitCode: null,
-    signalCode: null, handlers: {} };
+    signalCode: null, handlers: {}, pid: null };
   child.on = (event, fn) => { (child.handlers[event] ??= []).push(fn); };
   child.emit = (event) => {
     for (const fn of child.handlers[event] ?? []) fn();
@@ -45,33 +86,25 @@ function fakeLockChild(request, behavior, executeInHolder) {
   child.emitStdin = (event) => {
     for (const fn of child.stdinHandlers[event] ?? []) fn();
   };
+  let holder = null;
+  if (["locked", "stuck", "unkillable", "hardkill"].includes(behavior)) {
+    holder = spawn(process.execPath,
+      ["-e", HOLDER_SCRIPT, request.readyPath, behavior],
+      { stdio: "ignore" });
+    holder.unref();
+    child.pid = holder.pid;
+  }
+  const stopHolder = () => { try { holder?.kill(); } catch { /* gone */ } };
   child.stdin = {
     on(event, fn) { (child.stdinHandlers[event] ??= []).push(fn); },
-    write(s) {
-      child.writes.push(s);
-      // Model the holder process: lockMutation executes inside
-      // the holder and answers via the response file. If the
-      // holder died during execution, no response is written.
-      try {
-        const control = JSON.parse(s);
-        if (control.op === "lockMutation" && executeInHolder) {
-          const req = JSON.parse(readFileSync(control.requestPath, "utf8"));
-          unlinkSync(control.requestPath);
-          const envelope = executeInHolder(req);
-          if (child.exitCode == null && child.signalCode == null) {
-            writeFileSync(control.responsePath, JSON.stringify(envelope));
-          }
-        }
-      } catch { /* release line / first request line */ }
-      return true;
-    },
+    write(s) { child.writes.push(s); return true; },
     end() {
       child.ended += 1;
       if (behavior === "locked") {
-        // Helper unlocks, removes its ready file, then exits:
-        // ready-gone + exit is the positive release proof.
+        // Helper unlocks, removes its ready file, then exits.
         try { unlinkSync(request.readyPath); } catch { /* gone */ }
         child.exitCode = 0;
+        stopHolder();
       }
     },
   };
@@ -79,13 +112,14 @@ function fakeLockChild(request, behavior, executeInHolder) {
     child.kills += 1;
     if (behavior === "unkillable") throw new Error("kill refused");
     child.signalCode = "SIGTERM"; // OS releases the lock on death
+    stopHolder();
     // A hard-killed helper cannot remove its ready marker; only
     // the polite fake deletes it. "hardkill" models the real case.
     if (behavior !== "hardkill") {
       try { unlinkSync(request.readyPath); } catch { /* gone */ }
     }
   };
-  if (["locked", "stuck", "unkillable", "hardkill"].includes(behavior)) {
+  if (holder) {
     writeFileSync(request.readyPath, JSON.stringify({ locked: true }));
   } else if (behavior === "held" || behavior === "sharing") {
     writeFileSync(request.readyPath, JSON.stringify(
@@ -110,7 +144,7 @@ function setup({ qualified = true, responses = {}, lockBehavior = "locked",
   };
   const spawnLock = (request) => {
     lockCalls.push(request);
-    const child = fakeLockChild(request, lockBehavior, run);
+    const child = fakeLockChild(request, lockBehavior);
     children.push(child);
     return child;
   };
@@ -118,7 +152,7 @@ function setup({ qualified = true, responses = {}, lockBehavior = "locked",
     helperSha256: helperSha256 ?? (qualified ? digest(helperBytes) : null),
     aclPolicy: POLICY, testInjection: true, run, spawnLock,
     lockTimeoutMs: 200, releaseTimeoutMs: 200,
-    mutationTimeoutMs: 200 };
+    mutationTimeoutMs: 5_000 };
   return { dir, helperPath, helperBytes, calls, lockCalls, children,
     responses, options, primitives: new HelperWindowsPrimitives(options) };
 }
@@ -239,7 +273,9 @@ test("lock acquire/release: ready sibling, request line, idempotent", () => {
   const [child] = s.children;
   assert.deepEqual(JSON.parse(child.writes[0]), request);
   held.release();
-  assert.equal(child.writes[1], "release\n");
+  // Release travels via the file inbox, never a second stdin
+  // write (async stdin cannot flush under the blocked loop).
+  assert.equal(child.writes.length, 1);
   assert.equal(child.ended, 1);
   assert.equal(existsSync(request.readyPath), false);
   held.release();
@@ -453,18 +489,15 @@ test("held-lock mutation runs in holder; death mid-mutation refuses", () => {
   const held = s.primitives.lockFileEx(join(s.dir, "writer.lock"));
   const handle = s.primitives.openAppendWriteThrough("C:\\kanso\\s.log");
   handle.writeAll(Buffer.from("frame-1"));
-  // Dispatched to the holder, not a one-shot worker: the holder
-  // stdin carried a lockMutation control line.
+  handle.flushFileBuffers(); // consecutive sync mutations, no yield
+  // Dispatched through the holder file inbox, not stdin and not
+  // a one-shot worker: no lockMutation line, no request left.
   const [child] = s.children;
-  assert.ok(child.writes.some((w) => w.includes("lockMutation")));
-  // Holder dies during the next mutation: even though the fake
-  // work returns success, no response means lock_lost, never a
-  // reported success after ownership died.
-  s.responses.appendWriteThrough = () => {
-    child.exitCode = 1;
-    child.emit("exit");
-    return { ok: true, result: {} };
-  };
+  assert.equal(child.writes.length, 1);
+  assert.equal(readdirSync(s.dir).some((n) => n.includes(".req-")), false);
+  // Holder dies during the next mutation: no response means
+  // lock_lost, never a reported success after ownership died.
+  writeFileSync(`${s.lockCalls[0].readyPath}.die-next`, "1");
   throwsCode(() => handle.writeAll(Buffer.from("frame-2")), "lock_lost");
   throwsCode(() => handle.flushFileBuffers(), "lock_lost");
   held.release(); // exit proven; stale marker cleaned

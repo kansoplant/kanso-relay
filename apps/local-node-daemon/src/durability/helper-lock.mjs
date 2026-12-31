@@ -16,13 +16,21 @@
 //                      marker is cleanup (a hard-killed helper
 //                      cannot remove it itself), never proof.
 // Mutations while held execute INSIDE the holder process (the
-// LockFileEx owner), dispatched over stdin with request/response
-// files beside the ready marker, so a mutation can never outlive
-// its lock ownership in an independent worker. Holder death
+// LockFileEx owner), dispatched through request/response files
+// beside the ready marker (a file inbox the holder polls), so a
+// mutation can never outlive its lock ownership in an
+// independent worker. The inbox is synchronous file I/O on
+// purpose: this contract blocks the Node event loop while
+// waiting, so an async child-stdin write queued behind the
+// initial lockHold write could never flush (its completion
+// callback needs the loop) and consecutive append/flush would
+// time out against a healthy holder. Stdin carries only the
+// initial request; EOF still signals parent death. Holder death
 // mid-mutation yields no response and refuses `lock_lost`.
 // Uncertain release throws and stays fenced/retryable.
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, unlinkSync,
+  writeFileSync } from "node:fs";
 
 const WAIT_CELL = new Int32Array(new SharedArrayBuffer(4));
 const sleepSync = (ms) => Atomics.wait(WAIT_CELL, 0, 0, ms);
@@ -39,8 +47,15 @@ export function lockLostError(detail) {
 
 function pidGone(child) {
   if (!Number.isInteger(child.pid) || child.pid <= 0) return false;
-  try { process.kill(child.pid, 0); return false; }
+  try { process.kill(child.pid, 0); }
   catch (e) { return e.code === "ESRCH"; }
+  // POSIX: an exited child stays a zombie until the parent reaps
+  // it, which needs the event loop this sync wait blocks. A
+  // zombie is positive exit proof, not a living holder.
+  try {
+    const stat = readFileSync(`/proc/${child.pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2).startsWith("Z");
+  } catch { return false; } // no /proc (Windows): kill(0) decides
 }
 
 export class LockHold {
@@ -103,6 +118,7 @@ export class LockHold {
 
   #settleReleased() {
     unlinkQuiet(this.readyPath); // stale-marker cleanup after proof
+    unlinkQuiet(`${this.readyPath}.release`);
     for (const p of this.pendingPaths) unlinkQuiet(p);
     this.pendingPaths.clear();
     this.state = "released";
@@ -110,38 +126,35 @@ export class LockHold {
 
   /**
    * Execute a mutating op in the holder process itself. The
-   * request travels as a file (payloads can exceed pipe buffers
-   * while this sync caller blocks the event loop); a short stdin
-   * line points the holder at it, and the holder writes the
-   * response envelope to a sibling file. No response + proven
-   * exit means the mutation died with its lock owner: refuse.
+   * request is published atomically (temp sibling + rename) into
+   * the holder's file inbox beside the ready marker; the holder
+   * polls the inbox, consumes the request, executes in-process
+   * and renames the response envelope into place. Every step is
+   * synchronous file I/O, so it progresses while this caller
+   * blocks the event loop — unlike async stdin writes. No
+   * response + proven exit means the mutation died with its
+   * lock owner: refuse.
    */
   execute(request) {
     this.assertHeld();
     const id = randomBytes(8).toString("hex");
     const requestPath = `${this.readyPath}.req-${id}`;
     const responsePath = `${this.readyPath}.res-${id}`;
+    const stagingPath = `${this.readyPath}.tmp-${id}`;
     this.pendingPaths.add(requestPath);
     this.pendingPaths.add(responsePath);
+    this.pendingPaths.add(stagingPath);
     try {
-      writeFileSync(requestPath, JSON.stringify(request),
+      writeFileSync(stagingPath, JSON.stringify(request),
         { flag: "wx", mode: 0o600 });
+      renameSync(stagingPath, requestPath); // atomic publish
     } catch (cause) {
+      unlinkQuiet(stagingPath);
       const err = lockLostError("lock mutation request file unwritable");
       err.cause = cause;
       throw err;
     }
-    try {
-      this.child.stdin.write(`${JSON.stringify(
-        { op: "lockMutation", requestPath, responsePath })}\n`);
-    } catch (cause) {
-      this.errorObserved = true;
-      if (this.state === "held") this.state = "lost";
-      const err = lockLostError(
-        "lock holder stdin failed; mutation outcome unknown");
-      err.cause = cause;
-      throw err;
-    }
+    this.pendingPaths.delete(stagingPath);
     const deadline = Date.now() + this.mutationTimeoutMs;
     for (;;) {
       let envelope = null;
@@ -207,7 +220,14 @@ export class LockHold {
       throw err;
     }
     this.state = "releasing";
-    try { this.child.stdin.write("release\n"); } catch { /* gone */ }
+    // Release via the file inbox, not stdin: a stdin write here
+    // would queue behind the initial lockHold write whose
+    // completion callback cannot run while we block the loop.
+    // endStdin stays as the EOF fallback once the loop resumes.
+    try {
+      writeFileSync(`${this.readyPath}.release`, "release\n",
+        { flag: "wx", mode: 0o600 });
+    } catch { /* already requested or marker dir gone: EOF/kill */ }
     endStdin(this.child);
     if (!this.#waitExit(this.releaseTimeoutMs)) {
       // OS releases LockFileEx on process death — but only a
@@ -257,10 +277,13 @@ export function acquireLockHold({
     throw nativeUnavailable("native lock helper returned no usable child");
   }
   try {
-    // First stdin line is the request; the pipe then stays open:
-    // EOF or a "release" line releases, `lockMutation` lines run
-    // mutations in the holder. Parent death closes the pipe, so
-    // the helper releases and exits on its own.
+    // The only stdin line is the request; the pipe then stays
+    // open purely as the parent-death channel (EOF releases).
+    // Mutations and release travel through the file inbox beside
+    // the ready marker, never later stdin writes: this sync wait
+    // blocks the event loop, so a queued async stdin write could
+    // not flush. The first write's bytes reach the pipe buffer
+    // immediately; the ready file proves the holder read them.
     child.stdin.write(`${JSON.stringify(request)}\n`);
   } catch {
     try { child.kill(); } catch { /* gone */ }

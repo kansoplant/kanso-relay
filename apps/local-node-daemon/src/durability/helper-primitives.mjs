@@ -13,8 +13,9 @@
 // before any spawn. Injection (`run`/`spawnLock`) requires
 // explicit `testInjection: true`, never a production path.
 // Injected `run(request)` returns the wire envelope;
-// `spawnLock(request)` returns child-like {stdin:{write,end},kill}
-// whose stdin also serves `lockMutation` lines while held.
+// `spawnLock(request)` returns child-like {stdin:{write,end},kill};
+// stdin carries only the initial lockHold line (EOF = parent
+// death), mutations/release use the holder's file inbox.
 // Facts are the helper's observations, strictly shape-validated,
 // never synthesized. ACL policy travels only as nested `guard`;
 // append handles pin identity/finalPath at open for the helper to
