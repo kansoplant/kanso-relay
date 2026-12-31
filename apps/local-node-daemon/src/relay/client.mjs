@@ -17,8 +17,13 @@ const SHADOW_ALLOWED = new Set(["GET /health", "GET /queue/shadow-summary"]);
 const SINGLE_ROUTE_ALLOWED = new Set([
   "GET /health",
   "POST /queue/claim", "POST /queue/renew", "POST /queue/ack",
+  // Gate closure (Step E): fence verify is a passive own-mailbox
+  // read; outstanding-check is the G3 pre-claim proof. Shadow
+  // never calls either (shadow allowlist above is unchanged).
+  "GET /queue/mailbox-fence",
+  "POST /node/outstanding-check",
 ]);
-const DELIVERY_PATH = /^\/deliveries\/[^/?#]+\/attempts\/[^/?#]+\/(admission|evidence)$/;
+const DELIVERY_PATH = /^\/deliveries\/[^/?#]+\/attempts\/[^/?#]+\/(admission|evidence|defer|disposition-confirm)$/;
 
 export function endpointAllowedForMode(mode, method, path, cfg = null) {
   const pathname = String(path).split("?")[0];
@@ -151,5 +156,25 @@ export class RelayClient {
   submitEvidence(deliveryId, attemptId, body) {
     // Caller must replay the retained byte-identical payload (I-03).
     return this.#call("POST", `/deliveries/${deliveryId}/attempts/${attemptId}/evidence`, { tokenKind: "node", body });
+  }
+  // Own-recipient mailbox fence snapshot (ADR-0044), agent token:
+  // the node credential cannot acquire/release/read the fence, so
+  // the operator holds the recipient token for acquire/release
+  // and the daemon only verifies the sealed state pre-claim.
+  mailboxFence() { return this.#call("GET", "/queue/mailbox-fence"); }
+  // G3 outstanding enumeration + journal-anchor continuity proof
+  // (node auth). One transaction server-side; over-cap is a
+  // conflict/hold, never a partial zero.
+  outstandingCheck(body) {
+    return this.#call("POST", "/node/outstanding-check", { tokenKind: "node", body });
+  }
+  // G1 post-claim defer/release (node auth). Caller replays the
+  // identical body once on response loss; server dedupes.
+  deferAttempt(deliveryId, attemptId, body) {
+    return this.#call("POST", `/deliveries/${deliveryId}/attempts/${attemptId}/defer`, { tokenKind: "node", body });
+  }
+  // G2 canonical confirm for non-evidence dispositions (node auth).
+  confirmDisposition(deliveryId, attemptId, body) {
+    return this.#call("POST", `/deliveries/${deliveryId}/attempts/${attemptId}/disposition-confirm`, { tokenKind: "node", body });
   }
 }

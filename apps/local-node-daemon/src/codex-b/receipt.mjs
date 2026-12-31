@@ -15,7 +15,7 @@
 // must affirmatively report `eventComplete: true` — the record is
 // whole, not a torn/partial write. That is complete-event
 // integrity, not turn completion: delivered still ≠ completed.
-import { Code, isSha256Digest } from "./contract.mjs";
+import { Code, SeamError, isSha256Digest } from "./contract.mjs";
 
 function isNonEmptyString(value) {
   return typeof value === "string" && value.length > 0;
@@ -248,4 +248,98 @@ export function reconcileEvidence(existing, candidate) {
   return sameBinding
     ? { action: "return_existing", evidence: existing }
     : { action: "conflict", evidence: existing };
+}
+
+/**
+ * G7 digest-only receipt observe after restart: no payload, no
+ * lease, no permit. The persisted receipt anchor supplies the
+ * exact command/correlation/content digest and beforeRollout;
+ * verifyReceipt applies the same binding + hash-chain rules as
+ * the live observe. Returns {ok, code, evidence, receipt,
+ * registration, delivery}; anything missing/mismatched is
+ * in_doubt and never authorizes a resubmit or replacement permit.
+ */
+export async function observeDigestReceipt({ seam, anchor, now }) {
+  const registration = anchor && typeof anchor === "object"
+    ? {
+        recipientId: anchor.recipientId,
+        generation: anchor.registrationGeneration,
+        threadId: anchor.threadId,
+        homeIdentity: anchor.homeIdentity,
+      }
+    : null;
+  const delivery = anchor && typeof anchor === "object"
+    ? {
+        messageId: anchor.messageId,
+        attemptId: anchor.attemptId,
+        commandId: anchor.commandId,
+        correlationId: anchor.correlationId,
+        evidenceId: anchor.evidenceId,
+        payloadDigest: typeof anchor.contentDigest === "string"
+          ? `sha256:${anchor.contentDigest}` : null,
+      }
+    : null;
+  const fail = (code) => ({ ok: false, code, registration, delivery });
+  if (!registration || !delivery ||
+      !isNonEmptyString(anchor.threadId) ||
+      !isNonEmptyString(anchor.homeIdentity) ||
+      !isNonEmptyString(anchor.commandId) ||
+      !isNonEmptyString(anchor.correlationId) ||
+      !/^[0-9a-f]{64}$/.test(anchor.contentDigest ?? "") ||
+      !anchor.beforeRollout || typeof anchor.beforeRollout !== "object") {
+    return fail(Code.RECEIPT_MISSING);
+  }
+  const result = await observeReceiptCore({
+    seam, registration, delivery, before: anchor.beforeRollout, now,
+  });
+  return result.ok
+    ? { ...result, registration, delivery }
+    : fail(result.code);
+}
+
+/**
+ * Shared receipt-observe core for the live observe and the G7
+ * digest observe: query the seam, verifyReceipt, build evidence.
+ * Returns {ok, code, evidence, receipt}.
+ */
+export async function observeReceiptCore({
+  seam, registration, delivery, before, now,
+}) {
+  let receipt;
+  try {
+    receipt = await seam.observeReceipt({
+      threadId: registration.threadId,
+      homeIdentity: registration.homeIdentity,
+      commandId: delivery.commandId,
+      correlationId: delivery.correlationId,
+      payloadDigest: delivery.payloadDigest,
+      beforeRollout: before ?? null,
+      afterOffset: before?.offset ?? null,
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      code: error instanceof SeamError &&
+        error.code === Code.RECEIPT_MISSING
+        ? Code.RECEIPT_MISSING : Code.RECEIPT_UNREADABLE,
+    };
+  }
+  const check = verifyReceipt({ registration, delivery, before, receipt });
+  if (!check.ok) return { ok: false, code: check.code };
+  return {
+    ok: true,
+    code: "delivered",
+    evidence: buildEvidence({
+      registration, delivery, receipt, observedAt: now(),
+    }),
+    receipt: Object.freeze({
+      rolloutId: receipt.rolloutId,
+      eventId: receipt.eventId,
+      sequence: receipt.sequence,
+      startOffset: receipt.startOffset,
+      offset: receipt.offset,
+      eventHash: receipt.eventHash,
+      eventComplete: true,
+    }),
+  };
 }

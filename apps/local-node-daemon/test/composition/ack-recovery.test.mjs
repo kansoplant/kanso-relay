@@ -322,7 +322,7 @@ test("lookup proving entry not claimed/acked holds ack_unknown, no claim", async
   const held = await ctx.composition.runOnce();
   assert.equal(held.state, "held");
   assert.equal(held.disposition, "ack_unknown");
-  assert.equal(held.code, "ack_entry_missing");
+  assert.equal(held.code, "ack_status_pending");
   assert.equal(ctx.relay.count("POST", "/queue/claim"), 1);
   assert.equal(ctx.relay.entries.get(second.id).attemptCount, 0);
   entry.status = "claimed";

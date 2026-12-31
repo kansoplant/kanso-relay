@@ -242,6 +242,30 @@ export async function recoverOpenAttempts(ctx) {
         (open.outcome === "ambiguous" || open.outcome === "protocol_mismatch")) ||
       (transitions.has("inject_started") && !open.disposition);
     if (inDoubt) {
+      // G7: digest-only receipt observe from the persisted anchor
+      // before holding in_doubt. Exact match reconciles through
+      // the existing path; no anchor/mismatch keeps the block.
+      // Never resubmits, never mints a replacement permit.
+      if (ctx.tryReceiptRecovery) {
+        let recovered = null;
+        try {
+          recovered = await ctx.tryReceiptRecovery(open);
+        } catch {
+          recovered = null;
+        }
+        if (recovered?.settled) {
+          actions.push("receipt_digest_reconciled");
+          continue;
+        }
+        if (recovered?.result?.status === "canonical_pending") {
+          const hold = ctx.canonical.holdFor(commandId) ?? null;
+          const classified = classifySidecarResult(recovered.result, hold);
+          return {
+            ...blocked(classified.disposition, classified.code, commandId),
+            actions,
+          };
+        }
+      }
       return { ...blocked(Disposition.IN_DOUBT, open.reasonCode ?? "in_doubt", commandId), actions };
     }
 

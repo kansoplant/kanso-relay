@@ -133,7 +133,7 @@ test("crash after admission, before submit: recovery reconciles, then delivers",
   assert.equal(ctx.relay.entries.get(entry.id).status, "acked");
 });
 
-test("lease expiry before submit: gate denies, zero send, canonical held", async (t) => {
+test("lease expiry before submit: aborted confirm settles, zero send", async (t) => {
   let rolloutCalls = 0;
   const ctx = setupComposition(t, {
     seam: {
@@ -153,11 +153,13 @@ test("lease expiry before submit: gate denies, zero send, canonical held", async
   };
   const entry = ctx.relay.seedMessage();
   const result = await ctx.composition.runOnce();
-  assert.equal(result.state, "held");
-  assert.equal(result.disposition, "canonical_pending");
+  // G2: aborted_before_effect confirm releases pending, no ACK.
+  assert.equal(result.state, "settled");
+  assert.equal(result.disposition, "proven_not_submitted");
   assert.equal(ctx.sendCount(), 0);
   assert.equal(ctx.relay.count("POST", "/queue/ack"), 0);
-  assert.equal(ctx.relay.entries.get(entry.id).status, "claimed");
+  assert.equal(ctx.relay.count("POST", "/disposition-confirm"), 1);
+  assert.equal(ctx.relay.entries.get(entry.id).status, "pending");
 });
 
 test("permission revoke during wrapper await: final gate refuses, zero send", async (t) => {
@@ -185,7 +187,7 @@ test("permission revoke during wrapper await: final gate refuses, zero send", as
   assert.equal(ctx.relay.entries.get(entry.id).status, "pending");
 });
 
-test("post-claim busy: deferred held canonical_pending, no ACK, zero send", async (t) => {
+test("post-claim busy: defer settles deferred, no ACK, zero send", async (t) => {
   let rolloutCalls = 0;
   const ctx = setupComposition(t, {
     seam: {
@@ -198,21 +200,18 @@ test("post-claim busy: deferred held canonical_pending, no ACK, zero send", asyn
   });
   const entry = ctx.relay.seedMessage();
   const result = await ctx.composition.runOnce();
-  assert.equal(result.state, "held");
+  // G1: defer releases pending and restores attempt_count, no ACK.
+  assert.equal(result.state, "settled");
   assert.equal(result.disposition, "deferred");
-  assert.match(result.code, /canonical_disposition_unmappable:deferred/);
+  assert.equal(result.ack, "not_required");
   assert.equal(ctx.sendCount(), 0);
   assert.equal(ctx.relay.count("POST", "/queue/ack"), 0);
-  // Honest R3 gap: claim already burned attempt_count (G1/G2).
-  assert.equal(ctx.relay.entries.get(entry.id).attemptCount, 1);
-  // Lane stays blocked: recovery re-holds, never claims again.
-  const second = await ctx.composition.runOnce();
-  assert.equal(second.state, "held");
-  assert.equal(second.disposition, "deferred");
-  assert.equal(ctx.relay.count("POST", "/queue/claim"), 1);
+  assert.equal(ctx.relay.count("POST", "/defer"), 1);
+  assert.equal(ctx.relay.entries.get(entry.id).status, "pending");
+  assert.equal(ctx.relay.entries.get(entry.id).attemptCount, 0);
 });
 
-test("duplicate command: admission conflict denied, held, zero send", async (t) => {
+test("duplicate command: admission denied confirm settles, zero send", async (t) => {
   const ctx = setupComposition(t);
   ctx.relay.seedMessage();
   ctx.relay.hooks.beforeAdmission = (body) => {
@@ -224,15 +223,23 @@ test("duplicate command: admission conflict denied, held, zero send", async (t) 
     });
   };
   const result = await ctx.composition.runOnce();
-  assert.equal(result.state, "held");
-  assert.equal(result.disposition, "denied");
+  // G2: denied confirm records the denial, entry stays claimed.
+  assert.equal(result.state, "settled");
+  assert.equal(result.disposition, "failed_before_effect");
   assert.equal(ctx.sendCount(), 0);
   assert.equal(ctx.relay.count("POST", "/queue/ack"), 0);
+  assert.equal(ctx.relay.count("POST", "/disposition-confirm"), 1);
 });
 
 test("in_doubt: never resubmits across restart; operator receipt reconciles", async (t) => {
   const ctx = setupComposition(t, {
-    seam: { sendError: new Error("connection lost after possible send") },
+    seam: {
+      sendError: new Error("connection lost after possible send"),
+      // No receipt exists: digest observe must not fabricate one.
+      receiptError: Object.assign(new Error("receipt_missing"), {
+        code: "receipt_missing",
+      }),
+    },
   });
   const entry = ctx.relay.seedMessage();
   const result = await ctx.composition.runOnce();
@@ -265,15 +272,18 @@ test("revoked node: holds for operator path, no credential fallback", async (t) 
   ctx.relay.seedMessage();
   ctx.relay.nodeRevoked = true;
   const result = await ctx.composition.runOnce();
+  // Pre-claim outstanding-check (node auth) surfaces the revoke
+  // before any claim; no credential fallback, operator path.
   assert.equal(result.state, "held");
-  assert.equal(result.code, "revoked_node_operator_path");
+  assert.equal(result.code, "registration_revoked");
   assert.equal(ctx.sendCount(), 0);
   assert.equal(ctx.relay.count("POST", "/queue/ack"), 0);
+  assert.equal(ctx.relay.count("POST", "/queue/claim"), 0);
   ctx.restart();
   const second = await ctx.composition.runOnce();
   assert.equal(second.state, "held");
-  assert.equal(second.code, "revoked_node_operator_path");
-  assert.equal(ctx.relay.count("POST", "/queue/claim"), 1);
+  assert.equal(second.code, "registration_revoked");
+  assert.equal(ctx.relay.count("POST", "/queue/claim"), 0);
 });
 
 test("missing anchor: held missing_journal_or_anchor, never claims", async (t) => {

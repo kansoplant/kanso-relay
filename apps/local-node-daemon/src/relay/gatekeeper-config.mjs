@@ -35,7 +35,10 @@ const ALLOWED = new Set([
   "runId", "maxClaims", "expectedSenderAgentId", "expectedMessageId",
   "expectedRouteEpoch", "sessionGeneration", "deadlineAt",
   "budgetRoot", "statePath", "ingressMaxSnapshotAgeMs",
+  // Step E gate closure: mailbox-fence pins + named owner-risk gaps.
+  "expectedFenceEpoch", "expectedIdempotencyKey", "ownerAcceptedGaps",
 ]);
+const OWNER_RISK_GAPS = new Set(["G1", "G2", "G4", "G5", "G6", "G7"]);
 
 /**
  * Validate the optional `gatekeeper` object. Returns null when
@@ -60,8 +63,29 @@ export function validateGatekeeperConfig(raw, {
   if (raw.maxClaims !== undefined && raw.maxClaims !== 1) invalid();
   if (!UUID.test(raw.expectedSenderAgentId ?? "")) invalid();
   if (raw.expectedSenderAgentId === recipientAgentId) invalid();
-  if (raw.expectedMessageId !== undefined && raw.expectedMessageId !== null &&
-      !UUID.test(raw.expectedMessageId)) invalid();
+  // The fence pins are mandatory for an exact-run window: the
+  // daemon verifies the sealed fence (epoch + sender + idempotency
+  // key + consumed message) before claim, so the consumed message
+  // identity must be pinned too. A config authored before the
+  // fence is acquired / the pinned message lands is not yet a
+  // claimable window and fails closed here.
+  if (!UUID.test(raw.expectedMessageId ?? "")) invalid();
+  if (!Number.isInteger(raw.expectedFenceEpoch) ||
+      raw.expectedFenceEpoch < 1) invalid();
+  if (typeof raw.expectedIdempotencyKey !== "string" ||
+      raw.expectedIdempotencyKey.length < 1 ||
+      raw.expectedIdempotencyKey.length > 128 ||
+      raw.expectedIdempotencyKey !== raw.expectedIdempotencyKey.trim()) {
+    invalid();
+  }
+  // Owner-risk acceptance is named per gap, default empty; G3 is
+  // nonwaivable and naming it is a config error, never a waiver.
+  const ownerAcceptedGaps = raw.ownerAcceptedGaps ?? [];
+  if (!Array.isArray(ownerAcceptedGaps) ||
+      ownerAcceptedGaps.some((g) => !OWNER_RISK_GAPS.has(g)) ||
+      new Set(ownerAcceptedGaps).size !== ownerAcceptedGaps.length) {
+    invalid();
+  }
   if (!Number.isInteger(raw.expectedRouteEpoch) ||
       raw.expectedRouteEpoch < 1) invalid();
   if (!Number.isInteger(raw.sessionGeneration) ||
@@ -84,7 +108,10 @@ export function validateGatekeeperConfig(raw, {
     runId: raw.runId.toLowerCase(),
     maxClaims: 1,
     expectedSenderAgentId: raw.expectedSenderAgentId,
-    expectedMessageId: raw.expectedMessageId ?? null,
+    expectedMessageId: raw.expectedMessageId,
+    expectedFenceEpoch: raw.expectedFenceEpoch,
+    expectedIdempotencyKey: raw.expectedIdempotencyKey,
+    ownerAcceptedGaps: Object.freeze([...ownerAcceptedGaps]),
     expectedRouteEpoch: raw.expectedRouteEpoch,
     sessionGeneration: raw.sessionGeneration,
     deadlineAt: new Date(raw.deadlineAt).toISOString(),

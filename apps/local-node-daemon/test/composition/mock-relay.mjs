@@ -1,15 +1,11 @@
-// DTO-faithful mock Relay at the fetch level for composition fault
-// tests: real RelayClient + runOnce + journal sidecar run against
-// S1-shaped state (claim attempt_count/lease, admission CAS +
-// historical lookup + live permission, evidence idempotency/hash,
-// ACK acked/missing, renew cap). Simulated data only; no network.
+// DTO-faithful mock Relay (fetch level, simulated, no network).
 import { createHash } from "node:crypto";
+import {
+  IDS, confirmDisposition, deferAttempt, fenceStatus,
+  outstandingCheck, shadowSummary,
+} from "./mock-relay-gates.mjs"; // Step E gate endpoints (ES-21 split)
 
-export const IDS = Object.freeze({
-  recipientId: "44444444-4444-4444-8444-444444444444",
-  registrationId: "22222222-2222-4222-8222-222222222222",
-  nodeId: "88888888-8888-4888-8888-888888888888",
-});
+export { IDS } from "./mock-relay-gates.mjs";
 export const CONTENT_CIPHERTEXT = Buffer.from("ciphertext-fixture-v1");
 const sha256Hex = (v) => createHash("sha256").update(v).digest("hex");
 export function serverDigestFor({ messageId, deliveryId, attemptId, recipientId }) {
@@ -68,10 +64,13 @@ export class MockRelay {
     this.providerThreadRef = null; // null: no stored thread hash (G6)
     this.accountHomeIdentity = "acct-home-a";
     this.leaseSeconds = 300;
-    // Scripting: 'commit-drop' processes then loses the response;
-    // 'drop' loses it before processing. Consumed once per key.
-    this.dropNext = {};
+    this.dropNext = {}; // 'commit-drop'/'drop' scripting, once per key
     this.hooks = {};
+    this.fence = null; // Step E gate state (simulated)
+    this.journalAnchor = null;
+    this.dispositions = new Map();
+    this.registrationGeneration = 3;
+
   }
 
   seedMessage(text = "simulated payload") {
@@ -148,6 +147,31 @@ export class MockRelay {
         total: [...this.entries.values()]
           .filter((e) => e.status === "pending").length,
       }) };
+    }
+    if (method === "GET" && path === "/queue/mailbox-fence") {
+      return { run: () => needAgent() ?? fenceStatus(this) };
+    }
+    if (method === "GET" && path === "/queue/shadow-summary") {
+      return { run: () => needAgent() ?? shadowSummary(this, parsed) };
+    }
+    if (method === "POST" && path === "/node/outstanding-check") {
+      return { run: () => needNode() ?? outstandingCheck(this, body) };
+    }
+    const defer = path.match(
+      /^\/deliveries\/([^/]+)\/attempts\/([^/]+)\/defer$/);
+    if (defer && method === "POST") {
+      return {
+        dropKey: "defer",
+        run: () => needNode() ?? deferAttempt(this, defer[1], defer[2], body),
+      };
+    }
+    const confirm = path.match(
+      /^\/deliveries\/([^/]+)\/attempts\/([^/]+)\/disposition-confirm$/);
+    if (confirm && method === "POST") {
+      return {
+        dropKey: "confirm",
+        run: () => needNode() ?? confirmDisposition(this, confirm[1], confirm[2], body),
+      };
     }
     const delivery = path.match(/^\/deliveries\/([^/]+)$/);
     if (method === "GET" && delivery) {
@@ -258,6 +282,12 @@ export class MockRelay {
           sessionGeneration: attempt.sessionGeneration,
           registrationId: IDS.registrationId, leaseId: batchId,
           payloadDigest: attempt.payloadDigest,
+          messageId: entry.messageId, deliveryId: entry.id,
+          nodeId: IDS.nodeId,
+          registrationGeneration: this.registrationGeneration,
+          accountHomeIdentityHash: sha256Hex(this.accountHomeIdentity),
+          providerThreadRefHash: this.providerThreadRef
+            ? sha256Hex(this.providerThreadRef) : null,
         },
       }],
       messages: [{
@@ -372,6 +402,11 @@ export class MockRelay {
         commandId: attempt.commandId,
         payloadDigest: attempt.payloadDigest,
         capabilityVersion: attempt.capabilityVersion,
+        messageId: attempt.messageId,
+        registrationGeneration: this.registrationGeneration,
+        accountHomeIdentityHash: sha256Hex(this.accountHomeIdentity),
+        providerThreadRefHash: this.providerThreadRef
+          ? sha256Hex(this.providerThreadRef) : null,
       },
     };
   }
@@ -432,6 +467,7 @@ export class MockRelay {
       return err(409, "stale_generation");
     }
     if (!this.registrationActive) return err(409, "registration_revoked");
+    if (body.journalAnchor) this.journalAnchor = body.journalAnchor;
     attempt.evidenceState = "admitted";
     attempt.admissionId = uuidLike();
     attempt.admittedAt = this.clock.iso();
@@ -543,6 +579,9 @@ export class MockRelay {
       deliveryId, messageId: entry.messageId,
       recipientAgentId: entry.recipientAgentId,
       queueState: entry.status,
+      batchId: entry.batchId,
+      ackedAt: entry.ackedAt,
+      attemptEvidenceState: latest ? latest.evidenceState : null,
       evidenceState: latest ? latest.evidenceState : "unknown_legacy",
       routeMode: "admission_required", routeEpoch: this.routeEpoch,
       disposition: null, hold: null,

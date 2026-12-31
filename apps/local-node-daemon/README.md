@@ -269,12 +269,25 @@ delivered, deferred, denied, proven_not_submitted,
 failed_before_effect, admitted_without_submit, evidence_pending,
 canonical_pending, in_doubt, ack_unknown — each with
 request/response/auth/binding/idempotency, canonical state,
-lease/attempt effects and allowed next actions. Where S1 has no
-valid mapping yet (post-claim defer/release, canonical confirm for
-deferred/aborted/denied, outstanding enumeration/continuity,
-dedicated ACK-status lookup), attempts hold `canonical_pending` with
-a reason code instead of synthesizing success; those gaps block
-canary (contract §9). The external Pool authority and the native
+lease/attempt effects and allowed next actions.
+
+Step E gate closure (PR2 daemon, 2026-12-31) wires the G1–G7
+paths of [`docs/disposition-contract-v2.md`](docs/disposition-contract-v2.md)
+against the PR1 server contract: a pre-claim gate at the end of
+readiness (mailbox-fence verify for gatekeeper windows, G3
+`POST /node/outstanding-check` zero-outstanding + journal anchor,
+G5 provenance, G6 evidence thread-ref mode fixed pre-claim and
+persisted, dispositionGate with owner-risk gaps default empty),
+defer/disposition-confirm branches in the canonical confirmer
+(identical-body replay once on response loss, conflict holds
+`canonical_pending`, no ACK), `ackStatusDecision` ACK lookup,
+claim/grant provenance validation with no local fallback, and G7
+receipt anchors persisted before send with digest-only
+`observeDigest` recovery after restart (never resubmit/permit).
+Shadow never calls the gate endpoints; the daemon only verifies
+the fence — the operator holds the recipient token for
+acquire/release. Against a server without the PR1 endpoints the
+gate holds before claim (fail-closed). The external Pool authority and the native
 Codex transport are injected ports behind the
 `CodexProductionAdapter` (exact expected binding; Pool fencing and
 final current permission composed over the one journal permit

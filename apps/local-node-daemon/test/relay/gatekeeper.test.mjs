@@ -37,6 +37,7 @@ function gatekeeperCfg(over = {}) {
   return {
     runId: RUN, maxClaims: 1, expectedSenderAgentId: SENDER,
     expectedMessageId: MSG, expectedRouteEpoch: 3, sessionGeneration: 2,
+    expectedFenceEpoch: 1, expectedIdempotencyKey: "pinned-key-1",
     deadlineAt: "2026-12-30T09:00:00.000Z",
     budgetRoot: join(tmpdir(), "kanso-gatekeeper-budget"), ...over,
   };

@@ -13,6 +13,10 @@ import {
   validateEvidenceResult,
 } from "./s1-mapping.mjs";
 import { Disposition, Reason } from "./disposition.mjs";
+import {
+  buildDeferRequest, buildDispositionConfirm,
+  validateDeferResult, validateDispositionConfirm,
+} from "./disposition-v2.mjs";
 
 const isRevoked = (err) =>
   err?.code === "registration_revoked" || err?.code === "FORBIDDEN";
@@ -24,6 +28,7 @@ const isOutcomeUnknown = (err) =>
 export class S1AdmissionAdapter {
   #client;
   #registration;
+  #store;
   #now;
   #maxClockSkewMs;
   #evaluatePermission;
@@ -32,16 +37,22 @@ export class S1AdmissionAdapter {
   provenance = null;
   droppedFields = [];
 
-  constructor({ client, registration, now, maxClockSkewMs = 30_000, evaluatePermission }) {
+  constructor({ client, registration, store = null, now, maxClockSkewMs = 30_000, evaluatePermission }) {
     this.#client = client;
     this.#registration = registration;
+    this.#store = store;
     this.#now = now;
     this.#maxClockSkewMs = maxClockSkewMs;
     this.#evaluatePermission = evaluatePermission;
   }
 
   #context(binding) {
-    return { binding, registration: this.#registration };
+    return {
+      binding,
+      registration: this.#registration,
+      // G6 mode fixed pre-claim; grant thread hash must match it.
+      evidenceContext: this.#store?.evidenceContext() ?? null,
+    };
   }
 
   #grantResult(s1Grant, binding) {
@@ -186,16 +197,16 @@ export class S1CanonicalConfirmer {
   #client;
   #store;
   #providerSessionRef;
-  #providerThreadRef;
   #now;
+  #deferNotBeforeMs;
   holds = new Map();
 
-  constructor({ client, store, providerSessionRef, providerThreadRef = null, now }) {
+  constructor({ client, store, providerSessionRef, now, deferNotBeforeMs = 30_000 }) {
     this.#client = client;
     this.#store = store;
     this.#providerSessionRef = providerSessionRef;
-    this.#providerThreadRef = providerThreadRef;
     this.#now = now;
+    this.#deferNotBeforeMs = deferNotBeforeMs;
   }
 
   holdFor(commandId) {
@@ -207,26 +218,130 @@ export class S1CanonicalConfirmer {
     return "unknown";
   }
 
+  // G6: evidence thread ref is the mode fixed pre-claim and
+  // persisted in the store (registration.providerThreadRef in
+  // hash-bound mode, null by design otherwise) — never a local
+  // config guess made after a real submit.
+  #evidenceThreadRef(binding) {
+    const context = this.#store.evidenceContext();
+    if (!context || context.registrationId !== binding.registrationId) {
+      return undefined;
+    }
+    return context.evidenceThreadRef;
+  }
+
+  /**
+   * G1/G2 branch: defer/confirm before any evidence mapping.
+   * Response loss replays the identical body once (server dedupe
+   * on the idempotency record); conflict/mismatch holds
+   * canonical_pending with no ACK. Bodies are deterministic, so
+   * canonical resume after restart replays the same request.
+   */
+  async #confirmNonEvidence(request) {
+    const commandId = request.binding.commandId;
+    const binding = {
+      deliveryId: request.binding.deliveryId,
+      attemptId: request.binding.attemptId,
+      commandId,
+      registrationId: request.binding.registrationId,
+      claimLeaseId: request.binding.claimLeaseId,
+    };
+    const reasonCode = String(
+      request.reasonCode ?? request.outcome ?? request.disposition)
+      .replace(/[^a-z0-9_]/g, "_").slice(0, 64);
+    let built;
+    let dispositionState;
+    let call;
+    let validate;
+    if (request.disposition === "deferred") {
+      dispositionState = Disposition.DEFERRED;
+      const reason = /quota|exhausted/.test(reasonCode) ? "quota"
+        : /busy|hidden_waiting|approval/.test(reasonCode) ? "busy"
+        : "not_ready";
+      built = buildDeferRequest(binding, {
+        reason,
+        notBeforeMs: this.#deferNotBeforeMs,
+        // Deferred + waiting_before_accept is the zero-send proof.
+        provenNotSubmitted: request.outcome === "waiting_before_accept",
+        outcome: request.outcome,
+        reasonCode,
+      });
+      call = (body) => this.#client.deferAttempt(
+        binding.deliveryId, binding.attemptId, body);
+      validate = (result) => validateDeferResult(binding, result);
+    } else {
+      const disposition =
+        request.disposition === "aborted_before_effect"
+          ? "aborted_before_effect"
+        : request.disposition === "reconciled_not_injected"
+          ? "proven_not_submitted"
+        : "denied";
+      dispositionState = disposition === "denied"
+        ? Disposition.DENIED : Disposition.PROVEN_NOT_SUBMITTED;
+      built = buildDispositionConfirm(binding, { disposition, reasonCode });
+      call = (body) => this.#client.confirmDisposition(
+        binding.deliveryId, binding.attemptId, body);
+      validate = (result) =>
+        validateDispositionConfirm(binding, disposition, result);
+    }
+    if (!built.ok) {
+      return this.#hold(commandId, built.code, { dispositionState });
+    }
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const result = await call(built.body);
+        const verdict = validate(result);
+        if (!verdict.ok) {
+          return this.#hold(commandId, verdict.code, { dispositionState });
+        }
+        this.holds.delete(commandId);
+        return "canonical";
+      } catch (err) {
+        if (isOutcomeUnknown(err) && attempt === 0) continue;
+        const code = isRevoked(err)
+          ? Reason.REVOKED_NODE_OPERATOR_PATH
+          : isOutcomeUnknown(err)
+            ? "disposition_confirm_outcome_unknown"
+            : err?.code ?? "disposition_confirm_unknown";
+        return this.#hold(commandId, code, { dispositionState });
+      }
+    }
+    return this.#hold(
+      commandId, "disposition_confirm_outcome_unknown", { dispositionState });
+  }
+
   /** CanonicalConfirmer port: 'canonical' only on validated proof. */
   async confirm(request) {
     const commandId = request.binding.commandId;
+    // G1/G2 first: deferred -> defer; aborted / proven-not-
+    // submitted / admission-denied (no admissionId) -> confirm.
+    // Evidence kinds keep the evidence path below.
+    if (request.disposition === "deferred" ||
+        request.disposition === "aborted_before_effect" ||
+        request.disposition === "reconciled_not_injected" ||
+        (request.disposition === "failed_before_effect" &&
+          !request.admissionId)) {
+      return this.#confirmNonEvidence(request);
+    }
+    const evidenceThreadRef = this.#evidenceThreadRef(request.binding);
+    if (evidenceThreadRef === undefined) {
+      return this.#hold(commandId, "evidence_context_missing", {
+        evidencePending: true,
+      });
+    }
     const retainedId = request.evidenceId ?? `ev:${commandId}`;
     const retained = this.#store.evidenceFor(retainedId);
     const mapped = mapDispositionToEvidence(request, {
       providerSessionRef: this.#providerSessionRef,
-      providerThreadRef: this.#providerThreadRef,
+      providerThreadRef: evidenceThreadRef,
       // observedAt is minted once and retained; replay is identical.
       observedAtIso: retained?.evidence.observedAt ??
         new Date(this.#now()).toISOString(),
     });
     if (!mapped.ok) {
-      const dispositionState =
-        request.disposition === "deferred" ? Disposition.DEFERRED
-        : request.reasonCode === "admission_denied" ||
-            this.holds.get(commandId)?.dispositionState === Disposition.DENIED
-          ? Disposition.DENIED
-          : undefined;
-      return this.#hold(commandId, mapped.reasonCode, { dispositionState });
+      return this.#hold(commandId, mapped.reasonCode, {
+        evidencePending: true,
+      });
     }
     let record;
     try {

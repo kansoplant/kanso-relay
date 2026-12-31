@@ -40,7 +40,9 @@ import {
   bindingFingerprint,
   permitBinding,
 } from "./permit-authority.mjs";
-import { buildEvidence, verifyReceipt } from "./receipt.mjs";
+import {
+  observeDigestReceipt, observeReceiptCore,
+} from "./receipt.mjs";
 import {
   snapshotDelivery,
   snapshotObserveInput,
@@ -211,7 +213,12 @@ export class CodexBWrapper {
     if (typeof this.#authority.finalGate === "function") {
       let gate;
       try {
-        gate = await this.#authority.finalGate({ permitId, binding });
+        // The verified rollout snapshot rides along so the sidecar
+      // can persist its G7 receipt anchor before the send; a gate
+      // failure here is proven-not-submitted, permit unconsumed.
+      gate = await this.#authority.finalGate({
+        permitId, binding, registration, delivery, rollout: live.rollout,
+      });
       } catch {
         gate = { ok: false, code: "inject_permission_unknown" };
       }
@@ -336,54 +343,43 @@ export class CodexBWrapper {
         { provenNotSubmitted: false },
       );
     }
-    let receipt;
-    try {
-      receipt = await this.#seam.observeReceipt({
-        threadId: registration.threadId,
-        homeIdentity: registration.homeIdentity,
-        commandId: delivery.commandId,
-        correlationId: delivery.correlationId,
-        payloadDigest: delivery.payloadDigest,
-        beforeRollout: before ?? null,
-        afterOffset: before?.offset ?? null,
-      });
-    } catch (error) {
-      const code =
-        error instanceof SeamError && error.code === Code.RECEIPT_MISSING
-          ? Code.RECEIPT_MISSING
-          : Code.RECEIPT_UNREADABLE;
-      return this.#observation(
-        "receipt", Outcome.IN_DOUBT, code, registration, delivery,
-        { provenNotSubmitted: false },
-      );
-    }
-    const receiptCheck = verifyReceipt({
-      registration, delivery, before, receipt,
-    });
-    if (!receiptCheck.ok) {
-      return this.#observation(
-        "receipt", Outcome.IN_DOUBT, receiptCheck.code, registration,
-        delivery, { provenNotSubmitted: false },
-      );
-    }
-    const evidence = buildEvidence({
-      registration, delivery, receipt, observedAt: this.#now(),
+    const result = await observeReceiptCore({
+      seam: this.#seam, registration, delivery, before, now: this.#now,
     });
     return this.#observation(
-      "receipt", Outcome.DELIVERED, "delivered", registration, delivery,
-      {
-        provenNotSubmitted: false,
-        evidence,
-        receipt: Object.freeze({
-          rolloutId: receipt.rolloutId,
-          eventId: receipt.eventId,
-          sequence: receipt.sequence,
-          startOffset: receipt.startOffset,
-          offset: receipt.offset,
-          eventHash: receipt.eventHash,
-          eventComplete: true,
-        }),
-      },
+      "receipt",
+      result.ok ? Outcome.DELIVERED : Outcome.IN_DOUBT,
+      result.code, registration, delivery,
+      result.ok
+        ? {
+            provenNotSubmitted: false,
+            evidence: result.evidence,
+            receipt: result.receipt,
+          }
+        : { provenNotSubmitted: false },
+    );
+  }
+
+  /**
+   * G7 digest-only receipt observe after restart (receipt.mjs):
+   * exact receipt by persisted anchor, no payload/lease/permit;
+   * missing/mismatched stays in_doubt, never a resubmit.
+   */
+  async observeDigest(input = {}) {
+    const result = await observeDigestReceipt({
+      seam: this.#seam, anchor: input?.anchor, now: this.#now,
+    });
+    return this.#observation(
+      "receipt",
+      result.ok ? Outcome.DELIVERED : Outcome.IN_DOUBT,
+      result.code, result.registration, result.delivery,
+      result.ok
+        ? {
+            provenNotSubmitted: false,
+            evidence: result.evidence,
+            receipt: result.receipt,
+          }
+        : { provenNotSubmitted: false },
     );
   }
 }

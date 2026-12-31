@@ -1,11 +1,6 @@
-// Disposition contract v2 — G1–G7 closure logic (plan v3 §2, 2026-12-30).
-//
-// Pure, dependency-free client rules for docs/disposition-contract-v2.md:
-// builds/validates the exact G1–G7 requests/results, decides fail-closed
-// holds, performs no I/O. Nothing here ACKs, resubmits, or synthesizes
-// success. All inputs are schema-validated first (plain objects, exact
-// result binding, own-key enums, ISO timestamps, digest shape); malformed
-// input is a hold, never a throw and never a silent pass.
+// Disposition contract v2 — G1–G7 closure logic (plan v3 §2,
+// 2026-12-30; gate-closure plan 2026-12-31). Pure client rules:
+// schema-validated, fail-closed holds, no I/O, never ACK/resubmit.
 
 export const HOLD = Object.freeze({
   CANONICAL_PENDING: "canonical_pending",
@@ -38,17 +33,22 @@ const BINDING_FIELDS = ["deliveryId", "attemptId", "commandId", "registrationId"
 const hold = (kind, code, extra = {}) => ({ ok: false, hold: kind, code, ...extra });
 
 // --- G1: post-claim defer/release -------------------------------------
-// Release exists only before inject_started is durable, stated explicitly:
-// only `injectStarted === false` builds; `true`, missing, or non-boolean
-// values cannot prove zero-send and hold in_doubt.
+// Proof is provenNotSubmitted + waiting_before_accept (the journal
+// writes inject_started before submit, so injectStarted===false
+// is unreachable post-claim); anything else holds in_doubt.
 const DEFER_REASONS = new Set(["busy", "quota", "not_ready"]);
 
 export function buildDeferRequest(binding, options = {}) {
   const bad = requireBinding(binding, BINDING_FIELDS);
   if (bad) return hold(HOLD.CANONICAL_PENDING, bad);
-  const { reason, notBeforeMs, injectStarted } = isPlainObject(options) ? options : {};
-  if (injectStarted === true) return hold(HOLD.IN_DOUBT, "defer_after_inject_started");
-  if (injectStarted !== false) return hold(HOLD.IN_DOUBT, "defer_inject_state_unproven");
+  const { reason, notBeforeMs, provenNotSubmitted, outcome, reasonCode } =
+    isPlainObject(options) ? options : {};
+  if (provenNotSubmitted !== true || outcome !== "waiting_before_accept") {
+    return hold(HOLD.IN_DOUBT, "defer_not_submitted_unproven");
+  }
+  if (!isNonEmptyString(reasonCode)) {
+    return hold(HOLD.CANONICAL_PENDING, "defer_reason_code_missing");
+  }
   if (!DEFER_REASONS.has(reason)) {
     return hold(HOLD.CANONICAL_PENDING, "defer_reason_invalid");
   }
@@ -68,12 +68,13 @@ export function buildDeferRequest(binding, options = {}) {
       claimLeaseId: binding.claimLeaseId,
       reason,
       notBeforeMs,
+      provenNotSubmitted: true,
+      proofOutcome: outcome,
+      reasonCode,
     },
   };
 }
 
-// Retry budget is restored only on exact binding + `deferred` + pending +
-// attemptCountRestored + nextRetryAt; anything less keeps canonical_pending.
 export function validateDeferResult(binding, result) {
   const bad = requireBinding(binding, BINDING_FIELDS);
   if (bad) return hold(HOLD.CANONICAL_PENDING, bad);
@@ -91,8 +92,6 @@ export function validateDeferResult(binding, result) {
 }
 
 // --- G2: canonical confirm for non-evidence dispositions --------------
-// Non-evidence dispositions without an admissionId; queue effect is fixed
-// per disposition. Membership is own-key only ("toString" etc. rejected).
 export const CONFIRM_QUEUE_EFFECT = Object.freeze({
   deferred: "pending",
   aborted_before_effect: "pending",
@@ -150,17 +149,8 @@ export function validateDispositionConfirm(binding, disposition, result) {
 }
 
 // --- G3: outstanding enumeration + continuity -------------------------
-// Complete single-snapshot enumeration for the caller's registration plus
-// a matching journal anchor. Every page is schema-checked (registration,
-// snapshot, anchor, attempts array) and carries the `requestCursor` it was
-// fetched with: the first page's is exactly null, each later page's equals
-// the previous page's `nextCursor`, and the final `nextCursor` is exactly
-// null (non-final cursors non-empty and distinct). Linkage is what makes
-// the enumeration complete — without it a dropped, spliced-in, or
-// reordered page would still look like a well-formed page set. Attempts
-// must carry binding ids and a known open state — unknown/malformed states
-// block, never filter away. A fresh empty journal (lastSeq 0) proves
-// nothing.
+// Complete enumeration + matching journal anchor; cursor linkage
+// (requestCursor chain) proves completeness, unknown states block.
 export const OUTSTANDING_STATES = Object.freeze([
   "admitted", "in_doubt", "canonical_pending", "ack_pending",
 ]);
@@ -254,7 +244,6 @@ export function outstandingGate(input = {}) {
 }
 
 // --- G4: ACK-status lookup ---------------------------------------------
-// Only acked+batch+ackedAt proves completion; claimed+same batch permits
 // one re-ACK. Unknown states hold ack_unknown, never echoed into the code.
 const ACK_QUEUE_STATES = new Set(["acked", "claimed", "pending", "dead_letter"]);
 
@@ -288,11 +277,11 @@ export function ackStatusDecision(binding, status) {
 }
 
 // --- G5: claim/grant provenance ----------------------------------------
-// Present server fields must be scalars equal to an existing local
 // expectation (no coercion match); absent fields are local provenance only.
 export const SERVER_PROVENANCE_FIELDS = Object.freeze([
   "nodeId", "registrationId", "registrationGeneration", "messageId",
-  "deliveryId", "attemptId", "routeEpoch", "accountHomeIdentity",
+  "deliveryId", "attemptId", "routeEpoch", "accountHomeIdentityHash",
+  "providerThreadRefHash",
 ]);
 
 const isProvenanceScalar = (v) => isNonEmptyString(v) || (Number.isSafeInteger(v) && v >= 0);
@@ -308,6 +297,14 @@ export function provenanceCheck(expected, serverFields) {
   const provenance = {};
   for (const f of SERVER_PROVENANCE_FIELDS) {
     const serverValue = serverFields?.[f];
+    // An explicitly-present null is a server-bound fact (e.g. no
+    // stored providerThreadRef hash, G6 null-by-design) when the
+    // local expectation is also null; an absent field is local.
+    if (serverFields && Object.hasOwn(serverFields, f) &&
+        serverValue === null && expected[f] === null) {
+      provenance[f] = "server";
+      continue;
+    }
     if (serverValue === undefined || serverValue === null) {
       provenance[f] = "local";
       continue;
@@ -324,7 +321,6 @@ export function provenanceCheck(expected, serverFields) {
 }
 
 // --- G6: evidence thread/session-ref alignment -------------------------
-// Stored thread hash ⇒ evidence must carry the matching ref, decided
 // before claim. A malformed hash holds; never treated as "no hash stored".
 export function evidenceRefGate(input = {}) {
   const { storedThreadHash, evidenceThreadRef, threadRefDigest, providerSessionRef } =
@@ -353,8 +349,6 @@ export function evidenceRefGate(input = {}) {
 }
 
 // --- G7: receipt recovery after restart (digest-only) ------------------
-// Digest-only proof vs journaled digests; any mismatch stays in_doubt.
-// Never authorizes a resubmit or replacement permit.
 export function receiptRecoveryDecision(journal, proof) {
   const fields = ["commandId", "correlationId", "contentDigest", "threadRefDigest", "homeDigest", "rolloutDigest"];
   if (!isPlainObject(journal) || !isPlainObject(proof)) {
@@ -374,8 +368,6 @@ export function receiptRecoveryDecision(journal, proof) {
 }
 
 // --- Pre-claim gate across G1–G7 (plan v3 §0/§2.2) --------------------
-// Open gaps block before claim/route change; owner risk must name the gap.
-// G3 is nonwaivable: only `closed` opens it — `owner_risk` (even named) and
 // `not_applicable` do not, as zero-outstanding evidence cannot be pre-made.
 export const NONWAIVABLE_GAPS = Object.freeze(["G3"]);
 

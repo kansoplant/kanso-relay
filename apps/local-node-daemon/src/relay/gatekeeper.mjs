@@ -93,8 +93,17 @@ function validateRecord(record) {
   if (!UUID.test(record.recipientAgentId ?? "")) return false;
   if (!UUID.test(record.registrationId ?? "")) return false;
   if (!UUID.test(record.expectedSenderAgentId ?? "")) return false;
-  if (record.expectedMessageId !== null &&
-      !UUID.test(record.expectedMessageId ?? "")) return false;
+  if (!UUID.test(record.expectedMessageId ?? "")) return false;
+  if (!Number.isInteger(record.expectedFenceEpoch) ||
+      record.expectedFenceEpoch < 1) return false;
+  if (typeof record.expectedIdempotencyKey !== "string" ||
+      record.expectedIdempotencyKey.length < 1 ||
+      record.expectedIdempotencyKey.length > 128) return false;
+  if (!Array.isArray(record.ownerAcceptedGaps) ||
+      record.ownerAcceptedGaps.some(
+        (g) => !["G1", "G2", "G4", "G5", "G6", "G7"].includes(g))) {
+    return false;
+  }
   if (record.maxClaims !== 1) return false;
   if (!Number.isInteger(record.expectedRouteEpoch) ||
       record.expectedRouteEpoch < 1) return false;
@@ -155,7 +164,10 @@ export class ClaimGatekeeper {
       sessionGeneration: config.sessionGeneration,
       expectedRouteEpoch: config.expectedRouteEpoch,
       expectedSenderAgentId: config.expectedSenderAgentId,
-      expectedMessageId: config.expectedMessageId ?? null,
+      expectedMessageId: config.expectedMessageId,
+      expectedFenceEpoch: config.expectedFenceEpoch,
+      expectedIdempotencyKey: config.expectedIdempotencyKey,
+      ownerAcceptedGaps: [...(config.ownerAcceptedGaps ?? [])],
       deadlineAt: config.deadlineAt,
       maxClaims: 1,
     });
@@ -203,9 +215,13 @@ export class ClaimGatekeeper {
 
   #assertBinding(record) {
     for (const field of Object.keys(this.#binding)) {
-      if (record[field] !== this.#binding[field]) {
-        fail("gatekeeper_binding_mismatch");
-      }
+      const expected = this.#binding[field];
+      const actual = record[field];
+      const same = Array.isArray(expected)
+        ? Array.isArray(actual) && actual.length === expected.length &&
+          actual.every((v, i) => v === expected[i])
+        : actual === expected;
+      if (!same) fail("gatekeeper_binding_mismatch");
     }
   }
 
