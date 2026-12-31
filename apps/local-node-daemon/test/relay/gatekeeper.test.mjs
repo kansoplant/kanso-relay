@@ -37,7 +37,8 @@ function gatekeeperCfg(over = {}) {
   return {
     runId: RUN, maxClaims: 1, expectedSenderAgentId: SENDER,
     expectedMessageId: MSG, expectedRouteEpoch: 3, sessionGeneration: 2,
-    deadlineAt: "2026-12-30T09:00:00.000Z", ...over,
+    deadlineAt: "2026-12-30T09:00:00.000Z",
+    budgetRoot: join(tmpdir(), "kanso-gatekeeper-budget"), ...over,
   };
 }
 function cfg(over = {}) {
@@ -133,6 +134,18 @@ test("config: gatekeeper pins one claim, single_route + registration only", () =
   assert.throws(() => cfg({ gatekeeper: { expectedSenderAgentId: AGENT } }), /gatekeeper_invalid/);
   assert.throws(() => cfg({ mode: "shadow", shadow: { senderAgentIds: [SENDER] } }), /gatekeeper_invalid/);
   assert.throws(() => cfg({ registrationId: null }), /gatekeeper_invalid/);
+  // budgetRoot is required and absolute: a relative root would
+  // re-anchor to the --config location and reset the budget when
+  // the config is copied elsewhere.
+  assert.throws(
+    () => cfg({ gatekeeper: { budgetRoot: "state" } }),
+    /gatekeeper_invalid/);
+  assert.throws(
+    () => cfg({ gatekeeper: { budgetRoot: undefined } }),
+    /gatekeeper_invalid/);
+  assert.equal(
+    cfg().gatekeeper.budgetRoot,
+    join(tmpdir(), "kanso-gatekeeper-budget"));
   // Undeclared stays null: existing behaviour unchanged.
   const bare = validateRelayConfig({
     version: 1, enabled: true, mode: "single_route",

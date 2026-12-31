@@ -44,9 +44,12 @@
 // `gatekeeper-<runId>.json` in the statePath's directory, so
 // renaming statePath cannot reset a spent budget and reusing one
 // statePath for a different run ID cannot couple two budgets.
-// Production additionally pins that directory to the config file's
-// directory (see composition/production.mjs), so a config edit
-// cannot move the budget to a fresh location either.
+// Production additionally pins that directory to the declared
+// absolute budgetRoot, which must be the continuity anchor's
+// directory (see composition/production.mjs) — never the
+// --config location — so copying the config elsewhere, or
+// editing statePath, cannot move the budget to a fresh location
+// or reset a spent one for the same run ID.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -133,7 +136,7 @@ export class ClaimGatekeeper {
   /**
    * config: validated gatekeeper config; recipient/registration
    * come from the validated relay config. statePath is resolved
-   * by the caller (production: beside the config file) and
+   * by the caller (production: the declared budgetRoot) and
    * contributes only its directory; the record filename is
    * derived from the run ID (gatekeeperStatePath).
    */

@@ -25,7 +25,7 @@
 // config stay external/unavailable, and every injected port is
 // surface/provenance-checked by wiring/the adapter.
 import { readFileSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createComposition } from "./composition.mjs";
 import { Reason } from "./disposition.mjs";
 import {
@@ -96,18 +96,32 @@ export function createProductionComposition({
       }
     : undefined;
   // One-claim gatekeeper (plan v3 §1): built from the declared
-  // config. The budget record is canonical — beside the config
-  // file, named from the run ID alone — so editing statePath
-  // cannot reset or move a spent budget: a declared statePath
-  // that does not resolve to exactly that canonical path fails
-  // closed here, before journal open and before any claim. The
-  // config file must therefore live on the same durable volume
-  // as the journal/state. An injected gatekeeper (tests) never
-  // widens the declared binding.
+  // config. The budget record is canonical — inside the declared
+  // absolute `budgetRoot`, named from the run ID alone — never
+  // derived from the --config location, so copying the config to
+  // another directory resolves to the same spent budget, and
+  // editing statePath cannot reset or move it either: a declared
+  // statePath that does not resolve to exactly that canonical
+  // path fails closed here, before journal open and before any
+  // claim. The budget root must also be the directory holding
+  // the continuity anchor: that protected state root is the
+  // authoritative continuity location, so a budget root pointed
+  // anywhere else (a fresh directory for the same run ID) is
+  // rejected here, and moving anchor+journal+budget together is
+  // a continuity break that holds at journal open, still before
+  // claim. An injected gatekeeper (tests) never widens the
+  // declared binding.
   let canonicalGatekeeperPath = null;
   if (cfg.gatekeeper) {
+    const anchorDir = dirname(
+      resolvePath(configDir, composition.continuityAnchorPath));
+    const budgetRoot = resolve(cfg.gatekeeper.budgetRoot);
+    const sameDir = process.platform === "win32"
+      ? budgetRoot.toLowerCase() === anchorDir.toLowerCase()
+      : budgetRoot === anchorDir;
+    if (!sameDir) fail("gatekeeper_budget_root_invalid");
     canonicalGatekeeperPath = gatekeeperStatePath(
-      resolve(configDir, "gatekeeper.json"), cfg.gatekeeper.runId);
+      join(budgetRoot, "gatekeeper.json"), cfg.gatekeeper.runId);
     if (cfg.gatekeeper.statePath !== null &&
         resolvePath(configDir, cfg.gatekeeper.statePath) !==
           canonicalGatekeeperPath) {

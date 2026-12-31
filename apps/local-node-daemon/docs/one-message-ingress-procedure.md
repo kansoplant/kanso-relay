@@ -39,15 +39,21 @@ packet must evidence both.
    deadline, operator/kill switch, reconcile owner.
 2. Gatekeeper declared in the daemon config (`gatekeeper` object,
    `maxClaims: 1` — the only accepted value); `check-config` passes and
-   logs the `gatekeeperRunId`. The budget record is canonical:
-   `gatekeeper-<runId>.json` beside the config file, named from the
-   run ID alone, so the config file must live on the same durable
-   volume as the journal/state and neither it nor the record may be
-   moved between launches. `statePath` may be omitted or set to
-   exactly that canonical filename; any other value fails closed
-   (`gatekeeper_state_path_invalid`) before journal open — editing
-   `statePath` can never reset or relocate a spent budget, and a new
-   run ID always gets its own record file. No gatekeeper config = no
+   logs the `gatekeeperRunId`. The config must declare
+   `budgetRoot`: an absolute path to the fixed, protected state
+   directory that owns the budget record — the same directory that
+   holds the continuity anchor, on the same durable volume as the
+   journal/state. The budget record is canonical:
+   `gatekeeper-<runId>.json` inside `budgetRoot`, named from the
+   run ID alone and never derived from the `--config` location, so
+   copying the config to another directory cannot mint a fresh
+   budget for the same run ID. A `budgetRoot` anywhere else fails
+   closed (`gatekeeper_budget_root_invalid`) before journal open;
+   `statePath` may be omitted or set to exactly the canonical
+   record path, any other value failing closed
+   (`gatekeeper_state_path_invalid`) — editing `statePath` can
+   never reset or relocate a spent budget, and a new run ID always
+   gets its own record file. No gatekeeper config = no
    window: the daemon would run ungated and the procedure does not
    cover it.
 3. No outstanding work in scope (plan P8): no `ackPending`, `in_doubt`
