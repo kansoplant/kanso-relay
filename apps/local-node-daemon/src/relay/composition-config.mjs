@@ -9,10 +9,14 @@
 //
 // Dependency kinds are declarations, not switches: `pool.kind` must
 // be "external" (the in-memory reference Pool is never an authority
-// and cannot be selected here) and `native.kind` must be
-// "unavailable" in Gate 1 (no config value turns a native binary
-// on; a qualified transport is linked by dependency injection at
-// Gate 3, and its absence refuses `native_unavailable` pre-claim).
+// and cannot be selected here). `native.kind` is "unavailable"
+// unless a versioned `launcher` object (src/launcher/) pins the
+// qualified helper by path + SHA-256, in which case it may be
+// "helper" and the single production builder wires it — the hash
+// pin, not the kind string, is what turns the binary on, and any
+// drift refuses pre-claim.
+import { validateLauncherConfig } from "../launcher/config-schema.mjs";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HOME_BARE_NAME = /^\.codex(?:-[A-Za-z0-9][A-Za-z0-9_-]*)?$/;
 
@@ -119,6 +123,18 @@ function validateKind(raw, field, only) {
   return Object.freeze({ kind: only });
 }
 
+function validateNativeKind(raw, hasLauncher) {
+  if (raw === undefined) return Object.freeze({ kind: "unavailable" });
+  exactKeys(raw, new Set(["kind"]));
+  if (raw.kind === "unavailable") return Object.freeze({ kind: "unavailable" });
+  // "helper" is only meaningful with the launcher pin beside it;
+  // a bare claim of a linked binary stays unselectable.
+  if (raw.kind === "helper" && hasLauncher) {
+    return Object.freeze({ kind: "helper" });
+  }
+  invalid();
+}
+
 function validateDurability(raw) {
   if (raw === undefined) return null;
   exactKeys(raw, new Set(["aclOwnerSid", "aclAllowSystem"]));
@@ -146,7 +162,7 @@ export function validateCompositionConfig(raw, relay) {
     "version", "journalDir", "continuityAnchorPath", "stateStorePath",
     "registrationPath", "nodeId", "providerSessionRef",
     "expectedSessionGeneration", "provisionNewJournal", "localConfig",
-    "expectedBinding", "pool", "native", "durability",
+    "expectedBinding", "pool", "native", "durability", "launcher",
   ]));
   if (raw.version !== 1) fail("relay_config_composition_version_unsupported");
   if (!UUID.test(raw.nodeId ?? "")) invalid();
@@ -164,6 +180,7 @@ export function validateCompositionConfig(raw, relay) {
       localConfig.workspaceCwd !== expectedBinding.workspaceCwd ||
       localConfig.model !== expectedBinding.model ||
       !policyEqual(localConfig.policy, expectedBinding.policy)) invalid();
+  const launcher = validateLauncherConfig(raw.launcher);
   return Object.freeze({
     version: 1,
     journalDir: pathField(raw, "journalDir"),
@@ -179,7 +196,8 @@ export function validateCompositionConfig(raw, relay) {
     localConfig,
     expectedBinding,
     pool: validateKind(raw.pool, "kind", "external"),
-    native: validateKind(raw.native, "kind", "unavailable"),
+    native: validateNativeKind(raw.native, launcher !== null),
     durability: validateDurability(raw.durability),
+    launcher,
   });
 }

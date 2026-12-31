@@ -305,6 +305,44 @@ journal sidecar from `packages/local-daemon/dist`, so build that
 package first (the test scripts do). No route activation, merge
 or deploy is implied.
 
+## Production launcher + preflight (launcher plan v3)
+
+With a versioned `composition.launcher` object in the config
+(`schemaVersion: 1`; contract in
+`config/launcher-config.schema.json`, unknown version/key fails
+closed, `REPLACE_*` placeholders rejected, secrets by reference
+only — env name or DPAPI file), `run`/`run-once` build their
+dependencies through the single production builder
+(`src/launcher/builder.mjs`): native transport from the
+hash-pinned qualified helper, external Pool observe-only wire
+client, Windows durability binding, registration cache checked
+against the pinned expected binding. Any blocker
+(`binding_changed`, `helper_hash_mismatch`,
+`credential_reference_unresolved`, …) holds before any claim.
+Without a launcher object the Gate 1 shape is unchanged: native
+and Pool stay unavailable unless injected by tests.
+
+`preflight --config <file> [--evidence <file>]
+[--approve-outstanding-check-write]` proves pre-fence readiness
+without claiming: the builder's observe capability exposes only
+health, mailbox-fence status and outstanding-check — no
+claim/submit/ACK/fence/CAS/recovery port exists in preflight by
+construction. The journal is scanned read-only, native readiness
+comes from observed process/session facts
+(`envProvenance=unknown` blocks as `env_provenance_unknown`, no
+waiver), the Pool lease is observed over the wire (never
+acquired/renewed/released), and the only local write is the
+evidence JSON (hashes/metadata/blocker codes only,
+`exactRunReady: "not_evaluated"` always). Outstanding-check is a
+disclosed server write: at most once, only after every other
+check passes, only when the approval flag names it, otherwise
+blocker `outstanding_check_write_not_approved`. Exit codes: 0
+pre-fence ready, 2 blocker list, 3 config invalid. Provisioning,
+successor binding approval, merge, deploy, Windows dry-run
+execution, exact-run and cutover remain separate approvals. The
+AgentWorkforce reuse boundary and per-seam map are in
+`docs/launcher-reuse-map.md`.
+
 ## Tests
 
 ```bash

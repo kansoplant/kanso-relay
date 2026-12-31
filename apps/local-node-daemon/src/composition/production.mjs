@@ -22,53 +22,27 @@
 // the future Gate 3 native/Pool artifacts: { nativeTransport,
 // poolAuthority, durabilityBinding, now, setTimer, clearTimer }.
 // Injecting a dependency never widens config: kinds declared in
-// config stay external/unavailable, and every injected port is
-// surface/provenance-checked by wiring/the adapter.
-import { readFileSync } from "node:fs";
+// config stay external/unavailable (or helper only beside the
+// launcher pin), and every injected port is
+// surface/provenance-checked by wiring/the adapter. With a
+// launcher object the entrypoint builds these dependencies via
+// src/launcher/builder.mjs instead of injection.
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createComposition } from "./composition.mjs";
 import { Reason } from "./disposition.mjs";
 import {
   ClaimGatekeeper, gatekeeperStatePath,
 } from "../relay/gatekeeper.mjs";
+import {
+  assertRegistrationMatchesExpected, loadRegistrationCache,
+} from "../launcher/registration-loader.mjs";
+
+export { assertRegistrationMatchesExpected };
 
 function fail(code) { const e = new Error(code); e.code = code; throw e; }
 
 function resolvePath(configDir, value) {
   return isAbsolute(value) ? value : resolve(configDir, value);
-}
-
-/**
- * The registration file must name exactly the operator-pinned
- * expected binding; any drift refuses before the journal is opened
- * (and therefore before any claim), never a silent rebind.
- */
-export function assertRegistrationMatchesExpected(registration, expected) {
-  const checks = [
-    [registration?.registrationId, expected.registrationId],
-    [registration?.recipientId, expected.recipientId],
-    [registration?.registrationGeneration, expected.generation],
-    [registration?.homeIdentityLocal, expected.homeIdentity],
-    [registration?.providerThreadRef, expected.threadId],
-  ];
-  if (checks.some(([actual, pinned]) => actual !== pinned)) {
-    fail(Reason.EXPECTED_BINDING_MISMATCH);
-  }
-}
-
-function loadRegistration(configDir, composition) {
-  let raw;
-  try {
-    raw = JSON.parse(readFileSync(
-      resolvePath(configDir, composition.registrationPath), "utf8"));
-  } catch {
-    fail("composition_registration_unreadable");
-  }
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    fail("composition_registration_unreadable");
-  }
-  assertRegistrationMatchesExpected(raw, composition.expectedBinding);
-  return raw;
 }
 
 /**
@@ -85,7 +59,9 @@ export function createProductionComposition({
   const composition = cfg?.composition ?? null;
   if (!composition) fail(Reason.COMPOSITION_CONFIG_MISSING);
   const configDir = dirname(resolve(configPath));
-  const registration = loadRegistration(configDir, composition);
+  const registration = loadRegistrationCache(
+    resolvePath(configDir, composition.registrationPath),
+    composition.expectedBinding);
   const durabilityGuard = composition.durability?.aclOwnerSid
     ? {
         platform: process.platform === "win32" ? "windows" : "posix",

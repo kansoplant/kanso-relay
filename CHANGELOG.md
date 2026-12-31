@@ -6,6 +6,38 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Local Node Daemon production launcher + preflight)
+
+- Production launcher reusing the AgentWorkforce-proven local
+  delivery seam under a thin KANSO wrapper (reuse map:
+  `apps/local-node-daemon/docs/launcher-reuse-map.md`; no upstream
+  code vendored/linked, no BUSL code copied, Relaycast excluded
+  architecturally, attribution in the daemon NOTICE). KANSO keeps
+  server/queue/identity/audit/admission/journal/ACK.
+- Versioned launcher config schema (`composition.launcher`,
+  `schemaVersion: 1`, JSON Schema contract in
+  `apps/local-node-daemon/config/launcher-config.schema.json`):
+  unknown version/key fails closed, `REPLACE_*` rejected, secrets
+  by reference only (env name / DPAPI file). One production
+  dependency builder wires native transport (hash-pinned helper),
+  Pool observe client, durability binding and registration cache
+  for both `run` and `preflight`.
+- Capability-limited `preflight --config` command: no
+  claim/submit/ACK/fence/CAS/recovery ports composed, journal
+  scanned read-only, evidence JSON with hashes/metadata/blocker
+  codes only, `exactRunReady: "not_evaluated"`, exit codes
+  0/2/3. Outstanding-check is a disclosed server write, at most
+  once and only with `--approve-outstanding-check-write`, else
+  blocker `outstanding_check_write_not_approved`;
+  `envProvenance=unknown` blocks as `env_provenance_unknown`;
+  retired-binding fixtures block as `binding_changed` with no
+  inheritance or rebind.
+- Pool authority is a real observe-only wire client (endpoint +
+  credential reference, timeout, response schema validation,
+  fake-server wire tests); it never acquires/renews/releases a
+  lease. No merge, deploy, provisioning, live preflight,
+  exact-run or cutover in this slice.
+
 - Contract alignment with server PR1: defer wire body sends
   `proofOutcome` (not `outcome`) with detailed `reasonCode`;
   exact-body contract test added.
