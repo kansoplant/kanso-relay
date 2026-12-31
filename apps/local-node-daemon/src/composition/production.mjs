@@ -25,10 +25,12 @@
 // config stay external/unavailable, and every injected port is
 // surface/provenance-checked by wiring/the adapter.
 import { readFileSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createComposition } from "./composition.mjs";
 import { Reason } from "./disposition.mjs";
-import { ClaimGatekeeper } from "../relay/gatekeeper.mjs";
+import {
+  ClaimGatekeeper, gatekeeperStatePath,
+} from "../relay/gatekeeper.mjs";
 
 function fail(code) { const e = new Error(code); e.code = code; throw e; }
 
@@ -94,19 +96,44 @@ export function createProductionComposition({
       }
     : undefined;
   // One-claim gatekeeper (plan v3 §1): built from the declared
-  // config, state beside the config file unless statePath pins
-  // it. A build failure throws before any claim; an injected
-  // gatekeeper (tests) never widens the declared binding.
+  // config. The budget record is canonical — inside the declared
+  // absolute `budgetRoot`, named from the run ID alone — never
+  // derived from the --config location, so copying the config to
+  // another directory resolves to the same spent budget, and
+  // editing statePath cannot reset or move it either: a declared
+  // statePath that does not resolve to exactly that canonical
+  // path fails closed here, before journal open and before any
+  // claim. The budget root must also be the directory holding
+  // the continuity anchor: that protected state root is the
+  // authoritative continuity location, so a budget root pointed
+  // anywhere else (a fresh directory for the same run ID) is
+  // rejected here, and moving anchor+journal+budget together is
+  // a continuity break that holds at journal open, still before
+  // claim. An injected gatekeeper (tests) never widens the
+  // declared binding.
+  let canonicalGatekeeperPath = null;
+  if (cfg.gatekeeper) {
+    const anchorDir = dirname(
+      resolvePath(configDir, composition.continuityAnchorPath));
+    const budgetRoot = resolve(cfg.gatekeeper.budgetRoot);
+    const sameDir = process.platform === "win32"
+      ? budgetRoot.toLowerCase() === anchorDir.toLowerCase()
+      : budgetRoot === anchorDir;
+    if (!sameDir) fail("gatekeeper_budget_root_invalid");
+    canonicalGatekeeperPath = gatekeeperStatePath(
+      join(budgetRoot, "gatekeeper.json"), cfg.gatekeeper.runId);
+    if (cfg.gatekeeper.statePath !== null &&
+        resolvePath(configDir, cfg.gatekeeper.statePath) !==
+          canonicalGatekeeperPath) {
+      fail("gatekeeper_state_path_invalid");
+    }
+  }
   const gatekeeper = dependencies.gatekeeper ?? (cfg.gatekeeper
     ? new ClaimGatekeeper({
         config: cfg.gatekeeper,
         recipientAgentId: cfg.recipientAgentId,
         registrationId: cfg.registrationId,
-        statePath: resolvePath(
-          configDir,
-          cfg.gatekeeper.statePath ??
-            `gatekeeper-${cfg.gatekeeper.runId}.json`,
-        ),
+        statePath: canonicalGatekeeperPath,
         now: dependencies.now,
       })
     : null);

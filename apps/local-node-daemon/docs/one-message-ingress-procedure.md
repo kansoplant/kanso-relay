@@ -38,10 +38,24 @@ packet must evidence both.
    message identity (or the rule that mints it), build + config digest,
    deadline, operator/kill switch, reconcile owner.
 2. Gatekeeper declared in the daemon config (`gatekeeper` object,
-   `maxClaims: 1` — the only accepted value) with `statePath` on the
-   same durable volume as the journal/state; `check-config` passes and
-   logs the `gatekeeperRunId`. No gatekeeper config = no window: the
-   daemon would run ungated and the procedure does not cover it.
+   `maxClaims: 1` — the only accepted value); `check-config` passes and
+   logs the `gatekeeperRunId`. The config must declare
+   `budgetRoot`: an absolute path to the fixed, protected state
+   directory that owns the budget record — the same directory that
+   holds the continuity anchor, on the same durable volume as the
+   journal/state. The budget record is canonical:
+   `gatekeeper-<runId>.json` inside `budgetRoot`, named from the
+   run ID alone and never derived from the `--config` location, so
+   copying the config to another directory cannot mint a fresh
+   budget for the same run ID. A `budgetRoot` anywhere else fails
+   closed (`gatekeeper_budget_root_invalid`) before journal open;
+   `statePath` may be omitted or set to exactly the canonical
+   record path, any other value failing closed
+   (`gatekeeper_state_path_invalid`) — editing `statePath` can
+   never reset or relocate a spent budget, and a new run ID always
+   gets its own record file. No gatekeeper config = no
+   window: the daemon would run ungated and the procedure does not
+   cover it.
 3. No outstanding work in scope (plan P8): no `ackPending`, `in_doubt`
    or `canonical_pending` attempt for the recipient, evidenced from
    journal/state + permitted metadata, not from an empty new journal.

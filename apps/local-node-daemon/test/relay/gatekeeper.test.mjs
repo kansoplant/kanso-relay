@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { validateRelayConfig } from "../../src/relay/config.mjs";
 import { RelayClient, endpointAllowedForMode } from "../../src/relay/client.mjs";
 import { runOnce } from "../../src/relay/single-route.mjs";
-import { ClaimGatekeeper } from "../../src/relay/gatekeeper.mjs";
+import {
+  ClaimGatekeeper, gatekeeperStatePath,
+} from "../../src/relay/gatekeeper.mjs";
 import {
   runSingleRouteLoop, runtimeFingerprint,
 } from "../../src/relay/single-route-loop.mjs";
@@ -35,7 +37,8 @@ function gatekeeperCfg(over = {}) {
   return {
     runId: RUN, maxClaims: 1, expectedSenderAgentId: SENDER,
     expectedMessageId: MSG, expectedRouteEpoch: 3, sessionGeneration: 2,
-    deadlineAt: "2026-12-30T09:00:00.000Z", ...over,
+    deadlineAt: "2026-12-30T09:00:00.000Z",
+    budgetRoot: join(tmpdir(), "kanso-gatekeeper-budget"), ...over,
   };
 }
 function cfg(over = {}) {
@@ -108,11 +111,14 @@ function fakeClient({ counts, claim, claimError } = {}) {
 function harness(t, cfgOver) {
   const dir = mkdtempSync(join(tmpdir(), "gatekeeper-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const statePath = join(dir, "gatekeeper.json");
+  // Configured statePath contributes only its directory; the
+  // record filename is derived from the run ID alone.
+  const configuredPath = join(dir, "gatekeeper.json");
+  const statePath = gatekeeperStatePath(configuredPath, RUN);
   const c = cfg(cfgOver);
   const build = () => new ClaimGatekeeper({
     config: c.gatekeeper, recipientAgentId: AGENT, registrationId: REG,
-    statePath, now: () => NOW,
+    statePath: configuredPath, now: () => NOW,
   });
   const record = () => JSON.parse(readFileSync(statePath, "utf8"));
   return { dir, statePath, cfg: c, build, record };
@@ -128,6 +134,18 @@ test("config: gatekeeper pins one claim, single_route + registration only", () =
   assert.throws(() => cfg({ gatekeeper: { expectedSenderAgentId: AGENT } }), /gatekeeper_invalid/);
   assert.throws(() => cfg({ mode: "shadow", shadow: { senderAgentIds: [SENDER] } }), /gatekeeper_invalid/);
   assert.throws(() => cfg({ registrationId: null }), /gatekeeper_invalid/);
+  // budgetRoot is required and absolute: a relative root would
+  // re-anchor to the --config location and reset the budget when
+  // the config is copied elsewhere.
+  assert.throws(
+    () => cfg({ gatekeeper: { budgetRoot: "state" } }),
+    /gatekeeper_invalid/);
+  assert.throws(
+    () => cfg({ gatekeeper: { budgetRoot: undefined } }),
+    /gatekeeper_invalid/);
+  assert.equal(
+    cfg().gatekeeper.budgetRoot,
+    join(tmpdir(), "kanso-gatekeeper-budget"));
   // Undeclared stays null: existing behaviour unchanged.
   const bare = validateRelayConfig({
     version: 1, enabled: true, mode: "single_route",
@@ -135,6 +153,37 @@ test("config: gatekeeper pins one claim, single_route + registration only", () =
     registrationId: REG,
   }, env);
   assert.equal(bare.gatekeeper, null);
+});
+
+test("budget identity is the run ID, independent of statePath filename", (t) => {
+  const h = harness(t);
+  const first = h.build();
+  assert.equal(first.statePath, h.statePath);
+  first.reserve();
+  first.beginClaim();
+  first.recordClaimed({ entryId: ENTRY, messageId: MSG });
+  // Same run ID, renamed statePath in the same directory: the
+  // spent budget is found again, never reset to a fresh reserve.
+  const renamed = new ClaimGatekeeper({
+    config: h.cfg.gatekeeper, recipientAgentId: AGENT,
+    registrationId: REG,
+    statePath: join(h.dir, "somewhere-else.json"), now: () => NOW,
+  });
+  assert.equal(renamed.statePath, h.statePath);
+  assert.throws(() => renamed.reserve(), /gatekeeper_budget_consumed/);
+  // Uppercase spelling of the same run ID is the same budget.
+  const upper = cfg({ gatekeeper: { runId: RUN.toUpperCase() } });
+  assert.equal(upper.gatekeeper.runId, RUN);
+  // A different run ID reusing the same configured statePath gets
+  // its own independent budget file, not a binding mismatch.
+  const otherRun = "99999999-9999-4999-8999-999999999999";
+  const other = new ClaimGatekeeper({
+    config: cfg({ gatekeeper: { runId: otherRun } }).gatekeeper,
+    recipientAgentId: AGENT, registrationId: REG,
+    statePath: join(h.dir, "gatekeeper.json"), now: () => NOW,
+  });
+  assert.notEqual(other.statePath, h.statePath);
+  assert.equal(other.reserve().record.state, "not_claimed");
 });
 
 test("client allowlist: single_route summary only for the pinned sender", () => {

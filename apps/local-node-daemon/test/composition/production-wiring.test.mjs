@@ -331,6 +331,126 @@ test("run loop: drift before first iteration holds, zero claims (AC-03-R1)", asy
   assert.equal(ctx.sendCount(), 0);
 });
 
+test("gatekeeper budget is pinned to budgetRoot, statePath cannot move it", (t) => {
+  const runId = "66666666-6666-4666-8666-666666666666";
+  const ctx = setup(t);
+  const budgetRoot = path.join(ctx.root, "state");
+  const canonical = path.join(budgetRoot, `gatekeeper-${runId}.json`);
+  const gatekeeper = (over = {}) => ({
+    runId, maxClaims: 1,
+    expectedSenderAgentId: "55555555-5555-4555-8555-555555555555",
+    expectedMessageId: null, expectedRouteEpoch: 3,
+    sessionGeneration: 7, deadlineAt: "2026-12-30T09:00:00.000Z",
+    budgetRoot, ...over,
+  });
+  const build = (over) => {
+    ctx.writeConfig({ gatekeeper: gatekeeper(over) });
+    const cfg = validateRelayConfig(JSON.parse(
+      fs.readFileSync(ctx.configPath, "utf8")), ENV);
+    return createProductionComposition({
+      cfg,
+      client: new RelayClient(cfg, { env: ENV, fetchImpl: ctx.relay.fetch }),
+      configPath: ctx.configPath,
+      dependencies: ctx.dependencies,
+    });
+  };
+  // Any non-canonical statePath fails closed before journal open:
+  // editing it can never reset or relocate a spent budget.
+  for (const bad of [
+    "gatekeeper.json",
+    "state/gatekeeper.json",
+    path.join(ctx.root, "elsewhere.json"),
+    `${canonical}.tmp`,
+    // The old beside-the-config location is no longer canonical.
+    path.join(ctx.root, `gatekeeper-${runId}.json`),
+  ]) {
+    assert.throws(
+      () => build({ statePath: bad }),
+      /gatekeeper_state_path_invalid/, bad);
+  }
+  // A budget root pointed at a fresh directory for the same run
+  // ID is rejected before journal open: it must be the continuity
+  // anchor's directory, the fixed protected state root.
+  assert.throws(
+    () => build({ budgetRoot: path.join(ctx.root, "fresh") }),
+    /gatekeeper_budget_root_invalid/);
+  assert.equal(fs.existsSync(path.join(ctx.root, "state", "journal")), false);
+  // Omitted statePath, or exactly the canonical record path inside
+  // budgetRoot, composes.
+  for (const good of [{}, { statePath: canonical }]) {
+    const composition = build(good);
+    composition.close();
+  }
+});
+
+test("copied config cannot reset the one-claim budget (entrypoint)", async (t) => {
+  const ctx = setup(t);
+  const senderId = "55555555-5555-4555-8555-555555555555";
+  const stateRoot = path.join(ctx.root, "state");
+  // Absolute state paths + declared budgetRoot, exactly as the
+  // approved exact-run config pins them; only the --config
+  // location changes between the two launches.
+  ctx.writeConfig({
+    composition: compositionConfig({
+      journalDir: path.join(stateRoot, "journal"),
+      continuityAnchorPath: path.join(stateRoot, "journal.anchor.json"),
+      stateStorePath: path.join(stateRoot, "composition-state.json"),
+      registrationPath: path.join(ctx.root, "registration.json"),
+    }),
+    gatekeeper: {
+      runId: "66666666-6666-4666-8666-666666666666", maxClaims: 1,
+      expectedSenderAgentId: senderId, expectedMessageId: null,
+      expectedRouteEpoch: 2, sessionGeneration: 7,
+      deadlineAt: "2026-12-30T09:00:00.000Z", budgetRoot: stateRoot,
+    },
+  });
+  const fetchImpl = async (url, options) => {
+    const { pathname } = new URL(url);
+    if (pathname === "/queue/shadow-summary") {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          version: 1, senderAgentIds: [senderId],
+          snapshotAt: ctx.clock.iso(),
+          counts: { pending: 1, claimed: 0, deadLetter: 0 },
+        }),
+      };
+    }
+    const res = await ctx.relay.fetch(url, options);
+    if (pathname !== "/queue/claim") return res;
+    const body = await res.json();
+    for (const m of body.messages ?? []) m.senderAgentId = senderId;
+    return { ...res, json: async () => body };
+  };
+  const runAt = (configPath) => main(
+    ["run-once", "--config", configPath],
+    { env: ENV, fetchImpl, log: (f) => ctx.lines.push(f),
+      compositionDependencies: ctx.dependencies });
+  const first = ctx.relay.seedMessage("first simulated");
+  assert.equal(await runAt(ctx.configPath), 0);
+  assert.equal(ctx.lines.at(-1).state, "acked");
+  assert.equal(ctx.relay.count("POST", "/queue/claim"), 1);
+  assert.equal(ctx.sendCount(), 1);
+  // Byte-identical config copied to another directory, same run
+  // ID, a second message waiting: the spent budget in the fixed
+  // budgetRoot fences the launch BEFORE any second claim.
+  const copyDir = path.join(ctx.root, "copied-config");
+  fs.mkdirSync(copyDir);
+  const copyPath = path.join(copyDir, "config.json");
+  fs.copyFileSync(ctx.configPath, copyPath);
+  assert.equal(
+    fs.readFileSync(copyPath, "utf8"),
+    fs.readFileSync(ctx.configPath, "utf8"));
+  const second = ctx.relay.seedMessage("second simulated");
+  assert.equal(await runAt(copyPath), 1);
+  assert.equal(ctx.lines.at(-1).state, "held");
+  assert.equal(ctx.lines.at(-1).code, "gatekeeper_budget_consumed");
+  assert.equal(ctx.relay.count("POST", "/queue/claim"), 1);
+  assert.equal(ctx.sendCount(), 1);
+  assert.equal(ctx.relay.entries.get(first.id).status, "acked");
+  assert.equal(ctx.relay.entries.get(second.id).status, "pending");
+});
+
 test("composition config schema rejects drift and unselectable kinds", () => {
   const base = {
     version: 1, enabled: true, mode: "single_route",
