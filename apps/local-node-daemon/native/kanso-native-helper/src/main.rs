@@ -5,6 +5,7 @@
 
 mod app_server;
 mod json;
+mod proxy_io;
 mod rollout;
 mod sha256;
 mod windows;
