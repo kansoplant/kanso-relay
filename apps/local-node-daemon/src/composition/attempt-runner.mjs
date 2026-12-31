@@ -307,4 +307,3 @@ const outcome = ctx.outcome;
   if (result.state === "idle") ctx.keeper.stop();
   return result;
 }
-

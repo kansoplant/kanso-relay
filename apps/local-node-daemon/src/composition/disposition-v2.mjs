@@ -69,7 +69,7 @@ export function buildDeferRequest(binding, options = {}) {
       reason,
       notBeforeMs,
       provenNotSubmitted: true,
-      outcome,
+      proofOutcome: outcome,
       reasonCode,
     },
   };

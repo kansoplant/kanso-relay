@@ -47,8 +47,8 @@ it never throws and never passes by filtering or coercion.
   `provenNotSubmitted` with a `waiting_before_accept` outcome —
   the journal writes `inject_started` before submit, so an
   `injectStarted === false` condition is unreachable post-claim.
-  The body carries `provenNotSubmitted: true`, `outcome` and
-  `reasonCode`; the server refuses when conclusive evidence
+  The body carries `provenNotSubmitted: true`,
+  `proofOutcome: "waiting_before_accept"` and `reasonCode`; the server refuses when conclusive evidence
   exists. Anything else holds `in_doubt`. A result proves release only with
   `disposition:"deferred"`, `queueState:"pending"`,
   `attemptCountRestored:true`, an ISO `nextRetryAt`, and the exact

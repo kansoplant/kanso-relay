@@ -21,6 +21,11 @@ test("G1 defer builds idempotent node request on proven-not-submitted", () => {
   assert.equal(r.idempotencyKey, "c1:defer");
   assert.equal(r.auth, "node");
   assert.equal(r.path, "/deliveries/d1/attempts/a1/defer");
+  assert.deepEqual(r.body, {
+    commandId: "c1", registrationId: "r1", claimLeaseId: "lease1",
+    reason: "busy", notBeforeMs: 1000, provenNotSubmitted: true,
+    proofOutcome: "waiting_before_accept", reasonCode: "thread_busy",
+  });
 });
 test("G1 defer without proven-not-submitted proof is in_doubt, never built", () => {
   for (const provenNotSubmitted of [undefined, null, "true", 0, 1, false]) {

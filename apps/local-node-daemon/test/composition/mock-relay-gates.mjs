@@ -129,7 +129,7 @@ export function deferAttempt(relay, deliveryId, attemptId, body) {
       : err(409, "disposition_conflict");
   }
   if (body.provenNotSubmitted !== true ||
-      body.outcome !== "waiting_before_accept" ||
+      body.proofOutcome !== "waiting_before_accept" ||
       attempt.evidenceState === "accepted_to_session" ||
       attempt.evidenceState === "in_doubt") {
     return err(409, "defer_not_proven");
@@ -193,4 +193,3 @@ export function confirmDisposition(relay, deliveryId, attemptId, body) {
   relay.dispositions.set(key, { body, result });
   return ok(result);
 }
-

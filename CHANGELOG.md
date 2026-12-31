@@ -6,6 +6,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+- Contract alignment with server PR1: defer wire body sends
+  `proofOutcome` (not `outcome`) with detailed `reasonCode`;
+  exact-body contract test added.
+
 ### Added (Local Node Daemon Step E gate closure — daemon PR2)
 
 - Daemon side of the Step E gate-closure plan (base `57a3c00`):
