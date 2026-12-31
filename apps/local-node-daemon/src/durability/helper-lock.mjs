@@ -141,9 +141,14 @@ export class LockHold {
     const requestPath = `${this.readyPath}.req-${id}`;
     const responsePath = `${this.readyPath}.res-${id}`;
     const stagingPath = `${this.readyPath}.tmp-${id}`;
+    // The holder consumes the request by renaming it to this
+    // claimed sibling before dispatch; track it so a leftover
+    // (holder delete failed) is cleaned when this call settles.
+    const claimedPath = `${requestPath}.claimed`;
     this.pendingPaths.add(requestPath);
     this.pendingPaths.add(responsePath);
     this.pendingPaths.add(stagingPath);
+    this.pendingPaths.add(claimedPath);
     try {
       writeFileSync(stagingPath, JSON.stringify(request),
         { flag: "wx", mode: 0o600 });
@@ -163,8 +168,10 @@ export class LockHold {
       if (isObj(envelope) && typeof envelope.ok === "boolean") {
         unlinkQuiet(requestPath);
         unlinkQuiet(responsePath);
+        unlinkQuiet(claimedPath);
         this.pendingPaths.delete(requestPath);
         this.pendingPaths.delete(responsePath);
+        this.pendingPaths.delete(claimedPath);
         // Holder may have died right after answering; the answer
         // is still the holder's own completed work. Later calls
         // fence via state/exit proof.
@@ -177,8 +184,10 @@ export class LockHold {
         if (this.state === "held") this.state = "lost";
         unlinkQuiet(requestPath);
         unlinkQuiet(responsePath);
+        unlinkQuiet(claimedPath);
         this.pendingPaths.delete(requestPath);
         this.pendingPaths.delete(responsePath);
+        this.pendingPaths.delete(claimedPath);
         throw lockLostError(
           "lock holder died during mutation; outcome unknown");
       }
@@ -190,8 +199,10 @@ export class LockHold {
         if (this.#waitExit(this.releaseTimeoutMs)) {
           unlinkQuiet(requestPath);
           unlinkQuiet(responsePath);
+          unlinkQuiet(claimedPath);
           this.pendingPaths.delete(requestPath);
           this.pendingPaths.delete(responsePath);
+          this.pendingPaths.delete(claimedPath);
         }
         throw lockLostError(
           "lock holder mutation timed out; outcome unknown");

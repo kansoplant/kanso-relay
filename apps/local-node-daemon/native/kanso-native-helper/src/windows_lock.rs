@@ -77,25 +77,54 @@ fn write_response(response_path: &str, value: Json) {
 }
 
 /// Execute one inbox request file in this holder process. The
-/// request is consumed (deleted) before dispatch so it can never
-/// replay; the envelope is renamed into the response path.
-/// Malformed input still answers, so the parent never waits blind.
-pub fn handle_mutation(request_path: &str, response_path: &str) {
-    let body = std::fs::read_to_string(request_path).unwrap_or_default();
-    let _ = std::fs::remove_file(request_path);
-    let envelope = match crate::json::parse(body.trim()) {
-        Ok(request) => {
-            let op = request.get("op").and_then(Json::as_str).unwrap_or("");
-            if MUTATING_OPS.contains(&op) {
-                crate::primitives::dispatch(&request, op)
-                    .unwrap_or_else(|| error_line("invalid_request", op, 0))
-            } else {
-                error_line("invalid_request", "lockMutation:opNotMutating", 0)
-            }
+/// request is consumed BEFORE dispatch by an atomic rename to a
+/// `.claimed` sibling the inbox scan never matches, so it can
+/// never replay — not even if deleting it afterwards fails. If
+/// the consume rename itself fails, the mutation is NOT
+/// dispatched (proven not submitted) and `false` is returned so
+/// `serve` never retries this request: a later success after
+/// the parent was told "not submitted" would be a replay. The
+/// envelope is renamed into the response path; malformed input
+/// still answers, so the parent never waits blind.
+pub fn handle_mutation(request_path: &str, response_path: &str) -> bool {
+    let claimed_path = format!("{request_path}.claimed");
+    if let Err(e) = std::fs::rename(request_path, &claimed_path) {
+        write_response(
+            response_path,
+            error_line(
+                "native_primitive_failed",
+                "lockMutation:requestConsumeFailed",
+                e.raw_os_error().unwrap_or(0) as i64,
+            ),
+        );
+        return false;
+    }
+    let body = std::fs::read_to_string(&claimed_path);
+    // Best-effort cleanup: the claimed name is outside the inbox
+    // pattern, so a failed delete cannot replay the mutation;
+    // the parent also unlinks this sibling when it settles.
+    let _ = std::fs::remove_file(&claimed_path);
+    let envelope = match body {
+        Err(_) => {
+            error_line("invalid_request", "lockMutation:requestReadFailed", 0)
         }
-        Err(_) => error_line("invalid_request", "lockMutation:badRequest", 0),
+        Ok(body) => match crate::json::parse(body.trim()) {
+            Ok(request) => {
+                let op = request.get("op").and_then(Json::as_str).unwrap_or("");
+                if MUTATING_OPS.contains(&op) {
+                    crate::primitives::dispatch(&request, op)
+                        .unwrap_or_else(|| error_line("invalid_request", op, 0))
+                } else {
+                    error_line("invalid_request", "lockMutation:opNotMutating", 0)
+                }
+            }
+            Err(_) => {
+                error_line("invalid_request", "lockMutation:badRequest", 0)
+            }
+        },
     };
     write_response(response_path, envelope);
+    true
 }
 
 /// Pending inbox requests: `<ready>.req-<16 hex>` siblings only,
@@ -149,19 +178,28 @@ pub fn serve(mut stdin: impl BufRead + Send + 'static, ready_path: &str) {
         watcher_flag.store(true, Ordering::SeqCst);
     });
     let release_path = format!("{ready_path}.release");
+    // Requests whose consume rename failed were answered
+    // proven-not-submitted; never dispatch them on a later poll
+    // even if the file becomes consumable afterwards.
+    let mut consume_failed = std::collections::HashSet::new();
     loop {
         if closing.load(Ordering::SeqCst)
             || std::path::Path::new(&release_path).exists()
         {
             break;
         }
-        let requests = inbox_requests(ready_path);
+        let requests: Vec<_> = inbox_requests(ready_path)
+            .into_iter()
+            .filter(|(request_path, _)| !consume_failed.contains(request_path))
+            .collect();
         if requests.is_empty() {
             std::thread::sleep(std::time::Duration::from_millis(2));
             continue;
         }
         for (request_path, response_path) in requests {
-            handle_mutation(&request_path, &response_path);
+            if !handle_mutation(&request_path, &response_path) {
+                consume_failed.insert(request_path);
+            }
         }
     }
     let _ = std::fs::remove_file(&release_path);

@@ -45,7 +45,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   contract blocks the Node event loop, so async stdin writes
   after the initial line could never flush and consecutive
   append/flush would stall; a real child-pipe regression covers
-  acquire-then-consecutive-mutations with no yield), never an
+  acquire-then-consecutive-mutations with no yield; each
+  request is consumed by atomic rename to a `.claimed` sibling
+  before dispatch, and a failed consume refuses
+  proven-not-submitted without dispatch or later retry), never an
   independent worker that could outlive lock ownership;
   holder death fences every later mutation, transport `error`
   events fence without counting as exit proof, and release

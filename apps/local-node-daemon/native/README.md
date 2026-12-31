@@ -100,8 +100,12 @@ and an async stdin write queued behind the initial line could
 never flush), journal/anchor mutations dispatch inside this
 holder process, so their lifetime is tied to the `LockFileEx`
 owner and cannot outlive it in an independent worker; the
-request file is consumed before dispatch and the envelope is
-renamed into `<readyPath>.res-<16 hex>`. A `<readyPath>.release`
+request file is consumed before dispatch by an atomic rename
+to a `.claimed` sibling outside the inbox pattern — if that
+rename fails the mutation is not dispatched, the envelope
+reports proven-not-submitted, and the holder never retries
+that request on a later poll — and the envelope is renamed
+into `<readyPath>.res-<16 hex>`. A `<readyPath>.release`
 sibling or stdin EOF (parent
 death closes the pipe) unlocks, deletes `readyPath`, prints a
 released line and exits 0; process death releases the lock via
