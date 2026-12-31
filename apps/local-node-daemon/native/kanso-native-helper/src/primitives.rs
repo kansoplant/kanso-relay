@@ -4,7 +4,7 @@
 //! persistent op and is handled by `main` with the live stdin.
 
 use crate::json::Json;
-use crate::windows::{GuardPolicy, PathFacts, PrimitiveError};
+use crate::windows::{ExpectedIdentity, GuardPolicy, PathFacts, PrimitiveError};
 use crate::{base64, error, field, ok, windows, windows_anchor, windows_inspect};
 
 pub const OPS: [&str; 17] = [
@@ -114,21 +114,37 @@ fn bytes_field(request: &Json) -> Result<Option<Vec<u8>>, Json> {
     }
 }
 
-fn guard_field(request: &Json) -> Result<Option<GuardPolicy>, Json> {
-    match request.get("guard") {
-        None => Ok(None),
-        Some(guard) => {
-            let owner_sid = guard
-                .get("ownerSid")
-                .and_then(Json::as_str)
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| error("invalid_request", true))?;
-            Ok(Some(GuardPolicy {
-                owner_sid: owner_sid.to_string(),
-                allow_system: guard.get("allowSystem") == Some(&Json::Bool(true)),
-            }))
-        }
+/// The single enforced production schema for ACL policy is the
+/// nested `guard: {ownerSid, allowSystem}` object. Absent,
+/// malformed, or shadowed by legacy top-level fields refuses
+/// `invalid_request` — a production mutation never runs unguarded.
+fn guard_field(request: &Json) -> Result<GuardPolicy, Json> {
+    if request.get("ownerSid").is_some() || request.get("allowSystem").is_some() {
+        return Err(error("invalid_request", true));
     }
+    let guard = request.get("guard").ok_or_else(|| error("invalid_request", true))?;
+    let owner_sid = guard
+        .get("ownerSid")
+        .and_then(Json::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| error("invalid_request", true))?;
+    let allow_system = match guard.get("allowSystem") {
+        Some(Json::Bool(v)) => *v,
+        _ => return Err(error("invalid_request", true)),
+    };
+    Ok(GuardPolicy { owner_sid: owner_sid.to_string(), allow_system })
+}
+
+/// Pinned append-target identity; both fields mandatory non-empty.
+fn expected_field(request: &Json) -> Result<ExpectedIdentity, Json> {
+    let field = |name: &str| {
+        request.get(name).and_then(Json::as_str).filter(|s| !s.is_empty())
+            .map(str::to_string).ok_or_else(|| error("invalid_request", true))
+    };
+    Ok(ExpectedIdentity {
+        identity: field("expectedIdentity")?,
+        final_path: field("expectedFinalPath")?,
+    })
 }
 
 fn empty(result: Result<(), PrimitiveError>) -> Json {
@@ -175,18 +191,26 @@ pub fn dispatch(request: &Json, op: &str) -> Option<Json> {
                 Ok(guard) => guard,
                 Err(e) => return Some(e),
             };
-            empty(windows::append_write_through(
-                &path,
-                &bytes,
-                guard.as_ref(),
-            ))
+            let expected = match expected_field(request) {
+                Ok(expected) => expected,
+                Err(e) => return Some(e),
+            };
+            empty(windows::append_write_through(&path, &bytes, &guard, &expected))
         }
         "flushFile" => {
             let path = match field(request, "path") {
-                Ok(v) => v,
+                Ok(v) => v.to_string(),
                 Err(e) => return Some(e),
             };
-            empty(windows::flush_file(path))
+            let guard = match guard_field(request) {
+                Ok(guard) => guard,
+                Err(e) => return Some(e),
+            };
+            let expected = match expected_field(request) {
+                Ok(expected) => expected,
+                Err(e) => return Some(e),
+            };
+            empty(windows::flush_file(&path, &guard, &expected))
         }
         "moveReplace" => {
             let tmp = match field(request, "tmpPath") {
@@ -204,17 +228,16 @@ pub fn dispatch(request: &Json, op: &str) -> Option<Json> {
                 Ok(v) => v,
                 Err(e) => return Some(e),
             };
-            let owner_sid = match field(request, "ownerSid") {
-                Ok(v) => v,
+            let guard = match guard_field(request) {
+                Ok(guard) => guard,
                 Err(e) => return Some(e),
             };
             let directory = request.get("kind").and_then(Json::as_str) == Some("directory");
-            let allow_system = request.get("allowSystem") == Some(&Json::Bool(true));
             empty(windows::create_protected(
                 path,
                 directory,
-                owner_sid,
-                allow_system,
+                &guard.owner_sid,
+                guard.allow_system,
             ))
         }
         "writeAnchorTmp" => {
@@ -222,20 +245,19 @@ pub fn dispatch(request: &Json, op: &str) -> Option<Json> {
                 Ok(v) => v.to_string(),
                 Err(e) => return Some(e),
             };
-            let owner_sid = match field(request, "ownerSid") {
-                Ok(v) => v.to_string(),
+            let guard = match guard_field(request) {
+                Ok(guard) => guard,
                 Err(e) => return Some(e),
             };
             let bytes = match bytes_field(request) {
                 Ok(Some(bytes)) => bytes,
                 _ => return Some(error("invalid_request", true)),
             };
-            let allow_system = request.get("allowSystem") == Some(&Json::Bool(true));
             empty(windows_anchor::write_anchor_tmp(
                 &path,
                 &bytes,
-                &owner_sid,
-                allow_system,
+                &guard.owner_sid,
+                guard.allow_system,
             ))
         }
         "flushAnchorTmp" => {
@@ -284,4 +306,50 @@ pub fn dispatch(request: &Json, op: &str) -> Option<Json> {
         }
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn code_of(request: &str, op: &str) -> String {
+        let parsed = crate::json::parse(request).unwrap();
+        let env = dispatch(&parsed, op).unwrap();
+        env.get("code").and_then(Json::as_str).unwrap_or("ok").to_string()
+    }
+
+    // Adapter-to-dispatch contract: the exact wire shape the JS
+    // adapter sends (helper-primitives.test.mjs asserts it too).
+    // On non-Windows a schema-valid request reaches the stub and
+    // refuses native_unavailable; schema breaches refuse first.
+    #[test]
+    fn production_schema_requires_nested_guard_and_identity() {
+        let valid = r#"{"op":"appendWriteThrough","path":"C:\\k\\s.log",
+            "bytesBase64":"ZnJhbWU=",
+            "guard":{"ownerSid":"S-1-5-21-1000","allowSystem":false},
+            "expectedIdentity":"vol1:file42",
+            "expectedFinalPath":"C:\\k\\s.log"}"#;
+        #[cfg(not(windows))]
+        assert_eq!(code_of(valid, "appendWriteThrough"), "native_unavailable");
+        // Legacy top-level policy (the PR #127 defect) refuses.
+        let legacy = r#"{"op":"appendWriteThrough","path":"C:\\k\\s.log",
+            "bytesBase64":"ZnJhbWU=","ownerSid":"S-1-5-21-1000",
+            "allowSystem":false,"expectedIdentity":"vol1:file42",
+            "expectedFinalPath":"C:\\k\\s.log"}"#;
+        assert_eq!(code_of(legacy, "appendWriteThrough"), "invalid_request");
+        // Missing guard, missing identity, non-bool allowSystem.
+        for bad in [
+            r#"{"path":"p","bytesBase64":"Zg==","expectedIdentity":"i","expectedFinalPath":"f"}"#,
+            r#"{"path":"p","bytesBase64":"Zg==","guard":{"ownerSid":"S-1-5-18","allowSystem":true}}"#,
+            r#"{"path":"p","bytesBase64":"Zg==","guard":{"ownerSid":"S-1-5-18"},
+                "expectedIdentity":"i","expectedFinalPath":"f"}"#,
+        ] {
+            assert_eq!(code_of(bad, "appendWriteThrough"), "invalid_request");
+        }
+        assert_eq!(
+            code_of(r#"{"path":"p"}"#, "flushFile"), "invalid_request");
+        assert_eq!(
+            code_of(r#"{"path":"p","kind":"file"}"#, "createProtected"),
+            "invalid_request");
+    }
 }

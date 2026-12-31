@@ -34,18 +34,32 @@ const MISSING_FACTS = { exists: false, kind: "missing", isReparse: false,
   alternateDataStreams: [], finalPath: null };
 
 function fakeLockChild(request, behavior) {
-  const child = { writes: [], ended: 0, kills: 0 };
+  const child = { writes: [], ended: 0, kills: 0, exitCode: null,
+    signalCode: null, handlers: {} };
+  child.on = (event, fn) => { (child.handlers[event] ??= []).push(fn); };
+  child.emit = (event) => {
+    for (const fn of child.handlers[event] ?? []) fn();
+  };
   child.stdin = {
+    on() {},
     write(s) { child.writes.push(s); return true; },
     end() {
       child.ended += 1;
       if (behavior === "locked") {
+        // Helper unlocks, removes its ready file, then exits:
+        // ready-gone + exit is the positive release proof.
         try { unlinkSync(request.readyPath); } catch { /* gone */ }
+        child.exitCode = 0;
       }
     },
   };
-  child.kill = () => { child.kills += 1; };
-  if (behavior === "locked" || behavior === "stuck") {
+  child.kill = () => {
+    child.kills += 1;
+    if (behavior === "unkillable") throw new Error("kill refused");
+    child.signalCode = "SIGTERM"; // OS releases the lock on death
+    try { unlinkSync(request.readyPath); } catch { /* gone */ }
+  };
+  if (["locked", "stuck", "unkillable"].includes(behavior)) {
     writeFileSync(request.readyPath, JSON.stringify({ locked: true }));
   } else if (behavior === "held" || behavior === "sharing") {
     writeFileSync(request.readyPath, JSON.stringify(
@@ -63,7 +77,10 @@ function setup({ qualified = true, responses = {}, lockBehavior = "locked",
   const run = (request) => {
     calls.push(request);
     const r = responses[request.op];
-    return typeof r === "function" ? r(request) : r ?? { ok: true, result: {} };
+    if (typeof r === "function") return r(request);
+    if (r) return r;
+    return { ok: true, result:
+      request.op === "inspectByHandle" ? FILE_FACTS : {} };
   };
   const spawnLock = (request) => {
     lockCalls.push(request);
@@ -222,7 +239,7 @@ test("lock timeout kills child; stuck release falls back to kill", () => {
 
   const stuck = setup({ lockBehavior: "stuck" });
   const held = stuck.primitives.lockFileEx(join(stuck.dir, "writer.lock"));
-  held.release(); // stdin end ignored: kill, then adapter unlinks ready
+  held.release(); // stdin ignored: kill proves exit, cleanup after proof
   assert.equal(stuck.children[0].kills, 1);
   assert.equal(existsSync(stuck.lockCalls[0].readyPath), false);
   held.release();
@@ -248,14 +265,19 @@ test("append and anchor ops map to helper requests incl. base64", () => {
   assert.deepEqual(p.readAnchor("C:\\kanso\\a.json"), Buffer.from("anchor"));
   p.removeTmp("C:\\kanso\\a.tmp");
   const b64 = (t) => Buffer.from(t).toString("base64");
+  // Exact production wire shape; the Rust dispatch test parses
+  // this same schema (nested guard + identity pin mandatory).
+  const pinned = { guard: POLICY, expectedIdentity: FILE_FACTS.identity,
+    expectedFinalPath: FILE_FACTS.finalPath };
   assert.deepEqual(s.calls, [
+    { op: "inspectByHandle", path: "C:\\kanso\\segment.log" },
     { op: "appendWriteThrough", path: "C:\\kanso\\segment.log",
-      bytesBase64: b64("frame-1"), ...POLICY },
-    { op: "flushFile", path: "C:\\kanso\\segment.log" },
+      bytesBase64: b64("frame-1"), ...pinned },
+    { op: "flushFile", path: "C:\\kanso\\segment.log", ...pinned },
     { op: "createProtected", path: "C:\\kanso\\state",
-      kind: "directory", ...POLICY },
+      kind: "directory", guard: POLICY },
     { op: "writeAnchorTmp", path: "C:\\kanso\\a.tmp",
-      bytesBase64: b64("anchor"), ...POLICY },
+      bytesBase64: b64("anchor"), guard: POLICY },
     { op: "flushAnchorTmp", path: "C:\\kanso\\a.tmp" },
     { op: "moveReplace", tmpPath: "C:\\kanso\\a.tmp",
       finalPath: "C:\\kanso\\a.json" },
@@ -290,7 +312,13 @@ test("factory: null unqualified, real binding when qualified", () => {
   append.appendAndFlush(Buffer.from("frame"));
   append.close();
   assert.deepEqual(s.calls.map((c) => c.op),
-    ["inspectByHandle", "inspectByHandle", "appendWriteThrough", "flushFile"]);
+    ["inspectByHandle", "inspectByHandle", "inspectByHandle",
+     "appendWriteThrough", "flushFile"]);
+  const appendReq = s.calls.find((c) => c.op === "appendWriteThrough");
+  assert.deepEqual(appendReq.guard, POLICY);
+  assert.equal(appendReq.expectedIdentity, FILE_FACTS.identity);
+  assert.equal(appendReq.expectedFinalPath, FILE_FACTS.finalPath);
+  assert.equal("ownerSid" in appendReq, false);
   const published = binding.publishAnchor(
     "C:\\kanso\\a.json", anchorBytes, DIR_FACTS.identity);
   assert.equal(published.state, "published_verified");
@@ -303,4 +331,58 @@ test("binding maps lock errno 33 to single_writer_lock_held", () => {
     { WindowsDurabilityBinding, ...s.options });
   throwsCode(() => binding.acquireSingleWriterLock(
     join(s.dir, "writer.lock")), "single_writer_lock_held");
+});
+
+test("lock holder death fences later journal/anchor mutation", () => {
+  const s = setup();
+  const held = s.primitives.lockFileEx(join(s.dir, "writer.lock"));
+  const handle = s.primitives.openAppendWriteThrough("C:\\kanso\\s.log");
+  handle.writeAll(Buffer.from("frame-1"));
+  // Holder dies while the daemon survives; ready marker deleted.
+  const [child] = s.children;
+  child.exitCode = 1;
+  child.emit("exit");
+  unlinkSync(s.lockCalls[0].readyPath);
+  const before = s.calls.length;
+  throwsCode(() => handle.writeAll(Buffer.from("frame-2")), "lock_lost");
+  throwsCode(() => handle.flushFileBuffers(), "lock_lost");
+  throwsCode(() => s.primitives.moveReplace(
+    "C:\\kanso\\a.tmp", "C:\\kanso\\a.json"), "lock_lost");
+  throwsCode(() => s.primitives.openAppendWriteThrough(
+    "C:\\kanso\\s.log"), "lock_lost");
+  assert.equal(s.calls.length, before); // nothing reached the helper
+  assert.equal(s.primitives.available, false);
+  held.release(); // exit already proven: clean, no manufactured proof
+  // A fresh lock can be acquired, but the old handle stays fenced.
+  const again = s.primitives.lockFileEx(join(s.dir, "writer.lock"));
+  throwsCode(() => handle.writeAll(Buffer.from("frame-3")), "lock_lost");
+  again.release();
+});
+
+test("release without exit proof throws, keeps marker, retryable", () => {
+  const s = setup({ lockBehavior: "unkillable" });
+  const held = s.primitives.lockFileEx(join(s.dir, "writer.lock"));
+  const [child] = s.children;
+  // Holder ignores stdin and kill throws: adapter must not delete
+  // the ready file and call that success (PR #127 finding 4).
+  assert.throws(() => held.release(),
+    (e) => e.code === "io_error" && e.errno === 1460);
+  assert.equal(existsSync(s.lockCalls[0].readyPath), true);
+  throwsCode(() => s.primitives.moveReplace(
+    "C:\\kanso\\a.tmp", "C:\\kanso\\a.json"), "lock_lost");
+  child.kill = () => { // holder now dies: proof, then cleanup
+    child.signalCode = "SIGTERM";
+    unlinkSync(s.lockCalls[0].readyPath);
+  };
+  held.release();
+  assert.equal(existsSync(s.lockCalls[0].readyPath), false);
+  held.release(); // idempotent after proven release
+});
+
+test("append pin refuses missing/unidentifiable target", () => {
+  const s = setup({ responses: {
+    inspectByHandle: { ok: true, result: MISSING_FACTS } } });
+  throwsCode(() => s.primitives.openAppendWriteThrough(
+    "C:\\kanso\\gone.log"), "inspection_unknown");
+  assert.deepEqual(s.calls.map((c) => c.op), ["inspectByHandle"]);
 });

@@ -19,9 +19,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   `lockHold` (`LockFileEx` exclusive/fail-immediately at share
   mode 0, ready-file sync point, release on `release` line or
   stdin EOF, OS release on process death), guarded
-  `appendWriteThrough` (base64 or legacy text payload; optional
-  same-handle reparse/hardlink/ADS/ACL guard refusing before any
-  byte is written), `flushFile`, anchor tmp
+  `appendWriteThrough` (base64 or legacy text payload; mandatory
+  nested `guard` ACL policy plus pinned `expectedIdentity`/
+  `expectedFinalPath`, re-verified on the exact open handle —
+  reparse/hardlink/ADS/ACL breach or identity swap refuses
+  before any byte is written), guarded `flushFile`, anchor tmp
   write/flush/read/remove with CREATE_NEW protected DACLs, and
   the existing `createProtected`/`moveReplace`/`verifyProcess`.
   Owner SIDs are validated before SDDL interpolation. Non-Windows
@@ -36,7 +38,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   `HelperWindowsPrimitives` implements the synchronous
   `NativeWindowsPrimitives` seam over the helper (persistent
   `lockHold` child for the single-writer lock, ready-file sync,
-  release on stdin close so daemon death releases the lock), and
+  release on stdin close so daemon death releases the lock;
+  holder death fences every later journal/anchor mutation, and
+  release requires positive exit proof, never adapter-side
+  ready-file deletion), and
   `createHelperDurabilityBinding` returns null while unqualified
   or digest-mismatched, so production stays `native_unavailable`
   until Gate 3 records the exact binary digest. No merge, deploy

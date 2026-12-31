@@ -15,11 +15,17 @@
 // Injected `run(request)` returns the wire envelope;
 // `spawnLock(request)` returns child-like {stdin:{write,end},kill}.
 // Facts are the helper's observations, strictly shape-validated,
-// never synthesized. Power-loss stays not_claimed until Gate 3.
+// never synthesized. ACL policy travels only as nested `guard`;
+// append handles pin identity/finalPath at open for the helper to
+// re-verify per write/flush. Lock ownership/loss/release proof
+// lives in helper-lock.mjs and fences all mutation on loss.
+// Power-loss stays not_claimed until Gate 3.
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
+
+import { acquireLockHold } from "./helper-lock.mjs";
 
 const SHA256_DIGEST = /^sha256:[0-9a-f]{64}$/;
 const KINDS = new Set(["file", "directory", "other", "missing"]);
@@ -30,8 +36,10 @@ const ACE_RIGHTS = new Set(["read", "write", "read_write", "full", "none"]);
 // errno without a shadowing string code (33 lock_held, 32 sharing,
 // 112/39 disk_full, 5 access_denied).
 const CLASSIFIED_ERRNO = new Set([5, 32, 33, 39, 112]);
-const WAIT_CELL = new Int32Array(new SharedArrayBuffer(4));
-const sleepSync = (ms) => Atomics.wait(WAIT_CELL, 0, 0, ms);
+// Ops that mutate journal/anchor state: fenced by lock ownership.
+const MUTATING_OPS = new Set(["appendWriteThrough", "flushFile",
+  "createProtected", "writeAnchorTmp", "flushAnchorTmp",
+  "moveReplace", "removeTmp"]);
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const sha256 = (d) => `sha256:${createHash("sha256").update(d).digest("hex")}`;
 
@@ -117,13 +125,9 @@ function validateFacts(f) {
     alternateDataStreams: [...f.alternateDataStreams], finalPath: f.finalPath };
 }
 
-const endStdin = (c) => { try { c.stdin.end(); } catch { /* gone */ } };
-const killChild = (c) => { try { c.kill(); } catch { /* gone */ } };
-const unlinkQuiet = (p) => { try { unlinkSync(p); } catch { /* gone */ } };
-
 export class HelperWindowsPrimitives {
   #helperPath; #qualified; #helperSha256; #aclPolicy;
-  #run; #spawnLock; #lockTimeoutMs; #releaseTimeoutMs;
+  #run; #spawnLock; #lockTimeoutMs; #releaseTimeoutMs; #lock = null;
 
   constructor({ helperPath, qualified = false, helperSha256 = null, aclPolicy,
     run = null, spawnLock = null, testInjection = false,
@@ -200,6 +204,11 @@ export class HelperWindowsPrimitives {
   }
 
   #call(request) {
+    // Lock-loss fence first: holder death must stop every later
+    // journal/anchor mutation, whatever the binary state is.
+    if (MUTATING_OPS.has(request.op) && this.#lock) {
+      this.#assertLockHeld(this.#lock);
+    }
     this.#assertAvailable(request.op);
     const envelope = this.#run(request);
     if (!isObj(envelope) || typeof envelope.ok !== "boolean") {
@@ -207,6 +216,11 @@ export class HelperWindowsPrimitives {
     }
     if (!envelope.ok) throw errorFromEnvelope(envelope);
     return envelope.result;
+  }
+
+  #assertLockHeld(lock) {
+    try { lock.assertHeld(); }
+    catch (err) { this.available = false; throw err; }
   }
 
   inspectByHandle(targetPath) {
@@ -228,110 +242,70 @@ export class HelperWindowsPrimitives {
   lockFileEx(lockPath) {
     requirePath("lockPath", lockPath);
     this.#assertAvailable("single-writer lock");
-    let readyPath = null;
-    for (let i = 0; i < 5 && readyPath === null; i += 1) {
-      const candidate =
-        `${lockPath}.lock-ready-${process.pid}-${randomBytes(8).toString("hex")}`;
-      if (!existsSync(candidate)) readyPath = candidate;
+    if (this.#lock && this.#lock.state !== "released") {
+      const err = new Error("single-writer lock already held by this adapter");
+      err.code = "lock_lost";
+      throw err;
     }
-    if (readyPath === null) throw nativeUnavailable("no unique lock ready path");
-    const request = { op: "lockHold", path: lockPath, readyPath };
-    let child;
-    try {
-      child = this.#spawnLock(request);
-    } catch (cause) {
-      const err = nativeUnavailable("native lock helper failed to spawn");
-      err.cause = cause; throw err;
-    }
-    if (!isObj(child) || !isObj(child.stdin) ||
-        typeof child.stdin.write !== "function" ||
-        typeof child.stdin.end !== "function" || typeof child.kill !== "function") {
-      killChild(child ?? {});
-      throw nativeUnavailable("native lock helper returned no usable child");
-    }
-    try {
-      // First stdin line is the request; the pipe then stays open:
-      // EOF or a "release" line releases. Parent death closes the
-      // pipe, so the helper releases and exits on its own.
-      child.stdin.write(`${JSON.stringify(request)}\n`);
-    } catch {
-      killChild(child);
-      throw nativeUnavailable("native lock helper stdin is not writable");
-    }
-    const deadline = Date.now() + this.#lockTimeoutMs;
-    for (;;) {
-      let ready = null;
-      try { ready = JSON.parse(readFileSync(readyPath, "utf8")); }
-      catch { /* not written yet, or observed mid-write: keep polling */ }
-      if (isObj(ready) && ready.locked === true) break;
-      if (isObj(ready) && ready.locked === false) {
-        endStdin(child); killChild(child); unlinkQuiet(readyPath);
-        // errno is authoritative here (33/32 classify via errno).
-        throw errorFromEnvelope({ code: ready.code,
-          detail: ready.detail ?? "lock not acquired", errno: ready.errno });
-      }
-      if (Date.now() >= deadline) {
-        endStdin(child); killChild(child); unlinkQuiet(readyPath);
-        const err = new Error("native lock helper did not report in time");
-        err.code = "io_error"; err.errno = 1460; // ERROR_TIMEOUT
-        throw err;
-      }
-      sleepSync(Math.min(10, Math.max(1, deadline - Date.now())));
-    }
-    // Deliberately NOT unref'd: child holds the OS lock, daemon
-    // must release() before clean exit; hard death releases by EOF.
-    let released = false;
-    const releaseTimeoutMs = this.#releaseTimeoutMs;
-    return { release() {
-      if (released) return;
-      released = true;
-      // No gate here: releasing must proceed even if the binary
-      // was replaced meanwhile.
-      try { child.stdin.write("release\n"); } catch { /* gone */ }
-      endStdin(child);
-      const waitGone = (ms) => {
-        const until = Date.now() + ms;
-        while (existsSync(readyPath) && Date.now() < until) {
-          sleepSync(Math.min(10, Math.max(1, until - Date.now())));
-        }
-        return !existsSync(readyPath);
-      };
-      if (waitGone(releaseTimeoutMs)) return;
-      killChild(child); // OS releases LockFileEx on process death
-      if (waitGone(500)) return;
-      unlinkQuiet(readyPath);
-      if (existsSync(readyPath)) {
-        const err = new Error("native lock helper did not release");
-        err.code = "io_error"; err.errno = 1460;
-        throw err;
-      }
+    const lock = acquireLockHold({
+      spawnLock: this.#spawnLock, lockPath,
+      lockTimeoutMs: this.#lockTimeoutMs,
+      releaseTimeoutMs: this.#releaseTimeoutMs,
+      errorFromEnvelope, nativeUnavailable,
+    });
+    this.#lock = lock;
+    return { release: () => {
+      lock.release(); // throws while unproven; state stays fenced
+      if (this.#lock === lock) this.#lock = null;
     } };
   }
 
   openAppendWriteThrough(segmentPath) {
     requirePath("segmentPath", segmentPath);
     this.#assertAvailable("journal append");
+    if (this.#lock) this.#assertLockHeld(this.#lock);
+    // Pin identity + final path now; the helper re-verifies both
+    // on the exact handle it opens for every write/flush, so a
+    // replaced file or renamed parent refuses identity_swap
+    // instead of redirecting this cached handle.
+    const facts = this.inspectByHandle(segmentPath);
+    if (!facts.exists || facts.kind !== "file" || !facts.identity ||
+        !facts.finalPath) {
+      const err = new Error("append target has no pinnable identity");
+      err.code = "inspection_unknown";
+      throw err;
+    }
+    const pinned = { expectedIdentity: facts.identity,
+      expectedFinalPath: facts.finalPath };
+    const lockAtOpen = this.#lock;
     let closed = false;
     const requireOpen = () => {
-      if (!closed) return;
-      const err = new Error("append handle is closed");
-      err.code = "journal_closed";
-      throw err;
+      if (closed) {
+        const err = new Error("append handle is closed");
+        err.code = "journal_closed";
+        throw err;
+      }
+      // A handle opened under the lock dies with that lock, even
+      // after a later lock is acquired by this same adapter.
+      if (lockAtOpen && lockAtOpen.state !== "held") {
+        this.#assertLockHeld(lockAtOpen);
+      }
     };
     return {
-      // Guarded same-handle append+flush inside the helper.
+      // Guarded, identity-pinned same-handle append+flush.
       writeAll: (bytes) => {
         requireOpen();
         this.#call({ op: "appendWriteThrough", path: segmentPath,
           bytesBase64: requireBytes(bytes).toString("base64"),
-          ...this.#aclPolicy });
+          guard: this.#aclPolicy, ...pinned });
       },
-      // Honest semantics: writeAll already flushed on the guarded
-      // handle; this re-flushes by path in a fresh helper process
-      // and cannot upgrade durability. Failure still surfaces.
+      // writeAll already flushed on the guarded handle; this
+      // re-flushes under the same guard + identity pin and cannot
+      // upgrade durability. Failure still surfaces.
       flushFileBuffers: () => {
         requireOpen();
-        this.#call({ op: "flushFile", path: segmentPath });
+        this.#call({ op: "flushFile", path: segmentPath,
+          guard: this.#aclPolicy, ...pinned });
       },
       close: () => { closed = true; }, // no held handle; idempotent
     };
@@ -343,14 +317,14 @@ export class HelperWindowsPrimitives {
       throw new TypeError("HelperWindowsPrimitives: kind must be file|directory");
     }
     this.#call({ op: "createProtected", path: targetPath, kind,
-      ...requirePolicy(policy, this.#aclPolicy) });
+      guard: requirePolicy(policy, this.#aclPolicy) });
   }
 
   writeAnchorTmp(tmpPath, bytes, policy) {
     requirePath("tmpPath", tmpPath);
     this.#call({ op: "writeAnchorTmp", path: tmpPath,
       bytesBase64: requireBytes(bytes).toString("base64"),
-      ...requirePolicy(policy, this.#aclPolicy) });
+      guard: requirePolicy(policy, this.#aclPolicy) });
   }
 
   flushAnchorTmp(tmpPath) {

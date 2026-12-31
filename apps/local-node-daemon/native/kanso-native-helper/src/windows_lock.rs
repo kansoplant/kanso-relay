@@ -87,7 +87,7 @@ mod imp {
         GENERIC_WRITE, OPEN_ALWAYS,
     };
     use std::io::{BufRead, Write};
-    
+
     const LOCKFILE_FAIL_IMMEDIATELY: u32 = 0x1;
     const LOCKFILE_EXCLUSIVE_LOCK: u32 = 0x2;
 

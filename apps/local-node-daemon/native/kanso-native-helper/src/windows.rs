@@ -98,6 +98,17 @@ pub struct GuardPolicy {
     pub allow_system: bool,
 }
 
+/// Append identity pinned at open, re-verified per write/flush handle.
+#[derive(Debug, Clone)]
+pub struct ExpectedIdentity { pub identity: String, pub final_path: String }
+
+#[allow(dead_code)] // Windows build + tests
+pub fn identity_matches(facts: &PathFacts, expected: &ExpectedIdentity) -> bool {
+    let norm = |p: &str| p.replace('/', "\\").trim_end_matches('\\').to_lowercase();
+    facts.identity == expected.identity
+        && facts.final_path.as_deref().map(norm) == Some(norm(&expected.final_path))
+}
+
 pub const SID_EVERYONE: &str = "S-1-1-0";
 const SID_SYSTEM: &str = "S-1-5-18";
 const BROAD_SIDS: [&str; 3] = [SID_EVERYONE, "S-1-5-11", "S-1-5-32-545"];
@@ -235,14 +246,14 @@ pub fn evaluate_append_guard(facts: &PathFacts, policy: &GuardPolicy) -> Option<
 
 #[cfg(not(windows))]
 pub fn append_write_through(
-    _path: &str,
-    _bytes: &[u8],
-    _guard: Option<&GuardPolicy>,
+    _path: &str, _bytes: &[u8], _guard: &GuardPolicy, _expected: &ExpectedIdentity,
 ) -> PrimitiveResult<()> {
     Err(PrimitiveError::unavailable("openAppendWriteThrough"))
 }
 #[cfg(not(windows))]
-pub fn flush_file(_path: &str) -> PrimitiveResult<()> {
+pub fn flush_file(
+    _path: &str, _guard: &GuardPolicy, _expected: &ExpectedIdentity,
+) -> PrimitiveResult<()> {
     Err(PrimitiveError::unavailable("flushFile"))
 }
 #[cfg(not(windows))]
@@ -375,5 +386,15 @@ mod tests {
         f.is_reparse = true;
         f.reparse_tag = 0xa000_000c;
         assert_eq!(evaluate_append_guard(&f, &policy(false)), Some("reparse_point"));
+    }
+
+    #[test]
+    fn identity_pin_refuses_swap_and_renamed_parent() {
+        let f = facts(vec![ace("S-1-5-21-1", false, "full")]);
+        let pin = |id: &str, fp: &str| ExpectedIdentity {
+            identity: id.into(), final_path: fp.into() };
+        assert!(identity_matches(&f, &pin("vol:file", "\\\\?\\volume{guid}\\journal")));
+        assert!(!identity_matches(&f, &pin("vol:other", "\\\\?\\Volume{guid}\\journal")));
+        assert!(!identity_matches(&f, &pin("vol:file", "\\\\?\\Volume{guid}\\x\\journal")));
     }
 }

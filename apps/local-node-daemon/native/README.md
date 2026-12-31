@@ -77,7 +77,14 @@ numeric Win32 `errno` when the OS produced one, and
 not-loaded thread is proven not submitted, anything after the
 loaded check is `submit_ambiguous`. Binary payloads travel as
 strict padded base64 (`bytesBase64`); `appendWriteThrough` keeps
-the legacy `text` field and refuses when both are present.
+the legacy `text` field and refuses when both are present. ACL
+policy travels only as nested `guard: {ownerSid, allowSystem}`
+(mandatory for `appendWriteThrough`, `flushFile`,
+`createProtected`, `writeAnchorTmp`; legacy top-level policy
+fields refuse `invalid_request`), and append/flush also require
+`expectedIdentity` + `expectedFinalPath` pinned at open and
+re-verified on the exact handle before writing/flushing —
+mismatch refuses `guard_identity_swap`.
 
 `lockHold {path, readyPath}` lifecycle: the request is one JSON
 line and stdin stays open. The helper opens/creates the lock file

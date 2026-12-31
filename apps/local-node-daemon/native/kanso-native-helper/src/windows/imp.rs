@@ -4,7 +4,8 @@
 //! in `windows_inspect`, as the native plan specifies).
 
 use super::{
-    evaluate_append_guard, protected_sddl, GuardPolicy, PrimitiveError, PrimitiveResult,
+    evaluate_append_guard, identity_matches, protected_sddl, ExpectedIdentity, GuardPolicy,
+    PrimitiveError, PrimitiveResult,
 };
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
@@ -323,35 +324,36 @@ pub fn create_protected(
     Ok(())
 }
 
-/// Append one frame with write-through + file flush. With a guard,
-/// the same open handle is inspected first (reparse, hardlink, ADS,
-/// ACL policy) and a breach refuses before any byte is written.
-/// Share mode READ only: while this handle is held no other process
-/// can write, delete or rename the segment.
+/// Guard + identity pin on the exact open handle, before any byte.
+fn guard_handle(
+    handle: Handle, path: &str, policy: &GuardPolicy, expected: &ExpectedIdentity,
+) -> PrimitiveResult<()> {
+    let facts = crate::windows_inspect::inspect_open_handle(handle, path)?;
+    if let Some(reason) = evaluate_append_guard(&facts, policy) {
+        return Err(PrimitiveError::guard(reason));
+    }
+    if !identity_matches(&facts, expected) {
+        return Err(PrimitiveError::guard("identity_swap"));
+    }
+    Ok(())
+}
+
+/// Append one frame write-through + flush; guard/identity pin are
+/// mandatory. Share READ only: no concurrent write/delete/rename.
 pub fn append_write_through(
     path: &str,
     bytes: &[u8],
-    guard: Option<&GuardPolicy>,
+    guard: &GuardPolicy,
+    expected: &ExpectedIdentity,
 ) -> PrimitiveResult<()> {
-    let access = GENERIC_WRITE
-        | if guard.is_some() {
-            FILE_READ_ATTRIBUTES | READ_CONTROL
-        } else {
-            0
-        };
     let handle = open(
         path,
-        access,
+        GENERIC_WRITE | FILE_READ_ATTRIBUTES | READ_CONTROL,
         FILE_SHARE_READ,
         OPEN_EXISTING,
         FILE_FLAG_WRITE_THROUGH | FILE_FLAG_OPEN_REPARSE_POINT,
     )?;
-    if let Some(policy) = guard {
-        let facts = crate::windows_inspect::inspect_open_handle(handle.0, path)?;
-        if let Some(reason) = evaluate_append_guard(&facts, policy) {
-            return Err(PrimitiveError::guard(reason));
-        }
-    }
+    guard_handle(handle.0, path, guard, expected)?;
     // FILE_END = 2
     if unsafe { SetFilePointerEx(handle.0, 0, ptr::null_mut(), 2) } == 0 {
         return Err(last_error("SetFilePointerEx"));
@@ -360,15 +362,17 @@ pub fn append_write_through(
     flush_handle(handle.0)
 }
 
-pub fn flush_file(path: &str) -> PrimitiveResult<()> {
+pub fn flush_file(
+    path: &str, guard: &GuardPolicy, expected: &ExpectedIdentity,
+) -> PrimitiveResult<()> {
     let handle = open(
         path,
-        GENERIC_WRITE,
+        GENERIC_WRITE | FILE_READ_ATTRIBUTES | READ_CONTROL,
         FILE_SHARE_READ,
         OPEN_EXISTING,
         FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
     )?;
-    ensure_plain_file(handle.0)?;
+    guard_handle(handle.0, path, guard, expected)?;
     flush_handle(handle.0)
 }
 
