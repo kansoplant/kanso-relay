@@ -1,10 +1,11 @@
-# Local node runtime — Workforce-shaped design v0.3
+# Local node runtime — Workforce-shaped design v0.4
 
 Status: plan for Codex re-review, carried on PR #132
 (`feat/local-node-daemon-session-observe`, base main
-`81985115c615b160dd4592ea961e36ab7f9776ed`). Supersedes v0.2
-(head `665e37e`) and answers its seven ordered blockers in
-§9, point by point. Owner direction unchanged (2027-01-01):
+`81985115c615b160dd4592ea961e36ab7f9776ed`). Supersedes v0.3
+(head `49f2350`) and answers its five ordered findings in
+§9, point by point. Urgent/Owner priority is deferred out
+of v1 (§6); v1 claims in current server FIFO order. Owner direction unchanged (2027-01-01):
 stop assembling the observation seam; the daemon owns the
 session from spawn, the AgentWorkforce way; reuse the proven
 local path instead of reinventing it; replace the flawed
@@ -65,6 +66,41 @@ Apache-2.0, `default-features=false`) is:
   `run_in_account` join the denylist; the ADR-0047 allowlist
   is updated explicitly in the implementation PR, lifecycle
   symbols only.
+- **Connection/lifetime contract.** The supervisor launches
+  the owned server itself with explicit arguments: absolute
+  executable, app-server mode bound to the selected
+  `CODEX_HOME` (both home and its database binding recorded
+  in the registry), pinned cwd, scrubbed environment, and
+  a private endpoint only the supervisor's control channel
+  uses. Before thread creation the supervisor proves the
+  answering server is its own child (retained handle +
+  creation identity + endpoint ownership); a pre-existing
+  home server answering instead settles the launch as
+  failed, never adopted. `proxy_in_account` targets a home,
+  not a supplied process handle, so the control channel is
+  a small owned wrapper over the pinned framing connected
+  to that private endpoint; it is justified in the PR as
+  the one piece upstream does not expose. The supervisor
+  holds **one persistent anchor/control connection** for
+  the session's life, because an idle thread may unload
+  when its client disconnects and `send_if_loaded` cannot
+  reload it. Loss of the anchor connection, or the thread
+  leaving the loaded list, stops claims and settles the
+  binding for reconciliation/retirement — no silent resume,
+  no spawned-thread helper. Delivery submits over a
+  deadline-gated connection only while the thread is
+  loaded; a not-loaded result is `in_doubt`-adjacent
+  evidence to reconcile, never a resend trigger.
+- **Approval mediation.** The owned headless session runs
+  on-request policy; the supervisor's control channel is
+  the named receiver of provider approval requests through
+  turn completion. It never auto-approves and never weakens
+  policy: an approval request is surfaced (status + Relay
+  decision surface where available) and the turn is held
+  until a human decision or the bounded wait expires, then
+  settled honestly. `send_if_loaded` confirms submission
+  only, not completion or approval servicing; receipt
+  corroboration stays separate.
 - **Delivery: `send_if_loaded` with `Hide::Never`**, as
   already proven, plus `RolloutSummary::load/turn_for` for
   receipt corroboration. Relaycast remains an Apache-2.0
@@ -74,7 +110,11 @@ Apache-2.0, `default-features=false`) is:
 - **Idle-creation proof is a qualification item, not an
   assumption.** The Windows dossier (§6) must demonstrate
   `thread/start` creating an idle loaded thread with no
-  turn at the pin. If it cannot, work stops and a bounded
+  turn at the pin, **and** that thread surviving the
+  intended idle period and anchor-connection boundaries
+  (disconnect/reconnect of the delivery connection, idle
+  wait) still loaded, with zero turns before explicit
+  delivery. If it cannot, work stops and a bounded
   bootstrap turn needs its own explicit Owner approval;
   empty text is still a turn and is never used as a
   workaround. Provision/shadow never run a first turn by
@@ -102,11 +142,23 @@ Apache-2.0, `default-features=false`) is:
   bound to the Pool profile id that selected it; the mapping
   profile → home → launchId → thread → registration receipt
   is one registry record.
-- Registration is **idempotent by launchId**: a retry after
-  an ambiguous response replays the same launchId and stores
-  the returned receipt; it never mints a second registration
-  for one launch. Pool corroborates the mapping and lease;
-  Pool never invents or echoes a server generation.
+- Registration idempotency is a **scoped server delta**, not
+  a local claim: current `createRegistration` reads no
+  launchId and inserts a fresh row per request, so replaying
+  after a lost response would mint a second registration.
+  The implementation PR therefore includes, as one audited
+  API/persistence delta with its own ADR: durable launchId
+  uniqueness scoped tenant+node+recipient, identical-request
+  replay returning the original receipt (same registration
+  and generations), changed-payload replay rejected as
+  conflict, and transactional concurrency semantics (two
+  concurrent identical requests settle to one row, one
+  receipt). Migration is expand-only and reversible.
+  Crash-after-commit-before-response and concurrent-replay
+  tests are acceptance items (§8). Until that delta lands,
+  no retry of an ambiguous registration POST is permitted.
+  Pool corroborates the mapping and lease; Pool never
+  invents or echoes a server generation.
 - Bootstrap order, no circularity: local launch facts →
   thread acknowledgement → registration → returned server
   generations stored → Pool binding corroboration →
@@ -144,17 +196,36 @@ stored) → `active` (claimable) → `retiring` → `closed`.
   adapter-proof type (`owned_launch_ack`) with its own
   validator, and registry/config/adapter-proof schemas are
   versioned together.
-- Registry and config publish atomically (write-temp, fsync,
-  rename) under a single-supervisor instance lock; the local
-  counter is durable and never reset or deleted to mint
-  continuity. Crash between spawn and registry commit:
-  restart reconciles from the durable `spawn_intent` and
-  process creation identity — adopt the still-owned child
-  if identity matches, otherwise settle it as orphaned
-  (terminate via Job Object if still ours) and record the
-  outcome. No blind second spawn after ambiguous startup, no
-  duplicate registration, no counter reset. Orphan cleanup
-  touches only children the registry proves we spawned.
+- Crash-safe spawn (Windows, the v1 target): create the
+  child **suspended**, assign it to the owned Job Object
+  before it executes, persist the creation receipt
+  (pid + creation identity + launchId) durably, only then
+  resume. There is no window where a running child exists
+  without a durable receipt. A kill-on-close Job Object
+  means supervisor death kills the child tree; a
+  replacement therefore never assumes adoption — restart
+  reconciles proven child/descendant exit from the receipt
+  before releasing the lease or spawning a successor. No
+  separate lifetime holder in v1; POSIX is out of initial
+  scope and gets its own contract before any POSIX claim.
+  An ambiguous `thread/start` response (sent, response
+  lost) is resolved by observing the loaded list on the
+  owned server and matching the launch record; a second
+  `thread/start` is never issued for one launch — if the
+  thread cannot be proven, the launch settles failed and
+  the child retires.
+- Registry and config publish under a single-supervisor
+  instance lock through a **manifest commit pointer**: each
+  revision writes its files (temp, fsync, rename), then a
+  single manifest naming the revision and file digests is
+  atomically renamed last. Readers accept only a manifest
+  whose digests all match; a crash mid-publish leaves the
+  previous manifest authoritative and mixed revisions are
+  never claimable. The local counter is durable and never
+  reset or deleted to mint continuity. No blind second
+  spawn after ambiguous startup, no duplicate registration.
+  Orphan cleanup touches only children the registry proves
+  we spawned.
 
 ## 5. Lease ownership through session life (blocker 4)
 
@@ -202,14 +273,18 @@ stored) → `active` (claimable) → `retiring` → `closed`.
   rule. An `in_doubt` attempt blocks its binding; urgency
   does not preempt a busy thread and never bypasses
   uncertainty.
-- Urgent/Owner priority is **claim-ordering only**: among
-  pending messages for the binding, authenticated priority
-  (server-stamped sender kind/Owner flag, never client
-  assertion) claims first, with aging so normal traffic
-  cannot starve. Bounds are config-frozen: global in-flight
-  cap across bindings on the machine, per-binding queue
-  bound with backpressure (stop claiming, surface in
-  `status`), queue-lease renew timers per claimed message.
+- **Priority/aging is deferred out of v1.** Current
+  `QueueClaim` selects pending entries `ORDER BY created_at
+  ASC` with no priority selector; a local scheduler cannot
+  pick a later urgent entry without claiming others first.
+  v1 therefore uses current server FIFO exactly as-is and
+  promises no urgent lane. Authenticated priority, if ever
+  wanted, is a separately reviewed server delta
+  (server-stamped priority + claim API/schema change), not
+  a local trick. Frozen v1 limits: one serial binding,
+  global in-flight = 1, no speculative local claimed
+  backlog (claim only when ready to submit), queue-lease
+  renew timer on the single claimed message.
 - Independent bindings (other agents, or a future second
   binding) run as independent registry/journal/lease units;
   one held binding does not block another. The registry
@@ -238,23 +313,42 @@ reused; new work is the owned lifecycle/registry/provision/
 status integration and the deltas above — not another
 delivery engine.
 
-- **`provision` writes setup, spawns nothing.** It creates
-  the protected state root, fresh journal/anchor once,
-  helper build + digest pin, credential references/DPAPI
-  under the intended OS identity, and the generated config
-  (no placeholders) with `provisionNewJournal=false` once
-  the journal exists. It is idempotent and resumable from a
-  partial-failure manifest: re-running completes missing
-  steps, never creates a second session or second journal.
-  Setup authority is a bounded admin scope with server-side
-  TTL and revocation that holds even if the process is
-  killed. Registry/config/state placement is ACL-protected;
-  registry administrative metadata never enters message
-  content.
-- **First `run` spawns and registers** (§§2–4). Restart of
-  `run` reconciles the existing registry before any spawn;
-  re-provision while a binding is `active` or ambiguous is
-  refused, not merged.
+- **`provision` writes machine setup only, spawns nothing,
+  and produces no runtime config.** It creates the protected
+  state root and directories, helper build + digest pin,
+  credential references/DPAPI under the intended OS
+  identity, and a clearly non-runtime **setup manifest**.
+  It cannot create the journal/anchor or final config:
+  journal genesis binds the real registrationId, which does
+  not exist before registration. It is idempotent and
+  resumable from a partial-failure manifest; re-running
+  completes missing steps, never creates a second session
+  or second journal. Setup authority is a bounded admin
+  scope with server-side TTL and revocation that holds even
+  if the process is killed. Registry/config/state placement
+  is ACL-protected; registry administrative metadata never
+  enters message content.
+- **Binding finalization** runs inside first `run`, after
+  the acknowledged thread and the reconciled registration
+  receipt (§§2–4), in this order: once-only journal/anchor
+  initialization in a fresh journal namespace for that
+  registration, registration cache + final config commit
+  (manifest pointer, §4), preflight, then claimable. Each
+  genuinely new registration gets its own journal namespace;
+  prior continuity evidence is preserved read-only, never
+  reset or relabelled. Restart of `run` reconciles the
+  existing registry before any spawn; re-provision while a
+  binding is `active` or ambiguous is refused, not merged.
+- **Registration authority after setup.** First run and
+  every later account replacement need bounded registration
+  authority at that moment; a node token cannot call the
+  AdminGuard registration POST, and no indefinite cached
+  admin credential or automatic privilege extension is
+  permitted. Each replacement therefore runs under a fresh
+  bounded admin grant issued for that replacement (Owner-
+  approved scope, server TTL, revoked in `finally`), or it
+  stops and reports. This is named in the cutover approval
+  so replacement never discovers it mid-incident.
 - **`preflight` has two distinct outcomes.** Read-only
   dry-run: capability-limited, ordered blockers, exit 0/2/3;
   with the outstanding-check write withheld it correctly
@@ -297,7 +391,7 @@ delivery engine.
 Each step separately approved; business runs on the current
 route throughout.
 
-1. **Plan re-review** (this v0.3): one Codex verdict, all
+1. **Plan re-review** (this v0.4): one Codex verdict, all
    blockers in one round.
 2. **Implementation**: one branch/PR from a clean approved
    base (not carrying PR #132's held seam code), Hanah team
@@ -328,9 +422,16 @@ registry commit → no duplicate child, registration or
 counter reset; pid reuse or descendant still alive → no
 takeover; active lease-renew loss or zero quota → stop new
 claims; uncertain delivery → no replay on replacement;
-independent binding stays responsive while a held binding
-remains fenced; conditional handback only after
-reconciliation. Windows helper build/digest/describe and
+conditional handback only after reconciliation;
+registration replay: lost response and concurrent identical
+requests settle to one registration/receipt, changed
+payload conflicts; idle thread survives the intended idle
+and delivery-connection boundaries still loaded, zero turns
+before delivery; approval request is surfaced and held,
+never auto-approved. Independent-binding responsiveness
+while a held binding stays fenced is a **deferred**
+multi-binding acceptance item, consistent with §6, and is
+not part of the v1 minimum. Windows helper build/digest/describe and
 actual lifetime/durability qualification stay required — a
 startup registry does not prove disk/namespace correctness
 or same-turn receipt agreement. Muse needs an explicit
@@ -341,37 +442,41 @@ fallback only until cutover proves itself. Installer/
 autostart/updater are later packaging; a manual foreground
 runtime suffices for the first proof.
 
-## 9. Disposition of v0.2 blockers and held seam
+## 9. Disposition of v0.3 findings and held seam
 
-1. Owned-process/thread path: §2 — KANSO OS-child wrapper +
-   Job Object, idle `thread/start` acknowledgement,
-   `send_if_loaded`; `start_thread`/`Access::Full`/spawned-
-   thread machinery denylisted; idle-creation qualification
-   or separately approved bootstrap turn.
-2. Generations: §3 — local `launchId`/`localSessionSequence`
-   only; Relay-minted generations stored from the
-   registration receipt; `providerSessionRef` defined;
-   idempotent registration by launchId.
-3. Lifecycle/registry: §4 — requested vs accepted, durable
-   state machine, handle+creation identity, versioned
-   `owned_launch_ack` proof, atomic publish, single-
-   supervisor lock, crash/orphan reconciliation.
-4. Lease: §5 — supervisor acquires/activates/renews through
-   life/releases after quiescence; sidecar observe-only;
-   renewal-loss fencing; watcher handoff with stopping
-   receipt.
-5. Concurrency: §6 — one serial binding in v1, priority as
-   claim-ordering with aging, frozen bounds, multi-binding
-   no-HOL proof deferred and not claimed.
-6. Setup/preflight: §7 — provision writes setup and spawns
-   nothing, first `run` spawns/registers, idempotent resume,
-   bounded admin TTL/revocation, read-only dry-run vs
-   write-approved PASS distinguished, 25s grant scoped to
-   per-delivery admission.
-7. Cutover/rollback: §7 — bounded recipient test window,
-   conditional handback after reconciliation, ambiguity
-   retains fence and escalates, failure path rehearsed, old
-   path retired only after proven handoff.
+1. Registration replay: §3 — scoped audited server delta
+   (durable launchId uniqueness tenant+node+recipient,
+   identical replay returns original receipt, changed
+   payload conflicts, transactional concurrency, migration/
+   ADR, crash/concurrent-replay tests); no ambiguous-POST
+   retry before it lands; generations stay server-minted.
+2. Setup order: §7 — `provision` is machine setup only
+   (directories, helper, secret references, non-runtime
+   setup manifest); binding finalization after thread +
+   registration receipt does once-only journal/anchor in a
+   fresh per-registration namespace, cache/config commit,
+   preflight, then claimable. Replacement registration
+   authority is a fresh bounded admin grant per replacement,
+   never cached indefinitely.
+3. Connection/lifetime: §2 — supervisor launches the owned
+   server with explicit args and private endpoint, proves
+   the answering server is its child, holds one persistent
+   anchor/control connection (idle unload stops claims, no
+   silent resume), delivery only while loaded, approval
+   requests received and mediated by the supervisor with no
+   auto-approval; idle creation **and** survival across
+   idle/connection boundaries are qualification items.
+4. Crash recovery: §4 — create suspended, assign Job
+   Object before execution, persist creation receipt, then
+   resume; supervisor death reconciles proven exit, no
+   adoption assumption; ambiguous `thread/start` resolved
+   by loaded-list observation, never a second start;
+   registry+config publish via manifest commit pointer so
+   mixed revisions are never claimable. POSIX out of v1.
+5. Priority: §6 — deferred out of v1; current server FIFO
+   as-is, frozen limits (serial binding, global in-flight
+   1, no speculative claimed backlog); multi-binding
+   acceptance labelled deferred in §8.
 
 Held seam (PR #132 head `fe2501b`): missing `spawnSync`
 import, MCP order-vs-set comparison, unknown hook-trust
@@ -389,8 +494,9 @@ not make PR #132's held implementation mergeable.
    a server-authority redesign?
 3. Is the §5 lease contract complete against R6, including
    retirement and watcher handoff?
-4. Are §§6–7 honest scope: serial v1, deferred multi-binding
-   proof, conditional handback?
+4. Are §§6–7 honest scope: serial v1, FIFO with priority
+   deferred, deferred multi-binding proof, conditional
+   handback?
 5. Verdict: APPROVED or CHANGES REQUESTED, findings ordered,
    ES-21/ES-22 noted. No code/merge/deploy/live authority is
    requested in this round.
