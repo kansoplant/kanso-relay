@@ -35,6 +35,25 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   Plan: `docs/plans/local-node-runtime-workforce-design-v0.5.md`.
   Not merged/deployed/live by this entry; Windows qualification,
   shadow, one real message and cutover remain separately approved.
+  PR #133 review rework (12 findings, two rounds, integration
+  wiring completed in round 2): production wiring now passes the
+  configured full provider policy + version pin to the retained
+  connection and the digest-pinned `childAdapter` artifact
+  (`{path, sha256, qualified}` config, strict schema) to the
+  default child adapter, which still fails closed until the
+  artifact is recorded qualified and its describe handshake is
+  observed. Pool quota follows the real profile-status contract
+  (`POST /api/v1/refresh` + `GET /api/v1/profiles/:profile` after
+  acquire/activate/renew; `available` primary, any percent Pool
+  sends additional only, unknown/stale/`quota_exhausted`/
+  `auth_required` block claim and the final gate). The launch
+  record stores the Pool-chosen profile, an ambiguous acquire
+  persists `unresolvedAcquire` and cannot settle as a clean
+  failure before reconciliation, and the lifecycle journal
+  appends through the guarded durability boundary on Windows
+  (handle-based append/flush, never a plain fs append). Still
+  simulated coverage only: not live, not Windows-qualified, not
+  merged or deployed by this entry.
 
 ### Added (registration launchId idempotency, ADR-0048)
 

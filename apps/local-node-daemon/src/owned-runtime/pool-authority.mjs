@@ -1,13 +1,165 @@
 // Composition Pool authority over the supervisor-owned lease
-// (plan v0.5 §5): the supervisor acquires/renews/releases the
-// Pool lease; the delivery sidecar observes it through this
-// adapter, which implements the exact external-authority
-// surface composition wiring requires (check / checkLease /
+// (plan v0.5 §5; PR #133 finding 6): the supervisor acquires/
+// renews/releases the Pool lease; the delivery sidecar
+// observes it through this adapter (check / checkLease /
 // readiness / snapshot) over the same lease state. It never
 // acquires a second lease and never substitutes the in-memory
 // reference Pool: without a healthy supervisor lease every
-// surface refuses, and known-zero/unknown quota holds at
-// every phase including the final gate.
+// surface refuses, and unknown/stale/zero quota holds at every
+// phase including the final gate (checkLease final_gate).
+//
+// Quota observation (finding 6, integration round 2): the
+// real Pool contract is profile status, not a percent. Lease
+// responses carry no quota percent; wiring refreshes Pool
+// (POST /api/v1/refresh) and inspects the leased profile
+// (GET /api/v1/profiles/:profile) after acquire/activate/
+// renew, and the observed status (available /
+// quota_exhausted / auth_required; a leased profile reported
+// in_use counts available only for this exact lease) is the
+// primary condition, stamped with its observed time and a
+// bounded validity window on the renew cadence. A percent
+// Pool actually sends is an additional condition only: absent
+// percent never blocks an available status, present invalid
+// or zero percent blocks, and no percent is ever synthesized
+// from status. Unknown/stale status, quota_exhausted and
+// auth_required refuse at claim time and at the final gate;
+// a failed observation clears the previous positive value to
+// unknown immediately, never carried forward indefinitely.
+// Future-dated observations beyond bounded skew are invalid.
+
+/** Bounded clock skew tolerated on quota timestamps. */
+export const QUOTA_MAX_FUTURE_SKEW_MS = 5_000;
+const QUOTA_DEFAULT_MAX_AGE_MS = 90_000;
+const QUOTA_RENEW_GRACE_MS = 30_000;
+const QUOTA_MAX_VALIDITY_MS = 600_000;
+
+const validPercent = (v) =>
+  Number.isFinite(v) && v >= 0 && v <= 100;
+const PROFILE_STATUSES = new Set(
+  ["available", "quota_exhausted", "auth_required"]);
+const normalizeStatus = (v) =>
+  PROFILE_STATUSES.has(v) ? v : "unknown";
+
+/**
+ * Quota/status observation tracker fed by wiring. observe()
+ * takes the merged observation facts {profileStatus|status,
+ * quotaRemainingPercent|percent, quotaObservedAtMs,
+ * renewAfterSeconds}: status is primary, percent (when Pool
+ * sent one) additional. A percent-only observation (injected
+ * simulated seam, no profile inspection available) still
+ * requires a valid percent. observe(null)/clear() on a
+ * failed observation. value() is the fresh percent or null;
+ * observation() is the full stamped record (or null).
+ */
+export function createQuotaTracker({ now = () => Date.now() } = {}) {
+  let current = null; // {status, percent, observedAtMs, validUntilMs}
+  return Object.freeze({
+    observe(grant) {
+      if (!grant || typeof grant !== "object") {
+        current = null; return null;
+      }
+      const rawStatus = grant.profileStatus ?? grant.status ?? null;
+      const status = rawStatus === null
+        ? null : normalizeStatus(rawStatus);
+      const rawPercent = grant.quotaRemainingPercent ??
+        grant.percent ?? null;
+      const percentAbsent = rawPercent === null;
+      // Present-but-invalid percent is never ignored where it
+      // would matter; exhausted/auth status stands on its own.
+      if (!percentAbsent && !validPercent(rawPercent) &&
+          (status === null || status === "available")) {
+        current = null; return null;
+      }
+      if (status === null && percentAbsent) {
+        current = null; return null;
+      }
+      const observedAtMs = Number.isFinite(grant.quotaObservedAtMs)
+        ? grant.quotaObservedAtMs
+        : Number.isFinite(grant.observedAtMs)
+          ? grant.observedAtMs : now();
+      if (observedAtMs - now() > QUOTA_MAX_FUTURE_SKEW_MS) {
+        current = null; return null;
+      }
+      // Validity covers the renew cadence the observation
+      // arrived on, plus bounded grace; never open-ended.
+      const renewMs = Number.isFinite(grant.renewAfterSeconds) &&
+        grant.renewAfterSeconds > 0
+        ? grant.renewAfterSeconds * 1000 + QUOTA_RENEW_GRACE_MS
+        : QUOTA_DEFAULT_MAX_AGE_MS;
+      const validForMs = Math.min(renewMs, QUOTA_MAX_VALIDITY_MS);
+      current = { status,
+        percent: percentAbsent || !validPercent(rawPercent)
+          ? null : rawPercent,
+        observedAtMs,
+        validUntilMs: observedAtMs + validForMs };
+      return { ...current };
+    },
+    clear() { current = null; },
+    observation() { return current ? { ...current } : null; },
+    value() {
+      if (!current) return null;
+      return quotaBlockerFor(current, now()) === null
+        ? current.percent : null;
+    },
+  });
+}
+
+/**
+ * Normalize a quotaProvider result to a blocker code or null.
+ * Providers may return a bare percent (a live reading asserted
+ * current at call time, injected seam), an observation
+ * {status, percent, observedAtMs, validUntilMs} (percent may
+ * be null when status is available and Pool sent none), or
+ * null/undefined (unknown). Freshness is enforced here so
+ * the final gate never trusts a stale positive value.
+ */
+export function quotaBlockerFor(quota, nowMs) {
+  if (quota === null || quota === undefined) return "quota_unknown";
+  const obs = typeof quota === "number"
+    ? { status: null, percent: quota, observedAtMs: nowMs,
+        validUntilMs: nowMs + QUOTA_DEFAULT_MAX_AGE_MS }
+    : quota;
+  if (!obs || typeof obs !== "object") return "quota_unknown";
+  const rawStatus = obs.status ?? obs.profileStatus ?? null;
+  const status = rawStatus === null
+    ? null : normalizeStatus(rawStatus);
+  const percent = obs.percent ?? obs.quotaRemainingPercent ?? null;
+  const percentAbsent = percent === null;
+  if (status === null && !validPercent(percent)) {
+    return "quota_unknown";
+  }
+  if (status === "available" && !percentAbsent &&
+      !validPercent(percent)) {
+    return "quota_unknown";
+  }
+  if (!Number.isFinite(obs.observedAtMs) ||
+      obs.observedAtMs - nowMs > QUOTA_MAX_FUTURE_SKEW_MS) {
+    return "quota_unknown";
+  }
+  const validUntilMs = Number.isFinite(obs.validUntilMs)
+    ? obs.validUntilMs
+    : obs.observedAtMs + QUOTA_DEFAULT_MAX_AGE_MS;
+  if (nowMs >= validUntilMs) return "quota_stale";
+  if (status === "quota_exhausted") return "quota_exhausted";
+  if (status === "auth_required") return "auth_required";
+  if (status !== null && status !== "available") {
+    return "quota_unknown";
+  }
+  if (!percentAbsent && percent <= 0) return "quota_exhausted";
+  return null;
+}
+
+function quotaValidUntilMs(quota, nowMs) {
+  if (typeof quota === "number") {
+    return nowMs + QUOTA_DEFAULT_MAX_AGE_MS;
+  }
+  if (Number.isFinite(quota?.validUntilMs)) return quota.validUntilMs;
+  if (Number.isFinite(quota?.observedAtMs)) {
+    return quota.observedAtMs + QUOTA_DEFAULT_MAX_AGE_MS;
+  }
+  return nowMs;
+}
+
 export class OwnedPoolAuthority {
   #getSupervisor; #getBinding; #quotaProvider; #now;
 
@@ -15,6 +167,7 @@ export class OwnedPoolAuthority {
    * getBinding() -> {registrationId, registrationGeneration,
    *   sessionGeneration, recipientId, homeRef, homeIdentity,
    *   active} or null before registration/finalization.
+   * quotaProvider() -> percent | observation | null.
    */
   constructor({ getSupervisor, getBinding,
     quotaProvider = () => null, now = () => Date.now() }) {
@@ -29,14 +182,16 @@ export class OwnedPoolAuthority {
   }
 
   #quotaBlocker() {
-    const quota = this.#quotaProvider();
-    if (!Number.isFinite(quota)) {
-      return { ok: false, outcome: "waiting", code: "quota_unknown" };
-    }
-    if (quota <= 0) {
-      return { ok: false, outcome: "waiting", code: "quota_exhausted" };
-    }
-    return null;
+    const code = quotaBlockerFor(this.#quotaProvider(), this.#now());
+    return code
+      ? { ok: false, outcome: "waiting", code }
+      : null;
+  }
+
+  /** Authority validity is bounded by quota freshness too. */
+  #validUntilMs() {
+    return Math.min(this.#lease().expiresAtMs,
+      quotaValidUntilMs(this.#quotaProvider(), this.#now()));
   }
 
   #leaseBlocker({ leaseId = null, epoch = null } = {}) {
@@ -98,11 +253,16 @@ export class OwnedPoolAuthority {
       leaseScope: request.expectedLeaseScope,
       poolLeaseRef: lease.leaseId,
       fencingEpoch: lease.epoch,
-      expiresAtMs: lease.expiresAtMs,
+      expiresAtMs: this.#validUntilMs(),
     };
   }
 
-  /** Adapter fencing port; runs at pre_intent and final_gate. */
+  /**
+   * Adapter fencing port; runs at pre_intent and final_gate.
+   * Unknown/stale/zero quota refuses at the final gate
+   * exactly as at claim time, and validUntilMs never extends
+   * past quota freshness.
+   */
   checkLease({ leaseId, epoch, homeIdentity, registrationId } = {}) {
     const binding = this.#getBinding();
     if (!binding?.active ||
@@ -113,7 +273,7 @@ export class OwnedPoolAuthority {
     const blocker = this.#leaseBlocker({ leaseId, epoch }) ??
       this.#quotaBlocker();
     if (blocker) return blocker;
-    return { ok: true, validUntilMs: this.#lease().expiresAtMs };
+    return { ok: true, validUntilMs: this.#validUntilMs() };
   }
 
   readiness({ registrationId, homeIdentity } = {}) {
@@ -133,11 +293,24 @@ export class OwnedPoolAuthority {
     const binding = this.#getBinding();
     const lease = this.#lease();
     if (!binding || !lease) return Object.freeze([]);
+    const quota = this.#quotaProvider();
+    const quotaCode = quotaBlockerFor(quota, this.#now());
     return Object.freeze([Object.freeze({
       homeIdentity: binding.homeIdentity,
       registrationId: binding.registrationId,
       epoch: lease.epoch,
-      leased: lease.healthy && this.#now() < lease.expiresAtMs,
+      profile: lease.profile ?? null,
+      profileStatus: typeof quota === "object" && quota !== null
+        ? quota.status ?? quota.profileStatus ?? null : null,
+      quotaRemainingPercent:
+        typeof quota === "number" ? quota
+        : validPercent(quota?.percent) ? quota.percent : null,
+      quotaObservedAtMs:
+        Number.isFinite(quota?.observedAtMs)
+          ? quota.observedAtMs : null,
+      quotaFresh: quotaCode === null,
+      leased: lease.healthy && this.#now() < lease.expiresAtMs &&
+        quotaCode === null,
       held: !lease.healthy,
     })]);
   }

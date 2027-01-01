@@ -52,11 +52,20 @@ export const isTerminalState = (state) =>
   state === S.CLOSED || state === S.FAILED;
 export const isClaimableState = (state) => state === S.ACTIVE;
 
-/** Terminal AND settlement proven: the only safe-to-succeed end. */
+/**
+ * Terminal AND settlement proven: the only safe-to-succeed end.
+ * A `failed` record needs POSITIVE settlement evidence
+ * (`settlement.unresolved === false`, written only after exit
+ * verified + lease released/reconciled). A prior-version failed
+ * record with no settlement record at all proves nothing about
+ * a possibly-live child or held lease, so it stays blocking and
+ * recovery reopens it into `unresolved` (FAILED -> UNRESOLVED).
+ */
 export const isSettledTerminalRecord = (record) => !!record &&
+  !record.settlement?.unresolvedAcquire &&
   (record.state === S.CLOSED ||
     (record.state === S.FAILED &&
-      record.settlement?.unresolved !== true));
+      record.settlement?.unresolved === false));
 
 /** Any prior launch that must block a successor until reconciled. */
 export const isBlockingPriorRecord = (record) =>

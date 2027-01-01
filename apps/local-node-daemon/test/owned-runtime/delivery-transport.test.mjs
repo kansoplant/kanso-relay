@@ -12,8 +12,10 @@ import { ProviderConnection }
   from "../../src/owned-runtime/provider-connection.mjs";
 import { OwnedDeliveryTransport }
   from "../../src/owned-runtime/delivery-transport.mjs";
-import { makeSimulatedChild, SIM_POLICY }
-  from "./simulated-child.mjs";
+import { UPSTREAM_PIN } from "../../src/codex-b/contract.mjs";
+import {
+  makeSimulatedChild, SIM_POLICY, SIM_PROVIDER_VERSION_PIN,
+} from "./simulated-child.mjs";
 
 function setupOwned(t, {
   onTurnStart = null, gateState = { ok: true },
@@ -23,6 +25,8 @@ function setupOwned(t, {
   const holder = {};
   const connection = new ProviderConnection({
     child, requested: { model: "model-a" },
+    policy: SIM_POLICY,
+    providerVersionPin: SIM_PROVIDER_VERSION_PIN,
     now: () => holder.ctx?.clock.now() ?? Date.now(),
   });
   // Pre-load the owned thread as supervisor launch would.
@@ -30,7 +34,7 @@ function setupOwned(t, {
     await connection.proveOwnedChild(child);
     await connection.threadStart({
       requested: { model: "model-a", cwd: LOCAL_CONFIG.workspaceCwd,
-        policy: "on-request" },
+        policy: SIM_POLICY },
     });
     if (wrapTurnStart) {
       const original = connection.turnStart.bind(connection);
@@ -39,6 +43,20 @@ function setupOwned(t, {
     }
     const ctx = setupComposition(t, { seam: seamOptions });
     holder.ctx = ctx;
+    // Simulated qualified helper reader: observed describe with
+    // nativeLinked true, observation ops delegated to the seam.
+    const rolloutReader = {
+      available: true,
+      describe: () => ({
+        repository: UPSTREAM_PIN.repository,
+        revision: UPSTREAM_PIN.revision,
+        features: UPSTREAM_PIN.features, nativeLinked: true,
+      }),
+      rolloutState: (args) => ctx.seam.rolloutState(args),
+      observeReceipt: (args) => ctx.seam.observeReceipt(args),
+      verifyProcess: (args) => ctx.seam.verifyProcess(args),
+      readThread: (args) => ctx.seam.readThread(args),
+    };
     const transport = new OwnedDeliveryTransport({
       getConnection: () => connection,
       getBinding: () => ({
@@ -46,7 +64,7 @@ function setupOwned(t, {
         homeIdentity: "vol1:file42",
         workspaceCwd: LOCAL_CONFIG.workspaceCwd, model: "model-a",
       }),
-      rolloutReader: ctx.seam,
+      rolloutReader,
       gate: () => ({ ok: gateState.ok }),
       now: ctx.clock.now,
     });

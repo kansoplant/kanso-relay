@@ -18,6 +18,7 @@ import { MockCodexSeam, makeRegistration }
   from "../../src/codex-b/mock-seam.mjs";
 import { makeSimulatedChild, SIM_POLICY }
   from "./simulated-child.mjs";
+import { UPSTREAM_PIN } from "../../src/codex-b/contract.mjs";
 
 const sha = (data) =>
   `sha256:${createHash("sha256").update(data).digest("hex")}`;
@@ -57,7 +58,7 @@ function setup(t, { approve = true, grantExpiresAtMs = null } = {}) {
     recipientAgentId: IDS.recipientId,
     ownedRuntime: {
       version: 1, stateRoot, nodeId: IDS.nodeId,
-      accountId: "acct-sim", profileId: "tk-sim",
+      accountId: "acct-sim", profileId: null,
       homeIdentity: "vol1:file42",
       accountHomeIdentity: "acct-home-a",
       homeRef: "codex-home-a", workspaceRef: "side-project",
@@ -73,6 +74,8 @@ function setup(t, { approve = true, grantExpiresAtMs = null } = {}) {
         expiresAtMs: grantExpiresAtMs ?? clock.now() + 600_000,
         grantId: "grant-sim-1",
       },
+      childAdapter: { path: helperPath,
+        sha256: sha("simulated-helper"), qualified: false },
       approveOutstandingCheckWrite: approve,
     },
   };
@@ -98,29 +101,43 @@ function setup(t, { approve = true, grantExpiresAtMs = null } = {}) {
   const leaseClient = {
     async acquire(args) {
       leaseCalls.push(["acquire", args]);
-      return { ok: true, ...args, leaseId: "pool-lease-1",
-        epoch: 11, token: "sim-lease",
+      // Pool chooses the profile; no quota percent is sent.
+      return { ok: true, leaseId: "pool-lease-1",
+        token: "sim-lease", profile: "tk3",
+        launcherProfile: 3,
         expiresAtMs: clock.now() + 3_600_000, renewAfterSeconds: 600,
-        quotaRemainingPercent: 80 };
+        quotaRemainingPercent: null };
     },
     async activate(args) {
       leaseCalls.push(["activate", args]);
-      return { ok: true, ...args, quotaRemainingPercent: 80 };
+      return { ok: true, leaseId: args.leaseId };
     },
     async renew(args) {
       leaseCalls.push(["renew", args]);
-      return { ok: true, ...args,
+      return { ok: true, leaseId: args.leaseId,
+        profile: args.profile,
         expiresAtMs: clock.now() + 3_600_000, renewAfterSeconds: 600,
-        quotaRemainingPercent: 80 };
+        quotaRemainingPercent: null };
+    },
+    async refresh() {
+      leaseCalls.push(["refresh", {}]);
+      return { ok: true };
+    },
+    async profile(profile, { leaseId } = {}) {
+      leaseCalls.push(["profile", { profile, leaseId }]);
+      // Leased profile reported in_use for this exact lease.
+      return { ok: true, profile, status: "available",
+        leaseId, leasePhase: "active",
+        quotaRemainingPercent: null };
     },
     async quiesce(args) {
       leaseCalls.push(["quiesce", args]);
-      return { ok: true, leaseId: args.leaseId, epoch: args.epoch,
-        quiesced: true };
+      return { ok: true, leaseId: args.leaseId,
+        quiesced: true, local: true };
     },
     async release(args) {
       leaseCalls.push(["release", args]);
-      return { ok: true, leaseId: args.leaseId, epoch: args.epoch };
+      return { ok: true, leaseId: args.leaseId };
     },
   };
   const registrationPosts = [];
@@ -152,7 +169,19 @@ function setup(t, { approve = true, grantExpiresAtMs = null } = {}) {
     env, fetchImpl, log: (f) => lines.push(f),
     writeOutput: () => {},
     ownedDeps: {
-      childAdapter, leaseClient, rolloutReader: seam,
+      childAdapter, leaseClient,
+      rolloutReader: {
+        available: true,
+        describe: () => ({
+          repository: UPSTREAM_PIN.repository,
+          revision: UPSTREAM_PIN.revision,
+          features: UPSTREAM_PIN.features, nativeLinked: true,
+        }),
+        rolloutState: (args) => seam.rolloutState(args),
+        observeReceipt: (args) => seam.observeReceipt(args),
+        verifyProcess: (args) => seam.verifyProcess(args),
+        readThread: (args) => seam.readThread(args),
+      },
       now: clock.now,
       setTimer: (fn, ms) => {
         const timer = { fn, ms, unref() {} };

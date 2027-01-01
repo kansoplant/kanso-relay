@@ -9,6 +9,10 @@ import { join } from "node:path";
 import { createPathGuard }
   from "../../src/owned-runtime/path-guard.mjs";
 import { RuntimeRegistry } from "../../src/runtime/registry.mjs";
+import { createLifecycleJournal }
+  from "../../src/owned-runtime/adapters.mjs";
+import { validateOwnedRuntimeConfig }
+  from "../../src/owned-runtime/config.mjs";
 import { commitConfigRevision, readCommittedConfig }
   from "../../src/provision/finalize.mjs";
 import {
@@ -157,4 +161,66 @@ test("config commit/read through windows guard; tamper and reparse refused", (t)
   });
   assert.throws(() => readCommittedConfig(dir, { guard: reparseGuard }),
     (err) => err.code === "reparse_point");
+});
+
+test("integration: lifecycle journal appends via guarded boundary", (t) => {
+  const dir = root(t);
+  const fixture = makeWindowsFixture();
+  const guard = createPathGuard({
+    platform: "win32", inspector: fixture.inspector,
+    aclPolicy: { ownerSid: SIM_OWNER_SID, allowSystem: false },
+    durability: fixture.durabilityBinding,
+  });
+  const journal = createLifecycleJournal(
+    { stateRoot: dir, guard, now: () => 4242 });
+  journal.append({ type: "spawn_intent", launchId: "l1" });
+  journal.append({ type: "active", launchId: "l1" });
+  // Bytes rode the durability binding's appendAndFlush, and
+  // both entries are on disk in order.
+  assert.deepEqual(fixture.appendedPaths,
+    [journal.path, journal.path]);
+  const lines = fs.readFileSync(journal.path, "utf8")
+    .trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map((l) => l.type),
+    ["spawn_intent", "active"]);
+  assert.equal(lines[0].atMs, 4242);
+  // Without the binding, Windows append refuses outright
+  // instead of falling back to a plain fs append.
+  const bare = createPathGuard({ platform: "win32" });
+  assert.throws(() => bare.appendFile(journal.path, "x\n"),
+    /windows_protected_path_unavailable/);
+});
+
+test("integration: childAdapter artifact pin config is strict", () => {
+  const base = {
+    version: 1, stateRoot: "/sim/state",
+    nodeId: "123e4567-e89b-42d3-a456-426614174000",
+    accountId: "acct", profileId: null,
+    homeIdentity: "home", accountHomeIdentity: "acct-home",
+    homeRef: "home-a", workspaceRef: "ws-a",
+    homeBareName: ".codex-2", codexHome: "/sim/.codex-2",
+    cwd: "/sim/work", executable: "/sim/codex",
+    model: "model-a", allowedModels: ["model-a"],
+    policy: { sandbox: "readOnly", approval: "on-request",
+      networkAccess: false, mcpServers: [] },
+    providerVersionPin: "1.2.3",
+  };
+  const pin = { path: "/sim/child-adapter.mjs",
+    sha256: `sha256:${"a".repeat(64)}`, qualified: false };
+  const cfg = validateOwnedRuntimeConfig(
+    { ...base, childAdapter: pin });
+  assert.deepEqual(cfg.childAdapter, pin);
+  assert.equal(validateOwnedRuntimeConfig(base).childAdapter, null);
+  assert.throws(() => validateOwnedRuntimeConfig(
+    { ...base, childAdapter: { ...pin, extra: true } }),
+    /relay_config_unknown_field/);
+  assert.throws(() => validateOwnedRuntimeConfig(
+    { ...base, childAdapter: { ...pin, sha256: "abc" } }),
+    /owned_runtime_config_invalid/);
+  assert.throws(() => validateOwnedRuntimeConfig(
+    { ...base, childAdapter: { ...pin, qualified: "yes" } }),
+    /owned_runtime_config_invalid/);
+  assert.throws(() => validateOwnedRuntimeConfig(
+    { ...base, childAdapter: { ...pin, path: "relative.mjs" } }),
+    /owned_runtime_config_invalid/);
 });

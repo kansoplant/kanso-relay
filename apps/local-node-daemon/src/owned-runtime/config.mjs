@@ -122,6 +122,18 @@ function validateHelper(raw) {
   });
 }
 
+function validateChildAdapter(raw) {
+  if (raw === undefined || raw === null) return null;
+  exactKeys(raw, ["path", "sha256", "qualified"]);
+  if (!SHA256_DIGEST.test(raw.sha256 ?? "")) invalid();
+  if (typeof raw.qualified !== "boolean") invalid();
+  return Object.freeze({
+    path: absolutePath(raw, "path"),
+    sha256: raw.sha256,
+    qualified: raw.qualified,
+  });
+}
+
 function validateDurability(raw) {
   if (raw === undefined || raw === null) return null;
   exactKeys(raw, ["aclOwnerSid", "aclAllowSystem"]);
@@ -143,7 +155,8 @@ export function validateOwnedRuntimeConfig(raw) {
     "homeIdentity", "accountHomeIdentity", "homeRef", "workspaceRef",
     "homeBareName", "codexHome", "cwd", "executable", "model",
     "allowedModels", "policy", "providerVersionPin",
-    "registrationGrant", "pool", "helper", "durability",
+    "registrationGrant", "pool", "helper", "childAdapter",
+    "durability",
     "approveOutstandingCheckWrite",
   ]);
   if (raw.version !== 1) fail("owned_runtime_config_version_unsupported");
@@ -186,6 +199,7 @@ export function validateOwnedRuntimeConfig(raw) {
     registrationGrant: validateGrant(raw.registrationGrant),
     pool: validatePool(raw.pool),
     helper: validateHelper(raw.helper),
+    childAdapter: validateChildAdapter(raw.childAdapter),
     durability: validateDurability(raw.durability),
     approveOutstandingCheckWrite:
       raw.approveOutstandingCheckWrite === true,

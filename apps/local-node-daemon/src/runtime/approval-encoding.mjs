@@ -8,6 +8,9 @@
 // write path (decision, expiry, journal failure, turn-end
 // settlement) goes through here. No session scope, ever.
 import { isNonEmptyString, isPlainObject } from "./errors.mjs";
+import {
+  isPermissionNarrowing, isValidPermissionProfile,
+} from "./permission-profile.mjs";
 
 export const MODERN_DECISION_METHODS = Object.freeze([
   "item/commandExecution/requestApproval",
@@ -31,7 +34,7 @@ const bad = (code) => ({ ok: false, code });
 export function validateApprovalParams(method, params) {
   if (!isPlainObject(params)) return bad("approval_params_invalid");
   if (method === PERMISSIONS_METHOD) {
-    if (!isPlainObject(params.permissions)) {
+    if (!isValidPermissionProfile(params.permissions)) {
       return bad("approval_params_invalid");
     }
   }
@@ -66,17 +69,13 @@ function encodePermissions(decision, params, supplied) {
   }
   const requested = params.permissions;
   const granted = supplied ?? requested;
-  if (!isPlainObject(granted)) {
+  // Full typed narrowing: every nested value/path/capability
+  // granted must be a subset of the exact request (finding 8).
+  if (!isPermissionNarrowing(requested, granted)) {
     return bad("decision_permissions_invalid");
   }
-  // A grant may only narrow the exact request, never widen it.
-  for (const key of Object.keys(granted)) {
-    if (!(key in requested)) {
-      return bad("decision_permissions_invalid");
-    }
-  }
-  return { ok: true,
-    result: { permissions: granted, scope: "turn" } };
+  return { ok: true, result: {
+    permissions: structuredClone(granted), scope: "turn" } };
 }
 
 function normalizeAnswer(value) {

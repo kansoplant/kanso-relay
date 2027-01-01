@@ -1,0 +1,164 @@
+// PR #133 finding 10: helper qualification is observed
+// (digest first, then describe), never config self-assertion,
+// and helper spawnSync runs in a worker thread so a slow
+// helper cannot stall renewal/approval-expiry timers on the
+// supervisor loop. Simulated helper executable only.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { createDefaultRolloutReader }
+  from "../../src/owned-runtime/adapters.mjs";
+import { expectedHelperDescribe }
+  from "../../src/launcher/helper-describe.mjs";
+
+const sha256 = (text) =>
+  `sha256:${createHash("sha256").update(text).digest("hex")}`;
+const TAIL = `sha256:${"a".repeat(64)}`;
+
+function writeHelper(t, { describePatch = {}, slowMs = 0 } = {}) {
+  const dir = fs.mkdtempSync(join(tmpdir(), "owned-helper-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const marker = join(dir, "executed.marker");
+  const describe = {
+    ...expectedHelperDescribe(process.platform), ...describePatch,
+  };
+  const source = `#!/usr/bin/env node
+const fs = require("node:fs");
+fs.writeFileSync(${JSON.stringify(marker)}, "executed");
+let input = "";
+process.stdin.on("data", (c) => { input += c; });
+process.stdin.on("end", () => {
+  const req = JSON.parse(input);
+  if (req.op === "describe") {
+    console.log(JSON.stringify({ ok: true,
+      result: ${JSON.stringify(describe)} }));
+    return;
+  }
+  if (req.op === "rolloutState") {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),
+      0, 0, ${slowMs});
+    console.log(JSON.stringify({ ok: true, result: {
+      known: true, sessionId: req.threadId, eventComplete: true,
+      idle: true, offset: 10, sequence: 2,
+      tailHash: ${JSON.stringify(TAIL)},
+    } }));
+    return;
+  }
+  console.log(JSON.stringify({ ok: false,
+    code: "native_unavailable", provenNotSubmitted: true }));
+});
+`;
+  const path = join(dir, "kanso-native-helper");
+  fs.writeFileSync(path, source, { mode: 0o755 });
+  return { dir, path, marker, digest: sha256(source) };
+}
+
+function cfgFor(helper, digest) {
+  return { ownedRuntime: {
+    codexHome: join(helper.dir, "home"),
+    executable: "/sim/codex",
+    cwd: helper.dir,
+    homeIdentity: "home-1",
+    helper: {
+      path: helper.path, sha256: digest, qualified: true,
+      rolloutPath: join(helper.dir, "rollout.jsonl"),
+    },
+  } };
+}
+
+const getRecord = () => ({ child: {
+  pid: 4242, creationIdentity: "sim-created-1",
+} });
+
+test("finding10: digest mismatch never executes helper", async (t) => {
+  const helper = writeHelper(t);
+  const reader = createDefaultRolloutReader({
+    cfg: cfgFor(helper, sha256("other bytes")), getRecord,
+  });
+  assert.equal(reader.available, false);
+  await assert.rejects(reader.qualify(),
+    (err) => err.code === "helper_hash_mismatch");
+  assert.equal(reader.available, false);
+  assert.equal(reader.blocker, "helper_hash_mismatch");
+  assert.equal(fs.existsSync(helper.marker), false);
+  await assert.rejects(
+    reader.rolloutState({ homeIdentity: "home-1",
+      threadId: "thread-1" }),
+    (err) => err.code === "helper_hash_mismatch");
+  reader.close();
+});
+
+test("finding10: describe mismatch rejects before claim", async (t) => {
+  const helper = writeHelper(t, {
+    describePatch: { nativeLinked: false },
+  });
+  const reader = createDefaultRolloutReader({
+    cfg: cfgFor(helper, helper.digest), getRecord,
+  });
+  await assert.rejects(reader.qualify(),
+    (err) => err.code === "helper_capability_mismatch");
+  assert.equal(reader.available, false);
+  assert.deepEqual(reader.describe(), { code: "native_unavailable" });
+  reader.close();
+});
+
+test("finding10: observed describe qualifies; slow op off-thread", async (t) => {
+  const helper = writeHelper(t, { slowMs: 400 });
+  const reader = createDefaultRolloutReader({
+    cfg: cfgFor(helper, helper.digest), getRecord,
+  });
+  assert.equal(reader.available, false); // pending observation
+  const describe = await reader.qualify();
+  assert.equal(describe.nativeLinked, true);
+  assert.equal(reader.available, true);
+  assert.equal(reader.describe().revision, describe.revision);
+
+  // Renewal + approval-expiry timers fire while the helper
+  // blocks its worker for ~400ms.
+  const fired = [];
+  const renewal = setInterval(() => fired.push("renewal"), 50);
+  const expiry = setTimeout(() => fired.push("expiry"), 120);
+  try {
+    const state = await reader.rolloutState({
+      homeIdentity: "home-1", threadId: "thread-1",
+    });
+    assert.equal(state.idle, true);
+    assert.equal(state.threadId, "thread-1");
+  } finally {
+    clearInterval(renewal);
+    clearTimeout(expiry);
+  }
+  assert.ok(fired.includes("expiry"), fired.join(","));
+  assert.ok(fired.filter((f) => f === "renewal").length >= 3,
+    fired.join(","));
+  reader.close();
+});
+
+test("finding10: op deadline terminates worker, fail-closed", async (t) => {
+  const helper = writeHelper(t, { slowMs: 2000 });
+  const reader = createDefaultRolloutReader({
+    cfg: cfgFor(helper, helper.digest), getRecord,
+    opTimeoutMs: 150,
+  });
+  await reader.qualify();
+  const started = Date.now();
+  await assert.rejects(
+    reader.rolloutState({ homeIdentity: "home-1",
+      threadId: "thread-1" }),
+    (err) => err.code === "native_unavailable");
+  assert.ok(Date.now() - started < 1500);
+  reader.close();
+});
+
+test("finding10: unqualified/absent helper pin yields no reader", () => {
+  assert.equal(createDefaultRolloutReader({
+    cfg: { ownedRuntime: { helper: null } }, getRecord,
+  }), null);
+  assert.equal(createDefaultRolloutReader({
+    cfg: { ownedRuntime: { helper: { qualified: false } } },
+    getRecord,
+  }), null);
+});

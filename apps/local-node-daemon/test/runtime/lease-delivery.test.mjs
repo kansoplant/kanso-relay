@@ -126,14 +126,9 @@ test("renewal vs release race: release waits, renewal defers", async () => {
   const client = makeLeaseClient(clock, {
     onRenew: (args) => new Promise((resolve) => {
       finishRenew = () => resolve({ ok: true,
-        leaseId: args.leaseId, epoch: args.epoch,
-        agentId: args.agentId, accountId: args.accountId,
-        launchId: args.launchId, profileId: args.profileId,
-        homeIdentity: args.homeIdentity,
-        registrationId: args.registrationId,
-        sessionGeneration: args.sessionGeneration,
-        registrationGeneration: args.registrationGeneration,
-        expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60 });
+        leaseId: args.leaseId, profile: args.profile,
+        expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60,
+        quotaRemainingPercent: 80 });
     }),
   });
   const lease = new LeaseOwnership({ client, now: clock.now,

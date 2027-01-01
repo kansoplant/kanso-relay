@@ -1,23 +1,41 @@
 // Retained provider connection to the owned child (plan v0.5
-// §2): one connection is anchor, delivery and approval
-// channel. JSON-RPC newline framing over the child's private
-// stdio streams (the endpoint only the supervisor's control
-// channel uses); the pinned AgentWorkforce framing remains
-// the qualification target for the native transport, this
-// adapter is the owned-child control channel upstream does
-// not expose. It implements the supervisor connection
-// contract plus the delivery transport's frame-write gate:
-// the gate callback and the grant deadline are rechecked
-// synchronously immediately before the turn/start frame is
-// written, with no await between check and write. Approval
-// responses are never gated by the delivery grant — servicing
-// an already-started turn continues after grant expiry.
+// §2, ADR-0050): one connection is anchor, delivery and
+// approval channel. The owned child is `codex app-server` on
+// private stdio, whose native transport is newline-delimited
+// JSON-RPC; the pinned AgentWorkforce frame/upgrade_request/
+// Decoder framing is the WebSocket proxy path to an EXISTING
+// session inside the Rust helper (sessionMode existing-proxy,
+// loadedOnly), which cannot retain this child's connection,
+// start its thread or surface its approvals — so it is not
+// rewritten here and the helper transport is not substituted
+// (ADR-0050). This adapter implements the supervisor
+// connection contract plus the delivery transport's
+// frame-write gate: the gate callback and grant deadline are
+// rechecked synchronously immediately before the turn/start
+// frame is written, with no await between check and write.
+// Approval responses are never gated by the delivery grant —
+// servicing an already-started turn continues after expiry.
+//
+// Initialization is enforced (initialize -> version pin ->
+// initialized); thread/start applies the full policy and
+// records only provider-reported effective facts.
 //
 // Server-initiated requests arriving while a turn/start is in
 // flight (before its response names the turn) are buffered,
 // never refused for having no active turn yet, and flushed in
 // order once the transport releases the buffer against the
 // exact returned turn id.
+import {
+  assertProviderVersionPin, buildThreadStartParams,
+  configuredMcpServersFromConfigRead, validateHookFacts,
+  validateMcpStatus, validateProviderPolicy,
+  validateThreadStartFacts,
+} from "./provider-policy.mjs";
+
+export {
+  SANDBOX_MODES, APPROVAL_POLICIES, validateProviderPolicy,
+} from "./provider-policy.mjs";
+
 function fail(code, extra = {}) {
   const e = new Error(code); e.code = code; Object.assign(e, extra);
   throw e;
@@ -26,7 +44,8 @@ const isPlain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isNonEmptyString = (v) => typeof v === "string" && v.length > 0;
 
 export class ProviderConnection {
-  #child; #requested; #now; #timeoutMs;
+  #child; #requested; #policy; #providerVersionPin;
+  #now; #timeoutMs; #initialized = false;
   #stdin; #nextId = 1;
   #pending = new Map(); // id -> {resolve, reject, timer}
   #turnWaiters = new Map(); // turnId -> {resolve, reject}
@@ -41,10 +60,16 @@ export class ProviderConnection {
   threadFacts = null;
   serverInfo = null;
 
-  constructor({ child, requested, now = () => Date.now(),
+  constructor({ child, requested, policy = null,
+    providerVersionPin = null, now = () => Date.now(),
     requestTimeoutMs = 30000 }) {
     this.#child = child;
     this.#requested = requested;
+    // Full policy + pin ride factory/requested; absence fails
+    // closed (a bare approval string is not a policy).
+    this.#policy = policy ?? requested?.policy ?? null;
+    this.#providerVersionPin = providerVersionPin ??
+      requested?.providerVersionPin ?? null;
     this.#now = now;
     this.#timeoutMs = requestTimeoutMs;
     const stdin = child?.stdin ?? child?.streams?.stdin;
@@ -180,12 +205,18 @@ export class ProviderConnection {
         child.creationIdentity !== this.#child.creationIdentity) {
       return { owned: false };
     }
+    if (this.#initialized) return { owned: true };
     const result = await this.#request("initialize", {
       clientInfo: { name: "kanso-local-node-daemon", version: "1" },
-      capabilities: {},
+      capabilities: { experimentalApi: false },
     });
     if (result.gateRefused || !isPlain(result)) return { owned: false };
+    // Version pin enforced against the observed userAgent
+    // before the connection is usable for anything else.
+    assertProviderVersionPin(this.#providerVersionPin, result);
     this.serverInfo = result;
+    this.#write({ jsonrpc: "2.0", method: "initialized", params: {} });
+    this.#initialized = true;
     return { owned: true };
   }
 
@@ -199,23 +230,61 @@ export class ProviderConnection {
   }
 
   async threadStart({ requested }) {
-    const result = await this.#request("thread/start", {
-      model: requested.model,
-      cwd: requested.cwd,
-      approvalPolicy: requested.policy,
+    if (!this.#initialized) fail("provider_not_initialized");
+    const policy = validateProviderPolicy(
+      isPlain(requested?.policy) ? requested.policy : this.#policy);
+    const model = requested?.model ?? this.#requested?.model;
+    const cwd = requested?.cwd ?? this.#requested?.cwd;
+    // MCP inventory first: overrides disable every configured
+    // server outside the allowlist; an allowlisted server that
+    // is not configured is a blocker, never invented.
+    const inventory = await this.#request("config/read",
+      { cwd, includeLayers: false });
+    const params = buildThreadStartParams({
+      model, cwd, policy,
+      configuredMcpServers:
+        configuredMcpServersFromConfigRead(inventory),
     });
-    const thread = isPlain(result.thread) ? result.thread : result;
-    const threadId = thread.id ?? result.threadId;
-    if (isNonEmptyString(threadId)) {
-      this.threadFacts = Object.freeze({
-        threadId,
-        model: thread.model ?? requested.model,
-        workspaceCwd: thread.cwd ?? thread.workspaceCwd ??
-          requested.cwd,
-        policy: thread.policy ?? null,
+    const result = await this.#request("thread/start", params);
+    const facts = validateThreadStartFacts(result,
+      { model, cwd, policy });
+    // Effective MCP set for this exact thread, all pages.
+    const pages = [];
+    let cursor = null;
+    do {
+      const page = await this.#request("mcpServerStatus/list", {
+        threadId: facts.threadId, detail: "toolsAndAuthOnly",
+        ...(cursor ? { cursor } : {}),
       });
-    }
-    return { threadId };
+      pages.push(page);
+      cursor = isNonEmptyString(page?.nextCursor)
+        ? page.nextCursor : null;
+      if (pages.length > 32) {
+        fail("provider_effective_facts_unavailable");
+      }
+    } while (cursor);
+    const mcpServers = validateMcpStatus(pages, policy);
+    const hooksResult = await this.#request("hooks/list",
+      { cwds: [cwd] });
+    const effectiveConfig = await this.#request("config/read",
+      { cwd, includeLayers: false });
+    const hookTrust = validateHookFacts(
+      { hooksResult, configResult: effectiveConfig, policy });
+    this.threadFacts = Object.freeze({
+      threadId: facts.threadId,
+      model: facts.model,
+      workspaceCwd: facts.workspaceCwd,
+      // Observed policy only: every field above was reported
+      // by the provider, none copied from the request.
+      policy: Object.freeze({
+        sandbox: facts.sandbox,
+        approval: facts.approval,
+        networkAccess: facts.networkAccess,
+        mcpServers,
+        ...(hookTrust !== null ? { hookTrust } : {}),
+      }),
+    });
+    return { threadId: facts.threadId };
   }
 
   /** Transport: start buffering approvals for a submission. */
@@ -313,9 +382,17 @@ export class ProviderConnection {
   }
 }
 
-/** Connection factory for the supervisor (owned child only). */
-export function createProviderConnectionFactory({ now, requestTimeoutMs } = {}) {
+/**
+ * Connection factory for the supervisor (owned child only).
+ * Production wiring passes the configured full policy and
+ * provider version pin here; without them thread/start and
+ * initialize fail closed rather than guessing.
+ */
+export function createProviderConnectionFactory({
+  now, requestTimeoutMs, policy = null, providerVersionPin = null,
+} = {}) {
   return async (child, requested) => new ProviderConnection({
-    child, requested, now, requestTimeoutMs,
+    child, requested, policy, providerVersionPin, now,
+    requestTimeoutMs,
   });
 }

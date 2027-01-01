@@ -55,8 +55,17 @@ export function gateBlocker(deps, state, ignoreBusy = false) {
   if (!deps.registry.isClaimable(state.record.launchId)) {
     return "registry_not_claimable";
   }
-  return state.lease.claimBlocker({
-    quotaRemainingPercent: deps.quotaProvider() });
+  // quotaProvider: bare percent (injected seam) or a stamped
+  // status observation {status, percent, observedAtMs,
+  // validUntilMs} from the Pool profile inspection.
+  const quota = deps.quotaProvider();
+  return state.lease.claimBlocker(typeof quota === "number" ||
+    quota === null || quota === undefined
+    ? { quotaRemainingPercent: quota ?? null }
+    : { quotaRemainingPercent: quota.percent ?? null,
+        quotaStatus: quota.status ?? quota.profileStatus ?? null,
+        quotaObservedAtMs: quota.observedAtMs ?? null,
+        quotaValidUntilMs: quota.validUntilMs ?? null });
 }
 
 export async function refreshClaimReadiness(deps, state) {

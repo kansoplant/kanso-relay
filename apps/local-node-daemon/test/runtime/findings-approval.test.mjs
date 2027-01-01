@@ -289,3 +289,62 @@ test("finding9: malformed ids/params refused, journal failure encoded", () => {
   assert.deepEqual(failing.writes, [["respond", 4,
     { permissions: {}, scope: "turn" }]]);
 });
+
+test("finding8: nested permission widening rejected, narrowing kept", () => {
+  const { broker, writes } = makeBroker();
+  broker.beginTurn("turn-1");
+  const requestedPerms = {
+    network: { enabled: false },
+    fileSystem: {
+      read: ["/sim/project"],
+      entries: [
+        { path: { type: "path", path: "/sim/project" },
+          access: "read" },
+        { path: { type: "path", path: "/sim/project/secret" },
+          access: "deny" },
+      ],
+      globScanMaxDepth: 2,
+    },
+  };
+  const held = broker.handleServerRequest(
+    req(50, PERM, { permissions: requestedPerms }));
+  assert.equal(held.held, true);
+  const denyEntry = requestedPerms.fileSystem.entries[1];
+  const widenings = [
+    { network: { enabled: true } }, // false -> true
+    { fileSystem: { read: ["/"] } }, // parent of requested
+    { fileSystem: { write: ["/sim/project"] } }, // read -> write
+    { fileSystem: { read: ["/sim/project"],
+      entries: [{ path: { type: "path", path: "/sim/project" },
+        access: "write" }, denyEntry] } }, // entry access up
+    { fileSystem: { read: ["/sim/project"] } }, // deny dropped
+    { fileSystem: { read: ["/sim/project"],
+      entries: [denyEntry], globScanMaxDepth: 3 } },
+    { network: { enabled: false, ports: [443] } }, // unknown nested
+    { fileSystem: { read: ["relative/path"],
+      entries: [denyEntry] } },
+  ];
+  for (const permissions of widenings) {
+    const result = decide(broker, held.reference, { permissions });
+    assert.equal(result.code, "decision_permissions_invalid",
+      JSON.stringify(permissions));
+    assert.equal(result.wrote, false);
+  }
+  assert.deepEqual(writes, []);
+  // True narrowing: subpath read, deny retained, turn scope.
+  const narrowed = {
+    network: { enabled: false },
+    fileSystem: { read: ["/sim/project/docs"],
+      entries: [denyEntry], globScanMaxDepth: 1 },
+  };
+  assert.equal(decide(broker, held.reference,
+    { permissions: narrowed }).ok, true);
+  assert.deepEqual(writes.at(-1), ["respond", 50,
+    { permissions: narrowed, scope: "turn" }]);
+
+  // A malformed requested profile is refused at hold time.
+  const malformed = broker.handleServerRequest(req(51, PERM, {
+    permissions: { network: { enabled: "yes" } },
+  }));
+  assert.equal(malformed.refused, true);
+});

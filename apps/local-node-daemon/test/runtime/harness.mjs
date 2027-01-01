@@ -37,54 +37,47 @@ export function makeClock(start = 1_000_000) {
 
 export function makeLeaseClient(clock, overrides = {}) {
   const calls = [];
-  const bindingOf = (args) => ({
-    agentId: args.agentId, accountId: args.accountId,
-    launchId: args.launchId, profileId: args.profileId ?? null,
-    homeIdentity: args.homeIdentity ?? null });
+  // Simulated Pool facts only: Pool chooses the profile, no
+  // binding/epoch echo (real wire shape, pool-lease-client).
   return {
     calls,
     async acquire(args) {
       calls.push(["acquire", args]);
       if (overrides.onAcquire) return overrides.onAcquire(args);
       if (overrides.acquireFails) throw new Error("pool_down");
-      return { ok: true, leaseId: "lease-1", epoch: 3,
-        token: "sim-token", ...bindingOf(args),
-        expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60 };
+      return { ok: true, leaseId: "lease-1", token: "sim-token",
+        profile: args.profileId ?? "tk1",
+        launcherProfile: args.profileId ? null : 1,
+        expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60,
+        quotaRemainingPercent: 80 };
     },
     async activate(args) {
       calls.push(["activate", args]);
       if (overrides.onActivate) return overrides.onActivate(args);
       if (overrides.activateFails) throw new Error("pool_down");
-      return { ok: true, leaseId: args.leaseId, epoch: args.epoch,
-        ...bindingOf(args), registrationId: args.registrationId,
-        sessionGeneration: args.sessionGeneration,
-        registrationGeneration: args.registrationGeneration };
+      return { ok: true, leaseId: args.leaseId };
     },
     async renew(args) {
       calls.push(["renew", args]);
       if (overrides.onRenew) return overrides.onRenew(args);
       if (overrides.renewFails) throw new Error("lease_revoked");
-      return { ok: true, leaseId: args.leaseId, epoch: args.epoch,
-        ...bindingOf(args),
-        ...(args.registrationId ? {
-          registrationId: args.registrationId,
-          sessionGeneration: args.sessionGeneration,
-          registrationGeneration: args.registrationGeneration,
-        } : {}),
-        expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60 };
+      return { ok: true, leaseId: args.leaseId,
+        profile: args.profile ?? null,
+        expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60,
+        quotaRemainingPercent: 80 };
     },
     async quiesce(args) {
       calls.push(["quiesce", args]);
       if (overrides.onQuiesce) return overrides.onQuiesce(args);
       if (overrides.quiesceFails) throw new Error("pool_down");
-      return { ok: true, quiesced: true, leaseId: args.leaseId,
-        epoch: args.epoch, receipt: "handover-sim-1" };
+      return { ok: true, quiesced: true, local: true,
+        leaseId: args.leaseId };
     },
     async release(args) {
       calls.push(["release", args]);
       if (overrides.onRelease) return overrides.onRelease(args);
       if (overrides.releaseRefuses) return { ok: false };
-      return { ok: true, leaseId: args.leaseId, epoch: args.epoch };
+      return { ok: true, leaseId: args.leaseId };
     },
   };
 }

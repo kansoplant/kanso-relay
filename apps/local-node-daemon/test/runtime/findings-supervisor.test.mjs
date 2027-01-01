@@ -181,52 +181,51 @@ test("finding4: adapter throw with child, resume throw, receipt persist failure 
   assert.ok(c.child.calls.includes("verifyExit"));
   assert.equal(c.supervisor.record.state, "failed");
 });
-test("finding5: epoch/binding/activation corroboration fail closed", async () => {
-  const noEpoch = makeSupervisor({ lease: { onAcquire: (args) => ({
-    ok: true, leaseId: "lease-1", token: "sim-token",
-    agentId: args.agentId, accountId: args.accountId,
-    launchId: args.launchId, profileId: args.profileId,
-    homeIdentity: args.homeIdentity,
-    expiresAtMs: 9_999_999, renewAfterSeconds: 60 }) } });
-  await assert.rejects(noEpoch.supervisor.launch(requested()),
-    /lease_acquire_failed/);
-  assert.equal(noEpoch.child.spec, undefined);
-
+test("finding5: profile mismatch settles exact lease, never launches", async () => {
+  // Pool chooses the profile; a grant for another profile
+  // than the daemon expects is released, not discarded and
+  // not launched (PR #133 finding 5).
   const wrongProfile = makeSupervisor({ lease: {
-    onAcquire: async (args) => ({
-      ok: true, leaseId: "lease-1", epoch: 3, token: "sim-token",
-      agentId: args.agentId, accountId: args.accountId,
-      launchId: args.launchId, profileId: "other-profile",
-      homeIdentity: args.homeIdentity,
-      expiresAtMs: noEpoch.clock.now() + 600_000,
-      renewAfterSeconds: 60 }) } });
+    onAcquire: async () => ({
+      ok: true, leaseId: "lease-1", token: "sim-token",
+      profile: "tk9", launcherProfile: 9,
+      expiresAtMs: 9_999_999, renewAfterSeconds: 60 }) } });
   await assert.rejects(wrongProfile.supervisor.launch(requested()),
     /lease_acquire_failed/);
+  assert.equal(wrongProfile.child.spec, undefined);
+  const releases = wrongProfile.leaseClient.calls
+    .filter(([k]) => k === "release");
+  assert.equal(releases.length, 1);
+  assert.equal(releases[0][1].leaseId, "lease-1");
+  assert.equal(releases[0][1].outcome, "launch_failed");
+  assert.equal(wrongProfile.supervisor.record.state, "failed");
+
+  // Malformed grant (no profile) with a receipt: also settled.
+  const noProfile = makeSupervisor({ lease: {
+    onAcquire: async () => ({
+      ok: true, leaseId: "lease-2", token: "sim-token",
+      profile: null, launcherProfile: null,
+      expiresAtMs: 9_999_999, renewAfterSeconds: 60 }) } });
+  await assert.rejects(noProfile.supervisor.launch(requested()),
+    /lease_acquire_failed/);
+  assert.equal(noProfile.child.spec, undefined);
+  assert.ok(noProfile.leaseClient.calls
+    .some(([k, a]) => k === "release" && a.leaseId === "lease-2"));
 
   const badActivation = makeSupervisor({ lease: {
-    onActivate: async (args) => ({ ok: true,
-      leaseId: args.leaseId, epoch: args.epoch,
-      agentId: args.agentId, accountId: args.accountId,
-      launchId: args.launchId, profileId: args.profileId,
-      homeIdentity: args.homeIdentity,
-      registrationId: "reg-other",
-      sessionGeneration: args.sessionGeneration,
-      registrationGeneration: args.registrationGeneration }) } });
+    onActivate: async () => ({ ok: true, leaseId: "lease-other" }) } });
   await assert.rejects(badActivation.supervisor.launch(requested()),
     /lease_activation_failed/);
   assert.equal(badActivation.supervisor.record.state, "failed");
   assert.ok(badActivation.child.calls.includes("terminateTree"));
+  assert.ok(badActivation.leaseClient.calls
+    .some(([k]) => k === "release"));
 });
-test("finding5: renewal epoch change fails; not-activated cannot claim", async () => {
+test("finding5: renewal profile change fails; not-activated cannot claim", async () => {
   const clock = makeClock();
   const client = makeLeaseClient(clock, {
     onRenew: async (args) => ({ ok: true, leaseId: args.leaseId,
-      epoch: 99, agentId: args.agentId, accountId: args.accountId,
-      launchId: args.launchId, profileId: args.profileId,
-      homeIdentity: args.homeIdentity,
-      registrationId: args.registrationId,
-      sessionGeneration: args.sessionGeneration,
-      registrationGeneration: args.registrationGeneration,
+      profile: "tk-other", launcherProfile: null,
       expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60 }),
   });
   const failures = [];
@@ -263,14 +262,14 @@ test("finding5: refused/ambiguous release retains ownership and renewal", async 
   assert.equal(refused.ok, false);
   assert.equal(refused.retained, true);
   assert.notEqual(lease.snapshot(), null);
-  releaseResult = {}; // ambiguous: no ok/leaseId/epoch echo
+  releaseResult = {}; // ambiguous: no ok/leaseId receipt
   assert.equal((await lease.release({ childExited: true })).ok,
     false);
   assert.notEqual(lease.snapshot(), null);
   // Renewal resumed during unresolved settlement.
   clock.advance(60_000); clock.fireDue(); await tick(); await tick();
   assert.ok(client.calls.some(([k]) => k === "renew"));
-  releaseResult = { ok: true, leaseId: "lease-1", epoch: 3 };
+  releaseResult = { ok: true, leaseId: "lease-1" };
   assert.equal((await lease.release({ childExited: true })).ok,
     true);
   assert.equal(lease.snapshot(), null);
@@ -292,7 +291,7 @@ test("finding5/4: quiesce or release refusal in retire is unresolved, retry clos
   const clock = makeClock();
   const leaseClient = makeLeaseClient(clock, {
     onRelease: async (args) => refuse ? { ok: false }
-      : { ok: true, leaseId: args.leaseId, epoch: args.epoch },
+      : { ok: true, leaseId: args.leaseId },
   });
   const h = makeSupervisor({ clock, leaseClient });
   await h.supervisor.launch(requested());
@@ -394,4 +393,56 @@ test("finding6: quota rechecked at frame-write boundary", async () => {
   assert.equal(r.blocker, "quota_exhausted");
   assert.equal(h.connection.calls
     .some((c) => Array.isArray(c) && c[0] === "turnStart"), false);
+});
+
+test("integration: record profile is Pool-chosen, not requested", async () => {
+  const h = makeSupervisor();
+  const req = requested();
+  delete req.profileId;
+  await h.supervisor.launch(req);
+  assert.equal(h.supervisor.record.state, "active");
+  assert.equal(h.supervisor.record.lease.profileId, "tk1");
+  assert.equal(h.supervisor.record.lease.launcherProfile, 1);
+});
+
+test("integration: ambiguous acquire persists unresolvedAcquire", async () => {
+  let attempts = 0;
+  const h = makeSupervisor({ lease: {
+    onAcquire: async () => {
+      attempts += 1;
+      if (attempts <= 3) {
+        const e = new Error("pool_unreachable");
+        e.code = "pool_unreachable";
+        throw e;
+      }
+      return { ok: true, leaseId: "lease-1", token: "sim-token",
+        profile: "tk1", launcherProfile: 1,
+        expiresAtMs: h.clock.now() + 600_000,
+        renewAfterSeconds: 60 };
+    } } });
+  const req = requested();
+  delete req.profileId;
+  await assert.rejects(h.supervisor.launch(req),
+    /lease_acquire_failed/);
+  // No receipt yet: unresolved with the persisted requestId,
+  // never a clean failed before reconciliation.
+  assert.equal(h.supervisor.record.state, "unresolved");
+  assert.equal(typeof h.supervisor.record.settlement
+    .unresolvedAcquire.requestId, "string");
+  const held = await h.supervisor.retire("retire");
+  assert.equal(held.ok, false);
+  assert.equal(h.supervisor.record.state, "unresolved");
+  // Background reconciliation materializes + releases the
+  // lease; only then may settlement close as failed.
+  h.clock.advance(5_000);
+  h.clock.fireDue();
+  await tick(); await tick(); await tick();
+  assert.ok(h.leaseClient.calls.some(
+    ([k, a]) => k === "release" && a.leaseId === "lease-1"));
+  const done = await h.supervisor.retire("retire");
+  assert.equal(done.ok, true);
+  assert.equal(h.supervisor.record.state, "failed");
+  assert.equal(h.supervisor.record.settlement.unresolved, false);
+  assert.equal(h.supervisor.record.settlement.unresolvedAcquire,
+    null);
 });

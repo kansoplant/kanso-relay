@@ -291,11 +291,17 @@ describe('Delivery registration launchId idempotency (integration)', () => {
     // NULL ~ regex is NULL, not false. Rows are cloned from a real
     // registration so every other column/FK stays valid.
     const template = await create({ launchId: randomUUID() }).expect(201);
+    // Each control gets its OWN generations/scope: cloning the
+    // template generations verbatim trips
+    // UQ_delivery_registrations_generation on the positive
+    // controls before the CHECK is ever evaluated.
+    let generation = 900_000;
     const insertPair = (
       launchId: string | null,
       hash: string | null,
-    ): Promise<unknown> =>
-      ds.query(
+    ): Promise<unknown> => {
+      generation += 1;
+      return ds.query(
         `INSERT INTO delivery_registrations
            (id, tenant_id, node_id, recipient_agent_id, provider_kind,
             provider_session_ref_hash, provider_thread_ref_hash,
@@ -305,27 +311,38 @@ describe('Delivery registration launchId idempotency (integration)', () => {
          SELECT $1, tenant_id, node_id, recipient_agent_id,
                 provider_kind, provider_session_ref_hash,
                 provider_thread_ref_hash, account_home_identity_hash,
-                session_generation, registration_generation, $2, $3,
-                'superseded'
+                $5, $6, $2, $3, 'superseded'
            FROM delivery_registrations WHERE id = $4`,
-        [randomUUID(), launchId, hash, template.body.registrationId],
+        [
+          randomUUID(),
+          launchId,
+          hash,
+          template.body.registrationId,
+          generation,
+          generation,
+        ],
       );
+    };
+    const checkViolation = {
+      code: '23514',
+      constraint: 'CHK_delivery_registrations_launch',
+    };
     const validHash = 'a'.repeat(64);
     // Positive controls: both NULL (legacy) and both set (valid).
     await insertPair(null, null);
     await insertPair(randomUUID(), validHash);
     // Asymmetric NULLs, both directions.
-    await expect(insertPair(randomUUID(), null)).rejects.toMatchObject({
-      code: '23514',
-    });
-    await expect(insertPair(null, validHash)).rejects.toMatchObject({
-      code: '23514',
-    });
+    await expect(insertPair(randomUUID(), null)).rejects.toMatchObject(
+      checkViolation,
+    );
+    await expect(insertPair(null, validHash)).rejects.toMatchObject(
+      checkViolation,
+    );
     // Bad hashes beside a launch_id: non-hex, uppercase, short.
     for (const bad of ['g'.repeat(64), 'A'.repeat(64), 'abc123']) {
-      await expect(insertPair(randomUUID(), bad)).rejects.toMatchObject({
-        code: '23514',
-      });
+      await expect(insertPair(randomUUID(), bad)).rejects.toMatchObject(
+        checkViolation,
+      );
     }
   });
 

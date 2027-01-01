@@ -1,12 +1,29 @@
 // Registry with manifest commit pointer (plan v0.5 §4).
-// Each revision writes its files (temp, fsync, rename) into
-// revisions/<n>/, then a single manifest naming the revision
-// and every file digest is atomically renamed last. Readers
-// accept only a manifest whose digests all match: a crash
-// mid-publish leaves the previous manifest authoritative and a
-// mixed revision is never claimable. The per-agent local
-// sequence counter lives in the same published state, is
-// durable before it is handed out, and is never reset.
+// Each revision writes its files into revisions/<n>/, then a
+// single manifest naming the revision and every file digest is
+// published last. Readers accept only a manifest whose digests
+// all match: a crash mid-publish leaves the previous manifest
+// authoritative and a mixed revision is never claimable. The
+// per-agent local sequence counter lives in the same published
+// state, is durable before it is handed out, and is never reset.
+//
+// Publication boundary (PR #133 finding 7): when a path guard
+// is injected (owned-runtime wiring always injects one), every
+// registry/lock/revision/manifest publication routes through it
+// — POSIX atomic write+fsync file+parent with owner-only modes,
+// Windows only through the qualified native durability binding,
+// ancestor identity pinned across check+write. On Windows with
+// no guard at all, publication refuses instead of falling back
+// to plain fs with a skipped parent fsync. Guard-less POSIX
+// keeps the same durable mechanics locally.
+//
+// Lock ownership (finding 4): exclusive-create is the atomic
+// claim; the exact token + file identity are verified after
+// creation, before every publish (fencing), and before unlink
+// on release. Crash recovery is single-winner through an
+// exclusive-create recovery slot naming the exact stale token +
+// identity: a second recoverer (or a fresh acquirer) cannot
+// rename or replace a lock that changed under it.
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
@@ -14,11 +31,12 @@ import { RuntimeCode, fail, isNonEmptyString, isPlainObject }
   from "./errors.mjs";
 import { RUNTIME_SCHEMA_VERSION } from "./proof.mjs";
 import { canTransition, isClaimableState } from "./lifecycle.mjs";
+import { RegistryLock } from "./registry-lock.mjs";
 
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 const SAFE_NAME = /^[a-z][a-z0-9_-]*\.json$/;
 
-function writeDurable(filePath, bytes) {
+function writeDurablePosix(filePath, bytes) {
   const tmp = `${filePath}.tmp-${process.pid}-${randomUUID()}`;
   fs.writeFileSync(tmp, bytes, { mode: 0o600 });
   // "r+", not "r": Windows fsync needs a writable handle (same
@@ -26,10 +44,8 @@ function writeDurable(filePath, bytes) {
   const fd = fs.openSync(tmp, "r+");
   try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
   fs.renameSync(tmp, filePath);
-  if (process.platform !== "win32") {
-    const dirFd = fs.openSync(path.dirname(filePath), "r");
-    try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
-  }
+  const dirFd = fs.openSync(path.dirname(filePath), "r");
+  try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
 }
 
 const emptyState = () => ({
@@ -40,116 +56,101 @@ const emptyState = () => ({
 
 export class RuntimeRegistry {
   #dir;
-  #lockFd = null;
-  #lockToken = null;
+  #guard;
+  #platform;
+  #lock;
 
-  get holdsLock() { return this.#lockFd !== null; }
-
-  constructor(dir) {
+  get holdsLock() { return this.#lock.holdsLock; }
+  get #windows() {
+    return this.#guard?.windows ?? this.#platform === "win32";
+  }
+  constructor(dir, { guard = null, platform = process.platform } = {}) {
     if (!isNonEmptyString(dir)) fail(RuntimeCode.REGISTRY_CORRUPT);
     this.#dir = dir;
-    fs.mkdirSync(path.join(dir, "revisions"), { recursive: true });
+    this.#guard = guard;
+    this.#platform = platform;
+    this.#lock = new RegistryLock(dir,
+      { guard, windows: this.#windows });
+    fs.mkdirSync(path.join(dir, "revisions"),
+      { recursive: true, mode: 0o700 });
+    if (guard && !guard.windows) {
+      // Tighten the dirs this registry owns so guard consumption
+      // verifies instead of refusing a default-mode tree; a
+      // symlink at either level refuses, never chmod-through.
+      for (const p of [dir, path.join(dir, "revisions")]) {
+        if (fs.lstatSync(p).isSymbolicLink()) {
+          fail(RuntimeCode.REGISTRY_CORRUPT, "registry_dir_alias");
+        }
+        fs.chmodSync(p, 0o700);
+      }
+    }
+  }
+
+  #requireBoundary() {
+    if (this.#windows && !this.#guard) {
+      fail("windows_protected_path_unavailable", "registry_guard");
+    }
+  }
+
+  #assertDir(p) {
+    return this.#guard?.assertProtected(p, "directory") ?? null;
+  }
+
+  #ensureDir(p) {
+    fs.mkdirSync(p, { recursive: true, mode: 0o700 });
+    if (this.#guard && !this.#guard.windows) {
+      if (fs.lstatSync(p).isSymbolicLink()) {
+        fail(RuntimeCode.REGISTRY_CORRUPT, "registry_dir_alias");
+      }
+      fs.chmodSync(p, 0o700);
+    }
+    return this.#assertDir(p);
+  }
+
+  #publishFile(p, bytes) {
+    this.#requireBoundary();
+    if (this.#guard) this.#guard.publishFile(p, bytes);
+    else writeDurablePosix(p, bytes);
   }
 
   /** Single-supervisor instance lock; second holder fails closed. */
-  acquireLock() {
-    if (this.#lockFd !== null) fail(RuntimeCode.REGISTRY_LOCKED);
-    let fd;
-    try {
-      fd = fs.openSync(path.join(this.#dir, "supervisor.lock"),
-        "wx", 0o600);
-    } catch (e) {
-      fail(e?.code === "EEXIST"
-        ? RuntimeCode.REGISTRY_LOCKED : RuntimeCode.REGISTRY_CORRUPT);
-    }
-    const token = randomUUID();
-    fs.writeSync(fd,
-      `${JSON.stringify({ pid: process.pid, token })}\n`);
-    fs.fsyncSync(fd);
-    this.#lockFd = fd;
-    this.#lockToken = token;
-    let released = false;
-    return Object.freeze({
-      token,
-      release: () => {
-        if (released) return;
-        released = true;
-        this.releaseLock();
-      },
-    });
-  }
+  acquireLock() { return this.#lock.acquire(); }
 
-  /** Release this instance's lock; only unlinks our own token. */
-  releaseLock() {
-    if (this.#lockFd === null) return false;
-    const fd = this.#lockFd;
-    const token = this.#lockToken;
-    this.#lockFd = null;
-    this.#lockToken = null;
-    try { fs.closeSync(fd); } catch { /* already closed */ }
-    try {
-      const lockPath = path.join(this.#dir, "supervisor.lock");
-      const held = JSON.parse(fs.readFileSync(lockPath, "utf8"));
-      if (held?.token === token) fs.unlinkSync(lockPath);
-    } catch { /* leftover fails closed next start */ }
-    return true;
-  }
+  /** Release this instance's lock; only unlinks our exact file. */
+  releaseLock() { return this.#lock.release(); }
 
-  /**
-   * Explicit crash recovery of the lifetime lock. The caller
-   * (process supervisor) attests the prior owner is dead; the
-   * recorded pid must also differ from this process and not be
-   * alive, so a live in-process or on-host owner can never be
-   * stolen from. Renaming the stale file first makes takeover
-   * single-winner; losing the create race fails closed.
-   */
-  recoverLock({ priorOwnerDead = false } = {}) {
-    if (this.holdsLock) return Object.freeze({
-      token: this.#lockToken, release: () => this.releaseLock() });
-    const lockPath = path.join(this.#dir, "supervisor.lock");
-    if (!fs.existsSync(lockPath)) return this.acquireLock();
-    let held = null;
-    try { held = JSON.parse(fs.readFileSync(lockPath, "utf8")); }
-    catch { /* malformed: a live writer may be mid-write */ }
-    const pid = held?.pid;
-    if (priorOwnerDead !== true || !Number.isInteger(pid) ||
-        pid < 1 || pid === process.pid) {
-      fail(RuntimeCode.REGISTRY_LOCKED, "recovery_unproven");
-    }
-    let alive = true;
-    try { process.kill(pid, 0); }
-    catch (e) { alive = e?.code !== "ESRCH"; }
-    if (alive) fail(RuntimeCode.REGISTRY_LOCKED, "owner_alive");
-    const stale = `${lockPath}.stale-${randomUUID()}`;
-    try { fs.renameSync(lockPath, stale); }
-    catch { fail(RuntimeCode.REGISTRY_LOCKED, "recovery_race"); }
-    try {
-      const lock = this.acquireLock();
-      try { fs.unlinkSync(stale); } catch { /* evidence kept */ }
-      return lock;
-    } catch (err) {
-      // Another recoverer won the create; its lock stands.
-      throw err;
-    }
-  }
+  /** Single-winner crash recovery; see registry-lock.mjs. */
+  recoverLock(options = {}) { return this.#lock.recover(options); }
 
   /**
    * Read the committed revision. Returns {ok:true, revision,
    * files} only when every digest matches; a mismatch is a
    * mixed revision: ok:false and never claimable. No manifest
-   * yet is revision 0 with no files (nothing claimable).
+   * yet is revision 0 with no files (nothing claimable). With
+   * a guard, manifest + revision files pass protected-path
+   * verification before their bytes are trusted.
    */
   read() {
     const manifestPath = path.join(this.#dir, "manifest.json");
-    if (!fs.existsSync(manifestPath)) {
-      // A missing commit pointer over existing revision files is
-      // corruption (continuity would reset), never a fresh
-      // registry. Only a truly empty revisions tree is new.
-      if (this.#revisionStateExists()) {
-        return { ok: false, code: RuntimeCode.REGISTRY_CORRUPT,
-          claimable: false };
+    try {
+      if (this.#guard) this.#assertDir(this.#dir);
+      if (!fs.existsSync(manifestPath)) {
+        // A missing commit pointer over existing revision files
+        // is corruption (continuity would reset), never a fresh
+        // registry. Only a truly empty revisions tree is new.
+        if (this.#revisionStateExists()) {
+          return { ok: false, code: RuntimeCode.REGISTRY_CORRUPT,
+            claimable: false };
+        }
+        return { ok: true, revision: 0, files: {}, claimable: false };
       }
-      return { ok: true, revision: 0, files: {}, claimable: false };
+      if (this.#guard) {
+        this.#guard.assertProtected(manifestPath, "file");
+      }
+    } catch (err) {
+      return { ok: false,
+        code: err?.code ?? RuntimeCode.REGISTRY_CORRUPT,
+        claimable: false };
     }
     let manifest;
     try {
@@ -165,16 +166,27 @@ export class RuntimeRegistry {
       return { ok: false, code: RuntimeCode.REGISTRY_CORRUPT,
         claimable: false };
     }
+    const revDir = path.join(
+      this.#dir, "revisions", String(manifest.revision));
     const files = {};
     for (const [name, digest] of Object.entries(manifest.files)) {
       if (!SAFE_NAME.test(name)) {
         return { ok: false, code: RuntimeCode.REGISTRY_CORRUPT,
           claimable: false };
       }
+      try {
+        if (this.#guard) {
+          this.#assertDir(revDir);
+          this.#guard.assertProtected(path.join(revDir, name), "file");
+        }
+      } catch (err) {
+        return { ok: false,
+          code: err?.code ?? RuntimeCode.REGISTRY_CORRUPT,
+          claimable: false };
+      }
       let bytes;
       try {
-        bytes = fs.readFileSync(path.join(
-          this.#dir, "revisions", String(manifest.revision), name));
+        bytes = fs.readFileSync(path.join(revDir, name));
       } catch {
         return { ok: false, code: RuntimeCode.REGISTRY_MIXED_REVISION,
           claimable: false };
@@ -213,28 +225,45 @@ export class RuntimeRegistry {
 
   /**
    * Publish one revision; manifest rename is the commit point.
-   * Writes require this instance to hold the lifetime lock, so
+   * Writes require this instance to hold the lifetime lock
+   * (fencing re-verified before the commit pointer moves), so
    * two supervisors can never interleave registry state.
+   * Ancestor identities are pinned across the write.
    */
   publish(files, nowMs = Date.now()) {
     if (!this.holdsLock) fail(RuntimeCode.REGISTRY_LOCKED, "write");
+    this.#lock.verifyOwnership();
     const current = this.read();
     if (!current.ok) fail(current.code);
     // Never overwrite an orphan revision from a crashed publish.
     const revision = Math.max(current.revision,
       ...this.#revisionDirs(), 0) + 1;
-    const revDir = path.join(this.#dir, "revisions", String(revision));
-    fs.mkdirSync(revDir, { recursive: true });
+    const revisionsDir = path.join(this.#dir, "revisions");
+    const revDir = path.join(revisionsDir, String(revision));
+    const dirFacts = this.#ensureDir(this.#dir);
+    const revisionsFacts = this.#ensureDir(revisionsDir);
+    this.#ensureDir(revDir);
     const digests = {};
     for (const [name, value] of Object.entries(files)) {
       if (!SAFE_NAME.test(name)) fail(RuntimeCode.REGISTRY_CORRUPT);
       const bytes = Buffer.from(JSON.stringify(value), "utf8");
-      writeDurable(path.join(revDir, name), bytes);
+      this.#publishFile(path.join(revDir, name), bytes);
       digests[name] = sha256(bytes);
     }
-    // Commit pointer last: until this rename, the previous
-    // manifest (previous revision) remains authoritative.
-    writeDurable(path.join(this.#dir, "manifest.json"),
+    // Ancestor pin + lock fencing re-verified immediately
+    // before the commit pointer is published.
+    if (this.#guard) {
+      const dirNow = this.#assertDir(this.#dir);
+      const revisionsNow = this.#assertDir(revisionsDir);
+      if ((dirFacts?.identity && dirNow?.identity &&
+            dirNow.identity !== dirFacts.identity) ||
+          (revisionsFacts?.identity && revisionsNow?.identity &&
+            revisionsNow.identity !== revisionsFacts.identity)) {
+        fail(RuntimeCode.REGISTRY_CORRUPT, "ancestor_replaced");
+      }
+    }
+    this.#lock.verifyOwnership();
+    this.#publishFile(path.join(this.#dir, "manifest.json"),
       Buffer.from(JSON.stringify({
         schemaVersion: RUNTIME_SCHEMA_VERSION,
         revision, files: digests, publishedAtMs: nowMs,

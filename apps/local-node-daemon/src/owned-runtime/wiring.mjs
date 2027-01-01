@@ -22,6 +22,7 @@ import { RuntimeRegistry, RuntimeSupervisor }
   from "../runtime/index.mjs";
 import { createDefaultChildAdapter }
   from "../runtime/child-adapter.mjs";
+import { isSettledTerminalRecord } from "../runtime/lifecycle.mjs";
 import { finalizeBinding, readCommittedConfig }
   from "../provision/finalize.mjs";
 import { SETUP_MANIFEST_NAME, isSetupManifest }
@@ -43,8 +44,11 @@ import { createProviderConnectionFactory }
   from "./provider-connection.mjs";
 import { OwnedDeliveryTransport } from "./delivery-transport.mjs";
 import { OwnedPoolAuthority } from "./pool-authority.mjs";
+import { createQuotaObservation }
+  from "./quota-observation.mjs";
 import { buildFinalConfig, buildRegistrationCache }
   from "./final-config.mjs";
+import { createCloseHandler } from "./settlement-close.mjs";
 
 const fail = (code) => { const e = new Error(code); e.code = code; throw e; };
 
@@ -65,39 +69,20 @@ export function createOwnedRuntime({
     supervisor: null, connection: null, composition: null,
     client: null, binding: null, finalized: false,
     finalConfig: null, outstandingCalls: 0,
-    quotaRemainingPercent: null, staged: false,
+    staged: false,
   };
 
-  const quotaProvider = deps.quotaProvider ??
-    (() => state.quotaRemainingPercent);
+  // Quota observation: profile status via refresh + profile
+  // inspection after acquire/activate/renew (quota-
+  // observation.mjs); percent Pool sends is additional only.
   const baseLeaseClient = deps.leaseClient ?? createPoolLeaseClient({
     cfg, fetchImpl, env, resolveCredential: deps.resolveCredential,
+    now,
   });
-  const leaseClient = {
-    acquire: async (args) => {
-      const grant = await baseLeaseClient.acquire(args);
-      if (Number.isFinite(grant?.quotaRemainingPercent)) {
-        state.quotaRemainingPercent = grant.quotaRemainingPercent;
-      }
-      return grant;
-    },
-    renew: async (args) => {
-      const grant = await baseLeaseClient.renew(args);
-      if (Number.isFinite(grant?.quotaRemainingPercent)) {
-        state.quotaRemainingPercent = grant.quotaRemainingPercent;
-      }
-      return grant;
-    },
-    activate: async (args) => {
-      const grant = await baseLeaseClient.activate(args);
-      if (Number.isFinite(grant?.quotaRemainingPercent)) {
-        state.quotaRemainingPercent = grant.quotaRemainingPercent;
-      }
-      return grant;
-    },
-    quiesce: (args) => baseLeaseClient.quiesce(args),
-    release: (args) => baseLeaseClient.release(args),
-  };
+  const { tracker: quotaTracker, leaseClient } =
+    createQuotaObservation({ baseLeaseClient, now });
+  const quotaProvider = deps.quotaProvider ??
+    (() => quotaTracker.observation());
 
   const rolloutReader = deps.rolloutReader ??
     createDefaultRolloutReader({
@@ -133,7 +118,14 @@ export function createOwnedRuntime({
   const poolAuthority = new OwnedPoolAuthority({
     getSupervisor: () => state.supervisor,
     getBinding: () => state.binding,
-    quotaProvider, now,
+    // Final gate sees the stamped observation, not just the
+    // percent, so stale quota refuses there too. An injected
+    // provider is a live reading asserted at call time.
+    quotaProvider: deps.quotaProvider
+      ? () => ({ percent: deps.quotaProvider(),
+          observedAtMs: now() })
+      : () => quotaTracker.observation(),
+    now,
   });
 
   function verifySetup() {
@@ -223,7 +215,7 @@ export function createOwnedRuntime({
     } };
   }
 
-  async function beforeActive({ record, registration, threadId }) {
+  async function beforeActive({ registration, threadId }) {
     state.binding = {
       active: true,
       threadId,
@@ -275,30 +267,37 @@ export function createOwnedRuntime({
       owned.approveOutstandingCheckWrite;
     verifySetup();
     fs.mkdirSync(registryDir, { recursive: true, mode: 0o700 });
-    state.registry = new RuntimeRegistry(registryDir);
+    // Registry publication/consumption routes through the same
+    // qualified guard as config/journal state (finding 7).
+    state.registry = new RuntimeRegistry(registryDir, { guard });
+    guard.tightenPosixTree(registryDir);
     const consumption = guard.assertRegistryConsumption({
       registryDir, registry: state.registry,
     });
     if (!consumption.ok) fail(consumption.code);
     // Supervisor acquires the registry lifetime lock inside
-    // launch() before minting; snapshot reconcile below is
-    // the pre-spawn gate, launch re-asserts it under lock.
+    // launch() before minting; reconcile below is the
+    // pre-spawn gate, launch re-asserts it under lock. A
+    // prior `failed` record without positive settlement
+    // evidence blocks exactly like an unresolved one.
     try {
-      const snapshot = state.registry.snapshot();
-      const unresolved = snapshot.launches.filter(
-        (l) => !["closed", "failed"].includes(l.state));
+      const unresolved = state.registry.listLaunches()
+        .filter((l) => !isSettledTerminalRecord(l));
       if (unresolved.length > 0) {
         fail("owned_registry_reconciliation_required");
       }
       const lifecycleJournal = createLifecycleJournal(
         { stateRoot: owned.stateRoot, guard, now });
       const connectionFactory = deps.connectionFactory ??
-        createProviderConnectionFactory({ now });
+        createProviderConnectionFactory({ now,
+          policy: owned.policy,
+          providerVersionPin: owned.providerVersionPin });
       state.supervisor = new RuntimeSupervisor({
         registry: state.registry,
         leaseClient,
         childAdapter: deps.childAdapter ?? createDefaultChildAdapter({
           platform: deps.platform ?? process.platform,
+          artifact: owned.childAdapter,
         }),
         connectionFactory: async (child, requested) => {
           state.connection = await connectionFactory(child, requested);
@@ -320,7 +319,8 @@ export function createOwnedRuntime({
       const status = await state.supervisor.launch(
         requestedFromOwnedConfig(cfg));
       state.staged = true;
-      return { ok: true, status, finalized: state.finalizedResult };
+      return { ok: true, status, finalized: state.finalizedResult,
+        finalConfig: state.finalConfig };
     } catch (err) {
       state.composition?.close();
       state.composition = null;
@@ -343,16 +343,8 @@ export function createOwnedRuntime({
     return state.composition.runOnce();
   }
 
-  async function close(reason = "retire") {
-    try { state.composition?.close(); } catch { /* settled */ }
-    state.composition = null;
-    let retire = null;
-    if (state.supervisor?.record &&
-        !["closed", "failed"].includes(state.supervisor.record.state)) {
-      retire = await state.supervisor.retire(reason);
-    }
-    return retire;
-  }
+  const close = createCloseHandler(
+    { state, guard, registryDir, now });
 
   return Object.freeze({
     stage, runOnce, close,

@@ -110,7 +110,10 @@ export async function main(argv, {
       deps: provisionDeps ?? {},
     });
   }
-  const load = () => loadConfigFile(configPath, env);
+  // ownedDeps carries the qualified native boundary so a
+  // committed-config manifest loads through its guard on
+  // Windows (bootstrap guard validated before consumption).
+  const load = () => loadConfigFile(configPath, env, ownedDeps ?? {});
   let cfg;
   try {
     cfg = load();
@@ -216,7 +219,7 @@ export async function main(argv, {
     return runOwnedCommand({
       cfg, env, fetchImpl, log, identity, command,
       approveOutstandingCheckWrite: parsed.approveOutstandingCheckWrite,
-      signal, sleepImpl, deps: ownedDeps ?? {},
+      signal, sleepImpl, deps: ownedDeps ?? {}, loadConfig: load,
     });
   }
   let lock;

@@ -95,7 +95,6 @@ test("foreign server, unloaded thread, bad registration settle failed + lease re
     { connectionOpts: { foreignServer: true } },
     { connectionOpts: { threadLoaded: false } },
     { registrar: async () => ({ registrationId: "r" }) },
-    { lease: { acquireFails: true } },
   ]) {
     const h = makeSupervisor(overrides);
     await assert.rejects(h.supervisor.launch(requested()));
@@ -107,6 +106,16 @@ test("foreign server, unloaded thread, bad registration settle failed + lease re
       assert.ok(h.child.calls.includes("terminateTree"));
     }
   }
+  // A generic acquire failure is ambiguous ownership (no
+  // receipt, no definitive refusal): the record stays
+  // unresolved with unresolvedAcquire persisted, never a
+  // clean failed before reconciliation.
+  const ambiguous = makeSupervisor({ lease: { acquireFails: true } });
+  await assert.rejects(ambiguous.supervisor.launch(requested()));
+  assert.equal(ambiguous.supervisor.record.state, "unresolved");
+  assert.ok(ambiguous.supervisor.record.settlement
+    .unresolvedAcquire.requestId);
+  assert.equal(ambiguous.supervisor.status().claimable, false);
 });
 
 test("ambiguous thread/start resolved from loaded list, never second start", async () => {

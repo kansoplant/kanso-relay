@@ -135,9 +135,12 @@ export function initializeJournalNamespaceOnce({
   return Object.freeze({ ...ns, journalId, created: true });
 }
 
-function readConfigManifest(stateRoot) {
+function readConfigManifest(stateRoot, guard = null) {
   const path = join(stateRoot, "config", "manifest.json");
   if (!fs.existsSync(path)) return null;
+  // Bootstrap guard validated before the manifest bytes are
+  // consumed at all (finding 7), not after parsing them.
+  if (guard) guard.assertProtected(path, "file");
   let parsed;
   try { parsed = JSON.parse(fs.readFileSync(path, "utf8")); } catch {
     fail("config_manifest_corrupt");
@@ -178,7 +181,7 @@ export function commitConfigRevision({
     return { name, contents, sha256: sha256Of(contents),
       bytes: Buffer.byteLength(contents, "utf8") };
   });
-  const current = readConfigManifest(stateRoot);
+  const current = readConfigManifest(stateRoot, pathGuard);
   if (current && revision < current.revision) fail("config_revision_stale");
   if (current && revision === current.revision) {
     const same = entries.length === Object.keys(current.files).length &&
@@ -227,12 +230,11 @@ export function readCommittedConfig(stateRoot, {
   guard = null, platform = process.platform,
 } = {}) {
   const pathGuard = resolveGuard(guard, platform);
-  const manifest = readConfigManifest(stateRoot);
+  // Consumption gate: the commit pointer passes protected-path
+  // verification before it is parsed, revision files before
+  // their digests are read.
+  const manifest = readConfigManifest(stateRoot, pathGuard);
   if (manifest === null) return null;
-  // Consumption gate: commit pointer + revision files must
-  // pass protected-path verification before digests are read.
-  pathGuard.assertProtected(
-    join(stateRoot, "config", "manifest.json"), "file");
   const revisionDir = join(
     stateRoot, "config", "revisions", String(manifest.revision));
   const files = {};

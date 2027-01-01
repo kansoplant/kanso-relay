@@ -69,7 +69,7 @@ test("registrar revokes bounded grant in finally, even on failure", async (t) =>
   assert.deepEqual(revoked, ["g1"]);
 });
 
-test("human decision requires allowlisted human and exact reference", () => {
+test("finding9: allowlist name alone never authenticates", async () => {
   const calls = [];
   const adapter = createHumanDecisionAdapter({
     supervisor: { broker: {
@@ -77,19 +77,74 @@ test("human decision requires allowlisted human and exact reference", () => {
     } },
     allowedHumanIds: ["owner-1"],
   });
-  assert.equal(adapter.decide({
-    reference: "apr_1", decision: "accept", humanId: "stranger",
-  }).ok, false);
-  assert.equal(adapter.decide({
-    reference: "apr_1", decision: "accept-for-session",
-    humanId: "owner-1",
-  }).ok, false);
+  // Production default: explicitly unavailable, filling in the
+  // allowlisted name enables nothing and writes nothing.
+  assert.equal(adapter.available, false);
+  assert.equal(adapter.code, "human_decision_unavailable");
+  assert.deepEqual(await adapter.decide({
+    reference: "apr_1", decision: "accept", humanId: "owner-1",
+  }), { ok: false, code: "human_decision_unavailable",
+    wrote: false });
   assert.equal(calls.length, 0);
-  assert.equal(adapter.decide({
-    reference: "apr_1", decision: "decline", humanId: "owner-1",
-  }).ok, true);
-  assert.equal(calls[0].authenticated, true);
-  assert.equal(calls[0].decidedBy, "owner-1");
+});
+
+test("finding9: boundary authenticator binds identity + reference", async () => {
+  const calls = [];
+  const seen = [];
+  const adapter = createHumanDecisionAdapter({
+    supervisor: { broker: {
+      decide: (args) => { calls.push(args); return { ok: true }; },
+    } },
+    allowedHumanIds: ["owner-1"],
+    authenticateDecision: async (input) => {
+      seen.push(input);
+      if (input.credential !== "boundary-session") {
+        return { authenticated: false };
+      }
+      return { authenticated: true, authorized: true,
+        humanId: "owner-1", reference: input.reference };
+    },
+  });
+  assert.equal(adapter.available, true);
+  // No credential: broker never called.
+  assert.equal((await adapter.decide({
+    reference: "apr_1", decision: "accept", humanId: "owner-1",
+  })).code, "decision_human_unauthenticated");
+  // Self-declared identity disagreeing with authenticated one.
+  assert.equal((await adapter.decide({
+    reference: "apr_1", decision: "accept", humanId: "stranger",
+    credential: "boundary-session",
+  })).code, "decision_human_unauthenticated");
+  assert.equal(calls.length, 0);
+  // Exact live reference + answers/permissions/binding forwarded.
+  const answers = { q1: ["yes"] };
+  const permissions = { network: { enabled: false } };
+  assert.equal((await adapter.decide({
+    reference: "apr_1", decision: "accept", answers, permissions,
+    launchId: "launch-1", threadId: "thread-1", turnId: "turn-1",
+    requestId: 7, method: "item/permissions/requestApproval",
+    credential: "boundary-session",
+  })).ok, true);
+  assert.equal(seen.at(-1).binding.turnId, "turn-1");
+  assert.deepEqual(calls[0], {
+    reference: "apr_1", decision: "accept", answers, permissions,
+    launchId: "launch-1", threadId: "thread-1", turnId: "turn-1",
+    requestId: 7, method: "item/permissions/requestApproval",
+    authenticated: true, decidedBy: "owner-1",
+    authContext: { humanId: "owner-1", reference: "apr_1" },
+  });
+
+  // Authenticator naming a different reference is refused.
+  const wrongRef = createHumanDecisionAdapter({
+    supervisor: { broker: { decide: () => ({ ok: true }) } },
+    allowedHumanIds: ["owner-1"],
+    authenticateDecision: () => ({ authenticated: true,
+      authorized: true, humanId: "owner-1", reference: "apr_2" }),
+  });
+  assert.equal((await wrongRef.decide({
+    reference: "apr_1", decision: "accept",
+    credential: "boundary-session",
+  })).code, "decision_human_unauthenticated");
 });
 
 test("status owned windows degraded without inspector, verified with fixture", async (t) => {

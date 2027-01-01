@@ -35,8 +35,17 @@ async function quiesceAndRelease(state, outcome) {
   return state.lease.release({ childExited: true, outcome });
 }
 
+function unresolvedAcquireOf(state) {
+  return state.lease?.unresolvedAcquire ??
+    state.record.settlement?.unresolvedAcquire ?? null;
+}
+
 function settlementPatch(deps, state, reason, intended, attempts) {
   return { unresolved: true, intendedTerminal: intended, reason,
+    // Ambiguous acquire without a receipt: persisted so the
+    // record cannot close clean before reconciliation proves
+    // no lease (or releases the materialized one).
+    unresolvedAcquire: unresolvedAcquireOf(state),
     child: state.record.child ?? (state.child ? {
       pid: state.child.pid ?? null,
       creationIdentity: state.child.creationIdentity ?? null,
@@ -81,9 +90,17 @@ async function retrySettlement(deps, state, reason, evidence) {
       RuntimeCode.CHILD_EXIT_UNVERIFIED);
   }
   // Lease: live handle if we have one, else external evidence.
+  // An unresolved ambiguous acquire settles only when the
+  // live reconciliation cleared it or explicit evidence says
+  // so; a restart has no reconciliation running, so the
+  // persisted requestId alone never proves "no lease".
   let released = { ok: true };
   if (state.lease?.lease) {
     released = await quiesceAndRelease(state, reason);
+  } else if (unresolvedAcquireOf(state) &&
+      !(state.lease && !state.lease.unresolvedAcquire) &&
+      evidence.unresolvedAcquireSettled !== true) {
+    released = { ok: false, code: "lease_acquire_unresolved" };
   } else if (state.record.lease) {
     released = evidence.leaseSettled === true
       ? { ok: true }
@@ -95,7 +112,8 @@ async function retrySettlement(deps, state, reason, evidence) {
   }
   try { state.connection?.close(); } catch { /* already closed */ }
   advanceRecord(deps, state, intended,
-    { settlement: { unresolved: false, reason } });
+    { settlement: { unresolved: false, reason,
+      unresolvedAcquire: null } });
   deps.journal.append({ type: intended,
     launchId: state.record.launchId, reason });
   releaseLock(state);
@@ -119,9 +137,21 @@ export async function settleFailed(deps, state, err) {
   if (!state.record || isSettledTerminalRecord(state.record)) {
     return;
   }
+  if (exited && released.ok && unresolvedAcquireOf(state)) {
+    // No receipt yet and reconciliation still pending: the
+    // record stays unresolved, never a clean failed, until
+    // the acquire is proven not to own a lease.
+    const result = markUnresolved(deps, state, code, S.FAILED,
+      "lease_acquire_unresolved");
+    deps.journal.append({ type: "failed_unresolved",
+      launchId: state.record.launchId, code, leaseReleased: false,
+      state: result.state });
+    return;
+  }
   if (exited && released.ok) {
     advanceRecord(deps, state, S.FAILED, { failureCode: code,
-      settlement: { unresolved: false, reason: code } });
+      settlement: { unresolved: false, reason: code,
+        unresolvedAcquire: null } });
     deps.journal.append({ type: "failed",
       launchId: state.record.launchId, code, leaseReleased: true });
     releaseLock(state);
@@ -193,7 +223,8 @@ export async function retireSupervisor(deps, state, reason,
     }
     try { state.connection?.close(); } catch { /* already closed */ }
     advanceRecord(deps, state, S.CLOSED,
-      { settlement: { unresolved: false, reason } });
+      { settlement: { unresolved: false, reason,
+        unresolvedAcquire: null } });
     deps.journal.append({ type: "closed",
       launchId: state.record.launchId, reason });
     releaseLock(state);

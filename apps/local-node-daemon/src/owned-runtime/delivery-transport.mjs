@@ -21,7 +21,7 @@
 // expiry while servicing an already-started turn never
 // aborts it. clientUserMessageId is the exact commandId, so
 // the rollout receipt corroborates the same message.
-import { Code, SeamError, UPSTREAM_PIN } from "../codex-b/contract.mjs";
+import { Code, SeamError } from "../codex-b/contract.mjs";
 import { spawnGrantValidUntilMs }
   from "../codex-seam/send-deadline.mjs";
 
@@ -61,25 +61,27 @@ export class OwnedDeliveryTransport {
 
   get available() {
     const binding = this.#getBinding();
+    // A rollout reader that has not observed a qualifying
+    // helper describe reports available:false and blocks claim
+    // until qualification completes (finding 10).
     return Boolean(binding?.active && this.#getConnection() &&
-      this.#rolloutReader);
+      this.#rolloutReader &&
+      this.#rolloutReader.available !== false);
   }
 
   describe() {
     if (!this.available) {
       return Object.freeze({ code: Code.NATIVE_UNAVAILABLE });
     }
-    // Framing pin provenance only; nativeLinked stays false
-    // until the Windows native child/transport qualification.
-    return Object.freeze({
-      repository: UPSTREAM_PIN.repository,
-      revision: UPSTREAM_PIN.revision,
-      features: UPSTREAM_PIN.features,
-      nativeLinked: false,
-      ownedConnection: true,
-      relaycastBuildDependency: null,
-      relaycastClientInstantiated: false,
-    });
+    // Observed helper describe only; no static pin metadata is
+    // dressed as an observation of the selected artifact.
+    const observed = this.#rolloutReader.describe?.();
+    if (!observed || observed.nativeLinked !== true ||
+        typeof observed.repository !== "string" ||
+        typeof observed.revision !== "string") {
+      return Object.freeze({ code: Code.NATIVE_UNAVAILABLE });
+    }
+    return Object.freeze({ ...observed, ownedConnection: true });
   }
 
   #requireBinding(homeIdentity, threadId = null) {
@@ -101,9 +103,11 @@ export class OwnedDeliveryTransport {
   }
 
   async readThread({ homeIdentity, threadId }) {
-    const binding = this.#requireBinding(homeIdentity, threadId);
+    this.#requireBinding(homeIdentity, threadId);
     const facts = this.#getConnection().threadFacts;
     if (facts?.threadId === threadId && facts.policy) {
+      // Provider-reported effective facts from thread/start
+      // validation; never the configured request.
       return {
         threadId, homeIdentity,
         workspaceCwd: facts.workspaceCwd,
@@ -111,17 +115,17 @@ export class OwnedDeliveryTransport {
       };
     }
     if (this.#rolloutReader?.readThread) {
-      return this.#rolloutReader.readThread({ homeIdentity, threadId });
+      const observed = await this.#rolloutReader.readThread(
+        { homeIdentity, threadId });
+      if (observed?.threadId !== threadId ||
+          observed?.homeIdentity !== homeIdentity) {
+        throw proven(Code.THREAD_HOME_MISMATCH);
+      }
+      // Null model/policy stay null: preflight blocks honestly
+      // instead of passing on configured values.
+      return observed;
     }
-    // Accepted facts from thread/start, labelled by the owned
-    // launch ack in the registry — never an observed policy
-    // the provider did not report. Without reported policy
-    // the wrapper refuses policy mismatch, fail-closed.
-    return {
-      threadId, homeIdentity,
-      workspaceCwd: binding.workspaceCwd,
-      model: binding.model, policy: null,
-    };
+    throw proven(Code.NATIVE_UNAVAILABLE);
   }
 
   async verifyProcess({ homeIdentity, threadId }) {
@@ -176,6 +180,9 @@ export class OwnedDeliveryTransport {
     }
     this.#inFlight = true;
     this.#seenCommandIds.add(args.commandId);
+    // Broker submission window opens with the connection's
+    // approval buffer; both close on the exact turn or abort.
+    this.#onSubmissionStarted();
     connection.beginSubmission?.();
     let turnId = null;
     try {
@@ -227,6 +234,7 @@ export class OwnedDeliveryTransport {
       this.#inFlight = false;
       connection.endSubmission?.(turnId);
       if (turnId) this.#onTurnSettled(turnId);
+      else this.#onSubmissionAborted("turn_not_started");
     }
   }
 }

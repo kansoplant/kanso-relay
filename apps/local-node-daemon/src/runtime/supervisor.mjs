@@ -150,9 +150,12 @@ export class RuntimeSupervisor {
       profileId: requested.profileId ?? null,
       homeIdentity: requested.homeIdentity,
     });
+    // Record the profile Pool actually chose (lease snapshot),
+    // never the requested expectation.
     this.#advance(S.LEASE_ACQUIRED, { lease: {
       leaseId: lease.leaseId, epoch: lease.epoch,
-      profileId: requested.profileId ?? null,
+      profileId: lease.profile ?? null,
+      launcherProfile: lease.launcherProfile ?? null,
       homeIdentity: requested.homeIdentity, activated: false } });
   }
 

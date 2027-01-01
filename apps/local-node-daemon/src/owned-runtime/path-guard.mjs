@@ -48,8 +48,16 @@ function platformPkg() {
   return cachedPlatformPkg;
 }
 
-const normalizeWin = (p) =>
-  String(p).replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+// Windows final-path aliases: the native inspector may report
+// the same file as \\?\C:\..., \\?\UNC\server\share\... or with
+// different case/separators. Normalize those spellings of the
+// SAME path; a genuinely different final path still refuses.
+const normalizeWin = (p) => String(p)
+  .replace(/\//g, "\\")
+  .replace(/^\\\\\?\\UNC\\/i, "\\\\")
+  .replace(/^\\\\\?\\/, "")
+  .replace(/\\+$/, "")
+  .toLowerCase();
 
 /**
  * Build the guard. `platform` is "win32" or a POSIX platform
@@ -212,6 +220,40 @@ export function createPathGuard({
   }
 
   /**
+   * Durably append to an existing protected file through the
+   * guarded boundary. Windows: the durability binding's
+   * handle-based openAppend/appendAndFlush only (it re-guards
+   * reparse/hardlink/ADS/ACL on the handle before writing);
+   * a plain fs append after assertProtected would race a
+   * path swap and prove nothing, so without the binding this
+   * refuses. POSIX: assert, append, fsync, re-assert.
+   */
+  function appendFile(path, contents) {
+    const bytes = Buffer.isBuffer(contents)
+      ? contents : Buffer.from(String(contents), "utf8");
+    assertProtected(dirname(path), "directory");
+    assertProtected(path, "file");
+    if (windows) {
+      assertWindowsReady();
+      if (!durability ||
+          typeof durability.openAppend !== "function") {
+        fail("windows_protected_path_unavailable");
+      }
+      const handle = durability.openAppend(path);
+      try {
+        handle.appendAndFlush(bytes);
+      } finally { handle.close(); }
+    } else {
+      const fd = fs.openSync(path, "a", 0o600);
+      try {
+        fs.writeSync(fd, bytes);
+        fs.fsyncSync(fd);
+      } finally { fs.closeSync(fd); }
+    }
+    assertProtected(path, "file");
+  }
+
+  /**
    * Registry consumption gate: manifest + every revision file
    * it names must pass the protected-path check before the
    * registry's digest verdict is trusted, and a missing commit
@@ -298,7 +340,8 @@ export function createPathGuard({
     unavailableCode,
     namespaceQualified: windows ? namespaceQualified : true,
     inspector, aclPolicy, durability,
-    assertProtected, assertTree, publishFile, tightenPosixTree,
+    assertProtected, assertTree, publishFile, appendFile,
+    tightenPosixTree,
     assertRegistryConsumption, registryClaimable,
   });
 }

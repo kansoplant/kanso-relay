@@ -1,9 +1,9 @@
 // Real owned-runtime adapters over existing server machinery
 // (PR #133 finding 1): bounded-grant registrar against the
 // Relay registration API (ADR-0048 launchId idempotency), Pool
-// lease client for the supervisor's acquire/activate/renew/
-// quiesce/release
-// contract, lifecycle metadata journal (distinct from the
+// lease client (pool-lease-client.mjs, real /api/v1/leases/*
+// wire; quiesce is local, Pool has no such endpoint),
+// lifecycle metadata journal (distinct from the
 // registration-bound delivery journal), and the authenticated
 // human-decision surface over the approval broker. Every
 // default fails closed: no grant, no Pool endpoint/credential
@@ -12,8 +12,8 @@ import fs from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { resolveCredentialRef } from "../launcher/credential-ref.mjs";
-import { HelperNativeTransport }
-  from "../codex-seam/helper-transport.mjs";
+import { createQualifiedHelperReader }
+  from "./helper-bridge.mjs";
 
 const require = createRequire(import.meta.url);
 const requireJournal = () => require(
@@ -118,42 +118,13 @@ export function createBoundedGrantRegistrar({
 }
 
 /**
- * Pool lease client for LeaseOwnership (acquire/renew/release
- * with exact lease/epoch/token binding). The Pool service owns
- * eligibility; this client only presents the configured
- * credential reference and validates nothing into existence —
- * LeaseOwnership validates every grant. No endpoint or
- * credential configured: every call refuses pool_unavailable.
+ * Pool lease client: the real Pool wire client lives in
+ * pool-lease-client.mjs (normalized /api/v1/leases/* shapes,
+ * ADR-0021); re-exported here so wiring keeps one import
+ * surface. No fabricated binding/epoch echo, no invented
+ * quiesce endpoint.
  */
-export function createPoolLeaseClient({
-  cfg, fetchImpl = fetch, env = process.env, resolveCredential = null,
-}) {
-  const pool = cfg.ownedRuntime.pool;
-  const call = async (action, body) => {
-    if (!pool) fail("pool_unavailable");
-    const resolve = resolveCredential ??
-      ((ref) => resolveCredentialRef(ref, { env }));
-    let token;
-    try { token = resolve(pool.credentialRef); }
-    catch { fail("pool_unavailable"); }
-    if (!isNonEmptyString(token)) fail("pool_unavailable");
-    try {
-      return await httpJson(fetchImpl, `${pool.endpoint}/pool/lease/${action}`, {
-        token, body, timeoutMs: pool.timeoutMs,
-      });
-    } finally { token = null; }
-  };
-  // Forward the exact binding LeaseOwnership gives us; the
-  // Pool response must echo it (lease contract, incl.
-  // activate/quiesce).
-  return Object.freeze({
-    acquire: (args) => call("acquire", args ?? {}),
-    activate: (args) => call("activate", args ?? {}),
-    renew: (args) => call("renew", args ?? {}),
-    quiesce: (args) => call("quiesce", args ?? {}),
-    release: (args) => call("release", args ?? {}),
-  });
-}
+export { createPoolLeaseClient } from "./pool-lease-client.mjs";
 
 /**
  * Lifecycle metadata journal: append-only JSONL under the
@@ -176,94 +147,116 @@ export function createLifecycleJournal({ stateRoot, guard, now }) {
   return Object.freeze({
     path,
     append(entry) {
-      guard.assertProtected(path, "file");
       const line = `${JSON.stringify({
         atMs: now ? now() : Date.now(), ...entry,
       })}\n`;
-      const fd = fs.openSync(path, "a", 0o600);
-      try {
-        fs.writeSync(fd, line);
-        fs.fsyncSync(fd);
-      } finally { fs.closeSync(fd); }
+      // Guarded boundary append: Windows goes through the
+      // durability binding's handle-based appendAndFlush,
+      // never a plain fs append after assertProtected.
+      guard.appendFile(path, line);
     },
   });
 }
 
 /**
  * Authenticated human-decision surface over the approval
- * broker. The broker's internal `authenticated` flag is not
- * a surface: this adapter requires a named human from the
- * configured allowlist, an exact single-use reference and an
- * explicit accept/decline, and writes nothing otherwise.
- * No Relay decision endpoint exists yet, so production
- * wiring exposes this object to the future decision surface
- * and nothing calls it automatically — approvals expire to
- * decline in the broker, never auto-approve.
+ * broker (PR #133 finding 9). A self-declared humanId in an
+ * allowlist authenticates nobody: production is explicitly
+ * unavailable until the receiving boundary injects
+ * `authenticateDecision`, which verifies the caller's
+ * credential/session and authorizes the exact live reference.
+ * Filling in a name never enables it, and nothing here
+ * auto-approves: without an authenticator every decision
+ * returns human_decision_unavailable and writes nothing, so
+ * held approvals expire to decline in the broker.
+ *
+ * Authenticator contract (boundary-owned, trusted code):
+ *   authenticateDecision({reference, decision, answers,
+ *     permissions, binding, credential}) ->
+ *     {authenticated:true, authorized:true, humanId, reference}
+ * The result must name the same reference and an allowlisted
+ * human; answers/permissions and the exact binding fields are
+ * forwarded to the broker unchanged.
  */
 export function createHumanDecisionAdapter({
-  supervisor, allowedHumanIds = [],
+  supervisor, allowedHumanIds = [], authenticateDecision = null,
 }) {
   const allowed = new Set(allowedHumanIds);
+  const available = typeof authenticateDecision === "function" &&
+    allowed.size > 0;
   return Object.freeze({
-    decide({ reference, decision, humanId } = {}) {
-      if (!isNonEmptyString(humanId) || !allowed.has(humanId)) {
-        return { ok: false, code: "decision_human_unauthenticated" };
+    available,
+    code: available ? null : "human_decision_unavailable",
+    async decide(input = {}) {
+      if (!available) {
+        return { ok: false, code: "human_decision_unavailable",
+          wrote: false };
       }
+      const { reference, decision, answers = null,
+        permissions = null, credential = null } = input;
       if (!isNonEmptyString(reference) ||
           !["accept", "decline"].includes(decision)) {
-        return { ok: false, code: "decision_reference_invalid" };
+        return { ok: false, code: "decision_reference_invalid",
+          wrote: false };
+      }
+      const binding = {};
+      for (const key of ["launchId", "threadId", "turnId",
+        "requestId", "method"]) {
+        if (input[key] !== undefined) binding[key] = input[key];
+      }
+      let verdict;
+      try {
+        verdict = await authenticateDecision({
+          reference, decision, answers, permissions, binding,
+          credential,
+        });
+      } catch {
+        return { ok: false, code: "decision_human_unauthenticated",
+          wrote: false };
+      }
+      if (verdict?.authenticated !== true ||
+          verdict?.authorized !== true ||
+          verdict?.reference !== reference ||
+          !isNonEmptyString(verdict?.humanId) ||
+          !allowed.has(verdict.humanId) ||
+          (input.humanId !== undefined &&
+            input.humanId !== verdict.humanId)) {
+        return { ok: false, code: "decision_human_unauthenticated",
+          wrote: false };
       }
       const broker = supervisor?.broker;
       if (!broker?.decide) {
-        return { ok: false, code: "decision_broker_unavailable" };
+        return { ok: false, code: "decision_broker_unavailable",
+          wrote: false };
       }
       return broker.decide({
-        reference, decision, authenticated: true, decidedBy: humanId,
+        reference, decision, answers, permissions, ...binding,
+        authenticated: true, decidedBy: verdict.humanId,
+        authContext: { humanId: verdict.humanId, reference },
       });
     },
   });
 }
 
-
 /**
- * Default rollout/process observation reader: the existing
- * qualified helper transport, observation ops only. Without a
- * qualified helper pin there is no reader and delivery stays
- * unavailable; sendIfLoaded is never delegated to the helper.
+ * Default rollout/process observation reader: the qualified
+ * helper, observation ops only, qualified by observed
+ * describe and executed off the supervisor event loop
+ * (helper-bridge.mjs). Without a helper pin recorded qualified
+ * there is no reader and delivery stays unavailable; with one,
+ * the reader still reports available:false until digest +
+ * describe observation passes. sendIfLoaded is never
+ * delegated to the helper.
  */
-export function createDefaultRolloutReader({ cfg, getRecord, now }) {
-  const owned = cfg.ownedRuntime;
-  const helper = owned.helper;
+export function createDefaultRolloutReader({
+  cfg, getRecord, now, env, platform,
+  qualifyTimeoutMs, opTimeoutMs, workerFactory,
+}) {
+  const helper = cfg.ownedRuntime.helper;
   if (!helper?.qualified) return null;
-  let transport = null;
-  const build = () => {
-    if (!transport) {
-      const record = getRecord();
-      transport = new HelperNativeTransport({
-        helperPath: helper.path,
-        codexHome: owned.codexHome,
-        codexExecutable: owned.executable,
-        workspaceCwd: owned.cwd,
-        rolloutPath: helper.rolloutPath,
-        homeIdentity: owned.homeIdentity,
-        pid: record?.child?.pid ?? 1,
-        expectedProcess: {
-          startTime: record?.child?.creationIdentity ?? "",
-          executable: owned.executable,
-        },
-        qualified: true,
-        helperSha256: helper.sha256,
-        observedDescribe: null,
-        now,
-      });
-    }
-    return transport;
-  };
-  return Object.freeze({
-    rolloutState: (a) => build().rolloutState(a),
-    observeReceipt: (a) => build().observeReceipt(a),
-    verifyProcess: (a) => build().verifyProcess(a),
-    readThread: (a) => build().readThread(a),
+  return createQualifiedHelperReader({
+    cfg, getRecord, now, env, platform,
+    qualifyTimeoutMs, opTimeoutMs, workerFactory,
   });
 }
 

@@ -17,6 +17,8 @@ export function markPriorUnresolved(deps, prior) {
     reason: prior.settlement?.reason ??
       "prior_launch_unreconciled",
     child: prior.child ?? null, lease: prior.lease ?? null,
+    unresolvedAcquire:
+      prior.settlement?.unresolvedAcquire ?? null,
     attempts: prior.settlement?.attempts ?? 0,
     sinceMs: prior.settlement?.sinceMs ?? deps.now() };
   const updated = prior.state === S.UNRESOLVED
@@ -55,7 +57,9 @@ export async function recoverSupervisor(deps, state,
       try {
         const verdict = await reconcile(structuredClone(unresolved));
         settled = verdict?.childExited === true &&
-          verdict?.leaseSettled === true;
+          verdict?.leaseSettled === true &&
+          (!unresolved.settlement?.unresolvedAcquire ||
+            verdict?.unresolvedAcquireSettled === true);
       } catch { settled = false; }
     }
     if (settled) {
@@ -63,6 +67,7 @@ export async function recoverSupervisor(deps, state,
       deps.registry.saveLaunch(transitionRecord(unresolved,
         terminal, { settlement: { unresolved: false,
           reconciled: true, intendedTerminal: terminal,
+          unresolvedAcquire: null,
           reason: "recovered" } }, deps.now()), deps.now());
       reconciled.push(prior.launchId);
     } else {

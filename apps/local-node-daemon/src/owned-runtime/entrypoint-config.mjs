@@ -2,11 +2,12 @@
 // config loading, including committed-config consumption
 // through the manifest commit pointer (plan v0.5 §4/§7).
 import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { validateRelayConfig } from "../relay/config.mjs";
 import {
   CONFIG_MANIFEST_KIND, readCommittedConfig,
 } from "../provision/finalize.mjs";
+import { pathGuardFromDeps } from "./path-guard.mjs";
 
 const COMMANDS = new Set(["provision", "check-config", "preflight",
   "status", "run-once", "run"]);
@@ -41,7 +42,18 @@ export function parseArgs(argv) {
   };
 }
 
-export function loadConfigFile(configPath, env = process.env) {
+/**
+ * Load + validate a config file. `deps` carries the qualified
+ * native boundary (ownedDeps: guard, or inspector/aclPolicy/
+ * durabilityBinding/platform) for committed-config consumption:
+ * the bootstrap guard is validated BEFORE the manifest is
+ * consumed, and qualification never comes from the config file
+ * itself — on Windows a manifest without qualified deps refuses
+ * (windows_protected_path_unavailable /
+ * windows_durability_unqualified) instead of loading unguarded,
+ * and with qualified deps it loads through the guard.
+ */
+export function loadConfigFile(configPath, env = process.env, deps = {}) {
   let raw;
   try {
     raw = JSON.parse(readFileSync(configPath, "utf8"));
@@ -54,8 +66,17 @@ export function loadConfigFile(configPath, env = process.env) {
     // revision; digests + protected paths verify before the
     // committed config.json is trusted.
     const stateRoot = dirname(dirname(resolve(configPath)));
+    const guard = deps.guard ?? pathGuardFromDeps({ deps });
+    if (guard.windows && !guard.claimable) {
+      fail(guard.unavailableCode ??
+        "windows_protected_path_unavailable");
+    }
+    try {
+      guard.assertProtected(
+        join(stateRoot, "config", "manifest.json"), "file");
+    } catch (err) { fail(err?.code ?? "daemon_config_unreadable"); }
     let committed;
-    try { committed = readCommittedConfig(stateRoot); }
+    try { committed = readCommittedConfig(stateRoot, { guard }); }
     catch (err) { fail(err?.code ?? "daemon_config_unreadable"); }
     if (!committed?.files["config.json"]) {
       fail("daemon_config_unreadable");

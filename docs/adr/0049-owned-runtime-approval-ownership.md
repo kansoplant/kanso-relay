@@ -65,6 +65,68 @@ Rules that follow from the map:
   only; identity, generations, route epoch and admission
   rights are Relay's (ADR-0048, ADR-0035).
 
+## Pool lease contract (PR #133 findings 1/5/6)
+
+The daemon is a consumer of the real Kanso Pool API
+(ADR-0021, `apps/orca-wake/src/pool-client.mjs`), normalized
+in `owned-runtime/pool-lease-client.mjs`:
+`POST /api/v1/leases/acquire` (`consumerId`, UUID
+`requestId`, `purpose`, `excludeProfiles`, `ttlSeconds`),
+`POST /api/v1/leases/:id/activate` (`leaseToken`,
+`terminalRef`), `/renew`, `/release` (bounded `outcome`) and
+`/fail` (bounded `failureCode`). Pool chooses the
+profile/launcher pair (`tkN`/`N`); the daemon binding
+(agent/account/home/launch) is never sent to Pool and Pool
+echoes neither binding nor a fencing epoch, so none is
+required or trusted. The fencing identity downstream is
+`(leaseId, epoch)` with `epoch` a daemon-local generation
+labelled `epochSource: "local"`; `leaseId` is Pool-unique
+per lease. A configured expected profile is checked against
+the returned profile and a mismatch is never launched.
+
+Pool has no quiesce endpoint. Quiesce is local: claims stop
+in `LeaseOwnership`, in-flight renewal settles, then release
+runs after verified child exit. No `/pool/lease/*` or
+quiesce wire call exists.
+
+Ownership receipt comes before validation: an invalid or
+mismatched grant is settled by releasing that exact lease
+or retained unhealthy for unresolved settlement. A lost
+acquire response is ambiguous ownership, reconciled by
+bounded replay of the same `requestId` (Pool idempotency)
+and then background reconciliation on that `requestId`; a
+materialized lease is released, never launched. Definitive
+refusals (`no_eligible_profile`, auth, unconfigured) do not
+replay.
+
+Quota is an observation, not a carried-forward value, and
+the real Pool contract is profile status, not a percent:
+lease responses carry no quota percent. After every
+acquire/activate/renew the daemon refreshes Pool
+(`POST /api/v1/refresh`) and inspects the leased profile
+(`GET /api/v1/profiles/:profile`, the orca-wake contract in
+ADR-0021); the observed status — `available`,
+`quota_exhausted` or `auth_required`, with a leased profile
+reported `in_use` counting as available only for this exact
+lease in reserved/active phase — is stamped with its
+observed time and a bounded validity window on the renew
+cadence (future-skew-checked). A percent Pool actually
+sends is an additional condition only: absent percent never
+blocks an available status, present invalid or zero percent
+blocks, and no percent is synthesized from status.
+Unknown/stale status, `quota_exhausted` and `auth_required`
+refuse at claim time and at the final gate, with authority
+validity capped by observation freshness; a failed
+observation clears the previous positive value to unknown.
+The supervisor record's `profileId` is the profile Pool
+chose (lease snapshot), never the requested expectation,
+and an ambiguous acquire without a receipt persists
+`unresolvedAcquire` in settlement: the record cannot close
+as a clean `failed` before reconciliation proves no lease
+was created or releases the materialized one. Exact
+`consumerId`/`purpose` acceptance by the live Pool remains
+a Windows qualification item, as in ADR-0021.
+
 ## Consequences
 
 - Reviews can point at any cross-owner write (e.g. supervisor

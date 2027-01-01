@@ -3,12 +3,20 @@
 // kill-on-close Job Object before the child executes, persist
 // the creation receipt, only then resume. That needs native
 // code, so it sits behind this injectable adapter and the
-// default production adapter fails closed on every platform
-// until the native implementation is wired and qualified —
-// it never falls back to a plain spawn.
+// default production adapter fails closed until a digest-pinned,
+// qualified native artifact is configured and its describe
+// handshake observed (child-artifact-loader.mjs) — it never
+// falls back to a plain spawn.
 import path from "node:path";
 import { scrubbedHelperEnv } from "../codex-b/clean-env.mjs";
 import { RuntimeCode, fail, isNonEmptyString } from "./errors.mjs";
+import { loadQualifiedChildAdapter }
+  from "./child-artifact-loader.mjs";
+
+export {
+  CHILD_ADAPTER_ABI_VERSION, CHILD_ADAPTER_PROTOCOL,
+  expectedChildAdapterDescribe, loadQualifiedChildAdapter,
+} from "./child-artifact-loader.mjs";
 
 const isAbsoluteAny = (p) =>
   isNonEmptyString(p) &&
@@ -68,21 +76,55 @@ export function assertSuspendedInJob(child) {
 }
 
 /**
- * Default production adapter: fail closed. POSIX gets its own
- * contract before any POSIX claim (§4); Windows needs the
- * qualified native suspended-create/Job Object implementation
- * injected explicitly. No silent plain-spawn fallback.
+ * Default production adapter. With no qualified artifact pin in
+ * config it fails closed on every platform (POSIX gets its own
+ * contract before any POSIX claim, §4). With an artifact pin
+ * ({path, sha256, qualified}) it loads through the production
+ * artifact loader: digest-verified bytes, recorded qualification
+ * and an observed describe handshake before any spawn — never
+ * a plain-spawn fallback, never the injected test seam.
+ * `artifact` may also ride as cfg.ownedRuntime.childAdapter.
  */
 export function createDefaultChildAdapter({
-  platform = process.platform,
+  platform = process.platform, artifact = null, cfg = null,
 } = {}) {
+  const pin = artifact ?? cfg?.ownedRuntime?.childAdapter ?? null;
+  let loaded = null;
   return Object.freeze({
     platform,
-    async createSuspended() {
-      fail(RuntimeCode.CHILD_ADAPTER_UNAVAILABLE,
-        platform === "win32"
-          ? "windows_native_adapter_not_wired"
-          : `unsupported_platform_${platform}`);
+    get artifactPinned() { return pin !== null; },
+    async createSuspended(spec) {
+      if (pin === null) {
+        fail(RuntimeCode.CHILD_ADAPTER_UNAVAILABLE,
+          platform === "win32"
+            ? "windows_native_adapter_not_wired"
+            : `unsupported_platform_${platform}`);
+      }
+      loaded ??= loadQualifiedChildAdapter(
+        { artifact: pin, platform });
+      let qualified;
+      try { qualified = await loaded; }
+      catch (err) { loaded = null; throw err; }
+      let raw;
+      try {
+        raw = await qualified.adapter.createSuspended(spec);
+      } catch (err) {
+        // Preserve any created handle for supervisor cleanup.
+        if (err && typeof err === "object" && !err.child &&
+            raw && typeof raw === "object") err.child = raw;
+        throw err;
+      }
+      try {
+        return assertSuspendedInJob(raw);
+      } catch (err) {
+        if (raw && typeof raw === "object") err.child = raw;
+        throw err;
+      }
     },
   });
+}
+
+/** Named production factory (same loader, explicit intent). */
+export function createProductionChildAdapter(options = {}) {
+  return createDefaultChildAdapter(options);
 }

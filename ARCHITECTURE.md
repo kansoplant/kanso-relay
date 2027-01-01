@@ -82,9 +82,9 @@ packages/shared/ Shared types / DTOs / constants (no secrets, no DB code)
 
 | Module | Responsibility | Owns |
 |---|---|---|
-| `runtime/supervisor` | Owned provider child + its one connection from spawn to verified exit; lifecycle, single-supervisor registry/lock + restart reconciliation, Pool lease acquire/activate/renew/quiesce/release, the one claim gate | Local launch registry, lifecycle journal (never server generations) |
+| `runtime/supervisor` | Owned provider child + its one connection from spawn to verified exit; lifecycle, single-supervisor registry/lock + restart reconciliation, Pool lease acquire/activate/renew/local-quiesce/release (record stores the Pool-chosen profile; ambiguous acquire persists `unresolvedAcquire` until reconciled), the one claim gate | Local launch registry, lifecycle journal (never server generations) |
 | `runtime/approval-broker` | Approval asks on the supervisor connection: pre-response buffering, single-use journaled references, method-specific encoding, expiry/refusal; human decision only | Pending approval references |
-| `owned-runtime` | Production wiring: staged setup -> launch -> bounded-grant registration -> journal/config manifest commit -> preflight -> active; delivery only through existing composition/sidecar/permit/journal/receipt/ACK with frame-write gate | Committed config manifest pointer consumption |
+| `owned-runtime` | Production wiring: staged setup -> launch (configured policy + provider version pin on the retained connection; digest-pinned `childAdapter` artifact, fail-closed until qualified) -> bounded-grant registration -> journal/config manifest commit -> preflight -> active; Pool quota by profile status (refresh + profile inspection after acquire/activate/renew, percent additional only) at claim and final gate; lifecycle journal appends via the guarded durability boundary; delivery only through existing composition/sidecar/permit/journal/receipt/ACK with frame-write gate | Committed config manifest pointer consumption |
 | `provision` / `status` | Machine setup only (idempotent/resumable) / read-only redacted reporting | Setup manifest / nothing |
 
 ### 2.2 `apps/web` — dashboard (M4)
