@@ -1,12 +1,19 @@
 // Actual Pool profile source facts (PR #133 review round 3,
-// findings 1-2). A GET /api/v1/profiles/:profile record
-// carries provider-probe facts beside Pool-local lease
-// facts: { profile, status, leaseId, leasePhase, stale,
-// lastProbeAt, rateLimits: { primary: { windowMinutes:300,
-// usedPercent }, secondary: { windowMinutes:10080,
-// usedPercent } } }. The two fact families have different
-// freshness: lease/profile identity is Pool-local state at
-// fetch time, while quota is only as fresh as the last
+// findings 1-2; limit-set schema corrected in the next
+// review round, finding 1). A GET /api/v1/profiles/:profile
+// record carries provider-probe facts beside Pool-local
+// lease facts: { profile, status, leaseId, leasePhase,
+// stale, lastProbeAt, rateLimits: [ { primary:
+// { windowDurationMins:300, usedPercent }, secondary:
+// { windowDurationMins:10080, usedPercent } }, ... ] } —
+// rateLimits is an ARRAY of limit sets, each set naming its
+// primary/secondary windows with the provider's
+// windowDurationMins field. No other rateLimits shape is
+// supported: an object or flat window list is not Pool's
+// schema and never admits quota. The two fact families
+// have different freshness: lease/profile identity is
+// Pool-local state at fetch time, while quota is only as
+// fresh as the last
 // provider probe — a successful refresh/GET response never
 // proves the probe refreshed. Parsing here is fail-closed:
 // absent/malformed source fields stay absent (never
@@ -31,10 +38,10 @@ const isPlain = (v) =>
 export const POOL_PROBE_MAX_FUTURE_SKEW_MS = 5_000;
 /** A probe older than this can never admit quota again. */
 export const POOL_PROBE_MAX_AGE_MS = 600_000;
-/** Required provider rate-limit windows, in minutes. */
+/** Required provider rate-limit windows (windowDurationMins). */
 export const POOL_REQUIRED_WINDOWS = Object.freeze([
-  Object.freeze({ name: "primary", windowMinutes: 300 }),
-  Object.freeze({ name: "secondary", windowMinutes: 10_080 }),
+  Object.freeze({ name: "primary", windowDurationMins: 300 }),
+  Object.freeze({ name: "secondary", windowDurationMins: 10_080 }),
 ]);
 const RAW_STATUSES = new Set(
   ["available", "in_use", "quota_exhausted", "auth_required"]);
@@ -67,55 +74,70 @@ function probeMsOf(record) {
     : { lastProbeAtMs: null, probeMalformed: true };
 }
 
-function windowOf(raw, expectedMinutes) {
-  if (!isPlain(raw)) return null;
-  const minutes = pick(raw, "windowMinutes", "window_minutes");
-  if (minutes !== undefined && minutes !== expectedMinutes) {
-    return null;
-  }
-  let used = pick(raw, "usedPercent", "used_percent");
-  if (used === undefined) {
-    const remaining = pick(raw,
-      "remainingPercent", "remaining_percent");
-    used = typeof remaining === "number"
-      ? 100 - remaining : undefined;
-  }
-  if (!Number.isFinite(used) || used < 0 || used > 100) {
-    return null;
-  }
-  return Object.freeze({ windowMinutes: expectedMinutes,
-    usedPercent: used, remainingPercent: 100 - used });
-}
+const validUsedPercent = (v) =>
+  Number.isFinite(v) && v >= 0 && v <= 100;
 
 /**
- * Normalized required windows, or null per missing/malformed
- * window. Accepts the object shape {primary, secondary} and
- * an array of window records matched by windowMinutes.
+ * Normalized required windows from Pool's limit-set array,
+ * or null per required window not observed. Selection scans
+ * every limit set and matches a window only by its exact
+ * name AND observed windowDurationMins (primary 300,
+ * secondary 10080): a window is never renamed by position,
+ * a missing duration is never defaulted to the expected
+ * one, and a wrong/contradictory duration (e.g. 60, or
+ * primary/secondary durations swapped) simply is not the
+ * required window — with no exact match anywhere the
+ * required window stays null and quota is unknown. When
+ * several sets report the same required window, the most
+ * used observation governs, so exhaustion in any set
+ * blocks; a matching-duration window whose usedPercent is
+ * malformed poisons that required window instead of being
+ * skipped for a healthier duplicate. Anything that is not
+ * an array of limit sets (the old invented object/flat
+ * shapes included) observes no required window at all.
  */
 export function normalizeRateLimits(raw) {
   const byName = {};
-  for (const { name, windowMinutes } of POOL_REQUIRED_WINDOWS) {
-    let entry;
-    if (Array.isArray(raw)) {
-      entry = raw.find((w) => isPlain(w) &&
-        pick(w, "windowMinutes", "window_minutes") ===
-          windowMinutes);
-    } else if (isPlain(raw)) {
-      entry = raw[name] ?? raw[String(windowMinutes)];
+  const sets = Array.isArray(raw) ? raw : [];
+  for (const { name, windowDurationMins } of
+      POOL_REQUIRED_WINDOWS) {
+    let mostUsed = null;
+    let malformed = false;
+    for (const set of sets) {
+      if (!isPlain(set)) continue;
+      const window = set[name];
+      if (!isPlain(window) ||
+          window.windowDurationMins !== windowDurationMins) {
+        continue;
+      }
+      if (!validUsedPercent(window.usedPercent)) {
+        malformed = true;
+      } else if (mostUsed === null ||
+          window.usedPercent > mostUsed) {
+        mostUsed = window.usedPercent;
+      }
     }
-    byName[name] = windowOf(entry, windowMinutes);
+    byName[name] = !malformed && mostUsed !== null
+      ? Object.freeze({ windowDurationMins,
+          usedPercent: mostUsed,
+          remainingPercent: 100 - mostUsed })
+      : null;
   }
   return Object.freeze(byName);
 }
 
-/** Both required windows present and well-formed. */
+/**
+ * Both required windows present, well-formed, and carrying
+ * exactly their required observed duration. The gate
+ * re-checks the duration on the normalized record too, so a
+ * window stamped with any other duration never admits.
+ */
 export const rateLimitsComplete = (limits) =>
   isPlain(limits) &&
-  POOL_REQUIRED_WINDOWS.every(({ name }) =>
+  POOL_REQUIRED_WINDOWS.every(({ name, windowDurationMins }) =>
     isPlain(limits[name]) &&
-    Number.isFinite(limits[name].usedPercent) &&
-    limits[name].usedPercent >= 0 &&
-    limits[name].usedPercent <= 100);
+    limits[name].windowDurationMins === windowDurationMins &&
+    validUsedPercent(limits[name].usedPercent));
 
 /** Either required window fully used. */
 export const rateLimitsExhausted = (limits) =>
@@ -127,7 +149,7 @@ export const rateLimitsExhausted = (limits) =>
 export function rateLimitsRemainingPercent(limits) {
   if (!rateLimitsComplete(limits)) return null;
   return Math.min(...POOL_REQUIRED_WINDOWS.map(
-    ({ name }) => limits[name].remainingPercent));
+    ({ name }) => 100 - limits[name].usedPercent));
 }
 
 /**
@@ -166,8 +188,7 @@ export function parsePoolProfileRecord(record) {
       typeof staleRaw !== "boolean",
     lastProbeAtMs,
     probeMalformed,
-    rateLimits: normalizeRateLimits(
-      pick(record, "rateLimits", "rate_limits")),
+    rateLimits: normalizeRateLimits(record?.rateLimits),
   });
 }
 

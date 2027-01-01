@@ -59,10 +59,11 @@ test("A1: profile inspect never invents available", async () => {
        leaseId: "lease-9", leasePhase: "reserved",
        stale: false,
        lastProbeAt: new Date(1_700_000_000_000).toISOString(),
-       rateLimits: {
-         primary: { windowMinutes: 300, usedPercent: 20 },
-         secondary: { windowMinutes: 10080, usedPercent: 10 },
-       } },
+       rateLimits: [{
+         primary: { windowDurationMins: 300, usedPercent: 20 },
+         secondary: { windowDurationMins: 10080,
+           usedPercent: 10 },
+       }] },
      "available"],
   ];
   for (const [record, expected] of cases) {
@@ -148,9 +149,9 @@ test("A1: wrapper clears on mismatched grant/inspect, old percent", async () => 
   const source = { stale: false,
     lastProbeAtMs: clock.now(),
     rateLimits: {
-      primary: { windowMinutes: 300, usedPercent: 20,
+      primary: { windowDurationMins: 300, usedPercent: 20,
         remainingPercent: 80 },
-      secondary: { windowMinutes: 10080, usedPercent: 10,
+      secondary: { windowDurationMins: 10080, usedPercent: 10,
         remainingPercent: 90 } },
     quotaRemainingPercent: 80,
     quotaObservedAtMs: clock.now(),

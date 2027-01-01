@@ -102,6 +102,19 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   win32 (directory fsync returns EPERM there and namespace
   persistence is not claimed until the qualified binding
   proves it), matching the gatekeeper/state-store precedent.
+  Fourth PR #133 review round (3 findings): Pool quota
+  normalization now binds to the actual limit-set array shape
+  and requires observed `windowDurationMins` 300/10080
+  windows (wrong/missing durations refuse; no invented
+  duration identity), the child-adapter artifact format gate
+  is a grammar-aware lexer over the verified bytes so
+  comment/line-break/escape-separated import/export and
+  dynamic-import spellings cannot load code outside the
+  manifest, and helper worker cleanup settles on proven
+  worker exit (awaitable `close()`) while the Windows policy
+  test no longer forces a POSIX directory fsync on a Windows
+  host. Simulated coverage only; not live, not
+  Windows-qualified, not merged or deployed by this entry.
 
 ### Added (registration launchId idempotency, ADR-0048)
 

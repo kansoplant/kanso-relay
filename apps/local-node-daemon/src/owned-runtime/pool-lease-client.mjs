@@ -6,9 +6,10 @@
 // activate/renew/release/fail on /api/v1/leases/:id/* with
 // leaseToken; POST /api/v1/refresh; GET
 // /api/v1/profiles/:profile -> {profile,status,leaseId,
-// leasePhase,stale,lastProbeAt,rateLimits:{primary:
-// {windowMinutes:300,usedPercent},secondary:
-// {windowMinutes:10080,usedPercent}}}. Pool chooses the
+// leasePhase,stale,lastProbeAt,rateLimits:[{primary:
+// {windowDurationMins:300,usedPercent},secondary:
+// {windowDurationMins:10080,usedPercent}}]} (an array of
+// limit sets). Pool chooses the
 // pair, never echoes a daemon binding/epoch, has no
 // quiesce endpoint. Only Pool facts are returned: identity
 // is checked against the request, never synthesized from

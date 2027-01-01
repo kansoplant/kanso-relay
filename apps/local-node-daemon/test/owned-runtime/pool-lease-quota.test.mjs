@@ -424,9 +424,10 @@ test("integration: refresh + profile status is the real quota contract", async (
     if (url.endsWith("/api/v1/profiles/tk7")) {
       return jsonRes({ profile: "tk7", status: "in_use",
         leaseId: "lease-9", leasePhase: "active", stale: false,
-        lastProbeAt: new Date().toISOString(), rateLimits: {
-          primary: { windowMinutes: 300, usedPercent: 20 },
-          secondary: { windowMinutes: 10080, usedPercent: 10 } } });
+        lastProbeAt: new Date().toISOString(), rateLimits: [{
+          primary: { windowDurationMins: 300, usedPercent: 20 },
+          secondary: { windowDurationMins: 10080,
+            usedPercent: 10 } }] });
     }
     return jsonRes({ ok: true });
   });
@@ -534,9 +535,9 @@ test("integration: observation wrapper inspects after acquire/renew", async () =
         lastProbeAtMs: clock.now(), quotaRemainingPercent: 80,
         quotaObservedAtMs: clock.now(), observationValid: true,
         quotaObservationValid: true, rateLimits: {
-          primary: { windowMinutes: 300, usedPercent: 20,
+          primary: { windowDurationMins: 300, usedPercent: 20,
             remainingPercent: 80 },
-          secondary: { windowMinutes: 10080, usedPercent: 10,
+          secondary: { windowDurationMins: 10080, usedPercent: 10,
             remainingPercent: 90 } } };
     },
   };

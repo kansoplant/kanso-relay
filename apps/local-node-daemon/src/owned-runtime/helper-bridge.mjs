@@ -17,24 +17,53 @@ const WORKER_URL = new URL("./helper-worker.mjs", import.meta.url);
 
 let nextId = 1;
 
-/** One bounded worker request; deadline terminates the worker. */
-export function runHelperWorker(message, {
+/**
+ * One bounded worker request; deadline terminates the worker.
+ * The caller promise settles at the deadline (bounded, never
+ * widened), but termination is only a request, not proof of
+ * exit: the worker may stay blocked in the helper's spawnSync
+ * until the helper itself exits, holding its files/directory
+ * meanwhile (Windows EPERM on cleanup). `settled` resolves
+ * only when the worker's exit is observed — which also proves
+ * the spawnSync helper exited — and `terminate()` requests
+ * stop and returns that same proof promise. Cleanup that
+ * touches helper files must await `settled`, never assume the
+ * terminate request already shut anything down.
+ */
+function startHelperWorker(message, {
   codexHome, env = process.env, timeoutMs, workerFactory = null,
 } = {}) {
-  return new Promise((resolve, reject) => {
-    const worker = workerFactory
-      ? workerFactory()
-      : new Worker(WORKER_URL, {
-        env: scrubbedHelperEnv(env, codexHome),
-        execArgv: [],
-      });
-    const id = nextId++;
-    let settled = false;
-    const finish = (fn, value) => {
-      if (settled) return;
-      settled = true;
+  const worker = workerFactory
+    ? workerFactory()
+    : new Worker(WORKER_URL, {
+      env: scrubbedHelperEnv(env, codexHome),
+      execArgv: [],
+    });
+  const id = nextId++;
+  let exited = false;
+  let resolveSettled;
+  const settled = new Promise((resolve) => {
+    resolveSettled = resolve;
+  });
+  const terminate = () => {
+    if (!exited) {
+      try {
+        void Promise.resolve(worker.terminate?.())
+          .catch(() => {});
+      } catch { /* exit event, not this call, is the proof */ }
+    }
+    return settled;
+  };
+  let finish;
+  let rejectRequest;
+  const promise = new Promise((resolve, reject) => {
+    rejectRequest = reject;
+    let done = false;
+    finish = (fn, value) => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
-      void worker.terminate?.().catch(() => {});
+      terminate();
       fn(value);
     };
     const timer = setTimeout(() => {
@@ -56,15 +85,32 @@ export function runHelperWorker(message, {
       new SeamError(Code.NATIVE_UNAVAILABLE, {
         provenNotSubmitted: message.op !== "observeReceipt",
       })));
-    worker.once("exit", (code) => {
-      if (code !== 0) {
-        finish(reject, new SeamError(Code.NATIVE_UNAVAILABLE, {
-          provenNotSubmitted: message.op !== "observeReceipt",
-        }));
-      }
-    });
-    worker.postMessage({ ...message, id });
+    try {
+      worker.postMessage({ ...message, id });
+    } catch {
+      finish(reject, new SeamError(Code.NATIVE_UNAVAILABLE, {
+        provenNotSubmitted: message.op !== "observeReceipt",
+      }));
+    }
   });
+  worker.once("exit", () => {
+    exited = true;
+    resolveSettled();
+    // Exit before a reply (any code) fails the request closed;
+    // exit after a reply is the expected termination proof.
+    finish(rejectRequest, new SeamError(
+      Code.NATIVE_UNAVAILABLE, {
+        provenNotSubmitted: message.op !== "observeReceipt",
+      }));
+  });
+  return { promise, settled, terminate };
+}
+
+export function runHelperWorker(message, options = {}) {
+  const handle = startHelperWorker(message, options);
+  handle.promise.settled = handle.settled;
+  handle.promise.terminate = handle.terminate;
+  return handle.promise;
 }
 
 /**
@@ -98,6 +144,17 @@ export function createQualifiedHelperReader({
   let blocker = "helper_qualification_pending";
   let qualifyPromise = null;
   let closed = false;
+  let closePromise = null;
+  // Every live worker (qualification or op) is tracked until
+  // its exit is observed, so close() can prove shutdown
+  // instead of assuming a terminate request took effect.
+  const active = new Set();
+  const runTracked = (message, options) => {
+    const handle = startHelperWorker(message, options);
+    active.add(handle);
+    void handle.settled.then(() => active.delete(handle));
+    return handle.promise;
+  };
 
   const qualify = () => {
     if (observedDescribe) return Promise.resolve(observedDescribe);
@@ -107,7 +164,7 @@ export function createQualifiedHelperReader({
     }
     qualifyPromise ??= (async () => {
       try {
-        const result = await runHelperWorker(
+        const result = await runTracked(
           { kind: "qualify", config },
           { codexHome: owned.codexHome, env,
             timeoutMs: qualifyTimeoutMs, workerFactory });
@@ -137,6 +194,10 @@ export function createQualifiedHelperReader({
 
   const op = async (name, args) => {
     await qualify();
+    if (closed) {
+      throw new SeamError(Code.NATIVE_UNAVAILABLE,
+        { provenNotSubmitted: true });
+    }
     const launchRecord = getRecord?.() ?? null;
     const record = launchRecord?.child ?? null;
     // Observe the home the leased profile resolved to, not
@@ -149,7 +210,7 @@ export function createQualifiedHelperReader({
             config.rolloutPath }
       : config;
     try {
-      return await runHelperWorker(
+      return await runTracked(
         { kind: "op", op: name, args, nowMs: now(),
           record: record
             ? { pid: record.pid,
@@ -182,6 +243,21 @@ export function createQualifiedHelperReader({
     observeReceipt: (args) => op("observeReceipt", args),
     verifyProcess: (args) => op("verifyProcess", args),
     readThread: (args) => op("readThread", args),
-    close() { closed = true; },
+    /**
+     * Stop accepting work, terminate every live worker, and
+     * resolve only once each worker's exit is observed (proof
+     * the helper it may be blocked in has exited too). Safe
+     * for production shutdown and for fixture cleanup alike;
+     * callers that cannot await still get the closed flag
+     * immediately. Idempotent.
+     */
+    close() {
+      closed = true;
+      closePromise ??= (async () => {
+        await Promise.all([...active].map(
+          (handle) => handle.terminate()));
+      })();
+      return closePromise;
+    },
   });
 }

@@ -1,4 +1,4 @@
-// Supported child-adapter artifact format (PR #133 finding 3,
+// Supported child-adapter artifact format (PR #133 findings 2+3,
 // ADR-0051). The manifest alone pinned a directory listing while
 // import(path) left module resolution unrestricted, so the
 // execution closure could leave the pinned tree. The supported
@@ -11,13 +11,16 @@
 //     (`.exe` / `.dll`), pinned by digest in the manifest.
 //   - the entry may statically import only an allowlist of
 //     `node:` builtins that cannot load code or spawn processes.
-//     Dynamic import, import.meta, require/createRequire, eval,
-//     Function, dlopen and friends are refused by a conservative
-//     source scan over the exact verified bytes, before any of
-//     those bytes execute. The scan is a format-conformance
-//     gate, not a sandbox: qualified artifact code runs
-//     in-process and qualification of the pinned bytes remains
-//     the trust decision (ADR-0051).
+//     Dynamic import, import.meta, import assertions/attributes,
+//     require/createRequire, eval, Function, dlopen and friends
+//     refuse in every spelling — comments or line breaks between
+//     tokens and string/identifier escapes included — judged by
+//     a grammar-aware lexer over the exact verified bytes
+//     (child-artifact-lexer.mjs + child-artifact-source.mjs),
+//     before any of those bytes execute. The scan is a format-
+//     conformance gate, not a sandbox: qualified artifact code
+//     runs in-process and qualification of the pinned bytes
+//     remains the trust decision (ADR-0051).
 //   - native code is never resolved by the artifact itself.
 //     The host hands the artifact the pinned native inventory
 //     (manifest-relative path + digest, never an absolute path
@@ -32,44 +35,13 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
+import { assertEntrySourceConforms }
+  from "./child-artifact-source.mjs";
 import { RuntimeCode, fail, isNonEmptyString, isPlainObject }
   from "./errors.mjs";
 
 export const CHILD_ARTIFACT_FORMAT =
   "kanso-child-adapter-artifact/1";
-const MAX_ENTRY_BYTES = 16 * 1024 * 1024;
-
-/**
- * Builtins a conforming entry may import: data/filesystem and
- * pure computation only. Anything that loads code, spawns,
- * reaches the network or inspects the process (child_process,
- * module, vm, worker_threads, net/http, inspector, ...) is
- * outside the format; native execution goes through the host.
- */
-const ALLOWED_BUILTINS = new Set([
-  "node:buffer", "node:crypto", "node:events", "node:fs",
-  "node:fs/promises", "node:os", "node:path", "node:path/posix",
-  "node:path/win32", "node:stream", "node:stream/promises",
-  "node:timers", "node:timers/promises", "node:url",
-  "node:util", "node:util/types",
-]);
-
-// Conservative token scan: these spellings are refused anywhere
-// in the source, strings and comments included. A conforming
-// artifact is written/bundled to the format, so a false positive
-// is a format revision, never a silent pass.
-const FORBIDDEN_SOURCE = [
-  /\bimport\s*\(/, /\bimport\s*\.\s*meta\b/,
-  /\brequire\b/, /\bcreateRequire\b/, /\beval\b/,
-  /\bFunction\b/, /\bdlopen\b/, /\bmainModule\b/,
-  /\bfetch\b/, /\bWebAssembly\b/, /\bWorker\b/,
-  /process\s*\.\s*binding\b/,
-  /\.\s*constructor\b/, /\[\s*(["'`])constructor\1\s*\]/,
-  // Identifier unicode escapes (ev\u0061l) would spell a
-  // forbidden name past the token scan.
-  /\\u[0-9a-fA-F]{4}/, /\\u\{[0-9a-fA-F]+\}/,
-];
-
 const formatRefused = () => fail(
   RuntimeCode.CHILD_ADAPTER_UNAVAILABLE,
   "artifact_format_unsupported");
@@ -79,32 +51,6 @@ const nativeRefused = (detail) => fail(
 
 const digestOf = (bytes) =>
   `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-
-/** Scan the exact entry bytes for format conformance. */
-function scanEntrySource(entryBytes) {
-  if (entryBytes.length > MAX_ENTRY_BYTES) formatRefused();
-  let source;
-  try {
-    source = new TextDecoder("utf-8", { fatal: true })
-      .decode(entryBytes);
-  } catch { formatRefused(); }
-  if (source.includes("\0")) formatRefused();
-  for (const pattern of FORBIDDEN_SOURCE) {
-    if (pattern.test(source)) formatRefused();
-  }
-  // Every static specifier (import/export ... from "x" and bare
-  // import "x") must be an allowlisted builtin. Relative,
-  // absolute, file:/data: and bare package specifiers — the
-  // resolutions that left the pinned tree — all refuse here,
-  // before execution.
-  const specifiers = [
-    ...source.matchAll(/\bfrom\s*(["'])([^"'\n]+)\1/g),
-    ...source.matchAll(/\bimport\s*(["'])([^"'\n]+)\1/g),
-  ];
-  for (const [, , specifier] of specifiers) {
-    if (!ALLOWED_BUILTINS.has(specifier)) formatRefused();
-  }
-}
 
 /**
  * Enforce the format over a verified manifest. `entries` is the
@@ -133,7 +79,7 @@ export function assertSupportedArtifactFormat({
     }));
   }
   nativeFiles.sort((a, b) => (a.path < b.path ? -1 : 1));
-  scanEntrySource(entryBytes);
+  assertEntrySourceConforms(entryBytes, formatRefused);
   return Object.freeze(nativeFiles);
 }
 

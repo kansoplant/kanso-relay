@@ -116,6 +116,12 @@ test('fsyncDirectory: win32 is a no-op, posix still fsyncs', () => {
   const missing = path.join(os.tmpdir(), 'kanso-no-such-dir-fsync');
   fs.rmSync(missing, { recursive: true, force: true });
   assert.doesNotThrow(() => fsyncDirectory(missing, 'win32'));
+  // The posix branch performs a real directory open+fsync,
+  // which is exactly the syscall that EPERMs on a Windows
+  // host; forcing it there to cover the branch would fail
+  // for host reasons, not policy reasons. Exercise it only
+  // on a POSIX host, where the syscall is valid.
+  if (process.platform === 'win32') return;
   assert.throws(() => fsyncDirectory(missing, 'linux'));
   assert.doesNotThrow(() => fsyncDirectory(os.tmpdir(), 'linux'));
 });

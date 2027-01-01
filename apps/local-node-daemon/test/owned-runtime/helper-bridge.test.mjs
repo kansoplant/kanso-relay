@@ -5,6 +5,7 @@
 // supervisor loop. Simulated helper executable only.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,8 @@ import test from "node:test";
 import { Worker } from "node:worker_threads";
 import { createDefaultRolloutReader }
   from "../../src/owned-runtime/adapters.mjs";
+import { runHelperWorker }
+  from "../../src/owned-runtime/helper-bridge.mjs";
 import { expectedHelperDescribe }
   from "../../src/launcher/helper-describe.mjs";
 
@@ -109,7 +112,7 @@ test("finding10: digest mismatch never executes helper", async (t) => {
     reader.rolloutState({ homeIdentity: "home-1",
       threadId: "thread-1" }),
     (err) => err.code === "helper_hash_mismatch");
-  reader.close();
+  await reader.close();
 });
 
 test("finding10: describe mismatch rejects before claim", async (t) => {
@@ -124,7 +127,7 @@ test("finding10: describe mismatch rejects before claim", async (t) => {
     (err) => err.code === "helper_capability_mismatch");
   assert.equal(reader.available, false);
   assert.deepEqual(reader.describe(), { code: "native_unavailable" });
-  reader.close();
+  await reader.close();
 });
 
 test("finding10: observed describe qualifies; slow op off-thread", async (t) => {
@@ -157,7 +160,7 @@ test("finding10: observed describe qualifies; slow op off-thread", async (t) => 
   assert.ok(fired.includes("expiry"), fired.join(","));
   assert.ok(fired.filter((f) => f === "renewal").length >= 3,
     fired.join(","));
-  reader.close();
+  await reader.close();
 });
 
 test("finding10: op deadline terminates worker, fail-closed", async (t) => {
@@ -173,7 +176,42 @@ test("finding10: op deadline terminates worker, fail-closed", async (t) => {
       threadId: "thread-1" }),
     (err) => err.code === "native_unavailable");
   assert.ok(Date.now() - started < 1500);
-  reader.close();
+  // The deadline rejection is not proof of exit: the worker
+  // is still blocked in the slow helper, which holds this
+  // directory (cleanup here EPERM'd on Windows). close()
+  // resolves only once worker+helper exit is observed, so
+  // removing the fixture directory after it must succeed —
+  // no blind EPERM tolerance.
+  await reader.close();
+  fs.rmSync(helper.dir, { recursive: true, force: true });
+  assert.equal(fs.existsSync(helper.dir), false);
+});
+
+test("finding3: settled waits for exit, not terminate request", async () => {
+  // Fake worker whose terminate() resolves immediately while
+  // the thread (blocked in a helper spawnSync) has not
+  // exited: the request must still reject at its deadline,
+  // but settled must stay pending until exit is observed.
+  const worker = new EventEmitter();
+  let terminateCalls = 0;
+  worker.postMessage = () => {};
+  worker.terminate = async () => { terminateCalls += 1; return 1; };
+  const request = runHelperWorker(
+    { kind: "op", op: "rolloutState" },
+    { timeoutMs: 30, workerFactory: () => worker });
+  let settled = false;
+  void request.settled.then(() => { settled = true; });
+  await assert.rejects(request,
+    (err) => err.code === "native_unavailable");
+  assert.equal(terminateCalls, 1);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(settled, false);
+  worker.emit("exit", 1);
+  await request.settled;
+  assert.equal(settled, true);
+  // terminate() after exit returns the same proof, no re-call.
+  await request.terminate();
+  assert.equal(terminateCalls, 1);
 });
 
 test("finding10: unqualified/absent helper pin yields no reader", () => {

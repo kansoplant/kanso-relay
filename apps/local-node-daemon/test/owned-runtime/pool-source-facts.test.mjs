@@ -1,6 +1,8 @@
-// PR #133 review round 3, findings 1-2: actual-shaped Pool
-// profile source facts (stale / lastProbeAt / rateLimits
-// primary 300m + secondary 10080m usedPercent) through the
+// PR #133 review round 3, findings 1-2, plus the next
+// round's finding 1: actual-shaped Pool profile source
+// facts (stale / lastProbeAt / rateLimits as an ARRAY of
+// limit sets, primary windowDurationMins 300 + secondary
+// windowDurationMins 10080, usedPercent) through the
 // REAL wire client, quota observation wrapper, claim check
 // and final gate; and rejected-lease recovery in both
 // directions through createPoolLeaseClient (never a mocked
@@ -25,10 +27,12 @@ const POOL = { endpoint: "http://127.0.0.1:9999/",
 const cfg = { ownedRuntime: { pool: POOL } };
 const jsonRes = (body) => ({ ok: true, status: 200,
   json: async () => body });
-const WINDOWS = {
-  primary: { windowMinutes: 300, usedPercent: 20 },
-  secondary: { windowMinutes: 10080, usedPercent: 10 },
-};
+// Pool's real rateLimits shape: an array of limit sets.
+const WINDOWS = [{
+  primary: { windowDurationMins: 300, usedPercent: 20 },
+  secondary: { windowDurationMins: 10080, usedPercent: 10 },
+}];
+const limitSet = (primary, secondary) => [{ primary, secondary }];
 
 /** Real wire client over a mutable simulated Pool record. */
 function wirePool(clock, record) {
@@ -104,6 +108,12 @@ test("F1: fresh source facts admit claim and final gate", async () => {
   assert.equal(obs.lastProbeAtMs, clock.now());
   // Min remaining across windows: min(80, 90).
   assert.equal(obs.percent, 80);
+  assert.deepEqual(obs.rateLimits, {
+    primary: { windowDurationMins: 300, usedPercent: 20,
+      remainingPercent: 80 },
+    secondary: { windowDurationMins: 10080, usedPercent: 10,
+      remainingPercent: 90 },
+  });
   assert.equal(quotaBlockerFor(obs, clock.now(),
     { leaseId: "lease-owned", profile: "tk3" }), null);
   assert.equal((await authority.check(CLAIM)).kind, "ok");
@@ -118,10 +128,9 @@ test("F1: stale/old/future/missing source never admits", async () => {
     // windows exhausted on our exact lease.
     ["reviewer probe", freshRecord(clock, { stale: true,
       lastProbeAt: "2000-01-01T00:00:00.000Z",
-      rateLimits: {
-        primary: { windowMinutes: 300, usedPercent: 100 },
-        secondary: { windowMinutes: 10080, usedPercent: 100 },
-      } })],
+      rateLimits: limitSet(
+        { windowDurationMins: 300, usedPercent: 100 },
+        { windowDurationMins: 10080, usedPercent: 100 }) })],
     ["stale flag", freshRecord(clock, { stale: true })],
     ["old probe", freshRecord(clock, {
       lastProbeAt: new Date(clock.now() - 3_600_000)
@@ -134,17 +143,59 @@ test("F1: stale/old/future/missing source never admits", async () => {
     ["missing stale", freshRecord(clock, { stale: undefined })],
     ["missing windows", freshRecord(clock,
       { rateLimits: undefined })],
-    ["missing secondary", freshRecord(clock, { rateLimits: {
-      primary: { windowMinutes: 300, usedPercent: 20 } } })],
-    ["wrong window", freshRecord(clock, { rateLimits: {
-      primary: { windowMinutes: 60, usedPercent: 20 },
-      secondary: { windowMinutes: 10080, usedPercent: 10 },
-    } })],
-    ["malformed usedPercent", freshRecord(clock, {
-      rateLimits: {
-        primary: { windowMinutes: 300, usedPercent: "high" },
-        secondary: { windowMinutes: 10080, usedPercent: 10 },
+    ["missing secondary", freshRecord(clock, { rateLimits: [{
+      primary: { windowDurationMins: 300, usedPercent: 20 } }] })],
+    ["empty limit sets", freshRecord(clock,
+      { rateLimits: [] })],
+    // Explicit wrong windowDurationMins in the real shape:
+    // never renamed/defaulted into the required windows.
+    ["wrong primary duration", freshRecord(clock,
+      { rateLimits: limitSet(
+        { windowDurationMins: 60, usedPercent: 20 },
+        { windowDurationMins: 10080, usedPercent: 10 }) })],
+    ["wrong both durations", freshRecord(clock,
+      { rateLimits: limitSet(
+        { windowDurationMins: 60, usedPercent: 20 },
+        { windowDurationMins: 60, usedPercent: 10 }) })],
+    ["swapped durations", freshRecord(clock,
+      { rateLimits: limitSet(
+        { windowDurationMins: 10080, usedPercent: 20 },
+        { windowDurationMins: 300, usedPercent: 10 }) })],
+    ["missing duration", freshRecord(clock,
+      { rateLimits: limitSet(
+        { usedPercent: 20 },
+        { windowDurationMins: 10080, usedPercent: 10 }) })],
+    // The old invented shapes never admit, even carrying
+    // the real duration field or the right durations: the
+    // reviewer's object with windowDurationMins 60/60, an
+    // object with correct durations, and a flat window list.
+    ["old object shape, 60/60", freshRecord(clock,
+      { rateLimits: {
+        primary: { windowDurationMins: 60, usedPercent: 20 },
+        secondary: { windowDurationMins: 60, usedPercent: 10 },
       } })],
+    ["old object shape, correct durations",
+      freshRecord(clock, { rateLimits: {
+        primary: { windowDurationMins: 300, usedPercent: 20 },
+        secondary: { windowDurationMins: 10080,
+          usedPercent: 10 },
+      } })],
+    ["old flat window list", freshRecord(clock,
+      { rateLimits: [
+        { windowMinutes: 300, usedPercent: 20 },
+        { windowMinutes: 10080, usedPercent: 10 },
+      ] })],
+    ["malformed usedPercent", freshRecord(clock,
+      { rateLimits: limitSet(
+        { windowDurationMins: 300, usedPercent: "high" },
+        { windowDurationMins: 10080, usedPercent: 10 }) })],
+    // A matching-duration window with malformed usedPercent
+    // in a second set poisons, not skipped for the healthy
+    // duplicate in the first set.
+    ["malformed duplicate window", freshRecord(clock,
+      { rateLimits: [...structuredClone(WINDOWS),
+        { primary: { windowDurationMins: 300,
+            usedPercent: "high" }, secondary: null }] })],
     ["lease mismatch", freshRecord(clock,
       { leaseId: "lease-other" })],
     ["profile mismatch", freshRecord(clock, { profile: "tk9" })],
@@ -171,7 +222,7 @@ test("F1: each exhausted window blocks by name at both gates",
     const clock = makeClock();
     for (const exhausted of ["primary", "secondary"]) {
       const rateLimits = structuredClone(WINDOWS);
-      rateLimits[exhausted].usedPercent = 100;
+      rateLimits[0][exhausted].usedPercent = 100;
       const { tracker, authority } = await acquireObserved(
         clock, freshRecord(clock, { rateLimits }));
       assert.equal(tracker.observation().status,
@@ -185,6 +236,49 @@ test("F1: each exhausted window blocks by name at both gates",
       assert.equal(authority.checkLease(GATE, "final_gate").code,
         "quota_exhausted", exhausted);
     }
+  });
+
+test("F1: required windows selected across any limit sets",
+  async () => {
+    const clock = makeClock();
+    // Split across sets, with a non-matching set first: the
+    // exact name+duration windows are found wherever Pool
+    // reported them.
+    const split = await acquireObserved(clock,
+      freshRecord(clock, { rateLimits: [
+        { primary: { windowDurationMins: 60, usedPercent: 0 },
+          secondary: null },
+        { primary: { windowDurationMins: 300, usedPercent: 20 },
+          secondary: null },
+        { primary: null,
+          secondary: { windowDurationMins: 10080,
+            usedPercent: 10 } },
+      ] }));
+    assert.equal(split.tracker.observation().status,
+      "available");
+    assert.equal(split.tracker.observation().percent, 80);
+    assert.equal((await split.authority.check(CLAIM)).kind,
+      "ok");
+    assert.equal(
+      split.authority.checkLease(GATE, "final_gate").ok, true);
+
+    // Duplicate required windows: the most used observation
+    // governs, so a second set's exhausted primary blocks
+    // even though the first set is healthy.
+    const dup = await acquireObserved(clock,
+      freshRecord(clock, { rateLimits: [
+        ...structuredClone(WINDOWS),
+        { primary: { windowDurationMins: 300,
+            usedPercent: 100 }, secondary: null },
+      ] }));
+    assert.equal(dup.tracker.observation().status,
+      "quota_exhausted");
+    assert.equal(dup.tracker.observation().percent, 0);
+    assert.equal((await dup.authority.check(CLAIM)).reasonCode,
+      "quota_exhausted");
+    assert.equal(
+      dup.authority.checkLease(GATE, "final_gate").code,
+      "quota_exhausted");
   });
 
 test("F1: fetch time never freshens an old probe", async () => {

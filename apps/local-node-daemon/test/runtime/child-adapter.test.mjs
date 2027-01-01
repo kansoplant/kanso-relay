@@ -440,3 +440,96 @@ export function createChildAdapter(args) {
     "native/helper.exe", ["-e", "process.exit(7)"]);
   assert.equal(await exitCode(again), 7);
 });
+
+test("finding2: benign comment formatting loads", async () => {
+  const describe = expectedChildAdapterDescribe("win32");
+  const art = writeSourceArtifact(({ marker }) => `
+import /*a*/ { writeFileSync } /*b*/ from /*c*/ "node:fs";
+import * as fsNs from "node\\u003afs";
+export /*d*/ { describe, createChildAdapter };
+// require, eval and import("../outside.mjs") in a comment
+const words = "eval require Function import(\\"x\\")";
+const pattern = /import\\(|require/;
+const ratio = { value: 8 }.value / 2;
+if (ratio === 4 && fsNs) /"/.test(words);
+const label = \`raw import("x") \${pattern.source}\`;
+class Fields { import = 1; export = 2; }
+function describe() { return ${JSON.stringify(describe)}; }
+function createChildAdapter() {
+  return { async createSuspended(spec) {
+    writeFileSync(${JSON.stringify(marker)}, label);
+    return {
+      pid: 5150, creationIdentity: "sim-child-1",
+      suspended: true, jobAssigned: true, spec,
+      fields: new Fields(),
+      async resume() {}, async terminateTree() {},
+      async verifyExit() { return true; },
+    };
+  } };
+}
+`);
+  const child = await createDefaultChildAdapter({
+    platform: "win32", artifact: qualifiedPin(art),
+  }).createSuspended(spec);
+  assert.equal(child.pid, 5150);
+  assert.equal(child.fields.import, 1);
+  assert.equal(existsSync(art.marker), true);
+});
+
+test("finding2: comment-separated outside loads refuse", async () => {
+  const describe = expectedChildAdapterDescribe("win32");
+  const fileUrl = ({ dir }) => JSON.stringify(
+    pathToFileURL(join(dir, "outside.mjs")).href);
+  const cases = [
+    // Reviewer probes: comment between `from` and the quote,
+    // and between `import` and the paren, absolute file URL.
+    (ctx) => `import outside from /*annotation*/ ${fileUrl(ctx)};`,
+    (ctx) => `await import/*annotation*/(${fileUrl(ctx)});`,
+    () => 'import/*c*/"../outside.mjs";',
+    () => 'import { x } from//c\n"../outside.mjs";',
+    () => 'export * from /*c*/ "../outside.mjs";',
+    () => 'export { x } /*c*/ from /*c*/ "../outside.mjs";',
+    () => 'await import//c\n("../outside.mjs");',
+    () => "const url = import/*c*/./*c*/meta.url;",
+    () => 'import fs from "node:fs" with {};',
+    () => 'import fs from "node:fs" assert { type: "json" };',
+    () => 'import "../outside\\u002emjs";',
+    () => 'import { spawn } from "node:child\\u005fprocess";',
+    () => 'ev\\u0061l("1");',
+    () => 'globalThis["ev\\u0061l"]("1");',
+    () => 'Reflect.get(globalThis, "eval")("1");',
+    () => "const make = ({})./*c*/constructor;",
+    () => "const make = ({})[`constructor`];",
+    () => 'process/*c*/./*c*/binding("fs");',
+    () => 'process["binding"]("fs");',
+    () => 'const text = `${await import/*c*/("../outside.mjs")}`;',
+    () => 'let ratio = { v: 8 }.v / 2;' +
+      ' await import/*c*/("../outside.mjs");',
+    () => 'import "node:fs"\n/"/.test("x");' +
+      ' await import("../outside.mjs");',
+  ];
+  for (const makeCase of cases) {
+    const art = writeSourceArtifact(({ dir, marker, path }) => `
+import { writeFileSync } from "node:fs";
+${makeCase({ dir, marker, path })}
+writeFileSync(${JSON.stringify(marker)}, "executed");
+export function describe() { return ${JSON.stringify(describe)}; }
+export function createChildAdapter() {
+  return { async createSuspended() { return {}; } };
+}
+`);
+    const outsideMarker = join(art.dir, "outside.marker");
+    writeFileSync(join(art.dir, "outside.mjs"), `
+import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(outsideMarker)},
+  "simulated-unpinned-outside-implementation");
+`);
+    await assert.rejects(createDefaultChildAdapter({
+      platform: "win32", artifact: qualifiedPin(art),
+    }).createSuspended(spec),
+    (err) => err.detail === "artifact_format_unsupported",
+    makeCase.toString());
+    assert.equal(existsSync(art.marker), false);
+    assert.equal(existsSync(outsideMarker), false);
+  }
+});

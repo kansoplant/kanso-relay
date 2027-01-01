@@ -1,7 +1,8 @@
 # ADR-0051 — Child-adapter artifact is a single self-contained module
 
 Status: proposed for Codex review (PR #133 execution-closure
-finding 3, local-node runtime plan v0.5). No merge, deploy,
+finding 3 and comment-separated import finding 2, local-node
+runtime plan v0.5). No merge, deploy,
 provisioning, dry-run, real message or cutover in this slice;
 the legacy route stays main.
 
@@ -49,13 +50,39 @@ artifact code executes:
   Relative, absolute, `file:`/`data:` and bare package
   specifiers, non-allowlisted builtins (`node:child_process`,
   `node:module`, `node:vm`, `node:worker_threads`, network
-  builtins, …), dynamic `import()`, `import.meta`,
-  `require`/`createRequire`, `eval`, `Function`, `dlopen` and
-  similar loader escapes refuse by a conservative source scan
-  over the exact verified bytes. The scan is deliberately
-  token-based and refuses those spellings anywhere in the
-  source, strings and comments included; a conforming artifact
-  is written or bundled to the format.
+  builtins, …), dynamic `import()`, `import.meta`, import
+  assertions/attributes (`assert {}` / `with {}` — no
+  allowlisted builtin needs them, and they are the JSON/WASM
+  loading path the format excludes), `require`/`createRequire`,
+  `eval`, `Function`, `dlopen` and similar loader escapes
+  refuse before execution. Enforcement is grammar-aware, not a
+  spelling scan: a hand-written lexer
+  (`child-artifact-lexer.mjs`, with syntactic context in
+  `child-artifact-lexer-context.mjs`) tokenises the exact
+  verified bytes as the ECMAScript grammar does — comments and
+  line breaks are trivia between any two tokens, string and
+  identifier escapes are decoded, template substitutions are
+  code while template raw text, comments and regex literals
+  are not, and regex-vs-division is decided from tracked
+  paren/brace/colon context — and `child-artifact-source.mjs`
+  then judges every import/export declaration and import
+  expression in the token stream. A comment between `from` and
+  the specifier quote or between `import` and `(` therefore
+  hides nothing, and neither do escapes
+  (`"node\u003afs"` is judged as the specifier it spells,
+  `ev\u0061l` as the identifier it spells). Where the lexer
+  cannot tokenise unambiguously — unterminated
+  string/comment/template/regex, invalid escapes, unbalanced
+  brackets, HTML-like comments, a regex literal whose classic
+  and v-flag character-class readings end at different
+  boundaries, a `/` after a brace context it could not
+  classify — it refuses the format instead of guessing. No
+  parser dependency is added: the daemon ships dependency-free,
+  `typescript` in this repo is a devDependency only (using it
+  would add a runtime dependency to the daemon for one gate),
+  and `acorn` is present only as an undeclared transitive
+  package, so neither is available to the shipped daemon
+  without a new dependency decision.
 - The entry executes from its exact verified bytes via a
   `data:` URL, never by path. Replacing the entry file after
   verification cannot change the code that runs, a `data:`
@@ -96,9 +123,16 @@ artifact code executes:
   `win32`): outside-root/absolute/package/bare/non-allowlisted
   imports, dynamic import, `require`/`eval`/`Function`/`dlopen`
   and non-entry executable files refuse before execution;
-  entry replacement at load never executes; native spawn runs
-  only the pinned `.exe` through the host and refuses a
-  replaced native file. No Windows or live claim follows.
+  comment-separated static and dynamic imports of an absolute
+  file URL (and the other comment/line-break/escape spellings,
+  import attributes, `import.meta` with comments, computed
+  `constructor`/`binding` access, dynamic import inside a
+  template substitution) refuse with neither the entry nor the
+  outside module executing, while benign comment formatting
+  around allowlisted imports and exports loads; entry
+  replacement at load never executes; native spawn runs only
+  the pinned `.exe` through the host and refuses a replaced
+  native file. No Windows or live claim follows.
 
 ## Alternatives considered
 
