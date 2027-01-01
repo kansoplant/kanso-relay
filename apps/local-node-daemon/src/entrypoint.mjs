@@ -10,40 +10,37 @@
 //   node src/entrypoint.mjs run          --config <file>
 //
 // provision: machine setup only (plan v0.5 §7, provision/cli.mjs),
-// spawns nothing, no runtime config/journal, exit 0/2/3. With an
-// ownedRuntime config object, run/run-once stage setup -> owned
-// launch -> registration -> journal/config commit -> preflight ->
-// active (owned-runtime/command.mjs), delivering through the
-// existing composition over the retained connection; a committed
-// config manifest path is consumed through its manifest pointer.
-// status:
-// read-only scoped redacted delivery state (status/cli.mjs; never
-// GET /queue), exit 0/2/3. Preflight read-only ending logs state
+// no session spawn, no runtime config/journal, exit 0/2/3. With an
+// ownedRuntime object, run/run-once stage setup -> owned launch ->
+// registration -> journal/config commit -> preflight -> active
+// (owned-runtime/command.mjs) over the retained connection; a
+// committed config manifest path is consumed via its pointer.
+// status: read-only scoped redacted delivery state (status/cli.mjs;
+// never GET /queue), exit 0/2/3. On Windows with no injected native
+// boundary, provision/owned/status resolve qualified inspector/
+// protected-create/durability deps from config helper+ACL pins
+// (launcher/windows-bootstrap.mjs), fail-closed; a manifest as
+// --config still needs that boundary injected or the operator
+// config's pins, never a peek at unverified committed bytes.
+// Preflight read-only ending logs state
 // read_only_outstanding_check_write_not_approved: expected, not
 // PASS; PASS requires the approved outstanding-check write.
-//
 // preflight is capability-limited (no claim/submit/ACK/fence/CAS/
-// recovery port is composed), writes only the evidence JSON, and
-// exits 0 (pre-fence ready) / 2 (blocker list) / 3 (config
-// invalid). The outstanding-check server write happens at most
-// once and only when --approve-outstanding-check-write names it.
-// With a composition.launcher object, run/run-once build their
-// dependencies through the same production builder preflight
-// uses; injected compositionDependencies remain the test seam.
-//
-// Default mode is disabled and disabled makes no network call.
-// shadow observes health + the passive shadow-summary only (client
-// allowlist enforces this even if the config is wrong). single_route
-// composes the real handler through the production composition
-// factory (AC-03) from the versioned `composition` config object:
-// journal/state/anchor/registration, exact expected Codex binding,
-// external Pool authority and native transport are explicit
-// dependencies, and missing/unqualified native or Pool refuses
-// before any claim. Live stays disabled unless the operator
-// explicitly enables single_route with a composition object.
-// Config files must carry version:1; secrets are env-var names only.
-// Logs are metadata-only JSON lines (see relay/log.mjs): no secret,
-// payload, URL or filesystem path is ever printed.
+// recovery port), writes only evidence JSON, exits 0/2/3; the
+// outstanding-check write happens at most once, only when
+// --approve-outstanding-check-write names it. With a
+// composition.launcher object, run/run-once build dependencies
+// through the same production builder preflight uses; injected
+// compositionDependencies remain the test seam.
+// Default disabled makes no network call. shadow observes health +
+// passive shadow-summary only (client allowlist enforces this).
+// single_route composes the handler through the production factory
+// (AC-03) from the versioned `composition` object: journal/state/
+// anchor/registration, exact Codex binding, external Pool and
+// native transport are explicit; missing/unqualified native or
+// Pool refuses before any claim. Config version:1; secrets are
+// env-var names only. Logs are metadata-only JSON lines: no
+// secret, payload, URL or filesystem path is ever printed.
 import { dirname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { RelayClient } from "./relay/client.mjs";
@@ -62,6 +59,9 @@ import { runProvisionCommand } from "./provision/cli.mjs";
 import { classifyPreflightOutcome } from "./provision/preflight-outcome.mjs";
 import { runStatusCommand } from "./status/cli.mjs";
 import { runOwnedCommand } from "./owned-runtime/command.mjs";
+import {
+  bootstrapOwnedDeps, bootstrapStatusDeps,
+} from "./launcher/windows-bootstrap.mjs";
 
 export { parseArgs, loadConfigFile }
   from "./owned-runtime/entrypoint-config.mjs";
@@ -108,12 +108,17 @@ export async function main(argv, {
     return runProvisionCommand({
       setupPath: parsed.setupPath, env, log, writeOutput,
       deps: provisionDeps ?? {},
+      overrides: launcherOverrides ?? {},
     });
   }
   // ownedDeps carries the qualified native boundary so a
   // committed-config manifest loads through its guard on
-  // Windows (bootstrap guard validated before consumption).
-  const load = () => loadConfigFile(configPath, env, ownedDeps ?? {});
+  // Windows (bootstrap guard validated before consumption);
+  // for an operator config the boundary is resolved from its
+  // pins below and load() re-reads through the resolved deps.
+  let effectiveOwnedDeps = ownedDeps ?? {};
+  const load = () =>
+    loadConfigFile(configPath, env, effectiveOwnedDeps);
   let cfg;
   try {
     cfg = load();
@@ -190,23 +195,15 @@ export async function main(argv, {
     return exitCode;
   }
   if (command === "status") {
-    const deps = { ...(statusDeps ?? {}) };
-    if (!deps.inspector && cfg.composition?.launcher) {
-      // Real native inspector/ACL from the production builder,
-      // so Windows status verifies instead of degrading by
-      // default; observe capability makes no network call.
-      try {
-        const built = buildProductionDependencies({
-          cfg, configPath, capability: "observe", env, fetchImpl,
-          overrides: launcherOverrides ?? {},
-        });
-        if (built.inspector) deps.inspector = built.inspector;
-        if (built.aclPolicy) deps.aclPolicy = built.aclPolicy;
-        if (built.durabilityBinding) {
-          deps.durabilityBinding = built.durabilityBinding;
-        }
-      } catch { /* status reports the degradation honestly */ }
-    }
+    // Windows boundary from the launcher builder or the
+    // ownedRuntime pins (windows-bootstrap.mjs); failure
+    // degrades status with the blocker codes named.
+    const boot = bootstrapStatusDeps({
+      cfg, configPath, deps: { ...(statusDeps ?? {}) },
+      env, fetchImpl, overrides: launcherOverrides ?? {},
+    });
+    const deps = { ...boot.deps,
+      bootstrapBlockers: boot.blockers };
     return runStatusCommand({
       cfg, configPath, env, fetchImpl, log, writeOutput, identity, deps,
     });
@@ -216,10 +213,25 @@ export async function main(argv, {
     return 0;
   }
   if (cfg.mode === "single_route" && cfg.ownedRuntime) {
+    // Empty production deps on Windows resolve from the
+    // ownedRuntime helper/durability pins; any blocker holds
+    // here, before staging, launch or claim.
+    const boot = bootstrapOwnedDeps({
+      cfg, deps: effectiveOwnedDeps, env,
+      overrides: launcherOverrides ?? {},
+    });
+    if (boot.blockers.length > 0) {
+      log({
+        event: "daemon_exit", state: "held",
+        code: boot.blockers[0], blockers: boot.blockers, ...identity,
+      });
+      return 1;
+    }
+    effectiveOwnedDeps = boot.deps;
     return runOwnedCommand({
       cfg, env, fetchImpl, log, identity, command,
       approveOutstandingCheckWrite: parsed.approveOutstandingCheckWrite,
-      signal, sleepImpl, deps: ownedDeps ?? {}, loadConfig: load,
+      signal, sleepImpl, deps: effectiveOwnedDeps, loadConfig: load,
     });
   }
   let lock;
