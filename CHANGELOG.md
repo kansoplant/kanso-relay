@@ -6,6 +6,20 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Windows suspended-child owner)
+
+- Production child-adapter artifact sources now exist: the
+  self-contained entry `native/child-adapter/adapter.mjs` and a
+  long-lived `childSpawn` op in `kanso-native-helper` that
+  creates the owned child suspended inside a kill-on-close Job
+  Object, verifies assignment before reporting the creation
+  receipt, and proves tree exit as leader-exited plus job-empty
+  (ADR-0052). Helper `describe` op list gains `childSpawn` on
+  both sides of the handshake. Nothing is qualified yet: the
+  artifact still needs the real-Windows qualification matrix
+  before any config pin may set `qualified: true`, and the
+  daemon still does not claim.
+
 ### Added (Windows production bootstrap)
 
 - Production CLI now resolves the qualified Windows native

@@ -31,7 +31,7 @@ export const HELPER_OPS = Object.freeze([
   "rolloutState", "observeReceipt", "inspectByHandle", "lockHold",
   "appendWriteThrough", "flushFile", "createProtected",
   "writeAnchorTmp", "flushAnchorTmp", "moveReplace", "readAnchor",
-  "removeTmp", "verifyProcess",
+  "removeTmp", "verifyProcess", "childSpawn",
 ]);
 
 export const DESCRIBE_TIMEOUT_MS = 5_000;
