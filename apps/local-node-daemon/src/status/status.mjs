@@ -147,9 +147,13 @@ export async function collectStatus({
   journalReader = readJournalReadOnly, serverPort = null,
   inspector = null, aclPolicy = null, platform = process.platform,
   durabilityBinding = null, registry = null,
+  bootstrapBlockers = [],
   now = () => Date.now(),
 } = {}) {
-  const blockers = [];
+  // Bootstrap resolution failures (unqualified helper pin,
+  // digest mismatch, ...) degrade status with their codes
+  // named, alongside the guard's own unavailable code.
+  const blockers = [...bootstrapBlockers];
   let journal = null;
   let delivery = null;
   // Protected-path consumption (finding 10): committed config

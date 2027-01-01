@@ -41,7 +41,7 @@ function resolveConfigPath(configDir, value) {
     ? value : resolve(configDir, value);
 }
 
-function helperFileDigest(path) {
+export function helperArtifactDigest(path) {
   try {
     return `sha256:${createHash("sha256")
       .update(readFileSync(path)).digest("hex")}`;
@@ -105,7 +105,7 @@ export function inspectorFromBinding(binding) {
   });
 }
 
-function defaultDurability({ helperPath, qualified, helperSha256, aclPolicy }) {
+export function buildWindowsDurability({ helperPath, qualified, helperSha256, aclPolicy }) {
   if (!qualified) return null;
   const { WindowsDurabilityBinding } = require(
     "../../../../packages/local-daemon/dist/durability-windows.js");
@@ -216,7 +216,7 @@ export function buildProductionDependencies({
   // never executed), then bounded describe, then qualification.
   // Config abiVersion/qualified alone qualify nothing.
   const helperPath = resolveConfigPath(configDir, launcher.helper.path);
-  const observedDigest = helperFileDigest(helperPath);
+  const observedDigest = helperArtifactDigest(helperPath);
   const digestMatches = observedDigest === launcher.helper.sha256;
   if (observedDigest === null) blockers.push("helper_missing");
   else if (!digestMatches) blockers.push("helper_hash_mismatch");
@@ -330,7 +330,7 @@ export function buildProductionDependencies({
       blockers.push("durability_unavailable");
     } else {
       const durabilityFactory = overrides.durabilityBindingFactory ??
-        defaultDurability;
+        buildWindowsDurability;
       try {
         const made = durabilityFactory({
           helperPath,

@@ -6,6 +6,18 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Windows production bootstrap)
+
+- Production CLI now resolves the qualified Windows native
+  boundary (inspector, protected-create, durability) from config
+  helper pins instead of dead-ending on empty dependencies:
+  owned `run`/`run-once`, `provision --setup` (spec gains
+  optional `helper.qualified`/`helper.codexHome` pins) and
+  `status` verify helper digest before execution, require an
+  observed matching `describe`, and fail closed with named
+  blockers otherwise. Claimability still refuses while namespace
+  persistence is unqualified (Gate 3); no config flag upgrades it.
+
 ### Added (Local Node Runtime v0.5, owned-session daemon)
 
 - Owned-session daemon wired through the production path: with an

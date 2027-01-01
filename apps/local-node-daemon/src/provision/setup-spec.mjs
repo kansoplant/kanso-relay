@@ -39,7 +39,7 @@ const SID = /^S-1-\d+(-\d+)+$/;
 const PLACEHOLDER = /(^|[^A-Za-z0-9])REPLACE_[A-Z0-9_]+/;
 const SPEC_KEYS = ["schemaVersion", "kind", "stateRoot", "recipientAgentId",
   "helper", "credentials", "aclOwnerSid"];
-const HELPER_KEYS = ["path", "sha256"];
+const HELPER_KEYS = ["path", "sha256", "qualified", "codexHome"];
 const CREDENTIAL_KEYS = ["agentTokenRef", "nodeTokenRef", "poolCredentialRef"];
 
 function fail(code) { const e = new TypeError(code); e.code = code; throw e; }
@@ -86,6 +86,19 @@ export function validateSetupSpec(raw) {
   if (!SHA256_DIGEST.test(raw.helper.sha256 ?? "")) {
     fail("setup_spec_invalid");
   }
+  // Windows bootstrap pin: qualified records the operator's
+  // Gate 3 qualification of exactly these helper bytes and
+  // codexHome pins the describe spawn; both optional so a
+  // legacy/POSIX spec stays valid (and digest-identical),
+  // but Windows provision without them fails closed in the
+  // bootstrap resolver instead of creating unprotected dirs.
+  if (raw.helper.qualified !== undefined &&
+      typeof raw.helper.qualified !== "boolean") {
+    fail("setup_spec_invalid");
+  }
+  if (raw.helper.codexHome !== undefined) {
+    absolutePath(raw.helper.codexHome);
+  }
   exactKeys(raw.credentials, CREDENTIAL_KEYS);
   let credentials;
   try {
@@ -114,6 +127,10 @@ export function validateSetupSpec(raw) {
     helper: Object.freeze({
       path: absolutePath(raw.helper.path),
       sha256: raw.helper.sha256,
+      ...(raw.helper.qualified !== undefined
+        ? { qualified: raw.helper.qualified } : {}),
+      ...(raw.helper.codexHome !== undefined
+        ? { codexHome: raw.helper.codexHome } : {}),
     }),
     credentials,
     aclOwnerSid: raw.aclOwnerSid ?? null,
@@ -153,7 +170,11 @@ export function buildSetupManifest({
     runtime: false,
     specDigest,
     recipientAgentId: spec.recipientAgentId,
-    helper: Object.freeze({ sha256Pinned: spec.helper.sha256 }),
+    helper: Object.freeze({
+      sha256Pinned: spec.helper.sha256,
+      ...(spec.helper.qualified === true
+        ? { qualified: true } : {}),
+    }),
     protection: protection ?? null,
     steps: Object.freeze({ ...steps }),
     complete,
