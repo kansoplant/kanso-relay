@@ -38,9 +38,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   the final-gate deadline (`permit_expired` before connecting),
   receipt requires upstream turn-id agreement with the
   trailer/hash chain, and model/policy stay null (upstream
-  `read_one` exposes neither). Helper is uncompiled here (no
-  Rust toolchain, no `Cargo.lock`); Windows qualification builds
-  it and records lockfile/`cargo tree`/licence inventory.
+  `read_one` exposes neither). Windows qualification still
+  builds the helper on the target machine and records the
+  licence inventory.
 - Helper qualification is observed, not asserted (finding 11):
   digest match first (unpinned bytes never executed), then a
   bounded 5s `describe` handshake compared field-by-field
@@ -58,6 +58,22 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   through the real logger with stable 0/2/3 exits, normalized
   error codes and redaction failure contained to a minimal
   safe evidence record.
+- PR #131 second review round (4 P1): the native facade now
+  compiles against the exact pinned upstream API with a
+  committed `Cargo.lock` (`cargo check/build/test --locked`
+  green on Linux, 26/26); the turn/start write itself is gated
+  on the absolute deadline re-read at the write (no timeout
+  halving; refusal forwards zero bytes, post-forward failure is
+  ambiguous; post-spawn revocation remains unobservable to the
+  one-shot helper and is recorded as such); env provenance
+  reads the actual process environment via
+  `ProcessTable::command_line(pid).environment` with exact
+  canonical executable agreement, unknown when unreadable
+  (never synthesized from command-line text); redaction failure
+  emits only the hard-coded `evidence_redaction_failed` reason
+  and the Pool credential is deny-listed at build time, so a
+  safe-shaped raw code equal to a resolved secret cannot reach
+  evidence or the real logger.
 
 ### Added (Local Node Daemon production launcher + preflight)
 

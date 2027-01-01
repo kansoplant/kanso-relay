@@ -11,7 +11,9 @@
 mod base64;
 mod json;
 mod primitives;
+mod process_facts;
 mod rollout;
+mod send_gate;
 mod sha256;
 mod upstream;
 mod windows;
@@ -20,7 +22,6 @@ mod windows_inspect;
 mod windows_lock;
 
 use std::io::{BufRead, BufReader, Write};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use json::Json;
 
@@ -119,13 +120,6 @@ fn facade_config(request: &Json) -> Result<upstream::FacadeConfig, Json> {
         executable: field(request, "codexExecutable")?.to_string(),
         home: field(request, "codexHome")?.to_string(),
     })
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 /// JS-style platform name, so the builder compares directly
@@ -244,7 +238,6 @@ fn dispatch(request: &Json) -> Json {
                         &message_id,
                         &text,
                         valid_until_ms,
-                        now_ms(),
                     ) {
                         Outcome::Submitted => ok(Json::obj(vec![(
                             "submitted",

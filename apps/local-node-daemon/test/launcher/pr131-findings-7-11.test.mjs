@@ -264,10 +264,16 @@ test("F7 Cargo links pinned crate; helper source names no denied path",
     assert.ok(cargo.includes(`rev = "${UPSTREAM_PIN.revision}"`));
     assert.match(cargo, /default-features\s*=\s*false/);
     assert.match(cargo, /\[workspace\]/);
-    // Stale zero-dependency lock must not masquerade as current:
-    // Windows qualification regenerates Cargo.lock.
-    assert.equal(fs.existsSync(new URL("Cargo.lock", nativeDir)),
-      false);
+    // Cargo.lock is committed and pins the exact upstream rev:
+    // the git source in the lock must match UPSTREAM_PIN, so a
+    // stale or drifted lock fails here instead of qualifying.
+    const lock = fs.readFileSync(
+      new URL("Cargo.lock", nativeDir), "utf8");
+    assert.match(lock, /name = "agent-relay-node"/);
+    assert.ok(lock.includes(
+      "git+https://github.com/AgentWorkforce/relay" +
+      `?rev=${UPSTREAM_PIN.revision}#${UPSTREAM_PIN.revision}`),
+      "Cargo.lock does not pin the upstream revision");
     // Reimplementation modules are gone, upstream facade exists.
     for (const gone of ["app_server.rs", "ws.rs", "proxy_io.rs"]) {
       assert.equal(fs.existsSync(

@@ -38,8 +38,13 @@ export const SEAM_ALLOWLIST = Object.freeze([
     "{RolloutSummary::load, RolloutSummary::turn_for}",
   "agent_relay_node::relay::codex::processes::" +
     "{process_sessions, thread_is_live, running_app_server_in, " +
-    "app_server_login_problem, is_trusted_codex}",
-  "agent_relay_node::relay::process::{ProcessTable, SystemProcesses}",
+    "app_server_login_problem}",
+  // Trust/env/identity are ProcessTable trait methods at the pin:
+  // is_trusted_codex, command_line (actual process environment),
+  // executable, process.
+  "agent_relay_node::relay::process::" +
+    "{ProcessTable::{is_trusted_codex, command_line, executable, " +
+    "process}, SystemProcesses}",
   "agent_relay_node::relay::peer::current_uid",
 ]);
 

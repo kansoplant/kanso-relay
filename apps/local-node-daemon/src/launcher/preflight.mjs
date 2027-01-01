@@ -269,20 +269,29 @@ export async function runPreflight({
     mailbox,
     outstanding,
   };
+  // The only record allowed out after a redaction failure:
+  // every part null and the single hard-coded blocker. Nothing
+  // is copied from the tainted evidence — a raw server/native
+  // error code can be shape-valid snake_case (safeBlockerCode
+  // checks shape, not provenance) yet equal a resolved secret,
+  // so carrying the original blocker list (or any other field)
+  // into the "safe" record would re-emit the secret to the
+  // returned evidence and the CLI logger.
+  const redactionFailure = () => buildEvidence({
+    timestampMs: Number.isFinite(evidenceParts.timestampMs)
+      ? evidenceParts.timestampMs : null,
+    configHash: null, binding: null, helper: null, pool: null,
+    journal: null, mailbox: null,
+    outstanding: { called: outstanding.called === true },
+    blockers: ["evidence_redaction_failed"],
+  });
   let evidence = buildEvidence({ ...evidenceParts, blockers });
   try {
     assertEvidenceRedacted(evidence, built.secretValues);
   } catch {
     // Redaction failure: the tainted evidence is neither written
-    // nor returned; only a minimal safe blocker record leaves.
-    const safe = buildEvidence({
-      timestampMs: evidence.timestampMs,
-      configHash: null, binding: null, helper: null, pool: null,
-      journal: null, mailbox: null,
-      outstanding: { called: outstanding.called === true },
-      blockers: [...evidence.blockers, "evidence_redaction_failed"],
-    });
-    return { exitCode: 2, evidence: safe };
+    // nor returned; only the hard-coded safe record leaves.
+    return { exitCode: 2, evidence: redactionFailure() };
   }
   if (evidencePath && !blockers.includes("evidence_path_unsafe")) {
     try {
@@ -298,6 +307,14 @@ export async function runPreflight({
         ...evidenceParts,
         blockers: [...evidence.blockers, "evidence_unwritable"],
       });
+      // The rebuilt record is a new emission: revalidate it
+      // against the full deny-list before it leaves, exactly
+      // like the record that was meant for the file.
+      try {
+        assertEvidenceRedacted(evidence, built.secretValues);
+      } catch {
+        return { exitCode: 2, evidence: redactionFailure() };
+      }
       return { exitCode: 2, evidence };
     }
   }

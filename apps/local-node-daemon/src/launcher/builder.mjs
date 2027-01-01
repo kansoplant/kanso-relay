@@ -185,16 +185,16 @@ export function buildProductionDependencies({
     }
   }
 
-  // Credentials by reference; values go only into the env map the
-  // RelayClient reads and the redaction guard's deny-list. The
-  // Pool credential resolves through the same recording resolver,
-  // so its value and any DPAPI file path are deny-listed too.
+  // Credentials by reference, all resolved up front through the
+  // recording resolver: agent/node values go into the env map
+  // RelayClient reads; every value (Pool included, even when
+  // Pool construction/observe never runs) and any DPAPI path
+  // joins the redaction deny-list. Pool value goes nowhere else.
   const resolvedEnv = { ...env };
   const secretValues = [];
-  const baseResolve = overrides.resolveCredential ??
-    ((ref) => resolveCredentialRef(ref, {
-      env, readDpapiFile: overrides.readDpapiFile,
-    }));
+  const baseResolve = overrides.resolveCredential ?? ((ref) =>
+    resolveCredentialRef(ref, {
+      env, readDpapiFile: overrides.readDpapiFile }));
   const resolveRef = (ref) => {
     if (ref?.kind === "dpapi-file") secretValues.push(ref.path);
     const value = baseResolve(ref);
@@ -204,12 +204,12 @@ export function buildProductionDependencies({
   for (const [ref, envName] of [
     [launcher.credentials.agentTokenRef, cfg.agentTokenEnv],
     [launcher.credentials.nodeTokenRef, cfg.nodeTokenEnv],
+    [launcher.pool.credentialRef, null],
   ]) {
     try {
-      resolvedEnv[envName] = resolveRef(ref);
-    } catch {
-      blockers.push("credential_reference_unresolved");
-    }
+      const value = resolveRef(ref);
+      if (envName !== null) resolvedEnv[envName] = value;
+    } catch { blockers.push("credential_reference_unresolved"); }
   }
 
   // Native transport: digest match FIRST (unpinned bytes are

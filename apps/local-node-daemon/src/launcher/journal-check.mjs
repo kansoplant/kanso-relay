@@ -125,4 +125,3 @@ export function checkJournalReadOnly({
     return { ok: false, code: safeBlockerCode(err, "journal_integrity_failed") };
   }
 }
-

@@ -33,18 +33,29 @@ denied module paths source-scanned in tests):
   (`threads::read_one`; no model/policy upstream, reported null),
 - send only into an already-loaded thread (`send_if_loaded`,
   `Hide::Never`) under the JS final-gate deadline: request
-  carries `messageId = correlationId` and `validUntilMs`, the
-  helper refuses `permit_expired` before connecting, timeout is
-  `min(20s, remaining/2)` with a 1s floor. Outcomes: submitted /
+  carries `messageId = correlationId` and `validUntilMs` (the
+  absolute min(permission, Pool lease) expiry). The helper
+  refuses `permit_expired` before connecting, recomputes the
+  timeout from the absolute deadline after proxy startup, and
+  enforces the deadline again at the turn/start write itself
+  (`src/send_gate.rs` wraps the proxy stream and forwards no
+  turn byte once expired). The helper is one-shot, so a
+  revocation shortening validity after spawn cannot reach it;
+  that residual is not claimed closed. Outcomes: submitted /
   thread-not-loaded / refused (proven not submitted) /
   `submit_ambiguous` (never resend),
 - rollout summary `load`/`turn_for` corroborating the KANSO
   receipt (below); `idle()`/`recorded()` alone prove nothing,
 - process/session verification composed with KANSO Windows
-  facts: upstream session table, uid, live thread, running
-  server for the home, trusted executable, login problem,
-  command-line env. `envProvenance` is `verified` only on a real
-  observation of both pinned homes, else `unknown`.
+  facts, binding pid, creation stamp, exact canonical image,
+  home and thread: upstream session table, uid, live thread,
+  running server for the home, trusted executable, login
+  problem, and the target process's actual environment as the
+  upstream `ProcessTable` reads it (PEB on Windows).
+  `envProvenance` is `verified` only when that read shows both
+  pinned homes exactly with no credential override; unreadable
+  or non-matching env stays `unknown` and preflight blocks.
+  Argument strings are never parsed as environment.
 
 KANSO-owned (no upstream contract): the facade protocol
 (`kanso-native-helper/1`, `abiVersion: 1` — not an upstream ABI),
@@ -135,17 +146,16 @@ Building this crate alone enables nothing.
 
 ## Build (Windows qualification machine)
 
-This crate is **uncompiled** on the authoring machine (no Rust
-toolchain there) and ships no `Cargo.lock`: the stale
-zero-dependency lock was deleted rather than left masquerading
-as current. First qualification build generates the lockfile
-and records the dependency closure:
+`Cargo.lock` is committed and pins the exact upstream rev;
+builds and tests run `--locked` so the dependency closure
+cannot drift silently. The facade compiles and its unit tests
+pass on Linux; the Windows build and live qualification below
+still happen on the Windows machine:
 
 ```powershell
-cargo generate-lockfile --manifest-path native/kanso-native-helper/Cargo.toml
-cargo tree --manifest-path native/kanso-native-helper/Cargo.toml
+cargo tree --locked --manifest-path native/kanso-native-helper/Cargo.toml
 cargo build --release --locked --manifest-path native/kanso-native-helper/Cargo.toml
-cargo test --manifest-path native/kanso-native-helper/Cargo.toml
+cargo test --locked --manifest-path native/kanso-native-helper/Cargo.toml
 ```
 
 Record with the artifact: Rust toolchain version, target triple,

@@ -68,7 +68,12 @@ const SAFE_CODE = /^[a-z][a-z0-9_]{0,63}$/;
  * Raw error.code values from fs/native/HTTP layers can carry
  * paths or other unsafe text; only the closed snake_case shape
  * may enter evidence or logs, everything else is the caller's
- * stable fallback.
+ * stable fallback. Shape is NOT a secret boundary: a raw code
+ * can be shape-valid yet equal a resolved secret, so a code
+ * from here is tainted until the containing record passes
+ * assertEvidenceRedacted against the full deny-list — and after
+ * a redaction failure only hard-coded reasons may be emitted,
+ * never the original blocker list.
  */
 export function safeBlockerCode(err, fallback) {
   const code = err?.code;

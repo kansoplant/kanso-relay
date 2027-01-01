@@ -487,3 +487,112 @@ test("F10 redaction failure returns minimal safe evidence, writes nothing", asyn
   await built.poolClient.observe();
   assert.ok(built.secretValues.includes(ENV.KANSO_POOL_TOKEN));
 });
+
+test("F10 safe-shaped canary secret never re-emitted on redaction failure", async (t) => {
+  // Codex repro: the fake Pool token IS a shape-valid blocker
+  // code, and the mailbox error returns that same canary as its
+  // raw error.code. safeBlockerCode passes it on shape alone, so
+  // the tainted blocker list must not be copied into the safe
+  // record — the canary must be absent from the returned
+  // evidence, the evidence file and the real CLI logger output.
+  const canary = "pool_canary_token_7f3a";
+  assert.match(canary, /^[a-z][a-z0-9_]{0,63}$/);
+  assert.equal(safeBlockerCode({ code: canary }, "fallback_code"), canary);
+  const h = harness(t);
+  const env = { ...ENV, KANSO_POOL_TOKEN: canary };
+  const fetchImpl = async (url) => {
+    const parsed = new URL(url);
+    if (parsed.pathname === "/pool/observe") {
+      return {
+        ok: true, status: 200,
+        json: async () => poolObservation({}, h.clock),
+      };
+    }
+    return {
+      ok: false, status: 500,
+      json: async () => ({ error: { code: canary } }),
+    };
+  };
+  const evidencePath = path.join(h.root, "evidence.json");
+  const { exitCode, evidence } = await runPreflight({
+    cfg: h.cfg, configPath: h.configPath, env, fetchImpl,
+    now: h.clock.now, overrides: h.overrides,
+    evidencePath, ...approve,
+  });
+  assert.equal(exitCode, 2);
+  assert.deepEqual(evidence.blockers, ["evidence_redaction_failed"]);
+  assert.ok(!JSON.stringify(evidence).includes(canary));
+  assert.equal(fs.existsSync(evidencePath), false);
+
+  // Same scenario through the real CLI + real logger: the raw
+  // log line carries only the hard-coded reason, never the
+  // canary, and no evidence file is written.
+  const lines = [];
+  const log = createLogger((line) => lines.push(line));
+  const cliEvidencePath = path.join(h.root, "cli-evidence.json");
+  const cliExit = await main(
+    ["preflight", "--config", h.configPath,
+      "--evidence", cliEvidencePath,
+      "--approve-outstanding-check-write"],
+    { env, log, launcherOverrides: h.overrides, fetchImpl });
+  assert.equal(cliExit, 2);
+  assert.ok(lines.length > 0);
+  assert.ok(!lines.join("\n").includes(canary));
+  assert.deepEqual(JSON.parse(lines.at(-1)).blockers,
+    ["evidence_redaction_failed"]);
+  assert.equal(fs.existsSync(cliEvidencePath), false);
+});
+
+test("F10 Pool canary deny-listed at build even if Pool never observes", async (t) => {
+  // Pool construction fails, so observe() never runs; the
+  // mailbox returns the shape-valid canary as raw error.code.
+  // Builder must already deny-list it: redaction fails closed
+  // to the hard-coded reason in evidence, file and logger.
+  const canary = "pool_canary_token_9b1c";
+  const h = harness(t, {
+    extraOverrides: {
+      poolClientFactory: () => {
+        const e = new Error("boom"); e.code = canary; throw e;
+      },
+    },
+  });
+  const env = { ...ENV, KANSO_POOL_TOKEN: canary };
+  const built = buildProductionDependencies({
+    cfg: h.cfg, configPath: h.configPath, capability: "observe",
+    env, overrides: h.overrides, now: h.clock.now,
+  });
+  assert.equal(built.poolClient, null);
+  assert.ok(built.secretValues.includes(canary));
+  const fetchImpl = async () => ({ ok: false, status: 500,
+    json: async () => ({ error: { code: canary } }) });
+  const evidencePath = path.join(h.root, "evidence.json");
+  const { exitCode, evidence } = await runPreflight({
+    cfg: h.cfg, configPath: h.configPath, env, fetchImpl,
+    now: h.clock.now, overrides: h.overrides, evidencePath, ...approve,
+  });
+  assert.equal(exitCode, 2);
+  assert.deepEqual(evidence.blockers, ["evidence_redaction_failed"]);
+  assert.ok(!JSON.stringify(evidence).includes(canary));
+  assert.equal(fs.existsSync(evidencePath), false);
+  const lines = [];
+  const log = createLogger((line) => lines.push(line));
+  const cliExit = await main(
+    ["preflight", "--config", h.configPath, "--evidence", evidencePath,
+      "--approve-outstanding-check-write"],
+    { env, log, launcherOverrides: h.overrides, fetchImpl });
+  assert.equal(cliExit, 2);
+  assert.ok(!lines.join("\n").includes(canary));
+  assert.deepEqual(JSON.parse(lines.at(-1)).blockers,
+    ["evidence_redaction_failed"]);
+  assert.equal(fs.existsSync(evidencePath), false);
+  // Pool credential unresolvable: fail closed, raw code uncollected.
+  const noPool = { ...ENV }; delete noPool.KANSO_POOL_TOKEN;
+  const failed = await runPreflight({
+    cfg: h.cfg, configPath: h.configPath, env: noPool, fetchImpl,
+    now: h.clock.now, overrides: h.overrides, ...approve,
+  });
+  assert.equal(failed.exitCode, 2);
+  assert.ok(failed.evidence.blockers
+    .includes("credential_reference_unresolved"));
+  assert.ok(!JSON.stringify(failed.evidence).includes(canary));
+});

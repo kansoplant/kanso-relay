@@ -2,12 +2,13 @@
 //
 // The wrapper runs finalGate + consumePermit immediately before
 // the spawn; the helper request carries that gate's validUntilMs.
-// The upstream send budget is min(SEND_TIMEOUT_MS,
-// (validUntilMs - nowMs) / 2): halving leaves the second half of
-// the validity window for the upstream start_turn, which gets a
-// fresh timeout of its own. A computed timeout under the 1s
-// floor never starts — JS refuses permit_expired before spawn
-// and the helper re-checks before proxying.
+// This JS budget min(SEND_TIMEOUT_MS, (validUntilMs - nowMs) / 2)
+// is only a stricter pre-spawn check. The native helper does not
+// mirror the halving: it recomputes phase timeouts from the
+// absolute validUntilMs after connect and gates the turn/start
+// write itself on now < validUntilMs (send_gate.rs). A computed
+// timeout under the 1s floor never starts — JS refuses
+// permit_expired before spawn.
 
 /** Upstream send budget cap; the deadline may only shorten it. */
 export const SEND_TIMEOUT_MS = 20_000;

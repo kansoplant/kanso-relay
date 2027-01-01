@@ -1,10 +1,10 @@
 //! Direct upstream reuse (ADR-0047): the ONLY module that names
 //! `agent_relay_node` symbols, and only the allowlisted ones
 //! (contract.mjs SEAM_ALLOWLIST). Everything else in this helper
-//! is KANSO-owned (facade protocol, rollout trailer/hash chain,
-//! Windows durability). No upstream client, fleet, plugin,
-//! telemetry, steer, queue or spawn surface is named here; a
-//! source-scan test forbids those module paths in helper source.
+//! is KANSO-owned (facade protocol, send gate, rollout trailer/
+//! hash chain, Windows durability). No upstream client, fleet,
+//! plugin, telemetry, steer, queue or spawn surface is named
+//! here; a source-scan test forbids those module paths.
 //!
 //! Boundary rules this facade enforces around the upstream calls:
 //! - Existing session only: the proxy joins the already-running
@@ -16,35 +16,40 @@
 //!   scrubs its OWN environment to an allowlist with both Codex
 //!   homes pinned before connecting. Credential overrides can
 //!   therefore never switch the account away from the home login.
-//! - Send deadline: the JS final gate + permit consumption ran
-//!   immediately before spawn; the request carries validUntilMs.
-//!   An expired/too-close deadline refuses before connecting.
-//!   Timeout is min(20s, remaining/2) with a 1s floor; the
-//!   upstream start_turn then gets a fresh timeout of its own.
+//! - Send deadline: JS ran its final gate + permit consumption
+//!   immediately before spawn and pinned `validUntilMs` =
+//!   min(permission, Pool lease). This helper is one-shot with
+//!   no channel for a later revocation, so it enforces that
+//!   absolute deadline at the turn/start write itself
+//!   (`send_gate::TurnStartGate` wraps the proxy stream):
+//!   refusal there forwards zero turn bytes (proven not
+//!   submitted), a failure after forwarding began is ambiguous.
+//!   A revocation that shortens validity after spawn cannot be
+//!   observed by this process and is NOT claimed closed.
 //! - Outcome mapping is exact: Ok(true) submitted, Ok(false)
-//!   thread-not-loaded (proven not submitted), TurnError::Refused
-//!   proven not submitted, TurnError::InDoubt ambiguous (never
-//!   resend). The upstream internal receipt is not public, so
-//!   KANSO's trailer + rollout hash chain stays authoritative,
-//!   corroborated by RolloutSummary::turn_for(correlationId).
+//!   with no turn frame forwarded proven not submitted,
+//!   TurnError::Refused proven not submitted, InDoubt ambiguous
+//!   (never resend). The upstream internal receipt is not
+//!   public, so KANSO's trailer + rollout hash chain stays
+//!   authoritative, corroborated by RolloutSummary::turn_for.
 //! - read_one exposes no model/policy; the facade reports null
 //!   and preflight blocks honestly instead of inventing values.
-//!
-//! NOTE: this machine has no Rust toolchain, so this module is
-//! syntax-reviewed but UNCOMPILED. Windows qualification builds
-//! it, generates Cargo.lock, and records `cargo tree` plus the
-//! licence inventory; any signature drift at the pin is fixed
-//! here, in this one module, before qualification proceeds.
+//! - Process env provenance comes from the target process's
+//!   actual environment as the upstream ProcessTable reads it
+//!   (PEB on Windows), bound to pid/start/image/home/thread.
+//!   Unreadable or non-matching env stays unknown; argument
+//!   strings are never parsed as environment.
 
+use std::collections::BTreeSet;
+use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use agent_relay_node::relay::codex::app_server::{
     send_if_loaded, try_loaded_threads, Hide, TurnError,
 };
 use agent_relay_node::relay::codex::processes::{
-    app_server_login_problem, is_trusted_codex, process_sessions,
-    running_app_server_in, thread_is_live,
+    app_server_login_problem, process_sessions, running_app_server_in,
 };
 use agent_relay_node::relay::codex::rollout::RolloutSummary;
 use agent_relay_node::relay::codex::runner::{
@@ -55,24 +60,16 @@ use agent_relay_node::relay::codex::CodexConfig;
 use agent_relay_node::relay::peer::current_uid;
 use agent_relay_node::relay::process::{ProcessTable, SystemProcesses};
 
+use crate::process_facts::{
+    canonical_eq, env_facts, filetime_hex_to_micros,
+    CREDENTIAL_OVERRIDES,
+};
+use crate::send_gate::{remaining_timeout_ms, TurnStartGate};
+
 /// Observation budget for loaded/read calls on one connection.
 const OBSERVE_TIMEOUT: Duration = Duration::from_secs(20);
-/// Send budget cap; the final-gate deadline may only shorten it.
-const SEND_TIMEOUT_MS: i64 = 20_000;
-/// A send whose computed timeout is under this floor never starts.
-const SEND_TIMEOUT_FLOOR_MS: i64 = 1_000;
-
-/// Credential overrides that must never reach the proxy child:
-/// they would silently switch the account away from the home.
-const CREDENTIAL_OVERRIDES: [&str; 3] = [
-    "OPENAI_API_KEY",
-    "CODEX_API_KEY",
-    "CODEX_ACCESS_TOKEN",
-];
 
 /// Environment names kept when scrubbing this process's env.
-/// Everything else is removed, so ambient overrides and secrets
-/// cannot leak into the upstream proxy child.
 const ENV_ALLOWLIST: [&str; 12] = [
     "PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE",
     "HOME", "LANG", "LC_ALL", "COMSPEC", "PATHEXT",
@@ -89,12 +86,21 @@ pub struct FacadeConfig {
 
 impl FacadeConfig {
     fn upstream(&self) -> CodexConfig {
+        let home = PathBuf::from(&self.home);
         CodexConfig {
-            executable: PathBuf::from(&self.executable),
-            home: PathBuf::from(&self.home),
-            sqlite_home: PathBuf::from(&self.home),
+            ipc_socket: home.join("ipc").join("ipc.sock"),
+            sqlite_home: home.clone(),
+            executable: Some(PathBuf::from(&self.executable)),
+            home,
         }
     }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 /// Pure allowlist filter (tested); `scrub_own_env` applies it.
@@ -121,20 +127,20 @@ fn scrub_own_env(home: &str) {
 
 /// Connect to the existing session for the exact home. Failure
 /// here is before any send: proven not submitted.
-fn connect(cfg: &FacadeConfig) -> Result<ProxyStream, String> {
+fn connect(cfg: &FacadeConfig) -> io::Result<Box<dyn ProxyStream>> {
     scrub_own_env(&cfg.home);
-    SystemRunner::proxy_in_account(
+    SystemRunner.proxy_in_account(
         Path::new(&cfg.executable),
         Path::new(&cfg.home),
         Path::new(&cfg.home),
     )
-    .map_err(|e| format!("proxy connect: {e}"))
 }
 
 /// Loaded thread ids in the existing session (observation only).
 pub fn loaded_threads(cfg: &FacadeConfig) -> Result<Vec<String>, String> {
-    let mut stream = connect(cfg)?;
-    try_loaded_threads(&mut stream, &cfg.upstream(), OBSERVE_TIMEOUT)
+    let mut stream = connect(cfg).map_err(|e| e.to_string())?;
+    try_loaded_threads(stream.as_mut(), OBSERVE_TIMEOUT)
+        .map(|ids| ids.into_iter().collect())
         .map_err(|e| format!("loaded threads: {e}"))
 }
 
@@ -150,11 +156,9 @@ pub fn read_thread(
     thread_id: &str,
 ) -> Result<Option<ThreadFacts>, String> {
     scrub_own_env(&cfg.home);
-    let thread = read_one(&cfg.upstream(), thread_id)
-        .map_err(|e| format!("read thread: {e}"))?;
-    Ok(thread.map(|t| ThreadFacts {
-        id: t.id,
-        cwd: t.cwd.map(|p| p.to_string_lossy().into_owned()),
+    Ok(read_one(&cfg.upstream(), thread_id).map(|thread| ThreadFacts {
+        id: thread.id,
+        cwd: thread.directory,
     }))
 }
 
@@ -170,56 +174,89 @@ pub enum SendOutcome {
     Ambiguous,
 }
 
-/// Send timeout for a final-gate deadline, or None when the
-/// deadline is missing/expired/too close (pure, tested; mirrors
-/// send-deadline.mjs on the JS side).
-pub fn send_timeout_ms(valid_until_ms: i64, now_ms: i64) -> Option<i64> {
-    let timeout = SEND_TIMEOUT_MS.min((valid_until_ms - now_ms) / 2);
-    (timeout >= SEND_TIMEOUT_FLOOR_MS).then_some(timeout)
+/// Proxy stream wrapped in the final admission gate: every
+/// write the upstream client makes passes the gate, which
+/// re-reads the clock at the turn/start frame itself.
+struct GatedStream {
+    inner: Box<dyn ProxyStream>,
+    gate: TurnStartGate,
+}
+
+impl ProxyStream for GatedStream {
+    fn write_all(&mut self, bytes: &[u8], deadline: Instant) -> io::Result<()> {
+        let Self { inner, gate } = self;
+        gate.feed(bytes, &now_ms, &mut |chunk| {
+            inner.write_all(chunk, deadline)
+        })
+    }
+    fn read(&mut self, deadline: Instant) -> io::Result<Vec<u8>> {
+        self.inner.read(deadline)
+    }
+    fn closed_reason(&mut self, deadline: Instant) -> Option<String> {
+        self.inner.closed_reason(deadline)
+    }
 }
 
 /// One send into an already-loaded thread, Hide::Never, under
-/// the final-gate deadline. `message_id` is the correlation id,
-/// so turn_for(correlationId) finds exactly this turn later.
+/// the absolute final-gate deadline. `message_id` is the
+/// correlation id, so turn_for(correlationId) finds exactly
+/// this turn later. The timeout is recomputed after connect;
+/// the gate then enforces the deadline again at the write, so
+/// proxy startup and handshake time cannot outrun authority.
 pub fn send(
     cfg: &FacadeConfig,
     thread_id: &str,
     message_id: &str,
     text: &str,
     valid_until_ms: i64,
-    now_ms: i64,
 ) -> SendOutcome {
-    // Deadline first, before any proxy connection exists.
-    let Some(timeout_ms) = send_timeout_ms(valid_until_ms, now_ms)
-    else {
+    if remaining_timeout_ms(valid_until_ms, now_ms()).is_none() {
         return SendOutcome::PermitExpired;
-    };
-    let mut stream = match connect(cfg) {
+    }
+    let stream = match connect(cfg) {
         Ok(stream) => stream,
         Err(_) => return SendOutcome::Unavailable,
     };
-    let timeout = Duration::from_millis(timeout_ms as u64);
-    match send_if_loaded(
-        &mut stream,
-        &cfg.upstream(),
+    // Renewed absolute-deadline check after proxy startup,
+    // before the handshake begins.
+    let Some(timeout_ms) = remaining_timeout_ms(valid_until_ms, now_ms())
+    else {
+        return SendOutcome::PermitExpired;
+    };
+    let mut gated = GatedStream {
+        inner: stream,
+        gate: TurnStartGate::new(valid_until_ms),
+    };
+    let result = send_if_loaded(
+        &mut gated,
         thread_id,
-        message_id,
         text,
+        message_id,
         Hide::Never,
-        timeout,
-    ) {
+        Duration::from_millis(timeout_ms as u64),
+    );
+    if gated.gate.refused {
+        return SendOutcome::PermitExpired;
+    }
+    match result {
         Ok(true) => SendOutcome::Submitted,
+        // No turn frame forwarded: proven not submitted. If
+        // forwarding began, the write failed part-way and the
+        // host may hold a whole frame: ambiguous.
+        Ok(false) if gated.gate.forwarded_turn_start => {
+            SendOutcome::Ambiguous
+        }
+        Ok(false) if now_ms() >= valid_until_ms => {
+            SendOutcome::PermitExpired
+        }
         Ok(false) => SendOutcome::NotLoaded,
         Err(TurnError::Refused(_)) => SendOutcome::Refused,
         Err(TurnError::InDoubt(_)) => SendOutcome::Ambiguous,
-        // Unknown error shape after a possible submit: ambiguous.
-        Err(_) => SendOutcome::Ambiguous,
     }
 }
 
 /// Upstream rollout summary must at least load; KANSO's own
 /// state/hash chain remains authoritative for idle/receipt.
-/// (idle()/recorded() alone are never used as proof.)
 pub fn rollout_summary_loads(path: &str) -> bool {
     RolloutSummary::load(Path::new(path)).is_ok()
 }
@@ -227,107 +264,97 @@ pub fn rollout_summary_loads(path: &str) -> bool {
 /// Upstream turn id recorded for this correlation/message id,
 /// corroborating the KANSO trailer + hash-chain receipt.
 pub fn turn_for(path: &str, message_id: &str) -> Option<String> {
-    let summary = RolloutSummary::load(Path::new(path)).ok()?;
-    summary
+    RolloutSummary::load(Path::new(path))
+        .ok()?
         .turn_for(message_id)
-        .map(|turn| turn.to_string())
+        .map(str::to_string)
         .filter(|turn| !turn.is_empty())
 }
 
-/// Process observation composed from upstream process facts.
-/// `env_observed` is Some only on a real observation of both
-/// pinned homes with no credential override in the command-line
-/// environment; otherwise None and provenance stays unknown.
+/// Process observation. `env_observed` is Some only when the
+/// target process's actual environment was read and both
+/// pinned homes match exactly with no credential override;
+/// otherwise None and provenance stays unknown.
 pub struct ProcessObservation {
     pub env_observed: Option<Vec<(String, String)>>,
 }
 
-fn basename(path: &str) -> &str {
-    path.rsplit(['/', '\\']).next().unwrap_or(path)
+/// The implicit Codex home (`~/.codex`) a process without
+/// CODEX_HOME runs in, for the upstream home comparisons.
+fn implicit_home(cfg: &FacadeConfig) -> PathBuf {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .filter(|home| !home.is_empty())
+        .map(|home| PathBuf::from(home).join(".codex"))
+        .unwrap_or_else(|| PathBuf::from(&cfg.home))
 }
 
-fn same_basename(a: &str, b: &str) -> bool {
-    basename(a).eq_ignore_ascii_case(basename(b))
-}
-
-/// Extract KEY=VALUE environment assignments from a command
-/// line (pure, tested). Only the home/credential names the
-/// facade cares about are returned; values with spaces simply
-/// do not parse, which keeps provenance unknown — honest.
-fn command_line_env(command_line: &str) -> Vec<(String, String)> {
-    const NAMES: [&str; 5] = [
-        "CODEX_HOME",
-        "CODEX_SQLITE_HOME",
-        "OPENAI_API_KEY",
-        "CODEX_API_KEY",
-        "CODEX_ACCESS_TOKEN",
-    ];
-    command_line
-        .split_whitespace()
-        .filter_map(|token| {
-            let token = token.trim_matches('"');
-            let (name, value) = token.split_once('=')?;
-            NAMES.contains(&name)
-                .then(|| (name.to_string(), value.to_string()))
-        })
-        .collect()
-}
-
-/// Verify the exact app-server process: upstream session table
-/// (pid, uid, live thread, running server for this home,
-/// trusted executable, no login problem) composed with the
-/// KANSO-observed Windows image name. Any disagreement refuses.
+/// Verify the exact app-server process, binding pid, start,
+/// image, home and thread in one observation: KANSO Windows
+/// facts (pid + creation stamp + image) must name the same
+/// process the upstream table sees (uid, start, kernel image,
+/// trusted Codex, live session for this thread, app-server
+/// daemon serving this home, no login problem), and the
+/// process identity is re-read after the environment read so
+/// a recycled pid cannot inherit the verdict.
 pub fn verify_process(
     cfg: &FacadeConfig,
     pid: u32,
     thread_id: &str,
     windows_executable: &str,
+    windows_start_time: &str,
 ) -> Result<ProcessObservation, String> {
     scrub_own_env(&cfg.home);
-    let config = cfg.upstream();
-    let table = SystemProcesses;
-    let sessions = process_sessions(&table, &config);
-    let session = sessions
-        .iter()
-        .find(|s| s.pid == pid)
-        .ok_or("process not in upstream session table")?;
-    if session.uid != current_uid() {
-        return Err("process uid mismatch".to_string());
+    let pid_i32 = i32::try_from(pid)
+        .ok()
+        .filter(|pid| *pid > 0)
+        .ok_or("pid out of range")?;
+    let table = SystemProcesses::default();
+    let uid = current_uid();
+    let expected_start = filetime_hex_to_micros(windows_start_time)
+        .ok_or("windows start stamp unreadable")?;
+    let process = table.process(pid_i32).ok_or("process not observed")?;
+    if process.uid != uid || process.start != expected_start {
+        return Err("process uid/start mismatch".to_string());
     }
-    if !thread_is_live(&sessions, thread_id) {
-        return Err("thread not live in upstream sessions".to_string());
-    }
-    if running_app_server_in(&sessions, Path::new(&cfg.home))
-        != Some(pid)
-    {
-        return Err("no running app-server for home at pid".to_string());
-    }
-    if app_server_login_problem(&config).is_some() {
-        return Err("app-server login problem".to_string());
-    }
-    if !is_trusted_codex(Path::new(&session.executable))
-        || !same_basename(&session.executable, &cfg.executable)
-        || !same_basename(&session.executable, windows_executable)
+    let executable = table
+        .executable(pid_i32)
+        .ok_or("process image not observed")?;
+    if !table.is_trusted_codex(&executable)
+        || !canonical_eq(&executable, Path::new(&cfg.executable))
+        || !canonical_eq(&executable, Path::new(windows_executable))
     {
         return Err("untrusted or mismatched executable".to_string());
     }
-    // Env provenance only on real observation: both homes exact
-    // in the command-line environment, no credential override.
-    let env = command_line_env(&session.command_line);
-    let get = |name: &str| {
-        env.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
-    };
-    let env_observed = if get("CODEX_HOME") == Some(cfg.home.as_str())
-        && get("CODEX_SQLITE_HOME") == Some(cfg.home.as_str())
-        && CREDENTIAL_OVERRIDES.iter().all(|name| get(name).is_none())
+    let thread = thread_id.to_lowercase();
+    let sessions = process_sessions(&table, uid, &BTreeSet::from([thread]));
+    if !sessions.iter().any(|session| {
+        session.pid == pid_i32 && session.start == expected_start
+    }) {
+        return Err("thread not live in this process".to_string());
+    }
+    let home = Path::new(&cfg.home);
+    let implicit = implicit_home(cfg);
+    match running_app_server_in(&table, uid, home, &implicit) {
+        Some(daemon) if canonical_eq(&daemon, &executable) => {}
+        _ => return Err("no app-server daemon for home".to_string()),
+    }
+    if app_server_login_problem(&table, uid, home, &implicit).is_some() {
+        return Err("app-server login problem".to_string());
+    }
+    // One actual-environment read of the target process.
+    let command_line = table.command_line(pid_i32);
+    let env_observed =
+        env_facts(command_line.environment.as_deref(), &cfg.home);
+    // Identity re-read: same pid, start, uid and image after
+    // the environment read, or the verdict is void.
+    let after = table.process(pid_i32).ok_or("process vanished")?;
+    if after.uid != uid
+        || after.start != expected_start
+        || table.executable(pid_i32).as_deref() != Some(executable.as_path())
     {
-        Some(vec![
-            ("CODEX_HOME".to_string(), cfg.home.clone()),
-            ("CODEX_SQLITE_HOME".to_string(), cfg.home.clone()),
-        ])
-    } else {
-        None
-    };
+        return Err("process identity changed during observation".to_string());
+    }
     Ok(ProcessObservation { env_observed })
 }
 
@@ -336,41 +363,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deadline_timeout_halves_and_floors() {
-        // Cap at 20s; half the remaining window otherwise.
-        assert_eq!(send_timeout_ms(1_000_000, 0), Some(20_000));
-        assert_eq!(send_timeout_ms(10_000, 0), Some(5_000));
-        // Under the 1s floor, expired, or inverted: refuse.
-        assert_eq!(send_timeout_ms(1_999, 0), None);
-        assert_eq!(send_timeout_ms(2_000, 0), Some(1_000));
-        assert_eq!(send_timeout_ms(0, 0), None);
-        assert_eq!(send_timeout_ms(0, 5_000), None);
-    }
-
-    #[test]
     fn env_allowlist_drops_credentials_and_ambient() {
         assert!(env_name_kept("PATH"));
         assert!(env_name_kept("SystemRoot"));
         assert!(!env_name_kept("OPENAI_API_KEY"));
-        assert!(!env_name_kept("CODEX_ACCESS_TOKEN"));
         assert!(!env_name_kept("CODEX_HOME")); // pinned, not inherited
         assert!(!env_name_kept("RANDOM_SECRET"));
     }
 
-    #[test]
-    fn command_line_env_extracts_only_known_names() {
-        let env = command_line_env(
-            "codex app-server CODEX_HOME=C:\\homes\\.codex-2 \
-             CODEX_SQLITE_HOME=C:\\homes\\.codex-2 OTHER=x",
-        );
-        assert_eq!(env.len(), 2);
-        assert_eq!(env[0].1, "C:\\homes\\.codex-2");
-        assert!(command_line_env("codex app-server").is_empty());
-    }
-
-    #[test]
-    fn basename_agreement_is_case_insensitive() {
-        assert!(same_basename("C:\\tools\\Codex.EXE", "codex.exe"));
-        assert!(!same_basename("C:\\tools\\other.exe", "codex.exe"));
-    }
 }

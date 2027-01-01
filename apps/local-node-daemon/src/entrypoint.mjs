@@ -156,11 +156,16 @@ export async function main(argv, {
         evidencePath: parsed.evidencePath,
         overrides: launcherOverrides ?? {},
       });
-    } catch (e) {
-      const code = safeBlockerCode(e, "preflight_unavailable");
+    } catch {
+      // Hard-coded reason only: an internal throw's raw code is
+      // untrusted (shape-valid snake_case can still equal a
+      // resolved secret) and no deny-list is available here to
+      // clear it, so it never reaches the logger.
       log({
-        event: "preflight", state: "blocked", code,
-        blockers: [code], exactRunReady: "not_evaluated",
+        event: "preflight", state: "blocked",
+        code: "preflight_unavailable",
+        blockers: ["preflight_unavailable"],
+        exactRunReady: "not_evaluated",
         outstandingCheckCalled: false, ...identity,
       });
       return 2;
@@ -329,12 +334,14 @@ export async function main(argv, {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main(process.argv.slice(2)).then(
     (code) => { process.exitCode = code; },
-    (err) => {
-      // Last-resort boundary: one safe blocker line, stable exit
-      // (preflight stays inside its 0/2/3 policy), no raw error.
-      const code = safeBlockerCode(err, "daemon_internal_error");
+    () => {
+      // Last-resort boundary: one hard-coded blocker line, stable
+      // exit (preflight stays inside its 0/2/3 policy), no raw
+      // error code — shape-valid is not secret-safe.
       createLogger()({
-        event: "daemon_exit", state: "held", code, blockers: [code],
+        event: "daemon_exit", state: "held",
+        code: "daemon_internal_error",
+        blockers: ["daemon_internal_error"],
       });
       process.exitCode = process.argv[2] === "preflight" ? 2 : 1;
     },

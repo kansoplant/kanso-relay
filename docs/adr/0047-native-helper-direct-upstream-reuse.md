@@ -36,9 +36,9 @@ its build graph even with `default-features=false`. PR #131 review
   `relay::codex::rollout::{RolloutSummary::load,
   RolloutSummary::turn_for}`,
   `relay::codex::processes::{process_sessions, thread_is_live,
-  running_app_server_in, app_server_login_problem,
-  is_trusted_codex}`, `relay::process::{ProcessTable,
-  SystemProcesses}` and `relay::peer::current_uid` (all under
+  running_app_server_in, app_server_login_problem}`,
+  `relay::process::{ProcessTable::{is_trusted_codex,
+  command_line, executable, process}, SystemProcesses}` and `relay::peer::current_uid` (all under
   `agent_relay_node::`).
 
 Finding 11 in the same review: helper qualification was a config
@@ -77,8 +77,18 @@ artifact.
   immediately before spawn, the helper request carries
   `messageId = correlationId`, `validUntilMs` and
   `codexExecutable`, and the helper refuses `permit_expired`
-  before connecting. Timeout is `min(20s, (validUntilMs-now)/2)`
-  with a 1s floor; the upstream start_turn gets a fresh timeout.
+  before connecting. The helper recomputes each phase timeout
+  from the absolute `validUntilMs` after connect (cap 12s/phase,
+  1s floor; no halving) and gates the actual turn/start write:
+  a `TurnStartGate` buffers each WebSocket frame and forwards a
+  turn/start (or thread/inject_items) frame only while
+  `now < validUntilMs` re-read at the write; refusal forwards
+  zero bytes of that frame (proven-not-submitted), a failure
+  after forwarding is `submit_ambiguous`. Revocation that
+  shortens validity after spawn cannot be observed by the
+  one-shot helper without a JS fence channel; the gate enforces
+  the absolute deadline pinned at spawn, and that limit is
+  recorded, not described as closed.
   Outcomes: `Ok(true)` submitted, `Ok(false)` thread-not-loaded
   proven-not-submitted, `TurnError::Refused` proven-not-submitted,
   `TurnError::InDoubt` = `submit_ambiguous`, never resend.
@@ -93,7 +103,9 @@ artifact.
   honest blocker until upstream exposes them.
 - **Process verification composes both sides.** Upstream
   `SystemProcesses` + `current_uid` + `process_sessions` +
-  trusted-executable + command-line env + login-problem-None,
+  trusted-executable + actual process environment
+  (`ProcessTable::command_line(pid).environment`; never parsed
+  from command-line argument text) + login-problem-None,
   composed with the KANSO Windows pid/creation-time/image facts.
   `envProvenance` is `verified` only on a real observation of
   both pinned homes with no credential override, else `unknown`.

@@ -157,10 +157,13 @@ fn empty(result: Result<(), PrimitiveError>) -> Json {
 }
 
 /// Composed process verification: KANSO Windows facts (pid +
-/// creation time + image) AND upstream session facts (uid, live
-/// thread, running server, trusted executable, login, env) must
-/// agree. Env provenance is "verified" only on real observation
-/// of both pinned homes, else "unknown" with no env map.
+/// creation time + image) AND upstream session facts (uid,
+/// start, live thread, running server, trusted executable,
+/// login, actual process env) must agree on the same process,
+/// re-observed after the upstream check so a recycled pid
+/// cannot inherit the verdict. Env provenance is "verified"
+/// only on a real read of both pinned homes from the target
+/// process environment, else "unknown" with no env map.
 pub fn verify_process(request: &Json) -> Json {
     let pid = match request.get("pid") {
         Some(Json::Num(n)) if *n > 0.0 => *n as u32,
@@ -171,13 +174,9 @@ pub fn verify_process(request: &Json) -> Json {
         field(request, "codexExecutable"),
         field(request, "codexHome"),
     ) {
-        (Ok(t), Ok(executable), Ok(home)) => (
-            t.to_string(),
-            upstream::FacadeConfig {
-                executable: executable.to_string(),
-                home: home.to_string(),
-            },
-        ),
+        (Ok(t), Ok(executable), Ok(home)) => (t.to_string(), upstream::FacadeConfig {
+            executable: executable.to_string(), home: home.to_string(),
+        }),
         _ => return error("invalid_request", true),
     };
     let facts = match windows::verify_process(pid) {
@@ -185,25 +184,25 @@ pub fn verify_process(request: &Json) -> Json {
         Err(e) => return primitive_error(e),
     };
     let observed = match upstream::verify_process(
-        &cfg,
-        pid,
-        &thread_id,
-        &facts.executable,
+        &cfg, pid, &thread_id, &facts.executable, &facts.start_time,
     ) {
         Ok(observed) => observed,
         Err(_) => return error("process_unverified", true),
     };
+    // Re-observe the Windows identity after the upstream check:
+    // pid, creation stamp, image and identity must be exactly
+    // the process that was verified (recycled-pid guard).
+    match windows::verify_process(pid) {
+        Ok(after) if after.pid == facts.pid
+            && after.start_time == facts.start_time
+            && after.executable == facts.executable
+            && after.identity == facts.identity => {}
+        _ => return error("process_unverified", true),
+    }
     let (provenance, env_json) = match &observed.env_observed {
-        Some(env) => (
-            "verified",
-            Json::obj(
-                env.iter()
-                    .map(|(name, value)| {
-                        (name.as_str(), Json::string(value))
-                    })
-                    .collect(),
-            ),
-        ),
+        Some(env) => ("verified", Json::obj(env.iter()
+            .map(|(name, value)| (name.as_str(), Json::string(value)))
+            .collect())),
         None => ("unknown", Json::Null),
     };
     ok(Json::obj(vec![
