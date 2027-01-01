@@ -2,9 +2,9 @@
 
 Status: **interface, mocks, tests, docs and the native helper
 facade.** The Rust helper directly links the pinned
-`agent-relay-node` crate (ADR-0047) but is uncompiled on the
-authoring machine (no Rust toolchain, no `Cargo.lock` yet) and
-unqualified; nothing here runs Codex or touches a real home,
+`agent-relay-node` crate (ADR-0047), compiles with Rust tests
+passing on Linux and a committed `Cargo.lock`, but is
+unqualified on Windows; nothing here runs Codex or touches a real home,
 thread or account. No route is active, nothing is merged or
 deployed by this slice, and no qualification result is claimed.
 
@@ -179,7 +179,8 @@ permit as locked, and use unguessable permit ids), durable Pool
 state/quota source wiring, server
 admission implementation, approval routing, footprint/license
 inventory of a built artifact (plan in
-`docs/artifact-provenance.md`; no compiled artifact exists yet),
+`docs/artifact-provenance.md`; no qualified Windows artifact
+exists yet),
 and every
 qualification-matrix case
 that needs a real Windows/Codex target. Those remain gated on their

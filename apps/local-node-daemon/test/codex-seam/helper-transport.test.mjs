@@ -10,7 +10,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 import {
-  HelperNativeTransport, sendTimeoutMs,
+  HelperNativeTransport, SEND_SPAWN_GRANT_MAX_MS, sendTimeoutMs,
+  spawnGrantValidUntilMs,
 } from "../../src/codex-seam/helper-transport.mjs";
 import {
   expectedHelperDescribe,
@@ -355,6 +356,26 @@ test("send deadline: timeout halves, floor refuses before spawn", async () => {
     );
     assert.equal(calls.length, 0);
   }
+});
+
+test("spawn grant narrows a far deadline before spawn", async () => {
+  const now = 1_000_000;
+  assert.equal(
+    spawnGrantValidUntilMs(now + 600_000, now),
+    now + SEND_SPAWN_GRANT_MAX_MS,
+  );
+  assert.equal(spawnGrantValidUntilMs(now + 10_000, now), now + 10_000);
+  assert.equal(spawnGrantValidUntilMs(now + 1_500, now), null);
+  const { transport, calls, dir, codexHome } = setup({
+    qualified: true, now: () => now,
+    responses: { sendIfLoaded: { submitted: true } },
+  });
+  await transport.sendIfLoaded({
+    ...sendArgs(dir, codexHome), validUntilMs: now + 600_000,
+  });
+  // The helper never receives the full lease-lifetime grant.
+  assert.equal(
+    calls[0].request.validUntilMs, now + SEND_SPAWN_GRANT_MAX_MS);
 });
 
 test("send outcome mapping: false/refused proven, unknown ambiguous", async () => {

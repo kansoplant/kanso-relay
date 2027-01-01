@@ -37,10 +37,10 @@ instantiates no client; helper `describe` reports
 admission, claim, journal and ACK authority (ADR-0047,
 superseding ADR-0045; attribution in `../NOTICE`).
 
-Honesty limits that remain: the helper is uncompiled on the
-authoring machine (no Rust toolchain), there is no `Cargo.lock`
-yet, and no binary is qualified. Windows qualification builds
-it, generates the lockfile, records `cargo tree` plus the
+Honesty limits that remain: the helper compiles and its Rust
+tests pass on Linux with a committed `Cargo.lock`, but no
+Windows binary is qualified yet. Windows qualification builds
+it on the target machine, records `cargo tree` plus the
 licence inventory and the exact binary digest. Upstream
 `read_one` exposes no model/policy, so readThread reports null
 and preflight blocks `model_not_allowed` until upstream exposes
@@ -108,6 +108,13 @@ from Windows qualification).
   (`pool_unavailable` / `pool_response_invalid`); the daemon never
   substitutes an in-memory Pool and never calls
   acquire/renew/release.
+- Narrow spawn grant: every spawned child (helper transport,
+  describe, durability one-shot/lock holder, DPAPI reader)
+  receives only OS start variables with a deterministic system
+  `PATH` (never inherited), no daemon secret, and an explicit
+  cwd. The send grant handed to the helper is capped at spawn
+  to 25s (`SEND_SPAWN_GRANT_MAX_MS`), however far the
+  permission/Pool lease deadline sits.
 - Provisioning (state root, journal/anchor, registration cache,
   successor binding), merge, deploy, Windows dry-run execution,
   exact-run and cutover each remain separately approved steps.

@@ -24,10 +24,12 @@ import {
   CREDENTIAL_OVERRIDES, scrubbedHelperEnv,
 } from "../codex-b/clean-env.mjs";
 import { Code, SeamError, isSha256Digest } from "../codex-b/contract.mjs";
-import { sendTimeoutMs } from "./send-deadline.mjs";
+import { spawnGrantValidUntilMs } from "./send-deadline.mjs";
 
-export { SEND_TIMEOUT_FLOOR_MS, SEND_TIMEOUT_MS, sendTimeoutMs }
-  from "./send-deadline.mjs";
+export {
+  SEND_SPAWN_GRANT_MAX_MS, SEND_TIMEOUT_FLOOR_MS, SEND_TIMEOUT_MS,
+  sendTimeoutMs, spawnGrantValidUntilMs,
+} from "./send-deadline.mjs";
 
 const sha256 = (data) =>
   `sha256:${createHash("sha256").update(data).digest("hex")}`;
@@ -303,8 +305,14 @@ export class HelperNativeTransport {
     // Final-gate deadline: refuse before spawn when expired or
     // too close; the helper re-checks before proxying. The
     // wrapper ran finalGate + consumePermit immediately before
-    // this call, with no await in between.
-    if (sendTimeoutMs(args.validUntilMs, this.#now()) === null) {
+    // this call, with no await in between. The grant handed to
+    // the spawned helper is narrowed at spawn to
+    // SEND_SPAWN_GRANT_MAX_MS, however far the permission/lease
+    // deadline sits, so post-spawn revocation exposure is the
+    // capped window, never the full lease lifetime.
+    const grantValidUntilMs =
+      spawnGrantValidUntilMs(args.validUntilMs, this.#now());
+    if (grantValidUntilMs === null) {
       throw fail(Code.PERMIT_EXPIRED);
     }
     // Exact binding trailer rides in the visible turn text so
@@ -318,7 +326,7 @@ export class HelperNativeTransport {
       // Upstream turn lookup key: messageId is the correlation id,
       // so RolloutSummary::turn_for(correlationId) finds this turn.
       messageId: args.correlationId,
-      validUntilMs: args.validUntilMs,
+      validUntilMs: grantValidUntilMs,
     }, env);
     // Outcome mapping: submitted:true only. A false is the
     // upstream not-loaded proof; any other shape is ambiguous.

@@ -70,10 +70,12 @@ use crate::send_gate::{remaining_timeout_ms, TurnStartGate};
 const OBSERVE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Environment names kept when scrubbing this process's env.
-const ENV_ALLOWLIST: [&str; 12] = [
-    "PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE",
-    "HOME", "LANG", "LC_ALL", "COMSPEC", "PATHEXT",
-    "NUMBER_OF_PROCESSORS",
+/// Narrow spawn grant: PATH is never inherited (rebuilt
+/// deterministically from SystemRoot in `scrub_own_env`), and
+/// locale/processor ambient variables do not ride along.
+const ENV_ALLOWLIST: [&str; 8] = [
+    "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE",
+    "HOME", "COMSPEC", "PATHEXT",
 ];
 
 /// Facade inputs the JS transport pins per request. The Codex
@@ -120,6 +122,15 @@ fn scrub_own_env(home: &str) {
         if !env_name_kept(&name.to_string_lossy()) {
             std::env::remove_var(&name);
         }
+    }
+    // Deterministic system PATH only: an inherited PATH entry
+    // must never choose a proxy child binary or DLL.
+    if let Some(root) = std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("WINDIR"))
+        .filter(|root| !root.is_empty())
+    {
+        let root = root.to_string_lossy();
+        std::env::set_var("PATH", format!("{root}\\System32;{root}"));
     }
     std::env::set_var("CODEX_HOME", home);
     std::env::set_var("CODEX_SQLITE_HOME", home);
@@ -364,7 +375,9 @@ mod tests {
 
     #[test]
     fn env_allowlist_drops_credentials_and_ambient() {
-        assert!(env_name_kept("PATH"));
+        // PATH is rebuilt deterministically, never inherited.
+        assert!(!env_name_kept("PATH"));
+        assert!(!env_name_kept("LANG"));
         assert!(env_name_kept("SystemRoot"));
         assert!(!env_name_kept("OPENAI_API_KEY"));
         assert!(!env_name_kept("CODEX_HOME")); // pinned, not inherited

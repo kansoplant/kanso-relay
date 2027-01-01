@@ -1,5 +1,5 @@
 {
-  "description": "Local Node Daemon: Codex B wrapper contracts, real-Relay client/runner and production entrypoint (disabled/shadow/single_route). Native helper links the pinned agent-relay-node crate (ADR-0047), uncompiled/unqualified until Windows Gate 3.",
+  "description": "Local Node Daemon: Codex B wrapper contracts, real-Relay client/runner and production entrypoint (disabled/shadow/single_route). Native helper links the pinned agent-relay-node crate (ADR-0047), compiles on Linux with committed Cargo.lock, unqualified until Windows Gate 3.",
   "engines": {
     "node": ">=20"
   },

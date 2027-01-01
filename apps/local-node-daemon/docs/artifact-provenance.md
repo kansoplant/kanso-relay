@@ -1,7 +1,8 @@
 # Native artifact provenance — Codex seam (packet §4C)
 
-Status: **helper source links the pinned upstream crate; no
-binary compiled, qualified or run live.** PR #131 finding 7
+Status: **helper source links the pinned upstream crate,
+compiles with Rust tests passing on Linux, and commits a real
+`Cargo.lock`; no Windows binary is qualified or run live.** PR #131 finding 7
 verification at the pin settled the ADR-0045 premise: the crate
 is `agent-relay-node` (`crates/relay-node`, Apache-2.0,
 `publish=false`), a direct git dependency is feasible with
@@ -11,10 +12,12 @@ client SDK (Apache-2.0, library-only) — not a server, not a
 queue. ADR-0047 supersedes ADR-0045: the helper links the crate
 directly through one allowlisted facade module, KANSO keeps
 queue/admission/claim/journal/ACK, and no Relaycast client is
-instantiated. The authoring machine has no Rust toolchain, so
-the helper is uncompiled and ships no `Cargo.lock`; production
-stays fail-closed (`native_unavailable`) until Gate 3
-qualification on Windows. Nothing here claims native
+instantiated. Production stays fail-closed
+(`native_unavailable`) until Gate 3 qualification on Windows.
+Every spawned child receives a narrow spawn grant: OS start
+variables only, deterministic system `PATH` (never inherited),
+no daemon secret, explicit cwd; the send grant handed to the
+helper is capped at spawn to 25s. Nothing here claims native
 Windows/Codex behaviour yet.
 
 ## Frozen upstream pin (contract freeze v1)
@@ -27,10 +30,10 @@ Windows/Codex behaviour yet.
 | Cargo features | `default-features=false` (default `production-binaries` + `relay-cli` off; upstream bins excluded) |
 | Relaycast | Client SDK `packages/sdk-rust` at `a7433eb24ab42d1106bf6a52edb956051a370cc5`, Apache-2.0, build-graph dependency only; no types named, no client instantiated (`relaycastBuildDependency: true`, `relaycastClientInstantiated: false`) |
 | Excluded | Telemetry, plugins, steer, queue-send, spawn (`send_to_spawned`/`send_spawned`), auto-accept approval, fleet, any upstream server/queue surface |
-| Send route | `send_if_loaded` only, always `Hide::Never`, existing session via `SystemRunner::proxy_in_account`, configured absolute `codexExecutable`, final-gate `validUntilMs` deadline (`permit_expired` before connecting) |
+| Send route | `send_if_loaded` only, always `Hide::Never`, existing session via `SystemRunner::proxy_in_account`, configured absolute `codexExecutable`, final-gate `validUntilMs` deadline narrowed at spawn to ≤25s (`permit_expired` before connecting) |
 | API allowlist | `SEAM_ALLOWLIST` in `../src/codex-b/contract.mjs`; named only in `native/kanso-native-helper/src/upstream.rs`, denied module paths source-scanned |
 | Implementation | ADR-0047 direct linkage + KANSO facade (protocol `kanso-native-helper/1`, `abiVersion: 1` facade ABI, observed `describe` qualification after digest match, trailer/hash-chain receipt corroborated by upstream turn id, Windows durability) |
-| Unqualified | Compilation itself, Windows handle inspection and journal/anchor primitives, process env provenance, proxy/session, deadline/outcome mapping on a real home, and the frozen guard/lock/ordering/crash matrix — all fail closed until Gate 3 reruns on real Windows/NTFS. Model/policy stay null (`read_one` exposes neither) and block preflight honestly |
+| Unqualified | Windows compilation/qualification, Windows handle inspection and journal/anchor primitives, process env provenance, proxy/session, deadline/outcome mapping on a real home, and the frozen guard/lock/ordering/crash matrix — all fail closed until Gate 3 reruns on real Windows/NTFS. Model/policy stay null (`read_one` exposes neither) and block preflight honestly |
 
 Bumping the pin, the feature set, the Codex version, model,
 policy, home or thread is a spec change that re-runs the
@@ -43,8 +46,8 @@ write. Config `abiVersion` alone qualifies nothing.
 
 ## Build/rebuild plan (Gate 3, Windows)
 
-1. Generate the lockfile and record the closure first:
-   `cargo generate-lockfile`, `cargo tree`, and a licence
+1. Verify the committed lockfile and record the closure first:
+   `cargo tree --locked`, and a licence
    inventory for every crate in the graph (including the
    Relaycast client SDK), then
    `cargo build --release --locked --manifest-path native/kanso-native-helper/Cargo.toml`

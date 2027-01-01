@@ -71,13 +71,24 @@ artifact.
   connecting. The upstream client identifies as
   `agent-relay-desktop`; that is upstream's identity, recorded
   here so it is never mistaken for a KANSO client.
-- **Deadline facade.** Upstream `send_if_loaded` has no admit
-  callback and returns `bool` only (its internal receipt is
-  `pub(crate)`). So the JS side runs finalGate + consumePermit
-  immediately before spawn, the helper request carries
-  `messageId = correlationId`, `validUntilMs` and
-  `codexExecutable`, and the helper refuses `permit_expired`
-  before connecting. The helper recomputes each phase timeout
+- **Deadline facade, narrow spawn grant.** Upstream
+  `send_if_loaded` has no admit callback and returns `bool`
+  only (its internal receipt is `pub(crate)`). So the JS side
+  runs finalGate + consumePermit immediately before spawn, the
+  helper request carries `messageId = correlationId`,
+  `validUntilMs` and `codexExecutable`, and the helper refuses
+  `permit_expired` before connecting. The grant handed to the
+  spawned helper is narrowed at spawn to at most 25s from spawn
+  (`SEND_SPAWN_GRANT_MAX_MS`), however far the permission/Pool
+  lease deadline sits, so post-spawn revocation exposure is
+  that capped window, never the full lease lifetime. Every
+  spawned child (helper transport, describe, durability
+  one-shot/lock holder, DPAPI reader) likewise receives only
+  OS start variables with a deterministic system `PATH` (never
+  inherited), no daemon secret, and an explicit cwd — never
+  the daemon's ambient environment or working directory. The
+  DPAPI reader spawns absolute system PowerShell, never a
+  `PATH` lookup. The helper recomputes each phase timeout
   from the absolute `validUntilMs` after connect (cap 12s/phase,
   1s floor; no halving) and gates the actual turn/start write:
   a `TurnStartGate` buffers each WebSocket frame and forwards a
@@ -136,16 +147,15 @@ artifact.
 
 ## Consequences
 
-- This machine has no Rust toolchain: the helper is
-  syntax-reviewed but **uncompiled**, and there is no
-  `Cargo.lock` (the stale zero-dependency lock is deleted rather
-  than left masquerading as current). Windows qualification
-  builds it, generates `Cargo.lock`, records `cargo tree` and the
-  licence inventory, fixes any signature drift at the pin inside
-  `src/upstream.rs` only, then re-runs the full matrix (proxy
-  joins the exact existing session, env provenance, Windows
-  durability, exact binary digest) before `qualified: true` may
-  be recorded. Until then production stays fail-closed.
+- The helper now compiles and its Rust tests pass on Linux
+  (`cargo check/build/test --locked`), and a real `Cargo.lock`
+  for the pinned graph is committed. That is not Windows
+  qualification: Windows qualification still builds it on the
+  target machine, records `cargo tree` and the licence
+  inventory, then re-runs the full matrix (proxy joins the
+  exact existing session, env provenance, Windows durability,
+  exact binary digest) before `qualified: true` may be
+  recorded. Until then production stays fail-closed.
 - Behaviour drift is now dependency-pinned: bumping the rev is a
   spec change plus requalification, never a string edit.
 - The daemon keeps a single writer for journal/ACK; the helper

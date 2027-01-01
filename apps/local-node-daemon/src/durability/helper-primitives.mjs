@@ -29,8 +29,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { dirname, isAbsolute } from "node:path";
 
+import { minimalSpawnEnv } from "../codex-b/clean-env.mjs";
 import { acquireLockHold } from "./helper-lock.mjs";
 
 const SHA256_DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -197,6 +198,10 @@ export class HelperWindowsPrimitives {
       // Outer guard only: helper ops are local file work; a hung
       // helper must never block the daemon lane indefinitely.
       timeout: 30_000, maxBuffer: 8 * 1024 * 1024, windowsHide: true,
+      // Narrow spawn grant: OS start variables only, never the
+      // daemon's ambient env/cwd (secrets included).
+      cwd: dirname(this.#helperPath),
+      env: minimalSpawnEnv(process.env),
     });
     let envelope = null;
     try {
@@ -243,7 +248,11 @@ export class HelperWindowsPrimitives {
 
   #spawnLockChild() {
     const child = spawn(this.#helperPath, [],
-      { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
+      { stdio: ["pipe", "ignore", "ignore"], windowsHide: true,
+        // Narrow spawn grant, same as the one-shot ops: the
+        // long-lived holder must not carry daemon secrets either.
+        cwd: dirname(this.#helperPath),
+        env: minimalSpawnEnv(process.env) });
     // Sync wait blocks the event loop, so 'error'/'exit' cannot be
     // observed while waiting; listeners only prevent an unhandled
     // error later. Death before ready surfaces as bounded timeout.

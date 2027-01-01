@@ -34,7 +34,11 @@ denied module paths source-scanned in tests):
 - send only into an already-loaded thread (`send_if_loaded`,
   `Hide::Never`) under the JS final-gate deadline: request
   carries `messageId = correlationId` and `validUntilMs` (the
-  absolute min(permission, Pool lease) expiry). The helper
+  min(permission, Pool lease) expiry, narrowed at spawn to at
+  most 25s — the spawn grant never carries the full lease
+  lifetime). Spawned children receive only OS start variables
+  with a deterministic system `PATH`, no daemon secret, and an
+  explicit cwd. The helper
   refuses `permit_expired` before connecting, recomputes the
   timeout from the absolute deadline after proxy startup, and
   enforces the deadline again at the turn/start write itself

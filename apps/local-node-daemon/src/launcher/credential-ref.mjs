@@ -8,6 +8,8 @@
 // Any failure is the single code credential_reference_unresolved.
 import { spawnSync } from "node:child_process";
 
+import { minimalSpawnEnv } from "../codex-b/clean-env.mjs";
+
 function unresolved() {
   const e = new Error("credential_reference_unresolved");
   e.code = "credential_reference_unresolved";
@@ -22,8 +24,17 @@ function unresolved() {
  * interpolation. Non-Windows hosts fail closed — a DPAPI
  * reference is meaningless there, never a plaintext fallback.
  */
-export function readDpapiFile(path, { platform = process.platform, spawn = spawnSync } = {}) {
+export function readDpapiFile(path, { platform = process.platform, spawn = spawnSync, env = process.env } = {}) {
   if (platform !== "win32") throw unresolved();
+  // Narrow spawn grant: absolute system PowerShell only, never a
+  // PATH lookup an attacker-writable entry could hijack.
+  const systemRoot = env.SystemRoot ?? env.WINDIR;
+  if (typeof systemRoot !== "string" ||
+      !/^[A-Za-z]:[\\/]/.test(systemRoot)) {
+    throw unresolved();
+  }
+  const powershell =
+    `${systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`;
   const script = [
     "$ErrorActionPreference='Stop'",
     "Add-Type -AssemblyName System.Security",
@@ -34,19 +45,16 @@ export function readDpapiFile(path, { platform = process.platform, spawn = spawn
   ].join(";");
   let result;
   try {
-    result = spawn("powershell.exe",
+    result = spawn(powershell,
       ["-NoProfile", "-NonInteractive", "-Command", script],
       {
         encoding: "utf8",
         timeout: 15000,
         windowsHide: true,
-        // Minimal env: the unprotect child needs no daemon secret.
-        env: {
-          SystemRoot: process.env.SystemRoot,
-          PATH: process.env.PATH,
-          TEMP: process.env.TEMP,
-          KANSO_DPAPI_FILE: path,
-        },
+        cwd: `${systemRoot}\\System32`,
+        // Minimal env: the unprotect child needs no daemon secret
+        // and no inherited PATH.
+        env: { ...minimalSpawnEnv(env), KANSO_DPAPI_FILE: path },
       });
   } catch {
     throw unresolved();

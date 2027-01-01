@@ -74,6 +74,16 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   and the Pool credential is deny-listed at build time, so a
   safe-shaped raw code equal to a resolved secret cannot reach
   evidence or the real logger.
+- Narrow spawn grant (Owner-approved hardening): every spawned
+  child (helper transport, describe, durability one-shot/lock
+  holder, DPAPI reader) receives only OS start variables with a
+  deterministic system `PATH` (never inherited), no daemon
+  secret, and an explicit cwd; the DPAPI reader spawns absolute
+  system PowerShell. The send grant handed to the helper is
+  capped at spawn to 25s however far the permission/Pool lease
+  deadline sits. ADR-0047 and launcher docs updated to the
+  compiled-on-Linux / committed-`Cargo.lock` reality; Windows
+  qualification remains pending.
 
 ### Added (Local Node Daemon production launcher + preflight)
 

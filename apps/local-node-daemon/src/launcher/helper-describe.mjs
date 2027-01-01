@@ -17,6 +17,7 @@
 // instantiated: describe must say exactly that, never a bare
 // `relaycast: false`.
 import { spawnSync } from "node:child_process";
+import { dirname } from "node:path";
 
 import { UPSTREAM_PIN } from "../codex-b/contract.mjs";
 import { scrubbedHelperEnv } from "../codex-b/clean-env.mjs";
@@ -137,6 +138,8 @@ function defaultRunDescribe({ helperPath, env, timeoutMs }) {
     timeout: timeoutMs,
     maxBuffer: 64 * 1024,
     windowsHide: true,
+    // Narrow spawn grant: never inherit the daemon's cwd.
+    cwd: dirname(helperPath),
     env,
   });
   if (result.error || result.status !== 0) {
