@@ -33,7 +33,7 @@ Windows/Codex behaviour yet.
 | Send route | `send_if_loaded` only, always `Hide::Never`, existing session via `SystemRunner::proxy_in_account`, configured absolute `codexExecutable`, final-gate `validUntilMs` deadline narrowed at spawn to ≤25s (`permit_expired` before connecting) |
 | API allowlist | `SEAM_ALLOWLIST` in `../src/codex-b/contract.mjs`; named only in `native/kanso-native-helper/src/upstream.rs`, denied module paths source-scanned |
 | Implementation | ADR-0047 direct linkage + KANSO facade (protocol `kanso-native-helper/1`, `abiVersion: 1` facade ABI, observed `describe` qualification after digest match, trailer/hash-chain receipt corroborated by upstream turn id, Windows durability) |
-| Unqualified | Windows compilation/qualification, Windows handle inspection and journal/anchor primitives, process env provenance, proxy/session, deadline/outcome mapping on a real home, and the frozen guard/lock/ordering/crash matrix — all fail closed until Gate 3 reruns on real Windows/NTFS. Model/policy stay null (`read_one` exposes neither) and block preflight honestly |
+| Unqualified | Windows compilation/qualification, Windows handle inspection and journal/anchor primitives, process env provenance, proxy/session, deadline/outcome mapping on a real home, and the frozen guard/lock/ordering/crash matrix — all fail closed until Gate 3 reruns on real Windows/NTFS. Live model/policy come from the session observation seam (ADR-0047), unqualified on Windows until Gate 3 |
 
 Bumping the pin, the feature set, the Codex version, model,
 policy, home or thread is a spec change that re-runs the

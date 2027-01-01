@@ -41,16 +41,20 @@ Honesty limits that remain: the helper compiles and its Rust
 tests pass on Linux with a committed `Cargo.lock`, but no
 Windows binary is qualified yet. Windows qualification builds
 it on the target machine, records `cargo tree` plus the
-licence inventory and the exact binary digest. Upstream
-`read_one` exposes no model/policy, so readThread reports null
-and preflight blocks `model_not_allowed` until upstream exposes
-them — a stated blocker, not a waived check.
+licence inventory and the exact binary digest. Live
+model/policy are not read from upstream `read_one` (it exposes
+neither); they are observed through the Owner-approved session
+observation seam over the existing proxy (ADR-0047), so
+readThread reports observed values and preflight's
+`model_not_allowed` / `policy_mismatch` verdicts rest on the
+live session — still fail-closed when observation fails, never
+a waived check.
 
 ## Reuse map
 
 | Seam | Reused / wrapper / KANSO-only | Pin + licence | Reason |
 | --- | --- | --- | --- |
-| Existing-session delivery: proxy connect, `loaded_threads`/`try_loaded_threads`, `read_one`, `send_if_loaded` with `Hide::Never`, rollout summary `load`/`turn_for`, process/session verify | **Direct reuse**: linked `agent-relay-node` via `native/kanso-native-helper/src/upstream.rs`, thin KANSO facade (deadline, trailer/hash-chain receipt, describe) + JS wrapper `src/codex-seam/helper-transport.mjs` | `AgentWorkforce/relay` `6c500d5f3b5f1407c476ad84a647087d1840c73a`, Apache-2.0, `default-features=false`; Relaycast client SDK `a7433eb2` Apache-2.0 build dependency only, never instantiated | Proven local delivery path, reused not reinvented. Denylisted upstream capabilities (serve, core, cloudClient, relaycastClient, plugins, telemetry, fleet, steer, send_to_spawned/send_spawned, queueSend, autoAcceptApproval) are never named or instantiated. |
+| Existing-session delivery + session observation: proxy connect, `loaded_threads`/`try_loaded_threads`, websocket `frame`/`upgrade_request`/`Decoder`, `send_if_loaded` with `Hide::Never`, rollout summary `load`/`turn_for`, process/session verify; live model/policy via the whitelisted JSON-RPC observation seam on the same proxy (`initialize`, `thread/loaded/list` gate, `thread/resume` with `excludeTurns` and no overrides on an already-loaded thread only, `mcpServerStatus/list`, `hooks/list`) | **Direct reuse** for the proxy/session seam: linked `agent-relay-node` via `native/kanso-native-helper/src/upstream.rs`, thin KANSO facade (deadline, trailer/hash-chain receipt, describe, observation whitelist) + JS wrapper `src/codex-seam/helper-transport.mjs` | `AgentWorkforce/relay` `6c500d5f3b5f1407c476ad84a647087d1840c73a`, Apache-2.0, `default-features=false`; Relaycast client SDK `a7433eb2` Apache-2.0 build dependency only, never instantiated | Proven local delivery path, reused not reinvented. Denylisted upstream capabilities (serve, core, cloudClient, relaycastClient, plugins, telemetry, fleet, steer, send_to_spawned/send_spawned, queueSend, autoAcceptApproval) are never named or instantiated. |
 | Launcher shape: config schema, dependency builder, composition wiring | KANSO thin wrapper (`src/launcher/`) | — | Upstream launcher/serve shape is denylisted (it owns its own queue); KANSO config must pin registration/binding/helper hash and fail closed. Only the shape (one builder, config-driven wiring) is followed. |
 | Preflight / dry-run + evidence | KANSO-only | — | Capability-limited observation with KANSO blocker codes and hash-only evidence has no upstream equivalent; upstream has no KANSO fence/outstanding semantics. |
 | Windows durability: LockFileEx single-writer, ACL inspection, anchor publication | KANSO-only helper primitives (`src/durability/`, helper `windows*.rs`) | — | No allowlisted upstream seam covers Win32 durability for the KANSO journal; custom helper justified here. |
@@ -95,9 +99,36 @@ from Windows qualification).
   facade protocol and qualifies nothing alone), then observed
   process/session facts. `helper.codexExecutable` is a required
   absolute path with no default. `envProvenance=unknown` is
-  blocker `env_provenance_unknown` with no waiver, and
-  model/policy stay null (upstream `read_one` exposes neither),
-  blocking `model_not_allowed` honestly.
+  blocker `env_provenance_unknown` with no waiver. Model/policy
+  are observed live through the session observation seam below
+  (upstream `read_one` exposes neither), so `model_not_allowed`
+  and `policy_mismatch` are verdicts on observed values, and a
+  failed observation blocks instead of defaulting.
+- Session observation seam (Owner-approved, ADR-0047): a strict
+  JSON-RPC whitelist on the existing proxy — `initialize`,
+  `thread/loaded/list`, `thread/resume`,
+  `mcpServerStatus/list`, `hooks/list` — and no other method.
+  The loaded list gates resume: `thread/resume` is issued only
+  for a thread already in that list, with `excludeTurns: true`
+  and no overrides (no model, cwd, approval, sandbox or config
+  override), only to observe the live model, approval policy,
+  sandbox (including its network-access flag) and cwd. That is
+  observation of an already-loaded thread, explicitly distinct
+  from resume-to-force-load, which remains forbidden: a thread
+  absent from the loaded list fails closed with no resume
+  attempt, and the seam never loads or wakes a thread. It
+  starts no turn and sends no `thread/unsubscribe`.
+  `policy.mcpServers` is the set of connected MCP server names
+  from `mcpServerStatus/list` (configured-but-disconnected
+  excluded, duplicates collapsed, compared to the registered
+  policy as a set, never order-sensitive).
+  `policy.hookTrust` aggregates enabled hooks only from
+  `hooks/list`: `trusted` when at least one hook is enabled
+  and all enabled hooks are trusted, `untrusted` when any
+  enabled hook is not trusted, null when no hook is enabled;
+  disabled hooks do not count. Malformed/incomplete responses,
+  missing live fields, unknown hook-trust states and timeouts
+  fail closed.
 - A retired predecessor binding (tk11) with an unapproved
   successor (tk5) reports `binding_changed`; fixtures only, no
   credential/registration inheritance, no silent rebind.

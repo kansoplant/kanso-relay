@@ -1,21 +1,18 @@
-// Native helper transport: spawns kanso-native-helper (Rust,
-// directly linking the pinned agent-relay-node crate,
-// default-features=false; ADR-0047) one request per invocation.
-// The helper joins the EXISTING session through the upstream
-// proxy — never a fresh server or spawned thread. The Relaycast
-// Rust client SDK is a build-graph dependency only; no client is
-// instantiated. Fail-closed: `available` only when qualified
-// (builder-observed describe match) AND the exact helper bytes
-// hash to the recorded SHA-256, re-verified before every spawn;
-// describe() returns that cached observation or
-// native_unavailable, never static metadata. Send carries
-// messageId=correlationId, the final-gate validUntilMs and the
-// configured codexExecutable; an expired/too-close deadline
-// refuses permit_expired before spawn. Receipt is the observed
-// trailer + hash chain plus the upstream turn id; disagreement
-// is receipt_mismatch. Test injection (`run`) requires explicit
-// `testInjection: true` and is never a production path.
-import { spawnSync } from "node:child_process";
+// Native helper transport: spawns kanso-native-helper (Rust, directly
+// linking the pinned agent-relay-node crate, default-features=false;
+// ADR-0047) one request per invocation. The helper joins the EXISTING
+// session through the upstream proxy — never a fresh server or spawned
+// thread. The Relaycast Rust client SDK is a build-graph dependency only;
+// no client is instantiated. Fail-closed: `available` only when qualified
+// (builder-observed describe match) AND the exact helper bytes hash to the
+// recorded SHA-256, re-verified before every spawn; describe() returns that
+// cached observation or native_unavailable, never static metadata. Send
+// carries messageId=correlationId, the final-gate validUntilMs and the
+// configured codexExecutable; an expired/too-close deadline refuses
+// permit_expired before spawn. Receipt is the observed trailer + hash chain
+// plus the upstream turn id; disagreement is receipt_mismatch. Test
+// injection (`run`) requires explicit `testInjection: true` and is never a
+// production path.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
@@ -207,16 +204,25 @@ export class HelperNativeTransport {
     this.#checkHome(homeIdentity);
     const result = this.#call("readThread", { threadId });
     const thread = result?.thread ?? result;
-    if (!thread || (thread.id ?? threadId) !== threadId) {
+    if (!thread || typeof thread !== "object" || thread.id !== threadId)
       throw fail(Code.THREAD_HOME_MISMATCH);
-    }
-    // Upstream read_one exposes no model/policy: stay null, so
-    // preflight blocks model_not_allowed — an honest blocker,
-    // never a configured value dressed as observed.
-    return {
-      threadId, homeIdentity: this.#homeIdentity,
-      workspaceCwd: thread.cwd ?? null, model: null, policy: null,
-    };
+    // Live-observed model/policy pass through only as a strictly
+    // shaped frozen copy; malformed shape is native_unavailable.
+    const p = thread.policy;
+    const str = (v) => typeof v === "string" && v.length > 0;
+    if (!str(thread.model) || !p || typeof p !== "object" ||
+        Array.isArray(p) || !str(p.sandbox) || !str(p.approval) ||
+        typeof p.networkAccess !== "boolean" ||
+        !Array.isArray(p.mcpServers) || !p.mcpServers.every(str) ||
+        !(p.hookTrust === null || typeof p.hookTrust === "string"))
+      throw fail(Code.NATIVE_UNAVAILABLE);
+    return Object.freeze({
+      threadId, homeIdentity: this.#homeIdentity, model: thread.model,
+      workspaceCwd: thread.cwd ?? null,
+      policy: Object.freeze({ sandbox: p.sandbox, approval: p.approval,
+        networkAccess: p.networkAccess, hookTrust: p.hookTrust,
+        mcpServers: Object.freeze([...p.mcpServers]) }),
+    });
   }
 
   async verifyProcess({ homeIdentity, threadId = null }) {
@@ -302,14 +308,13 @@ export class HelperNativeTransport {
     ) {
       throw fail(Code.ENV_UNREADABLE);
     }
-    // Final-gate deadline: refuse before spawn when expired or
-    // too close; the helper re-checks before proxying. The
-    // wrapper ran finalGate + consumePermit immediately before
-    // this call, with no await in between. The grant handed to
-    // the spawned helper is narrowed at spawn to
-    // SEND_SPAWN_GRANT_MAX_MS, however far the permission/lease
-    // deadline sits, so post-spawn revocation exposure is the
-    // capped window, never the full lease lifetime.
+    // Final-gate deadline: refuse before spawn when expired or too close;
+    // the helper re-checks before proxying. The wrapper ran finalGate +
+    // consumePermit immediately before this call, with no await in between.
+    // The grant handed to the spawned helper is narrowed at spawn to
+    // SEND_SPAWN_GRANT_MAX_MS, however far the permission/lease deadline
+    // sits, so post-spawn revocation exposure is the capped window, never
+    // the full lease lifetime.
     const grantValidUntilMs =
       spawnGrantValidUntilMs(args.validUntilMs, this.#now());
     if (grantValidUntilMs === null) {

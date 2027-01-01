@@ -14,6 +14,7 @@ mod primitives;
 mod process_facts;
 mod rollout;
 mod send_gate;
+mod session_observe;
 mod sha256;
 mod upstream;
 mod windows;
@@ -188,25 +189,30 @@ fn dispatch(request: &Json) -> Json {
                 Err(e) => return e,
             };
             match facade_config(request) {
-                Ok(cfg) => match upstream::read_thread(&cfg, &thread_id) {
-                    Ok(Some(thread)) => ok(Json::obj(vec![(
+                Ok(cfg) => match session_observe::observe_thread(&cfg, &thread_id) {
+                    Ok(thread) => ok(Json::obj(vec![(
                         "thread",
                         Json::obj(vec![
                             ("id", Json::string(&thread.id)),
-                            (
-                                "cwd",
-                                match &thread.cwd {
-                                    Some(cwd) => Json::string(cwd),
+                            ("cwd", Json::string(&thread.cwd)),
+                            ("model", Json::string(&thread.model)),
+                            ("policy", Json::obj(vec![
+                                ("sandbox", Json::string(&thread.sandbox)),
+                                ("approval", Json::string(&thread.approval)),
+                                ("networkAccess", Json::Bool(thread.network_access)),
+                                ("mcpServers", Json::Arr(thread.mcp_servers.iter()
+                                    .map(|name| Json::string(name)).collect())),
+                                ("hookTrust", match &thread.hook_trust {
+                                    Some(trust) => Json::string(trust),
                                     None => Json::Null,
-                                },
-                            ),
-                            // read_one exposes no model/policy.
-                            ("model", Json::Null),
-                            ("policy", Json::Null),
+                                }),
+                            ])),
                         ]),
                     )])),
-                    Ok(None) => error("thread_not_loaded", true),
-                    Err(_) => error("native_unavailable", true),
+                    Err(session_observe::ObserveError::NotLoaded) =>
+                        error("thread_not_loaded", true),
+                    Err(session_observe::ObserveError::Failed) =>
+                        error("native_unavailable", true),
                 },
                 Err(e) => e,
             }
