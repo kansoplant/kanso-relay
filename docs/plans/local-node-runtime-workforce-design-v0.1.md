@@ -1,10 +1,12 @@
-# Local node runtime — Workforce-shaped design v0.4
+# Local node runtime — Workforce-shaped design v0.5
 
 Status: plan for Codex re-review, carried on PR #132
 (`feat/local-node-daemon-session-observe`, base main
-`81985115c615b160dd4592ea961e36ab7f9776ed`). Supersedes v0.3
-(head `49f2350`) and answers its five ordered findings in
-§9, point by point. Urgent/Owner priority is deferred out
+`81985115c615b160dd4592ea961e36ab7f9776ed`). Supersedes v0.4
+(head `ea37798`) and answers its two remaining findings
+(P1 approval connection/state ownership, P2 `Ok(false)`
+wording) in §9, point by point; the four v0.3 findings
+Codex closed at plan level in v0.4 are unchanged. Urgent/Owner priority is deferred out
 of v1 (§6); v1 claims in current server FIFO order. Owner direction unchanged (2027-01-01):
 stop assembling the observation seam; the daemon owns the
 session from spawn, the AgentWorkforce way; reuse the proven
@@ -83,28 +85,84 @@ Apache-2.0, `default-features=false`) is:
   the one piece upstream does not expose. The supervisor
   holds **one persistent anchor/control connection** for
   the session's life, because an idle thread may unload
-  when its client disconnects and `send_if_loaded` cannot
-  reload it. Loss of the anchor connection, or the thread
+  when its client disconnects and nothing in this design
+  reloads it. Loss of the anchor connection, or the thread
   leaving the loaded list, stops claims and settles the
   binding for reconciliation/retirement — no silent resume,
-  no spawned-thread helper. Delivery submits over a
-  deadline-gated connection only while the thread is
-  loaded; a not-loaded result is `in_doubt`-adjacent
-  evidence to reconcile, never a resend trigger.
-- **Approval mediation.** The owned headless session runs
-  on-request policy; the supervisor's control channel is
-  the named receiver of provider approval requests through
-  turn completion. It never auto-approves and never weakens
-  policy: an approval request is surfaced (status + Relay
-  decision surface where available) and the turn is held
-  until a human decision or the bounded wait expires, then
-  settled honestly. `send_if_loaded` confirms submission
-  only, not completion or approval servicing; receipt
-  corroboration stays separate.
-- **Delivery: `send_if_loaded` with `Hide::Never`**, as
-  already proven, plus `RolloutSummary::load/turn_for` for
-  receipt corroboration. Relaycast remains an Apache-2.0
-  client SDK in the build graph only: no server, no second
+  no spawned-thread helper.
+- **One connection owns delivery and approvals (P1).** The
+  anchor/control connection is also the delivery
+  connection: there is no second, fire-and-forget delivery
+  connection. This is forced by the pin's shape, verified
+  in source: `send_if_loaded` returns only
+  `Result<bool, TurnError>` and drops the connection's
+  `ClientState`, so provider approval requests belonging to
+  the turn it started would arrive on a connection nobody
+  retains — an anchor connection does not receive another
+  connection's server requests. Upstream's retained-state
+  path (`send_spawned` + `drive`) is likewise not used
+  as-is: it runs with `Resume::Saved`, which may resume an
+  unloaded thread and would break the no-silent-resume
+  gate above, and its pending-request registry is
+  process-global, keyed by thread only, with no binding to
+  launchId/registration/journal or KANSO decision audit.
+  So the supervisor is a **narrow approval broker** on its
+  own connection, reusing the pinned framing
+  (`frame`/`upgrade_request`/`Decoder`) and the upstream
+  `drive` semantics as the reference model (pending
+  reference, bounded TTL, refuse-unknown, expiry declines),
+  while KANSO owns the state:
+  - The supervisor itself issues `turn/start` for the
+    claimed message on the anchor connection, only after
+    the loaded check passes on that same connection, and
+    retains the request correlation and every
+    server-initiated request until `turn/completed` (or a
+    terminal turn error) for that turn is observed on the
+    same connection. Submission, approval servicing and
+    completion are one retained state machine, never three
+    connections.
+  - Server-initiated requests are whitelist-only:
+    `item/commandExecution/requestApproval`,
+    `item/fileChange/requestApproval`,
+    `item/permissions/requestApproval` (and their legacy
+    aliases) plus `item/tool/requestUserInput`. A request
+    for another thread, or an unknown method, is refused
+    immediately on the connection (JSON-RPC error /
+    decline) and surfaced in status; it is never held,
+    never approved, and never answered from a later
+    decision.
+  - Each held request gets a single-use reference bound to
+    launchId + threadId + turnId + provider request id +
+    method + params digest, journaled before it is
+    surfaced. Only an authenticated human decision naming
+    that exact reference (Relay decision surface; status
+    shows a redacted summary, never raw params) is written
+    back, on the same connection, as the response to that
+    request id. A decision for an unknown, expired,
+    already-answered or mismatched reference writes
+    nothing. The supervisor never auto-approves and never
+    weakens policy.
+  - Held requests expire after a bounded wait (15 minutes,
+    matching the upstream `drive` TTL): on expiry the
+    broker answers decline on the still-live connection and
+    journals the expiry; the turn then settles however the
+    provider settles it. Connection loss drops every
+    pending reference unanswered, settles the attempt
+    `in_doubt` for reconciliation, and no decision arriving
+    afterwards can approve anything — a replacement session
+    never replays the turn or inherits the reference.
+- **Delivery semantics.** Delivery is the broker's
+  `turn/start` above with the message visible
+  (`Hide::Never` equivalent: no hidden/compact injection),
+  plus `RolloutSummary::load/turn_for` for receipt
+  corroboration. Where any retained `send_if_loaded` probe
+  remains (qualification only, never claimable delivery),
+  its `Ok(false)` — returned before any turn frame is
+  forwarded — is **proven-not-submitted** evidence, not
+  `in_doubt` and not `in_doubt`-adjacent; only a forwarded
+  frame without a confirmed turn is `in_doubt`. Relaycast
+  remains an Apache-2.0 client SDK in the build graph only:
+  no server, no second
   queue, never instantiated. Upstream queue/fleet/identity
   are never imported.
 - **Idle-creation proof is a qualification item, not an
@@ -391,7 +449,7 @@ delivery engine.
 Each step separately approved; business runs on the current
 route throughout.
 
-1. **Plan re-review** (this v0.4): one Codex verdict, all
+1. **Plan re-review** (this v0.5): one Codex verdict, all
    blockers in one round.
 2. **Implementation**: one branch/PR from a clean approved
    base (not carrying PR #132's held seam code), Hanah team
@@ -427,8 +485,16 @@ registration replay: lost response and concurrent identical
 requests settle to one registration/receipt, changed
 payload conflicts; idle thread survives the intended idle
 and delivery-connection boundaries still loaded, zero turns
-before delivery; approval request is surfaced and held,
-never auto-approved. Independent-binding responsiveness
+before delivery; approval broker: a request on the
+delivery connection is surfaced, held and answered only by
+an authenticated decision naming its exact reference,
+unknown-method/other-thread requests are refused at once,
+expiry declines on the live connection, a stale/expired/
+mismatched decision writes nothing, and connection loss
+drops pending references with the attempt settled
+`in_doubt` and never replayed; `Ok(false)` before any
+forwarded frame is recorded proven-not-submitted, never
+`in_doubt`. Independent-binding responsiveness
 while a held binding stays fenced is a **deferred**
 multi-binding acceptance item, consistent with §6, and is
 not part of the v1 minimum. Windows helper build/digest/describe and
@@ -442,7 +508,7 @@ fallback only until cutover proves itself. Installer/
 autostart/updater are later packaging; a manual foreground
 runtime suffices for the first proof.
 
-## 9. Disposition of v0.3 findings and held seam
+## 9. Disposition of v0.3/v0.4 findings and held seam
 
 1. Registration replay: §3 — scoped audited server delta
    (durable launchId uniqueness tenant+node+recipient,
@@ -462,10 +528,10 @@ runtime suffices for the first proof.
    server with explicit args and private endpoint, proves
    the answering server is its child, holds one persistent
    anchor/control connection (idle unload stops claims, no
-   silent resume), delivery only while loaded, approval
-   requests received and mediated by the supervisor with no
-   auto-approval; idle creation **and** survival across
-   idle/connection boundaries are qualification items.
+   silent resume), delivery only while loaded; idle
+   creation **and** survival across idle/connection
+   boundaries are qualification items. Approval ownership
+   is item 6 below, superseding v0.4's wording here.
 4. Crash recovery: §4 — create suspended, assign Job
    Object before execution, persist creation receipt, then
    resume; supervisor death reconciles proven exit, no
@@ -477,6 +543,30 @@ runtime suffices for the first proof.
    as-is, frozen limits (serial binding, global in-flight
    1, no speculative claimed backlog); multi-binding
    acceptance labelled deferred in §8.
+6. v0.4 P1, approval connection/state ownership: §2 — one
+   supervisor-owned connection is anchor, delivery and
+   approval channel; `send_if_loaded` is not claimable
+   delivery because it drops `ClientState`, and upstream
+   `send_spawned`/`drive` is not used as-is because
+   `Resume::Saved` may resume an unloaded thread and its
+   pending registry is thread-keyed process-global state
+   with no launchId/registration/journal binding. The
+   narrow KANSO broker retains request correlation and
+   server-initiated requests on the exact connection that
+   issued `turn/start` through turn completion, whitelists
+   approval methods, refuses unknown/other-thread requests
+   at once, binds each held request to a single-use
+   journaled reference (launchId + threadId + turnId +
+   request id + method + params digest), writes back only
+   an authenticated human decision naming that reference,
+   declines on bounded expiry, and drops all pending
+   references unanswered on connection loss with the
+   attempt `in_doubt` and never replayed.
+7. v0.4 P2, `Ok(false)` wording: §2 — `Ok(false)` returned
+   before any turn frame is forwarded is
+   proven-not-submitted, never `in_doubt` or
+   `in_doubt`-adjacent; only a forwarded frame without a
+   confirmed turn is `in_doubt`.
 
 Held seam (PR #132 head `fe2501b`): missing `spawnSync`
 import, MCP order-vs-set comparison, unknown hook-trust
@@ -488,8 +578,9 @@ not make PR #132's held implementation mergeable.
 ## 10. Questions for Codex (one verdict)
 
 1. Is the §2 launch path exact and sufficient at the pin —
-   any symbol that should move between reuse, wrapper and
-   denylist?
+   including the approval broker replacing `send_if_loaded`
+   for claimable delivery — any symbol that should move
+   between reuse, wrapper and denylist?
 2. Do §§3–4 close the generation and lifecycle gaps without
    a server-authority redesign?
 3. Is the §5 lease contract complete against R6, including
