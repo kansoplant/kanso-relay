@@ -115,6 +115,14 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   test no longer forces a POSIX directory fsync on a Windows
   host. Simulated coverage only; not live, not
   Windows-qualified, not merged or deployed by this entry.
+  Fifth PR #133 review round (2 findings): the hand-written
+  lexer is replaced by acorn, a maintained complete module
+  parser declared as a runtime dependency of the local-node
+  daemon, judging the AST of the exact verified bytes — a
+  classic-for division slash around a dynamic import can no
+  longer hide it inside a misread regex literal — and the
+  helper exit-proof test holds a bounded referenced timer so
+  the Linux suite completes with zero cancelled tests.
 
 ### Added (registration launchId idempotency, ADR-0048)
 

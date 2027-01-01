@@ -14,5 +14,8 @@
   "version": "0.1.0",
   "bin": {
     "kanso-local-node-daemon": "src/entrypoint.mjs"
+  },
+  "dependencies": {
+    "acorn": "^8.19.0"
   }
 }

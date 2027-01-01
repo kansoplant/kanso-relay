@@ -15,8 +15,8 @@
 //     require/createRequire, eval, Function, dlopen and friends
 //     refuse in every spelling — comments or line breaks between
 //     tokens and string/identifier escapes included — judged by
-//     a grammar-aware lexer over the exact verified bytes
-//     (child-artifact-lexer.mjs + child-artifact-source.mjs),
+//     a complete module parser (acorn, a declared dependency)
+//     over the exact verified bytes (child-artifact-source.mjs),
 //     before any of those bytes execute. The scan is a format-
 //     conformance gate, not a sandbox: qualified artifact code
 //     runs in-process and qualification of the pinned bytes

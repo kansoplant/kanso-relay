@@ -454,6 +454,11 @@ const ratio = { value: 8 }.value / 2;
 if (ratio === 4 && fsNs) /"/.test(words);
 const label = \`raw import("x") \${pattern.source}\`;
 class Fields { import = 1; export = 2; }
+let total = 0;
+for (const n of [2, 4]) total += n / 2;
+for (let of = 8; of / 2 > 1; of /= 2) total += of;
+const ofPattern = /of|import/;
+if (!ofPattern.test("of")) throw new Error("regex");
 function describe() { return ${JSON.stringify(describe)}; }
 function createChildAdapter() {
   return { async createSuspended(spec) {
@@ -507,6 +512,13 @@ test("finding2: comment-separated outside loads refuse", async () => {
       ' await import/*c*/("../outside.mjs");',
     () => 'import "node:fs"\n/"/.test("x");' +
       ' await import("../outside.mjs");',
+    // Classic three-clause for: `of` is an ordinary identifier
+    // and both slashes are division, not a regex literal; the
+    // dynamic import between them must still refuse.
+    (ctx) => "const target = " + fileUrl(ctx) + ";" +
+      " for (let of = 1; of / (await import(target), 1) / +1;)" +
+      " { break; }",
+    () => "for (const item of [1]) await import(item);",
   ];
   for (const makeCase of cases) {
     const art = writeSourceArtifact(({ dir, marker, path }) => `

@@ -196,6 +196,11 @@ test("finding3: settled waits for exit, not terminate request", async () => {
   let terminateCalls = 0;
   worker.postMessage = () => {};
   worker.terminate = async () => { terminateCalls += 1; return 1; };
+  // The bridge unrefs its deadline timer and this fake worker
+  // holds no event-loop handle, so hold a bounded test-owned
+  // referenced timer until the simulated exit; without it Node
+  // can drain the loop and cancel the pending test.
+  const keepAlive = setTimeout(() => {}, 5000);
   const request = runHelperWorker(
     { kind: "op", op: "rolloutState" },
     { timeoutMs: 30, workerFactory: () => worker });
@@ -208,6 +213,7 @@ test("finding3: settled waits for exit, not terminate request", async () => {
   assert.equal(settled, false);
   worker.emit("exit", 1);
   await request.settled;
+  clearTimeout(keepAlive);
   assert.equal(settled, true);
   // terminate() after exit returns the same proof, no re-call.
   await request.terminate();
