@@ -6,6 +6,118 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (Local Node Daemon launcher preflight hardening, PR #131 review)
+
+- Evidence output can no longer destroy validated state: the
+  destination is canonicalized and checked against protected
+  runtime paths (config/journal/anchor/state/registration/
+  helper/rollout/credential files) before the disclosed
+  outstanding-check write, link/hardlink aliases are refused,
+  and the write is atomic via a protected tmp file + rename.
+- Pool readiness is one predicate across observe/check/fencing:
+  known-zero quota holds at the final gate, quota and snapshot
+  timestamps are freshness/future-skew checked, expired/held
+  leases refuse, the wire carries authoritative
+  `sessionGeneration` (never echoed from the request), and
+  recheck without lease pins is unknown.
+- Native preflight checks all live facts (loaded thread,
+  model/policy, exact process, observed env map, complete idle
+  rollout incl. approval/hidden-waiting) collect-all, and
+  `helper.codexHome` must agree with `localConfig.homeRealPath`.
+- Windows journal preflight uses the builder's native handle
+  inspector + ACL policy (also wired into runtime journal open);
+  launcher tests use simulated Windows inspector/durability
+  fixtures and are Windows-portable.
+- Direct upstream reuse implemented (finding 7, ADR-0047
+  superseding ADR-0045): the Rust helper links the pinned
+  `agent-relay-node` crate by git rev with
+  `default-features=false` through one allowlisted facade module
+  (reimplementation modules deleted, denied module paths
+  source-scanned); the Relaycast Rust client SDK is a
+  build-graph dependency only, never instantiated. Send carries
+  the final-gate deadline (`permit_expired` before connecting),
+  receipt requires upstream turn-id agreement with the
+  trailer/hash chain, and model/policy stay null (upstream
+  `read_one` exposes neither). Windows qualification still
+  builds the helper on the target machine and records the
+  licence inventory.
+- Helper qualification is observed, not asserted (finding 11):
+  digest match first (unpinned bytes never executed), then a
+  bounded 5s `describe` handshake compared field-by-field
+  (facade protocol/ABI, pin, native linkage, Relaycast
+  build-dependency vs client instantiation, ops, platform)
+  holding with `helper_describe_unavailable` /
+  `helper_capability_mismatch` / `helper_abi_unsupported`
+  before any server write. Config gains required absolute
+  `helper.codexExecutable`; `abiVersion` is the KANSO facade
+  protocol and qualifies nothing alone.
+- Registration cache is strict-parsed as runtime does and the
+  server thread hash is enforced (hash-bound or explicit
+  null-by-design); dead-letter count must be zero and fence
+  facts are validated; CLI emits the bounded blocker list
+  through the real logger with stable 0/2/3 exits, normalized
+  error codes and redaction failure contained to a minimal
+  safe evidence record.
+- PR #131 second review round (4 P1): the native facade now
+  compiles against the exact pinned upstream API with a
+  committed `Cargo.lock` (`cargo check/build/test --locked`
+  green on Linux, 26/26); the turn/start write itself is gated
+  on the absolute deadline re-read at the write (no timeout
+  halving; refusal forwards zero bytes, post-forward failure is
+  ambiguous; post-spawn revocation remains unobservable to the
+  one-shot helper and is recorded as such); env provenance
+  reads the actual process environment via
+  `ProcessTable::command_line(pid).environment` with exact
+  canonical executable agreement, unknown when unreadable
+  (never synthesized from command-line text); redaction failure
+  emits only the hard-coded `evidence_redaction_failed` reason
+  and the Pool credential is deny-listed at build time, so a
+  safe-shaped raw code equal to a resolved secret cannot reach
+  evidence or the real logger.
+- Narrow spawn grant (Owner-approved hardening): every spawned
+  child (helper transport, describe, durability one-shot/lock
+  holder, DPAPI reader) receives only OS start variables with a
+  deterministic system `PATH` (never inherited), no daemon
+  secret, and an explicit cwd; the DPAPI reader spawns absolute
+  system PowerShell. The send grant handed to the helper is
+  capped at spawn to 25s however far the permission/Pool lease
+  deadline sits. ADR-0047 and launcher docs updated to the
+  compiled-on-Linux / committed-`Cargo.lock` reality; Windows
+  qualification remains pending.
+
+### Added (Local Node Daemon production launcher + preflight)
+
+- Production launcher reusing the AgentWorkforce-proven local
+  delivery seam under a thin KANSO wrapper (reuse map:
+  `apps/local-node-daemon/docs/launcher-reuse-map.md`; direct
+  `agent-relay-node` linkage per ADR-0047, no BUSL code copied,
+  Relaycast client SDK build dependency only, attribution in
+  the daemon NOTICE). KANSO keeps
+  server/queue/identity/audit/admission/journal/ACK.
+- Versioned launcher config schema (`composition.launcher`,
+  `schemaVersion: 1`, JSON Schema contract in
+  `apps/local-node-daemon/config/launcher-config.schema.json`):
+  unknown version/key fails closed, `REPLACE_*` rejected, secrets
+  by reference only (env name / DPAPI file). One production
+  dependency builder wires native transport (hash-pinned helper),
+  Pool observe client, durability binding and registration cache
+  for both `run` and `preflight`.
+- Capability-limited `preflight --config` command: no
+  claim/submit/ACK/fence/CAS/recovery ports composed, journal
+  scanned read-only, evidence JSON with hashes/metadata/blocker
+  codes only, `exactRunReady: "not_evaluated"`, exit codes
+  0/2/3. Outstanding-check is a disclosed server write, at most
+  once and only with `--approve-outstanding-check-write`, else
+  blocker `outstanding_check_write_not_approved`;
+  `envProvenance=unknown` blocks as `env_provenance_unknown`;
+  retired-binding fixtures block as `binding_changed` with no
+  inheritance or rebind.
+- Pool authority is a real observe-only wire client (endpoint +
+  credential reference, timeout, response schema validation,
+  fake-server wire tests); it never acquires/renews/releases a
+  lease. No merge, deploy, provisioning, live preflight,
+  exact-run or cutover in this slice.
+
 - Contract alignment with server PR1: defer wire body sends
   `proofOutcome` (not `outcome`) with detailed `reasonCode`;
   exact-body contract test added.

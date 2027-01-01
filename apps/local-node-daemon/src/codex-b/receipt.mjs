@@ -134,6 +134,9 @@ export function verifyReceipt({ registration, delivery, before, receipt }) {
     receipt.commandId === delivery.commandId &&
     receipt.correlationId === delivery.correlationId &&
     receipt.payloadDigest === delivery.payloadDigest &&
+    // Upstream turn lookup (turn_for(correlationId)) must agree
+    // with the trailer/hash chain: no turn id, no delivered.
+    isNonEmptyString(receipt.upstreamTurnId) &&
     isNonEmptyString(receipt.eventId) &&
     isCount(receipt.sequence) &&
     isCount(receipt.startOffset) &&
@@ -205,6 +208,7 @@ export function buildEvidence({ registration, delivery, receipt, observedAt }) {
     payloadDigest: delivery.payloadDigest,
     rolloutId: receipt.rolloutId,
     eventId: receipt.eventId,
+    upstreamTurnId: receipt.upstreamTurnId,
     sequence: receipt.sequence,
     rolloutOffset: receipt.offset,
     eventHash: receipt.eventHash,
@@ -225,6 +229,7 @@ const BINDING_FIELDS = [
   "payloadDigest",
   "rolloutId",
   "eventId",
+  "upstreamTurnId",
   "sequence",
   "rolloutOffset",
   "eventHash",
@@ -335,6 +340,7 @@ export async function observeReceiptCore({
     receipt: Object.freeze({
       rolloutId: receipt.rolloutId,
       eventId: receipt.eventId,
+      upstreamTurnId: receipt.upstreamTurnId,
       sequence: receipt.sequence,
       startOffset: receipt.startOffset,
       offset: receipt.offset,

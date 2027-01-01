@@ -110,8 +110,11 @@ export function validateRelayConfig(raw, env = process.env) {
   if (enabled && mode === "shadow" && cfg.shadow.senderAgentIds.length === 0) {
     fail("relay_config_shadow_sender_scope_required");
   }
-  if (enabled) {
+  if (enabled && !cfg.composition?.launcher) {
     // Fail closed before any network call if credentials are absent.
+    // With a launcher object, credentials resolve by reference
+    // (env name or DPAPI file) in the production builder instead,
+    // which fails closed with credential_reference_unresolved.
     if (!env[cfg.agentTokenEnv]) fail("relay_agent_token_missing");
     if (mode === "single_route" && cfg.registrationId && !env[cfg.nodeTokenEnv]) fail("relay_node_token_missing");
   }

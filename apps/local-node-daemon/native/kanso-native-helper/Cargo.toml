@@ -3,14 +3,22 @@ name = "kanso-native-helper"
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-description = "Minimal native helper for the KANSO Local Node Daemon: Codex app-server seam plus Windows durability primitives. No Relaycast, no telemetry, no plugins."
+description = "Native helper for the KANSO Local Node Daemon: thin facade over the pinned agent-relay-node crate (existing-session Codex seam) plus KANSO Windows durability primitives. No Relaycast client is instantiated; no telemetry, no plugins."
 
-# Deliberately zero dependencies. The AgentWorkforce/relay crate at the
-# frozen pin pulls Relaycast into its build graph even with
-# default-features=false, so the minimal seam behaviour is reimplemented
-# here against the public Codex app-server JSON-RPC protocol and Win32,
-# with attribution in ../../NOTICE. Nothing in this crate may gain a
-# dependency without a provenance review (docs/artifact-provenance.md).
+# Isolated workspace: this crate never joins a parent workspace,
+# so its dependency graph is exactly what qualification records.
+[workspace]
+
+# Direct reuse (ADR-0047): the pinned upstream crate at
+# crates/relay-node, Apache-2.0, publish=false upstream.
+# default-features=false excludes the upstream binaries (default
+# features are production-binaries + relay-cli; the bins require
+# production-binaries). Only the allowlisted public symbols in
+# src/upstream.rs may be named; see ../../NOTICE for attribution
+# and the Relaycast client-SDK build-dependency note. Bumping
+# this rev is a spec change plus full requalification.
+[dependencies]
+agent-relay-node = { git = "https://github.com/AgentWorkforce/relay", rev = "6c500d5f3b5f1407c476ad84a647087d1840c73a", default-features = false }
 
 [profile.release]
 opt-level = 2

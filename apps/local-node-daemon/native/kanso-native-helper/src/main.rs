@@ -1,30 +1,36 @@
-//! kanso-native-helper: one JSON request on stdin, one JSON response
-//! on stdout, then exit — except `lockHold`, which stays alive
-//! holding the single-writer lock until stdin EOF or a `.release`
-//! inbox sibling. The daemon owns claim/admission/journal/ACK; this helper
-//! only observes and, for sendIfLoaded, submits into an
-//! already-loaded Codex thread. No Relaycast, telemetry or plugins.
+//! kanso-native-helper: one JSON request on stdin, one JSON
+//! response on stdout, then exit — except `lockHold`, which
+//! stays alive holding the single-writer lock until stdin EOF
+//! or a `.release` inbox sibling. The daemon owns claim/
+//! admission/journal/ACK; this helper is a thin facade: Codex
+//! seam ops dispatch through `upstream` (direct agent-relay-node
+//! reuse, ADR-0047), rollout trailer/hash-chain and Windows
+//! durability stay KANSO-owned. No Relaycast client is
+//! instantiated, no telemetry, no plugins.
 
-mod app_server;
 mod base64;
 mod json;
 mod primitives;
-mod proxy_io;
+mod process_facts;
 mod rollout;
+mod send_gate;
 mod sha256;
+mod upstream;
 mod windows;
 mod windows_anchor;
 mod windows_inspect;
 mod windows_lock;
-mod ws;
 
 use std::io::{BufRead, BufReader, Write};
 
-use app_server::{AppServer, SendRefusal};
 use json::Json;
 
 const UPSTREAM_REPOSITORY: &str = "AgentWorkforce/relay";
 const UPSTREAM_REVISION: &str = "6c500d5f3b5f1407c476ad84a647087d1840c73a";
+const UPSTREAM_CRATE: &str = "agent-relay-node";
+/// KANSO facade protocol (not an upstream ABI; upstream has none).
+const FACADE_PROTOCOL: &str = "kanso-native-helper/1";
+const FACADE_ABI_VERSION: f64 = 1.0;
 
 fn main() {
     let stdin = std::io::stdin();
@@ -106,15 +112,26 @@ pub(crate) fn field<'a>(request: &'a Json, name: &str) -> Result<&'a str, Json> 
         .ok_or_else(|| error("invalid_request", true))
 }
 
-fn connect(request: &Json) -> Result<AppServer, Json> {
-    let home = field(request, "codexHome")?;
-    let cwd = field(request, "workspaceCwd")?;
-    let bin = request
-        .get("codexBin")
-        .and_then(Json::as_str)
-        .unwrap_or("codex");
-    AppServer::connect(bin, home, cwd)
-        .map_err(|_| error("native_unavailable", true))
+/// Facade inputs pinned by the JS transport. The Codex
+/// executable is required and absolute by config; there is no
+/// default and no PATH lookup here.
+fn facade_config(request: &Json) -> Result<upstream::FacadeConfig, Json> {
+    Ok(upstream::FacadeConfig {
+        executable: field(request, "codexExecutable")?.to_string(),
+        home: field(request, "codexHome")?.to_string(),
+    })
+}
+
+/// JS-style platform name, so the builder compares directly
+/// against its own platform value.
+fn platform_name() -> &'static str {
+    if cfg!(windows) {
+        "win32"
+    } else if cfg!(target_os = "macos") {
+        "darwin"
+    } else {
+        std::env::consts::OS
+    }
 }
 
 fn dispatch(request: &Json) -> Json {
@@ -123,17 +140,26 @@ fn dispatch(request: &Json) -> Json {
         Err(e) => return e,
     };
     match op {
+        // Capability handshake (finding 11): observed by the
+        // builder from the digest-matched binary before any
+        // qualification. Relaycast client SDK is a build-graph
+        // dependency only; no client is instantiated.
         "describe" => ok(Json::obj(vec![
+            ("protocol", Json::string(FACADE_PROTOCOL)),
+            ("abiVersion", Json::Num(FACADE_ABI_VERSION)),
+            ("helper", Json::string("kanso-native-helper")),
             ("repository", Json::string(UPSTREAM_REPOSITORY)),
             ("revision", Json::string(UPSTREAM_REVISION)),
             ("features", Json::string("default-features=false")),
-            // Reference pin only: no upstream crate is linked.
-            ("nativeLinked", Json::Bool(false)),
-            ("relaycast", Json::Bool(false)),
-            ("helper", Json::string("kanso-native-helper")),
+            ("nativeLinked", Json::Bool(true)),
+            ("upstreamCrate", Json::string(UPSTREAM_CRATE)),
+            ("relaycastBuildDependency", Json::Bool(true)),
+            ("relaycastClientInstantiated", Json::Bool(false)),
             ("sessionMode", Json::string("existing-proxy")),
-            // Handle-based inspection is implemented; it is only
-            // available in the Windows build (else native_unavailable).
+            ("hide", Json::string("Never")),
+            ("loadedOnly", Json::Bool(true)),
+            ("platform", Json::string(platform_name())),
+            // Handle inspection exists only in the Windows build.
             ("inspection", Json::string("handle")),
             ("inspectionAvailable", Json::Bool(cfg!(windows))),
             (
@@ -145,10 +171,9 @@ fn dispatch(request: &Json) -> Json {
                         .collect(),
                 ),
             ),
-            ("platform", Json::string(std::env::consts::OS)),
         ])),
-        "loadedThreads" => match connect(request) {
-            Ok(mut server) => match server.loaded_threads() {
+        "loadedThreads" => match facade_config(request) {
+            Ok(cfg) => match upstream::loaded_threads(&cfg) {
                 Ok(ids) => ok(Json::obj(vec![(
                     "threadIds",
                     Json::Arr(ids.iter().map(|id| Json::string(id)).collect()),
@@ -162,32 +187,77 @@ fn dispatch(request: &Json) -> Json {
                 Ok(v) => v.to_string(),
                 Err(e) => return e,
             };
-            match connect(request) {
-                Ok(mut server) => match server.read_thread(&thread_id) {
-                    Ok(result) => ok(result),
-                    Err(_) => error("thread_not_loaded", true),
+            match facade_config(request) {
+                Ok(cfg) => match upstream::read_thread(&cfg, &thread_id) {
+                    Ok(Some(thread)) => ok(Json::obj(vec![(
+                        "thread",
+                        Json::obj(vec![
+                            ("id", Json::string(&thread.id)),
+                            (
+                                "cwd",
+                                match &thread.cwd {
+                                    Some(cwd) => Json::string(cwd),
+                                    None => Json::Null,
+                                },
+                            ),
+                            // read_one exposes no model/policy.
+                            ("model", Json::Null),
+                            ("policy", Json::Null),
+                        ]),
+                    )])),
+                    Ok(None) => error("thread_not_loaded", true),
+                    Err(_) => error("native_unavailable", true),
                 },
                 Err(e) => e,
             }
         }
         "sendIfLoaded" => {
-            let thread_id = match field(request, "threadId") {
-                Ok(v) => v.to_string(),
-                Err(e) => return e,
-            };
-            let text = match field(request, "text") {
-                Ok(v) => v.to_string(),
-                Err(e) => return e,
+            let (thread_id, text, message_id) = match (
+                field(request, "threadId"),
+                field(request, "text"),
+                field(request, "messageId"),
+            ) {
+                (Ok(t), Ok(x), Ok(m)) => {
+                    (t.to_string(), x.to_string(), m.to_string())
+                }
+                _ => return error("invalid_request", true),
             };
             if request.get("hide").and_then(Json::as_str) != Some("Never") {
                 return error("policy_mismatch", true);
             }
-            match connect(request) {
-                Ok(mut server) => match server.send_if_loaded(&thread_id, &text) {
-                    Ok(result) => ok(result),
-                    Err(SendRefusal::NotLoaded) => error("thread_not_loaded", true),
-                    Err(SendRefusal::Ambiguous(_)) => error("submit_ambiguous", false),
-                },
+            let valid_until_ms = match request.get("validUntilMs") {
+                Some(Json::Num(n)) if n.is_finite() => *n as i64,
+                _ => return error("permit_expired", true),
+            };
+            match facade_config(request) {
+                Ok(cfg) => {
+                    use upstream::SendOutcome as Outcome;
+                    match upstream::send(
+                        &cfg,
+                        &thread_id,
+                        &message_id,
+                        &text,
+                        valid_until_ms,
+                    ) {
+                        Outcome::Submitted => ok(Json::obj(vec![(
+                            "submitted",
+                            Json::Bool(true),
+                        )])),
+                        Outcome::NotLoaded => {
+                            error("thread_not_loaded", true)
+                        }
+                        Outcome::Refused => error("submit_refused", true),
+                        Outcome::PermitExpired => {
+                            error("permit_expired", true)
+                        }
+                        Outcome::Unavailable => {
+                            error("native_unavailable", true)
+                        }
+                        Outcome::Ambiguous => {
+                            error("submit_ambiguous", false)
+                        }
+                    }
+                }
                 Err(e) => e,
             }
         }
@@ -196,6 +266,11 @@ fn dispatch(request: &Json) -> Json {
                 Ok(v) => v,
                 Err(e) => return e,
             };
+            // KANSO state is authoritative; the upstream summary
+            // must also load or the rollout is unreadable.
+            if !upstream::rollout_summary_loads(path) {
+                return error("rollout_unreadable", true);
+            }
             match std::fs::read_to_string(path) {
                 Ok(text) => {
                     let state = rollout::rollout_state(&text);
@@ -242,6 +317,10 @@ fn dispatch(request: &Json) -> Json {
             else {
                 return error("invalid_request", false);
             };
+            let message_id = match field(request, "messageId") {
+                Ok(v) => v.to_string(),
+                Err(_) => return error("invalid_request", false),
+            };
             let before_tail_hash = match field(request, "beforeTailHash") {
                 Ok(v) => v.to_string(),
                 Err(_) => return error("invalid_request", false),
@@ -254,8 +333,16 @@ fn dispatch(request: &Json) -> Json {
                     &before_tail_hash,
                     &trailer,
                 ) {
-                    Ok(receipt) => ok(Json::obj(vec![
+                    // Trailer/chain authoritative; upstream turn
+                    // lookup must agree or it is a mismatch.
+                    Ok(receipt) => match upstream::turn_for(
+                        &path,
+                        &message_id,
+                    ) {
+                        None => error("receipt_mismatch", false),
+                        Some(turn_id) => ok(Json::obj(vec![
                         ("sessionId", Json::string(&receipt.session_id)),
+                        ("upstreamTurnId", Json::string(&turn_id)),
                         ("payloadText", Json::string(&receipt.payload_text)),
                         (
                             "chain",
@@ -277,7 +364,8 @@ fn dispatch(request: &Json) -> Json {
                                     .collect(),
                             ),
                         ),
-                    ])),
+                        ])),
+                    },
                     Err(rollout::ReceiptError::Missing) => {
                         error("receipt_missing", false)
                     }
@@ -291,6 +379,7 @@ fn dispatch(request: &Json) -> Json {
                 Err(_) => error("receipt_unreadable", false),
             }
         }
+        "verifyProcess" => primitives::verify_process(request),
         _ => primitives::dispatch(request, op)
             .unwrap_or_else(|| error("invalid_request", true)),
     }

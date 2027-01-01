@@ -1,11 +1,13 @@
-//! JSON dispatch for the Windows durability primitive ops. Kept out
-//! of `main.rs` so the Codex-seam dispatch and the durability
-//! dispatch each stay one readable module. `lockHold` is the only
-//! persistent op and is handled by `main` with the live stdin.
+//! JSON dispatch for Windows durability primitive ops, kept out
+//! of `main.rs` (one readable module per dispatch). `lockHold`
+//! is persistent and handled by `main` with the live stdin.
 
 use crate::json::Json;
 use crate::windows::{ExpectedIdentity, GuardPolicy, PathFacts, PrimitiveError};
-use crate::{base64, error, field, ok, windows, windows_anchor, windows_inspect};
+use crate::{
+    base64, error, field, ok, upstream, windows, windows_anchor,
+    windows_inspect,
+};
 
 pub const OPS: [&str; 17] = [
     "describe",
@@ -154,6 +156,65 @@ fn empty(result: Result<(), PrimitiveError>) -> Json {
     }
 }
 
+/// Composed process verification: KANSO Windows facts (pid +
+/// creation time + image) AND upstream session facts (uid,
+/// start, live thread, running server, trusted executable,
+/// login, actual process env) must agree on the same process,
+/// re-observed after the upstream check so a recycled pid
+/// cannot inherit the verdict. Env provenance is "verified"
+/// only on a real read of both pinned homes from the target
+/// process environment, else "unknown" with no env map.
+pub fn verify_process(request: &Json) -> Json {
+    let pid = match request.get("pid") {
+        Some(Json::Num(n)) if *n > 0.0 => *n as u32,
+        _ => return error("invalid_request", true),
+    };
+    let (thread_id, cfg) = match (
+        field(request, "threadId"),
+        field(request, "codexExecutable"),
+        field(request, "codexHome"),
+    ) {
+        (Ok(t), Ok(executable), Ok(home)) => (t.to_string(), upstream::FacadeConfig {
+            executable: executable.to_string(), home: home.to_string(),
+        }),
+        _ => return error("invalid_request", true),
+    };
+    let facts = match windows::verify_process(pid) {
+        Ok(facts) => facts,
+        Err(e) => return primitive_error(e),
+    };
+    let observed = match upstream::verify_process(
+        &cfg, pid, &thread_id, &facts.executable, &facts.start_time,
+    ) {
+        Ok(observed) => observed,
+        Err(_) => return error("process_unverified", true),
+    };
+    // Re-observe the Windows identity after the upstream check:
+    // pid, creation stamp, image and identity must be exactly
+    // the process that was verified (recycled-pid guard).
+    match windows::verify_process(pid) {
+        Ok(after) if after.pid == facts.pid
+            && after.start_time == facts.start_time
+            && after.executable == facts.executable
+            && after.identity == facts.identity => {}
+        _ => return error("process_unverified", true),
+    }
+    let (provenance, env_json) = match &observed.env_observed {
+        Some(env) => ("verified", Json::obj(env.iter()
+            .map(|(name, value)| (name.as_str(), Json::string(value)))
+            .collect())),
+        None => ("unknown", Json::Null),
+    };
+    ok(Json::obj(vec![
+        ("pid", Json::Num(facts.pid as f64)),
+        ("startTime", Json::string(&facts.start_time)),
+        ("executable", Json::string(&facts.executable)),
+        ("identity", Json::string(&facts.identity)),
+        ("envProvenance", Json::string(provenance)),
+        ("envObserved", env_json),
+    ]))
+}
+
 /// Returns None when `op` is not a durability primitive op, so
 /// `main` can fall through to its own invalid_request refusal.
 pub fn dispatch(request: &Json, op: &str) -> Option<Json> {
@@ -286,23 +347,6 @@ pub fn dispatch(request: &Json, op: &str) -> Option<Json> {
                 Err(e) => return Some(e),
             };
             empty(windows_anchor::remove_tmp(path))
-        }
-        "verifyProcess" => {
-            let pid = match request.get("pid") {
-                Some(Json::Num(n)) if *n > 0.0 => *n as u32,
-                _ => return Some(error("invalid_request", true)),
-            };
-            match windows::verify_process(pid) {
-                Ok(facts) => ok(Json::obj(vec![
-                    ("pid", Json::Num(facts.pid as f64)),
-                    ("startTime", Json::string(&facts.start_time)),
-                    ("executable", Json::string(&facts.executable)),
-                    ("identity", Json::string(&facts.identity)),
-                    // Env of the target process is not observed.
-                    ("envProvenance", Json::string("unknown")),
-                ])),
-                Err(e) => primitive_error(e),
-            }
         }
         _ => return None,
     })

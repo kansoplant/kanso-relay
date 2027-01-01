@@ -1,10 +1,12 @@
 # Local Node Daemon — Codex B wrapper (interface slice)
 
-Status: **interface, mocks, tests and docs only.** Nothing here links
-or runs the upstream `AgentWorkforce/relay` library or binary, spawns
-Codex, or touches a real home, thread or account. No route is active,
-nothing is merged or deployed by this slice, and no qualification
-result is claimed for it.
+Status: **interface, mocks, tests, docs and the native helper
+facade.** The Rust helper directly links the pinned
+`agent-relay-node` crate (ADR-0047), compiles with Rust tests
+passing on Linux and a committed `Cargo.lock`, but is
+unqualified on Windows; nothing here runs Codex or touches a real home,
+thread or account. No route is active, nothing is merged or
+deployed by this slice, and no qualification result is claimed.
 
 Source spec: Codex B wrapper spec dated 2026-12-29 (Local Node Daemon
 plan v0.3, §10–§11; reuse gate G1/G2 chose B+C conditionally). Upstream
@@ -139,14 +141,16 @@ checks composed into the permit authority's `finalGate`. Busy,
 hidden-waiting, approval-pending and quota-low/stale defer
 (`waiting`) without burning an attempt or consuming a permit;
 receipt mismatch and any post-submit binding/native failure are
-`in_doubt`, never a resubmit. The native transport port
-(`native-transport.mjs`) is where the future Windows artifact
-linking only the Apache-2.0 parts of the pinned upstream
-(`default-features=false`, `send_if_loaded` + `Hide::Never` only)
-will plug in; until it is built and qualified at Gate 3 the
-shipped transport is fail-closed `native_unavailable` and never
-simulates submitted/delivered. Provenance and rebuild plan:
-`docs/artifact-provenance.md`; attribution: `NOTICE`.
+`in_doubt`, never a resubmit. The native transport
+(`helper-transport.mjs`) spawns the Rust helper that directly
+links the pinned `agent-relay-node` crate
+(`default-features=false`, `send_if_loaded` + `Hide::Never`
+only, ADR-0047); the Relaycast client SDK is a build-graph
+dependency only, never instantiated. Until the helper is built
+and qualified at Gate 3 the shipped transport is fail-closed
+`native_unavailable` and never simulates submitted/delivered.
+Provenance and rebuild plan: `docs/artifact-provenance.md`;
+attribution: `NOTICE`.
 
 `src/pool/` is the daemon-local Pool/quota decision logic: home
 registration bound to one exact registration (a successor
@@ -164,8 +168,9 @@ quota or work-assignment behaviour to the Relay server.
 
 ## Explicitly not in this slice
 
-Linking/building the upstream library, running any upstream or Codex
-binary, the Rust sidecar (including its claim/admission/journal/
+Building/qualifying the linked helper on Windows, running any
+upstream or Codex binary, the Rust sidecar (including its
+claim/admission/journal/
 settlement/ACK lifecycle and the durable permit authority: the
 in-memory `SidecarPermitAuthority` here is the reference/test
 double for that port — the real authority must persist permit
@@ -174,7 +179,9 @@ permit as locked, and use unguessable permit ids), durable Pool
 state/quota source wiring, server
 admission implementation, approval routing, footprint/license
 inventory of a built artifact (plan in
-`docs/artifact-provenance.md`; no artifact exists yet), and every
+`docs/artifact-provenance.md`; no qualified Windows artifact
+exists yet),
+and every
 qualification-matrix case
 that needs a real Windows/Codex target. Those remain gated on their
 own Owner approval and qualification; the open points in spec §12
@@ -304,6 +311,68 @@ anchor publication go through it; unlinked Windows native refuses
 journal sidecar from `packages/local-daemon/dist`, so build that
 package first (the test scripts do). No route activation, merge
 or deploy is implied.
+
+## Production launcher + preflight (launcher plan v3)
+
+With a versioned `composition.launcher` object in the config
+(`schemaVersion: 1`; contract in
+`config/launcher-config.schema.json`, unknown version/key fails
+closed, `REPLACE_*` placeholders rejected, secrets by reference
+only — env name or DPAPI file), `run`/`run-once` build their
+dependencies through the single production builder
+(`src/launcher/builder.mjs`): native transport from the
+hash-pinned helper qualified by an observed `describe` handshake
+(digest first — unpinned bytes are never executed — then a
+bounded 5s describe compared field-by-field; config `abiVersion`
+alone qualifies nothing, and `helper.codexExecutable` is a
+required absolute path), external Pool observe-only wire
+client, Windows durability binding, registration cache checked
+against the pinned expected binding. Any blocker
+(`binding_changed`, `helper_hash_mismatch`,
+`credential_reference_unresolved`, …) holds before any claim.
+Without a launcher object the Gate 1 shape is unchanged: native
+and Pool stay unavailable unless injected by tests.
+
+`preflight --config <file> [--evidence <file>]
+[--approve-outstanding-check-write]` proves pre-fence readiness
+without claiming: the builder's observe capability exposes only
+health, mailbox-fence status and outstanding-check — no
+claim/submit/ACK/fence/CAS/recovery port exists in preflight by
+construction. The journal is scanned read-only through the
+builder's native handle inspector on Windows (anchor parent,
+journal, state and registration guarded by the same ACL policy),
+native readiness comes from observed process/session facts —
+loaded thread, model/policy (null from upstream `read_one`, so
+preflight blocks `model_not_allowed` honestly until upstream
+exposes them), exact process identity, observed
+env map (`envProvenance=unknown` blocks as
+`env_provenance_unknown`, no waiver) and a complete idle rollout
+— and the Pool lease is observed over the wire (never
+acquired/renewed/released) under one readiness predicate shared
+with runtime: both observation timestamps fresh, lease unexpired,
+known-zero quota holding at every gate including the final gate,
+and the authoritative wire `sessionGeneration` matched, never
+echoed from the request. The registration cache is strict-parsed
+exactly as runtime parses it and compared with the server record
+including the stored thread hash (hash-bound or explicit
+null-by-design). The empty-mailbox proof requires pending,
+claimed and dead-letter counts all zero with well-formed fence
+facts. The only local write is the evidence JSON
+(hashes/metadata/blocker codes only, `exactRunReady:
+"not_evaluated"` always): its destination is validated before
+any server write against every protected runtime path
+(config/journal/anchor/state/registration/helper/credential
+files), link and hardlink aliases are refused, and the write is
+atomic (protected tmp file + rename), never a truncation.
+Outstanding-check is a
+disclosed server write: at most once, only after every other
+check passes, only when the approval flag names it, otherwise
+blocker `outstanding_check_write_not_approved`. Exit codes: 0
+pre-fence ready, 2 blocker list, 3 config invalid. Provisioning,
+successor binding approval, merge, deploy, Windows dry-run
+execution, exact-run and cutover remain separate approvals. The
+AgentWorkforce reuse boundary and per-seam map are in
+`docs/launcher-reuse-map.md`.
 
 ## Tests
 

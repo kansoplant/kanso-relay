@@ -91,6 +91,7 @@ export class DaemonComposition {
           // Durability seam inside Journal.open (AC-03).
           ...(deps.durability ? { durability: deps.durability } : {}),
           ...(deps.durabilityGuard ? { guard: deps.durabilityGuard } : {}),
+          ...(deps.inspector ? { inspector: deps.inspector } : {}),
         });
         this.#ownsJournal = true;
       }

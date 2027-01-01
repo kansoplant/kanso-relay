@@ -2,32 +2,50 @@
 //
 // Source of truth: local-node-daemon Codex B wrapper spec, 2026-12-29
 // (Owner-approved implementation slice: interface, mocks, tests, docs).
-// This module is pure data. It links no upstream code and runs no
-// upstream binary; the pinned seam below is implemented later, behind
-// these ports, only after its own qualification.
+// This module is pure data. The pinned seam below is linked
+// directly by the Rust helper (agent-relay-node git dependency,
+// default-features=false; ADR-0047) behind these ports; this JS
+// module itself links and runs no upstream code.
 
 /** Upstream library pin for option B. Bumping it is a spec change. */
 export const UPSTREAM_PIN = Object.freeze({
   repository: "AgentWorkforce/relay",
   revision: "6c500d5f3b5f1407c476ad84a647087d1840c73a",
   features: "default-features=false",
+  crate: "agent-relay-node",
+  // Relaycast Rust client SDK in the upstream build graph at this
+  // rev: a lib-only client dependency, never instantiated by KANSO
+  // (no server, no queue, no relaycast types named in helper source).
+  relaycastRevision: "a7433eb24ab42d1106bf6a52edb956051a370cc5",
 });
 
 /**
- * The only upstream public APIs a future B seam may call (spec §3.1).
+ * The only upstream public APIs the B seam may call (spec §3.1).
  * Anything outside this list needs a spec amendment before use, even
  * when it is public upstream.
  */
 export const SEAM_ALLOWLIST = Object.freeze([
-  "relay::codex::runner::{SystemRunner, CodexRunner, ProxyStream}",
-  "relay::codex::app_server::send_if_loaded",
-  "relay::codex::app_server::{loaded_threads, try_loaded_threads}",
-  "relay::codex::app_server::{TurnError, Hide}",
-  "relay::codex::{CodexConfig, thread}",
-  "relay::codex::threads::read_one",
-  "relay::codex::rollout::{recorded, idle, turn_ended, hidden_waiting}",
-  "relay::codex::processes::* (exact process/thread/home verify only)",
-  "relay::process::{ProcessTable, SystemProcesses}",
+  "agent_relay_node::relay::codex::runner::" +
+    "{ProxyStream, CodexRunner, SystemRunner::proxy_in_account}",
+  "agent_relay_node::relay::codex::app_server::" +
+    "{loaded_threads, try_loaded_threads, send_if_loaded, " +
+    "Hide::Never, TurnError}",
+  "agent_relay_node::relay::codex::CodexConfig",
+  "agent_relay_node::relay::codex::threads::read_one",
+  // RolloutSummary::load/turn_for corroborate the KANSO trailer +
+  // hash chain; idle()/recorded() alone never prove idle/receipt.
+  "agent_relay_node::relay::codex::rollout::" +
+    "{RolloutSummary::load, RolloutSummary::turn_for}",
+  "agent_relay_node::relay::codex::processes::" +
+    "{process_sessions, thread_is_live, running_app_server_in, " +
+    "app_server_login_problem}",
+  // Trust/env/identity are ProcessTable trait methods at the pin:
+  // is_trusted_codex, command_line (actual process environment),
+  // executable, process.
+  "agent_relay_node::relay::process::" +
+    "{ProcessTable::{is_trusted_codex, command_line, executable, " +
+    "process}, SystemProcesses}",
+  "agent_relay_node::relay::peer::current_uid",
 ]);
 
 /**
@@ -46,6 +64,8 @@ export const SEAM_DENYLIST = Object.freeze([
   "sandboxFleet",
   "steer",
   "sendToSpawned",
+  "send_to_spawned",
+  "send_spawned",
   "queueSend",
   "recentThreads",
   "finalAnswer",
@@ -95,6 +115,7 @@ export const Code = Object.freeze({
   ENV_UNREADABLE: "existing_process_env_unreadable",
   ENV_PROVENANCE_UNKNOWN: "existing_process_env_provenance_unknown",
   PERMIT_REQUIRED: "submit_permit_required",
+  PERMIT_EXPIRED: "permit_expired",
   PERMIT_UNKNOWN: "submit_permit_unknown",
   PERMIT_CONSUMED: "submit_permit_consumed",
   PERMIT_BINDING_MISMATCH: "submit_permit_binding_mismatch",
@@ -113,6 +134,7 @@ export const Code = Object.freeze({
   RECEIPT_UNREADABLE: "receipt_unreadable",
   RECEIPT_MISMATCH: "receipt_mismatch",
   SUBMIT_AMBIGUOUS: "submit_ambiguous",
+  SUBMIT_REFUSED: "submit_refused",
   TRANSIENT_NOT_SUBMITTED: "transient_not_submitted",
   // Production seam / Pool codes (activation packet §4C, R1/R3).
   // Approval pending and quota states defer (waiting) without

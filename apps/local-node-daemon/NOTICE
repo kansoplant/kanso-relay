@@ -2,31 +2,44 @@ KANSO Relay — Local Node Daemon
 Copyright and attribution notices for third-party components.
 
 ================================================================
-AgentWorkforce/relay (behaviour reference only, ADR-0045)
+AgentWorkforce/relay — agent-relay-node crate (linked, ADR-0047)
 ================================================================
 
-This product's production Codex seam reimplements, in its own
-zero-dependency Rust helper, the allowlisted behaviour of:
+This product's native helper (native/kanso-native-helper)
+directly links, as a Cargo git dependency with
+default-features=false, the allowlisted public seam of:
 
-  AgentWorkforce/relay
+  AgentWorkforce/relay, crate agent-relay-node
+  (crates/relay-node, library agent_relay_node)
   Revision: 6c500d5f3b5f1407c476ad84a647087d1840c73a
-  Features: default-features=false
+  Features: default-features=false (upstream binaries excluded)
+  Copyright 2025 Agent Workforce Incorporated
+  Licensed under the Apache License, Version 2.0
 
-No upstream crate is depended on, linked or shipped. Only the
-Apache License 2.0 licensed behaviour recorded in
-src/codex-b/contract.mjs (SEAM_ALLOWLIST) is reproduced, over
-public interfaces. Relaycast is not included, but that exclusion
-is architectural/provenance, not license-driven: Codex review
-confirmed Relaycast at revision a7433eb2 is Apache-2.0, not
-BUSL-1.1, and KANSO Relay owns queue, admission, claim, journal
-and ACK, so no second message server/queue enters this artifact.
-Telemetry, plugin, steer and queue-send capabilities likewise may
-not be included in any artifact.
+Only the allowlisted symbols recorded in src/codex-b/contract.mjs
+(SEAM_ALLOWLIST) are named, in native/kanso-native-helper/src/
+upstream.rs. No upstream server, queue, fleet, plugin, telemetry,
+steer, spawn or auto-approval surface is used: KANSO Relay owns
+queue, admission, claim, journal and ACK.
+
+================================================================
+Relaycast Rust client SDK (build dependency only, not used)
+================================================================
+
+The upstream crate's build graph includes the Relaycast Rust
+client SDK (packages/sdk-rust) at revision
+a7433eb24ab42d1106bf6a52edb956051a370cc5, licensed under the
+Apache License, Version 2.0. It is a library-only client SDK,
+not a server and not a queue. KANSO code names no Relaycast
+types and instantiates no Relaycast client; the helper's
+describe reports this exactly as
+relaycastBuildDependency: true,
+relaycastClientInstantiated: false.
 
 Licensed under the Apache License, Version 2.0 (the "License");
-you may not use the Apache-2.0 parts of AgentWorkforce/relay
-except in compliance with the License. You may obtain a copy of
-the License at:
+you may not use the Apache-2.0 components above except in
+compliance with the License. You may obtain a copy of the
+License at:
 
     http://www.apache.org/licenses/LICENSE-2.0
 
@@ -37,15 +50,12 @@ either express or implied. See the License for the specific
 language governing permissions and limitations under the
 License.
 
-Status at this revision: NO upstream code is vendored or linked.
-The pinned crate pulls Relaycast into its build graph even with
-default-features=false, so, under ADR-0045's
-architectural/provenance boundary (not a license bar), the
-allowlisted seam behaviour is reimplemented dependency-free in
-native/kanso-native-helper against the public Codex app-server
-protocol and Win32 (see native/README.md).
-The shipped transport stays fail-closed (`native_unavailable`) until
-Gate 3 qualification records the exact helper binary SHA-256. Before
-the artifact is distributed or run outside qualification, this NOTICE
-must carry the full Apache-2.0 license text and the dependency
-inventory (currently: zero Cargo dependencies).
+Status at this revision: the helper source links the pinned
+crate but is UNCOMPILED on the authoring machine (no Rust
+toolchain there) and no binary is qualified. Windows
+qualification generates Cargo.lock, records `cargo tree` and
+the full dependency/licence inventory, and records the exact
+helper binary SHA-256 before the transport may be qualified.
+Before the artifact is distributed or run outside
+qualification, this NOTICE must carry the full Apache-2.0
+licence text and that generated inventory.

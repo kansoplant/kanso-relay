@@ -210,6 +210,7 @@ export class CodexBWrapper {
     // I-01 composed final gate: authority may fetch fresh exact-bound
     // current permission after every wrapper await. After it resolves,
     // only synchronous validation + consume + send initiation follow.
+    let gateValidUntilMs = null;
     if (typeof this.#authority.finalGate === "function") {
       let gate;
       try {
@@ -230,6 +231,7 @@ export class CodexBWrapper {
           { provenNotSubmitted: true, rollout: live.rollout },
         );
       }
+      gateValidUntilMs = gate.validUntilMs;
       if (!Number.isFinite(gate.validUntilMs) ||
           this.#now() >= gate.validUntilMs) {
         return this.#observation(
@@ -284,6 +286,11 @@ export class CodexBWrapper {
         commandId: delivery.commandId,
         correlationId: delivery.correlationId,
         payloadDigest: delivery.payloadDigest,
+        // Final-gate deadline for the helper facade: finalGate +
+        // consumePermit ran immediately before this send, with no
+        // await in between; the helper refuses permit_expired
+        // before proxying if the window has closed.
+        validUntilMs: gateValidUntilMs,
       });
     } catch (error) {
       if (error instanceof SeamError && error.provenNotSubmitted) {

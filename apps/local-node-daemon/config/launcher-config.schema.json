@@ -1,0 +1,194 @@
+{
+  "$defs": {
+    "credentialRef": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "env",
+            "dpapi-file"
+          ]
+        },
+        "name": {
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "type": "string"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "kanso-relay/local-node-daemon/launcher-config.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Versioned schema consumed by the single production dependency builder for both run and preflight. Unknown schemaVersion or unknown key fails closed (config_schema_unsupported); REPLACE_* placeholders are rejected (config_placeholder_rejected); secrets are references only, never values.",
+  "properties": {
+    "binding": {
+      "additionalProperties": false,
+      "properties": {
+        "predecessorRegistrationId": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "enum": [
+            "approved",
+            "binding_changed"
+          ]
+        },
+        "successorApproved": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
+    "credentials": {
+      "additionalProperties": false,
+      "properties": {
+        "agentTokenRef": {
+          "$ref": "#/$defs/credentialRef"
+        },
+        "nodeTokenRef": {
+          "$ref": "#/$defs/credentialRef"
+        }
+      },
+      "required": [
+        "agentTokenRef",
+        "nodeTokenRef"
+      ],
+      "type": "object"
+    },
+    "durability": {
+      "additionalProperties": false,
+      "properties": {
+        "required": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "required"
+      ],
+      "type": "object"
+    },
+    "helper": {
+      "additionalProperties": false,
+      "properties": {
+        "abiVersion": {
+          "minimum": 1,
+          "type": "integer",
+          "description": "KANSO helper facade protocol version (kanso-native-helper/1), not an upstream ABI. Config alone qualifies nothing: the builder must observe a matching describe from the hash-pinned helper."
+        },
+        "codexHome": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "codexExecutable": {
+          "description": "Absolute path of the Codex executable the helper proxies through. No default; never resolved via PATH.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "expectedProcess": {
+          "additionalProperties": false,
+          "properties": {
+            "executable": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "startTime": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "startTime",
+            "executable"
+          ],
+          "type": "object"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "pid": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "qualified": {
+          "type": "boolean"
+        },
+        "rolloutPath": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "abiVersion",
+        "qualified",
+        "codexHome",
+        "codexExecutable",
+        "rolloutPath",
+        "pid",
+        "expectedProcess"
+      ],
+      "type": "object"
+    },
+    "pool": {
+      "additionalProperties": false,
+      "properties": {
+        "credentialRef": {
+          "$ref": "#/$defs/credentialRef"
+        },
+        "endpoint": {
+          "format": "uri",
+          "type": "string"
+        },
+        "maxObservationAgeMs": {
+          "maximum": 300000,
+          "minimum": 1000,
+          "type": "integer"
+        },
+        "timeoutMs": {
+          "maximum": 60000,
+          "minimum": 1000,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "endpoint",
+        "credentialRef"
+      ],
+      "type": "object"
+    },
+    "schemaVersion": {
+      "const": 1
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "binding",
+    "helper",
+    "pool",
+    "credentials",
+    "durability"
+  ],
+  "title": "Local Node Daemon production launcher config (composition.launcher)",
+  "type": "object"
+}

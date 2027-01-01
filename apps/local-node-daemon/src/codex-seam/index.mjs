@@ -1,5 +1,6 @@
 // Production Codex seam surface (packet §4C). The native
-// transport artifact is not built/linked in this slice; the
+// helper links the pinned agent-relay-node crate (ADR-0047)
+// but is uncompiled/unqualified until Windows Gate 3; the
 // default transport is fail-closed `native_unavailable`.
 export {
   CodexProductionAdapter,

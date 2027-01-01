@@ -62,3 +62,58 @@ export function checkExistingProcessEnv(observedEnv, registration, envProvenance
   }
   return { ok: true };
 }
+
+// Narrow spawn grant (Owner-approved PR #131 hardening): a
+// spawned child inherits only the OS variables it needs to start,
+// never the daemon's ambient environment. PATH is never inherited
+// (an attacker-writable PATH entry must not choose a child
+// binary/DLL); it is rebuilt deterministically from SystemRoot.
+// USERPROFILE/HOME stay only for the helper's implicit-home
+// process comparison; durability/DPAPI children do not get them.
+const SPAWN_ENV_ALLOWLIST = [
+  "SystemRoot", "WINDIR", "TEMP", "TMP", "COMSPEC", "PATHEXT",
+];
+const HELPER_ENV_ALLOWLIST = [
+  ...SPAWN_ENV_ALLOWLIST, "USERPROFILE", "HOME",
+];
+
+function deterministicPath(sourceEnv) {
+  const root = sourceEnv?.SystemRoot ?? sourceEnv?.WINDIR;
+  return typeof root === "string" && root.length > 0
+    ? `${root}\\System32;${root}` : null;
+}
+
+function scrubbedSpawnEnv(sourceEnv, allowlist) {
+  const env = {};
+  for (const name of allowlist) {
+    if (sourceEnv?.[name] !== undefined &&
+        !CREDENTIAL_OVERRIDES.includes(name)) {
+      env[name] = sourceEnv[name];
+    }
+  }
+  const path = deterministicPath(sourceEnv);
+  if (path !== null) env.PATH = path;
+  return env;
+}
+
+/**
+ * Minimal env for a spawned child that needs no Codex home
+ * (Windows durability helper, DPAPI reader): OS start variables
+ * only, deterministic PATH, no daemon secret, no user profile.
+ */
+export function minimalSpawnEnv(sourceEnv) {
+  return scrubbedSpawnEnv(sourceEnv, SPAWN_ENV_ALLOWLIST);
+}
+
+/**
+ * Allowlist-scrubbed env for spawning the native helper (and,
+ * through its own self-scrub, the upstream proxy): narrow
+ * inheritance only, credential overrides removed, both Codex
+ * homes pinned. Daemon secrets never ride into the helper.
+ */
+export function scrubbedHelperEnv(sourceEnv, codexHome) {
+  const env = scrubbedSpawnEnv(sourceEnv, HELPER_ENV_ALLOWLIST);
+  env.CODEX_HOME = codexHome;
+  env.CODEX_SQLITE_HOME = codexHome;
+  return env;
+}

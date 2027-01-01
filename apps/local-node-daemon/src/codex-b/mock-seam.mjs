@@ -99,6 +99,7 @@ export function makeReceipt({
     correlationId: delivery.correlationId,
     payloadDigest: delivery.payloadDigest,
     eventId,
+    upstreamTurnId: `turn-${delivery.commandId}`,
     sequence,
     startOffset,
     offset,

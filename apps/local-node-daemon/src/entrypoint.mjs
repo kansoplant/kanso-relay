@@ -2,8 +2,19 @@
 // Production entrypoint for the Local Node Daemon (ADR-0041).
 //
 //   node src/entrypoint.mjs check-config --config <file>
+//   node src/entrypoint.mjs preflight    --config <file>
+//        [--evidence <file>] [--approve-outstanding-check-write]
 //   node src/entrypoint.mjs run-once     --config <file>
 //   node src/entrypoint.mjs run          --config <file>
+//
+// preflight is capability-limited (no claim/submit/ACK/fence/CAS/
+// recovery port is composed), writes only the evidence JSON, and
+// exits 0 (pre-fence ready) / 2 (blocker list) / 3 (config
+// invalid). The outstanding-check server write happens at most
+// once and only when --approve-outstanding-check-write names it.
+// With a composition.launcher object, run/run-once build their
+// dependencies through the same production builder preflight
+// uses; injected compositionDependencies remain the test seam.
 //
 // Default mode is disabled and disabled makes no network call.
 // shadow observes health + the passive shadow-summary only (client
@@ -29,10 +40,13 @@ import {
   runSingleRouteLoop, runtimeFingerprint, singleRouteExitCode,
 } from "./relay/single-route-loop.mjs";
 import { createProductionComposition } from "./composition/production.mjs";
+import { buildProductionDependencies } from "./launcher/builder.mjs";
+import { runPreflight } from "./launcher/preflight.mjs";
 import { acquireInstanceLock } from "./relay/instance-lock.mjs";
 import { createLogger } from "./relay/log.mjs";
+import { safeBlockerCode } from "./launcher/evidence.mjs";
 
-const COMMANDS = new Set(["check-config", "run-once", "run"]);
+const COMMANDS = new Set(["check-config", "preflight", "run-once", "run"]);
 
 function fail(code) { const e = new Error(code); e.code = code; throw e; }
 
@@ -40,12 +54,19 @@ export function parseArgs(argv) {
   const [command, ...rest] = argv;
   if (!COMMANDS.has(command)) fail("daemon_command_invalid");
   let configPath = null;
+  let evidencePath = null;
+  let approveOutstandingCheckWrite = false;
   for (let i = 0; i < rest.length; i += 1) {
     if (rest[i] === "--config" && rest[i + 1]) { configPath = rest[i + 1]; i += 1; }
-    else fail("daemon_args_invalid");
+    else if (command === "preflight" && rest[i] === "--evidence" && rest[i + 1]) {
+      evidencePath = rest[i + 1]; i += 1;
+    } else if (command === "preflight" &&
+        rest[i] === "--approve-outstanding-check-write") {
+      approveOutstandingCheckWrite = true;
+    } else fail("daemon_args_invalid");
   }
   if (!configPath) fail("daemon_config_path_missing");
-  return { command, configPath };
+  return { command, configPath, evidencePath, approveOutstandingCheckWrite };
 }
 
 export function loadConfigFile(configPath, env = process.env) {
@@ -79,14 +100,18 @@ export async function main(argv, {
   // {nativeTransport, poolAuthority, durabilityBinding, now, ...}.
   // Production defaults fail closed (native/Pool unavailable).
   compositionDependencies,
+  launcherOverrides,
   sleepImpl,
 } = {}) {
   let parsed;
   try {
     parsed = parseArgs(argv);
   } catch (e) {
-    log({ event: "daemon_exit", state: "held", code: e.code });
-    return 1;
+    log({
+      event: "daemon_exit", state: "held",
+      code: safeBlockerCode(e, "daemon_args_invalid"),
+    });
+    return argv[0] === "preflight" ? 3 : 1;
   }
   const { command, configPath } = parsed;
   const load = () => loadConfigFile(configPath, env);
@@ -94,8 +119,8 @@ export async function main(argv, {
   try {
     cfg = load();
   } catch (e) {
-    log({ event: "daemon_exit", state: "held", code: e.code ?? "relay_config_invalid", command: command.replace("-", "_") });
-    return 1;
+    log({ event: "daemon_exit", state: "held", code: safeBlockerCode(e, "relay_config_invalid"), command: command.replace("-", "_") });
+    return command === "preflight" ? 3 : 1;
   }
   const identity = {
     mode: cfg.mode, enabled: cfg.enabled, version: cfg.version,
@@ -112,8 +137,49 @@ export async function main(argv, {
       });
       return 1;
     }
-    log({ event: "config_ok", state: cfg.enabled ? "enabled" : "disabled", ...identity });
+    log({
+      event: "config_ok", state: cfg.enabled ? "enabled" : "disabled",
+      launcher: Boolean(cfg.composition?.launcher), ...identity,
+    });
     return 0;
+  }
+  if (command === "preflight") {
+    // Preflight exit policy is exactly 0/2/3: config invalid is
+    // 3 above, ready is 0, and every other failure — including
+    // an unexpected internal throw — is 2 with a blocker list
+    // through the real logger, never a silent exit 1.
+    let result;
+    try {
+      result = await runPreflight({
+        cfg, configPath, env, fetchImpl,
+        approveOutstandingCheckWrite: parsed.approveOutstandingCheckWrite,
+        evidencePath: parsed.evidencePath,
+        overrides: launcherOverrides ?? {},
+      });
+    } catch {
+      // Hard-coded reason only: an internal throw's raw code is
+      // untrusted (shape-valid snake_case can still equal a
+      // resolved secret) and no deny-list is available here to
+      // clear it, so it never reaches the logger.
+      log({
+        event: "preflight", state: "blocked",
+        code: "preflight_unavailable",
+        blockers: ["preflight_unavailable"],
+        exactRunReady: "not_evaluated",
+        outstandingCheckCalled: false, ...identity,
+      });
+      return 2;
+    }
+    const { exitCode, evidence } = result;
+    log({
+      event: "preflight",
+      state: evidence.preFenceReady ? "pre_fence_ready" : "blocked",
+      blockers: evidence.blockers,
+      exactRunReady: evidence.exactRunReady,
+      outstandingCheckCalled: evidence.sideEffects.outstandingCheckCalled,
+      ...identity,
+    });
+    return exitCode;
   }
   if (!cfg.enabled || cfg.mode === "disabled") {
     log({ event: "daemon_exit", state: "disabled", ...identity });
@@ -133,8 +199,40 @@ export async function main(argv, {
     // first, against this pin and never rebinds in-process.
     const pinnedRuntimeFingerprint = cfg.mode === "single_route"
       ? runtimeFingerprint(cfg) : null;
+    // With a launcher object and no injected test dependencies,
+    // the shared production builder wires native/Pool/durability/
+    // registration/credentials from config; any blocker holds
+    // here, before the client exists and before any claim.
+    let dependencies = compositionDependencies;
+    let clientEnv = env;
+    if (cfg.mode === "single_route" && cfg.composition?.launcher &&
+        !compositionDependencies) {
+      let built;
+      try {
+        built = buildProductionDependencies({
+          cfg, configPath, capability: "run", env, fetchImpl,
+          overrides: launcherOverrides ?? {},
+        });
+      } catch (e) {
+        const code = safeBlockerCode(e, "builder_unavailable");
+        log({
+          event: "daemon_exit", state: "held", code,
+          blockers: [code], ...identity,
+        });
+        return 1;
+      }
+      if (built.blockers.length > 0) {
+        log({
+          event: "daemon_exit", state: "held",
+          code: built.blockers[0], blockers: built.blockers, ...identity,
+        });
+        return 1;
+      }
+      dependencies = built.dependencies;
+      clientEnv = built.env;
+    }
     const client = new RelayClient(cfg, {
-      env, ...(fetchImpl ? { fetchImpl } : {}),
+      env: clientEnv, ...(fetchImpl ? { fetchImpl } : {}),
     });
     if (cfg.mode === "single_route") {
       // Compose the handler before any network call: a missing or
@@ -143,7 +241,7 @@ export async function main(argv, {
       try {
         composition = createProductionComposition({
           cfg, client, configPath,
-          dependencies: compositionDependencies,
+          dependencies,
         });
       } catch (e) {
         log({
@@ -236,6 +334,16 @@ export async function main(argv, {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main(process.argv.slice(2)).then(
     (code) => { process.exitCode = code; },
-    () => { process.exitCode = 1; },
+    () => {
+      // Last-resort boundary: one hard-coded blocker line, stable
+      // exit (preflight stays inside its 0/2/3 policy), no raw
+      // error code — shape-valid is not secret-safe.
+      createLogger()({
+        event: "daemon_exit", state: "held",
+        code: "daemon_internal_error",
+        blockers: ["daemon_internal_error"],
+      });
+      process.exitCode = process.argv[2] === "preflight" ? 2 : 1;
+    },
   );
 }
