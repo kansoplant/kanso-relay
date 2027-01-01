@@ -16,6 +16,8 @@ import { UPSTREAM_PIN } from "../../src/codex-b/contract.mjs";
 import {
   makeSimulatedChild, SIM_POLICY, SIM_PROVIDER_VERSION_PIN,
 } from "./simulated-child.mjs";
+import { compositionDepsForHost }
+  from "../fixtures/windows-protector.mjs";
 
 function setupOwned(t, {
   onTurnStart = null, gateState = { ok: true },
@@ -41,7 +43,14 @@ function setupOwned(t, {
       connection.turnStart = (args) =>
         wrapTurnStart(args, original, holder);
     }
-    const ctx = setupComposition(t, { seam: seamOptions });
+    // On Windows the composition needs the simulated qualified
+    // journal boundary injected (production injects the native
+    // binding); without it Journal.open holds native_unavailable,
+    // there is no journal, and ctx.restart below cannot run.
+    // The harness keeps these deps across restart().
+    const ctx = setupComposition(t, {
+      seam: seamOptions, deps: compositionDepsForHost(),
+    });
     holder.ctx = ctx;
     // Simulated qualified helper reader: observed describe with
     // nativeLinked true, observation ops delegated to the seam.

@@ -1,25 +1,31 @@
-// PR #133 findings 1b + 5: production child artifact loader.
-// Simulated artifact modules in a temp dir; digest pin +
-// recorded qualification + whole-tree manifest + observed
-// describe gate every load, and unqualified/mismatched bytes
-// are never executed. The marker lives OUTSIDE the artifact
-// root: only pinned files may live in the tree.
+// PR #133 findings 1b + 5 + execution-closure finding 3:
+// production child artifact loader. Simulated artifact modules
+// in a temp dir; digest pin + recorded qualification +
+// whole-tree manifest + supported-format gate + observed
+// describe gate every load, and unqualified/mismatched or
+// out-of-closure bytes are never executed. The marker lives
+// OUTSIDE the artifact root: only pinned files may live in
+// the tree.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
-  mkdtempSync, mkdirSync, writeFileSync, existsSync,
-  rmSync, symlinkSync,
+  chmodSync, copyFileSync, linkSync, mkdtempSync, mkdirSync,
+  readFileSync, writeFileSync, existsSync, rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { makeReparseLink }
+  from "../fixtures/windows-protector.mjs";
 import test from "node:test";
 import {
   createDefaultChildAdapter, describeArtifactTree,
-  expectedChildAdapterDescribe,
+  expectedChildAdapterDescribe, loadQualifiedChildAdapter,
 } from "../../src/runtime/child-adapter.mjs";
 
 const sha256 = (text) =>
   `sha256:${createHash("sha256").update(text).digest("hex")}`;
+const sha256Bytes = sha256;
 
 function artifactModule({ marker, describe }) {
   return `
@@ -56,6 +62,25 @@ function writeArtifact(describe, extraFiles = {}) {
   }
   return { root, path, marker, digest: sha256(source),
     manifest };
+}
+
+/** Artifact with caller-supplied entry source. */
+function writeSourceArtifact(makeSource, extraFiles = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "kanso-child-"));
+  const root = join(dir, "artifact");
+  mkdirSync(join(root, "native"), { recursive: true });
+  const marker = join(dir, "executed.marker");
+  const path = join(root, "adapter.mjs");
+  const source = makeSource({ dir, root, marker, path });
+  writeFileSync(path, source);
+  const manifest = [{ path: "adapter.mjs",
+    sha256: sha256(source) }];
+  for (const [rel, content] of Object.entries(extraFiles)) {
+    writeFileSync(join(root, rel), content);
+    manifest.push({ path: rel, sha256: sha256(content) });
+  }
+  return { dir, root, path, marker, source,
+    digest: sha256(source), manifest };
 }
 
 const qualifiedPin = (art) => ({
@@ -146,15 +171,15 @@ test("finding5: qualified without manifest fails closed", async () => {
   assert.equal(existsSync(good.marker), false);
 });
 
-test("finding5: tampered dependency and native file reject", async () => {
+test("finding5: tampered native files reject", async () => {
   const art = writeArtifact(expectedChildAdapterDescribe("win32"), {
-    "dep.mjs": "export const value = 1;\n",
-    "native/helper.node": "native-bytes-v1",
+    "native/helper.dll": "native-dll-v1",
+    "native/helper.exe": "native-bytes-v1",
   });
-  // Dependency altered after qualification: entry pin still
+  // Native file altered after qualification: entry pin still
   // matches, the tree pin must catch it before execution.
-  writeFileSync(join(art.root, "dep.mjs"),
-    "export const value = 2;\n");
+  writeFileSync(join(art.root, "native/helper.dll"),
+    "native-dll-v2");
   const tamperedDep = createDefaultChildAdapter({
     platform: "win32", artifact: qualifiedPin(art),
   });
@@ -162,9 +187,9 @@ test("finding5: tampered dependency and native file reject", async () => {
     (err) => err.detail === "artifact_tree_mismatch");
   assert.equal(existsSync(art.marker), false);
 
-  writeFileSync(join(art.root, "dep.mjs"),
-    "export const value = 1;\n");
-  writeFileSync(join(art.root, "native/helper.node"),
+  writeFileSync(join(art.root, "native/helper.dll"),
+    "native-dll-v1");
+  writeFileSync(join(art.root, "native/helper.exe"),
     "native-bytes-v2");
   const tamperedNative = createDefaultChildAdapter({
     platform: "win32", artifact: qualifiedPin(art),
@@ -177,7 +202,7 @@ test("finding5: tampered dependency and native file reject", async () => {
 test("finding5: extra, missing and symlinked files reject", async () => {
   const extra = writeArtifact(
     expectedChildAdapterDescribe("win32"),
-    { "dep.mjs": "export const value = 1;\n" });
+    { "native/helper.exe": "native-bytes-v1" });
   writeFileSync(join(extra.root, "injected.mjs"), "evil();\n");
   await assert.rejects(createDefaultChildAdapter({
     platform: "win32", artifact: qualifiedPin(extra),
@@ -187,8 +212,8 @@ test("finding5: extra, missing and symlinked files reject", async () => {
 
   const missing = writeArtifact(
     expectedChildAdapterDescribe("win32"),
-    { "dep.mjs": "export const value = 1;\n" });
-  rmSync(join(missing.root, "dep.mjs"));
+    { "native/helper.exe": "native-bytes-v1" });
+  rmSync(join(missing.root, "native/helper.exe"));
   await assert.rejects(createDefaultChildAdapter({
     platform: "win32", artifact: qualifiedPin(missing),
   }).createSuspended(spec),
@@ -196,8 +221,16 @@ test("finding5: extra, missing and symlinked files reject", async () => {
 
   const linked = writeArtifact(
     expectedChildAdapterDescribe("win32"));
-  symlinkSync(join(linked.root, "adapter.mjs"),
-    join(linked.root, "link.mjs"));
+  // Privilege-aware reparse fixture: file symlink where the
+  // host allows it; on a Windows host without symlink
+  // privilege (EPERM) a directory junction instead — still a
+  // reparse point the tree walk must refuse, never a skip and
+  // never a loosened loader check.
+  makeReparseLink({
+    fileTarget: join(linked.root, "adapter.mjs"),
+    linkPath: join(linked.root, "link.mjs"),
+    junctionTarget: join(dirname(linked.root), "junction-target"),
+  });
   await assert.rejects(createDefaultChildAdapter({
     platform: "win32", artifact: qualifiedPin(linked),
   }).createSuspended(spec),
@@ -207,7 +240,7 @@ test("finding5: extra, missing and symlinked files reject", async () => {
 
 test("finding5: entry must be in manifest bound to its pin", async () => {
   const art = writeArtifact(expectedChildAdapterDescribe("win32"),
-    { "dep.mjs": "export const value = 1;\n" });
+    { "native/helper.exe": "native-bytes-v1" });
   const noEntry = createDefaultChildAdapter({
     platform: "win32",
     artifact: { ...qualifiedPin(art),
@@ -230,8 +263,8 @@ test("finding5: entry must be in manifest bound to its pin", async () => {
 
 test("finding5: full pinned tree loads; describeArtifactTree", async () => {
   const art = writeArtifact(expectedChildAdapterDescribe("win32"), {
-    "dep.mjs": "export const value = 1;\n",
-    "native/helper.node": "native-bytes-v1",
+    "native/helper.dll": "native-dll-v1",
+    "native/helper.exe": "native-bytes-v1",
   });
   assert.deepEqual(await describeArtifactTree(art.root),
     [...art.manifest].sort((a, b) =>
@@ -242,4 +275,168 @@ test("finding5: full pinned tree loads; describeArtifactTree", async () => {
   const child = await adapter.createSuspended(spec);
   assert.equal(child.pid, 5150);
   assert.equal(existsSync(art.marker), true);
+});
+
+test("finding3: resolution outside pinned closure refuses", async () => {
+  const describe = expectedChildAdapterDescribe("win32");
+  const cases = [
+    // Codex probe: correct one-file manifest, entry imports a
+    // sibling outside the artifact root.
+    () => `import "../outside.mjs";`,
+    ({ dir }) => "import " +
+      JSON.stringify(pathToFileURL(join(dir, "outside.mjs")).href) +
+      ";",
+    () => `import "some-unpinned-package";`,
+    () => `import "fs";`,
+    () => `import { spawn } from "node:child_process";`,
+    () => `import { createRequire } from "node:module";`,
+    () => `export * from "../outside.mjs";`,
+    () => `await import("../outside.mjs");`,
+    () => `const load = require; load("../outside.mjs");`,
+    () => `eval("1 + 1");`,
+    () => `const make = Function; make("return 1")();`,
+    () => `process.dlopen({}, "../outside.node");`,
+  ];
+  for (const makeImport of cases) {
+    const art = writeSourceArtifact(({ dir, marker, path }) => `
+import { writeFileSync } from "node:fs";
+${makeImport({ dir, marker, path })}
+writeFileSync(${JSON.stringify(marker)}, "executed");
+export function describe() { return ${JSON.stringify(describe)}; }
+export function createChildAdapter() {
+  return { async createSuspended() { return {}; } };
+}
+`);
+    const outsideMarker = join(art.dir, "outside.marker");
+    writeFileSync(join(art.dir, "outside.mjs"), `
+import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(outsideMarker)},
+  "simulated-unpinned-outside-implementation");
+`);
+    await assert.rejects(createDefaultChildAdapter({
+      platform: "win32", artifact: qualifiedPin(art),
+    }).createSuspended(spec),
+    (err) => err.detail === "artifact_format_unsupported");
+    assert.equal(existsSync(art.marker), false);
+    assert.equal(existsSync(outsideMarker), false);
+  }
+});
+
+test("finding3: non-entry JS/addon/data files refuse format", async () => {
+  for (const rel of ["dep.mjs", "native/helper.node",
+    "config.json", "native/helper.wasm"]) {
+    const art = writeArtifact(
+      expectedChildAdapterDescribe("win32"),
+      { [rel]: "pinned-but-unsupported" });
+    await assert.rejects(createDefaultChildAdapter({
+      platform: "win32", artifact: qualifiedPin(art),
+    }).createSuspended(spec),
+    (err) => err.detail === "artifact_format_unsupported");
+    assert.equal(existsSync(art.marker), false);
+  }
+});
+
+test("finding3: entry replaced at load never executes", async () => {
+  const describe = expectedChildAdapterDescribe("win32");
+  const art = writeSourceArtifact(({ dir, marker, path }) => {
+    const evilMarker = join(dir, "evil.marker");
+    const evil = "import { writeFileSync } from \"node:fs\";\n" +
+      `writeFileSync(${JSON.stringify(evilMarker)}, "evil");\n`;
+    return `
+import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(marker)}, "v1");
+// Replace the entry file while it executes: the running code
+// is the verified bytes, so the replacement cannot take over
+// this load, and the next load refuses its digest.
+writeFileSync(${JSON.stringify(path)}, ${JSON.stringify(evil)});
+export function describe() { return ${JSON.stringify(describe)}; }
+export function createChildAdapter() {
+  return { async createSuspended(spec) {
+    return {
+      pid: 5150, creationIdentity: "sim-child-1",
+      suspended: true, jobAssigned: true, spec,
+      async resume() {}, async terminateTree() {},
+      async verifyExit() { return true; },
+    };
+  } };
+}
+`;
+  });
+  const child = await createDefaultChildAdapter({
+    platform: "win32", artifact: qualifiedPin(art),
+  }).createSuspended(spec);
+  assert.equal(child.pid, 5150);
+  assert.equal(readFileSync(art.marker, "utf8"), "v1");
+  assert.equal(existsSync(join(art.dir, "evil.marker")), false);
+  await assert.rejects(createDefaultChildAdapter({
+    platform: "win32", artifact: qualifiedPin(art),
+  }).createSuspended(spec),
+  (err) => err.detail === "artifact_digest_mismatch");
+  assert.equal(existsSync(join(art.dir, "evil.marker")), false);
+});
+
+test("finding3: native spawn only via pinned host API", async () => {
+  const describe = expectedChildAdapterDescribe("win32");
+  const art = writeSourceArtifact(() => `
+export function describe() { return ${JSON.stringify(describe)}; }
+export function createChildAdapter(args) {
+  return {
+    host: args.host,
+    nativeArtifacts: args.nativeArtifacts,
+    async createSuspended() { return {}; },
+  };
+}
+`, { "native/helper.dll": "native-dll-v1" });
+  // The pinned .exe is a real spawnable process: a shebang
+  // script on POSIX, the Node binary itself (link, else copy)
+  // on Windows, where shebang scripts do not spawn.
+  const exePath = join(art.root, "native/helper.exe");
+  if (process.platform === "win32") {
+    try { linkSync(process.execPath, exePath); }
+    catch { copyFileSync(process.execPath, exePath); }
+  } else {
+    writeFileSync(exePath, "#!/bin/sh\nexit 7\n");
+    chmodSync(exePath, 0o755);
+  }
+  const exeDigest = sha256Bytes(readFileSync(exePath));
+  art.manifest.push({ path: "native/helper.exe",
+    sha256: exeDigest });
+
+  const loaded = await loadQualifiedChildAdapter({
+    artifact: qualifiedPin(art), platform: "win32",
+  });
+  assert.deepEqual(loaded.nativeArtifacts, [
+    { path: "native/helper.dll", sha256: sha256("native-dll-v1") },
+    { path: "native/helper.exe", sha256: exeDigest },
+  ]);
+  assert.deepEqual(loaded.adapter.nativeArtifacts,
+    loaded.nativeArtifacts);
+
+  const host = loaded.adapter.host;
+  const exitCode = (child) => new Promise((resolve) =>
+    child.on("exit", resolve));
+  const child = await host.spawnPinnedNative(
+    "native/helper.exe", ["-e", "process.exit(7)"]);
+  assert.equal(await exitCode(child), 7);
+
+  // Only a pinned .exe may spawn: no DLL, no unpinned name,
+  // no path the artifact resolves itself.
+  for (const rel of ["native/helper.dll", "native/other.exe",
+    "../outside.exe", exePath]) {
+    await assert.rejects(host.spawnPinnedNative(rel, []),
+      (err) => err.detail === "artifact_native_not_pinned");
+  }
+
+  // A native file replaced after load refuses at spawn: the
+  // host re-verifies the whole native closure every time.
+  writeFileSync(join(art.root, "native/helper.dll"),
+    "native-dll-v2");
+  await assert.rejects(host.spawnPinnedNative(
+    "native/helper.exe", ["-e", "process.exit(7)"]),
+  (err) => err.detail === "artifact_native_mismatch");
+  writeFileSync(join(art.root, "native/helper.dll"),
+    "native-dll-v1");
+  const again = await host.spawnPinnedNative(
+    "native/helper.exe", ["-e", "process.exit(7)"]);
+  assert.equal(await exitCode(again), 7);
 });

@@ -1,5 +1,6 @@
 // Production native child-adapter artifact loader (PR #133
-// findings 1b + 5). The Windows suspended-create/Job Object
+// findings 1b + 5 + execution-closure finding 3, ADR-0051).
+// The Windows suspended-create/Job Object
 // implementation ships as a separately qualified artifact
 // module; this loader is the only production path to it:
 //
@@ -11,13 +12,23 @@
 //        for that exact digest (config alone qualifies nothing,
 //        it only permits loading the pinned bytes)
 //     -> verify the WHOLE execution tree: the manifest must
-//        list every file under the artifact root (entry,
-//        JS dependencies, native binaries) with its digest,
-//        the tree on disk must match exactly — no extra,
-//        missing, altered or symlinked file — and the entry
-//        must be in the manifest bound to the entry pin.
+//        list every file under the artifact root with its
+//        digest, the tree on disk must match exactly — no
+//        extra, missing, altered or symlinked file — and the
+//        entry must be in the manifest bound to the entry pin.
 //        qualified:true without a manifest fails closed.
-//     -> import the pinned module, observe its describe()
+//     -> enforce the supported artifact format
+//        (child-artifact-format.mjs): one self-contained .mjs
+//        entry importing only allowlisted node: builtins, plus
+//        pinned .exe/.dll native files; every other file or
+//        module resolution outside that closure refuses before
+//        execution. The entry then loads from its exact
+//        verified bytes via a data: URL — never by path — so
+//        replacing the file after verification cannot change
+//        the code that runs, and native binaries execute only
+//        through the host's digest-re-verifying
+//        spawnPinnedNative().
+//     -> observe its describe()
 //        capability handshake, compare every field
 //     -> only then delegate createSuspended.
 //
@@ -30,9 +41,14 @@
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import {
+  CHILD_ARTIFACT_FORMAT, assertSupportedArtifactFormat,
+  createPinnedNativeHost,
+} from "./child-artifact-format.mjs";
 import { RuntimeCode, fail, isNonEmptyString, isPlainObject }
   from "./errors.mjs";
+
+export { CHILD_ARTIFACT_FORMAT };
 
 export const CHILD_ADAPTER_PROTOCOL = "kanso-child-adapter/1";
 export const CHILD_ADAPTER_ABI_VERSION = 1;
@@ -169,7 +185,8 @@ async function walkArtifactTree(root) {
  * Verify the whole execution tree against the manifest before
  * anything is imported: exact file set (no extra/missing),
  * every digest, entry present and bound to the entry pin.
- * Returns {fileCount, treeSha256} evidence.
+ * Returns the tree evidence plus the verified manifest facts
+ * the format gate and native host bind to.
  */
 async function verifyArtifactTree(artifact) {
   const entries = validateManifest(artifact.manifest);
@@ -208,6 +225,7 @@ async function verifyArtifactTree(artifact) {
   return Object.freeze({
     fileCount: onDisk.length,
     treeSha256: digestOf(lines.join("")),
+    root, entryRel, entries,
   });
 }
 
@@ -236,7 +254,7 @@ export async function describeArtifactTree(root) {
  * artifact_digest_mismatch / artifact_manifest_missing /
  * artifact_manifest_invalid / artifact_tree_mismatch /
  * artifact_describe_mismatch / artifact_load_failed /
- * artifact_surface_invalid.
+ * artifact_surface_invalid / artifact_format_unsupported.
  */
 export async function loadQualifiedChildAdapter({
   artifact, platform = process.platform,
@@ -266,17 +284,25 @@ export async function loadQualifiedChildAdapter({
   if (artifact.qualified !== true) {
     unavailable("artifact_not_qualified");
   }
-  // Whole-tree pin before import: dependencies and native
-  // binaries the entry will load are verified here, not
-  // trusted because the entry alone matched.
+  // Whole-tree pin before import: every file in the tree is
+  // verified here, not trusted because the entry alone matched.
   const tree = await verifyArtifactTree(artifact);
+  // Format gate over the verified manifest + exact entry bytes:
+  // resolution outside the pinned closure refuses here, before
+  // any artifact code executes.
+  const nativeArtifacts = assertSupportedArtifactFormat({
+    entryRel: tree.entryRel, entries: tree.entries,
+    entryBytes: bytes,
+  });
   let mod;
   try {
-    const url = pathToFileURL(artifact.path);
-    // Bind the module cache entry to the verified digest so a
-    // replaced file can never serve a stale qualified module.
-    url.searchParams.set("sha256", artifact.sha256.slice(7));
-    mod = await withDeadline(import(url.href),
+    // Load the exact verified bytes, never the path: a file
+    // replaced after verification cannot change what executes,
+    // and a data: module has no relative resolution to escape
+    // through. Identical bytes cache to the identical module.
+    const url = "data:text/javascript;base64," +
+      bytes.toString("base64");
+    mod = await withDeadline(import(url),
       describeTimeoutMs, "artifact_load_failed");
   } catch { unavailable("artifact_load_failed"); }
   if (typeof mod?.describe !== "function" ||
@@ -295,7 +321,16 @@ export async function loadQualifiedChildAdapter({
   let adapter;
   try {
     adapter = await withDeadline(
-      Promise.resolve().then(() => mod.createChildAdapter({ platform })),
+      Promise.resolve().then(() => mod.createChildAdapter({
+        platform,
+        // Pinned native inventory (relative path + digest) and
+        // the only native execution path; the artifact never
+        // resolves a native binary itself.
+        nativeArtifacts,
+        host: createPinnedNativeHost({
+          root: tree.root, nativeFiles: nativeArtifacts,
+        }),
+      })),
       describeTimeoutMs, "artifact_load_failed");
   } catch { unavailable("artifact_load_failed"); }
   if (!adapter || typeof adapter.createSuspended !== "function") {
@@ -305,6 +340,10 @@ export async function loadQualifiedChildAdapter({
     adapter,
     describe: expectedChildAdapterDescribe(platform),
     sha256: artifact.sha256,
-    tree,
+    format: CHILD_ARTIFACT_FORMAT,
+    nativeArtifacts,
+    tree: Object.freeze({
+      fileCount: tree.fileCount, treeSha256: tree.treeSha256,
+    }),
   });
 }

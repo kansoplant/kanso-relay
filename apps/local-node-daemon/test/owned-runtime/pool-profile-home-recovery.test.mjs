@@ -56,7 +56,13 @@ test("A1: profile inspect never invents available", async () => {
     [{ profile: "tk7", status: "auth_required" },
      "auth_required"],
     [{ profile: "tk7", status: "in_use",
-       leaseId: "lease-9", leasePhase: "reserved" },
+       leaseId: "lease-9", leasePhase: "reserved",
+       stale: false,
+       lastProbeAt: new Date(1_700_000_000_000).toISOString(),
+       rateLimits: {
+         primary: { windowMinutes: 300, usedPercent: 20 },
+         secondary: { windowMinutes: 10080, usedPercent: 10 },
+       } },
      "available"],
   ];
   for (const [record, expected] of cases) {
@@ -139,9 +145,20 @@ test("A1: renew/activate identity mismatch refuses", async () => {
 
 test("A1: wrapper clears on mismatched grant/inspect, old percent", async () => {
   const clock = makeClock();
+  const source = { stale: false,
+    lastProbeAtMs: clock.now(),
+    rateLimits: {
+      primary: { windowMinutes: 300, usedPercent: 20,
+        remainingPercent: 80 },
+      secondary: { windowMinutes: 10080, usedPercent: 10,
+        remainingPercent: 90 } },
+    quotaRemainingPercent: 80,
+    quotaObservedAtMs: clock.now(),
+    observationValid: true, quotaObservationValid: true };
   let inspected = { ok: true, profile: "tk3",
+    requestedProfile: "tk3", rawStatus: "available",
     status: "available", leaseId: "lease-1",
-    leasePhase: "active", quotaRemainingPercent: null };
+    leasePhase: "active", ...source };
   const base = {
     acquire: async () => ({ ok: true, leaseId: "lease-1",
       token: "t", profile: "tk3", launcherProfile: 3,
@@ -167,19 +184,22 @@ test("A1: wrapper clears on mismatched grant/inspect, old percent", async () => 
   inspected = { ...inspected, leaseId: "lease-other" };
   await leaseClient.renew({ leaseId: "lease-1", profile: "tk3" });
   assert.equal(tracker.observation().status, "unknown");
-  // Old Pool percent timestamp stays old.
-  inspected = { ok: true, profile: "tk3", status: "available",
-    leaseId: "lease-1", leasePhase: "active",
-    quotaRemainingPercent: 80,
+  // Old probe time stays old; fetch time never freshens it.
+  inspected = { ok: true, profile: "tk3",
+    requestedProfile: "tk3", rawStatus: "available",
+    status: "available", leaseId: "lease-1",
+    leasePhase: "active", ...source,
+    lastProbeAtMs: clock.now() - 300_000,
     quotaObservedAtMs: clock.now() - 300_000 };
   await leaseClient.renew({ leaseId: "lease-1", profile: "tk3" });
   assert.equal(quotaBlockerFor(tracker.observation(),
     clock.now(), { leaseId: "lease-1", profile: "tk3" }),
     "quota_stale");
   // Release clears the bound observation.
-  inspected = { ok: true, profile: "tk3", status: "available",
-    leaseId: "lease-1", leasePhase: "active",
-    quotaRemainingPercent: null };
+  inspected = { ok: true, profile: "tk3",
+    requestedProfile: "tk3", rawStatus: "available",
+    status: "available", leaseId: "lease-1",
+    leasePhase: "active", ...source };
   await leaseClient.renew({ leaseId: "lease-1", profile: "tk3" });
   assert.equal(tracker.observation().status, "available");
   await leaseClient.release({ leaseId: "lease-1", profile: "tk3" });
@@ -341,10 +361,15 @@ test("A3: rejected lease persisted; crash recovery reconciles", async () => {
         renewAfterSeconds: 60 }),
       release: async (a) => ({ ok: true, leaseId: a.leaseId }),
       refresh: async () => ({ ok: true }),
+      // Genuine release: availability status is unknown
+      // (expected lease gone), factual evidence is exact.
       profile: async (profile, { leaseId }) => ({
-        ok: true, profile, status: "available",
-        leaseId: null, leasePhase: null,
-        quotaRemainingPercent: null, _for: leaseId }),
+        ok: true, profile, requestedProfile: profile,
+        status: "unknown", rawStatus: "available",
+        leaseId: null, leasePhase: null, stale: false,
+        lastProbeAtMs: h.clock.now(), rateLimits: null,
+        quotaRemainingPercent: null,
+        observationValid: true, _for: leaseId }),
     } });
   await next.supervisor.launch(requested());
   assert.equal(acquires, 1);
@@ -379,9 +404,12 @@ test("A3: still-held rejected lease blocks new acquire", async () => {
       refresh: async () => ({ ok: true }),
       // Pool still names our rejected lease: unproven.
       profile: async (profile, { leaseId }) => ({
-        ok: true, profile, status: "unknown",
-        leaseId, leasePhase: "reserved",
-        quotaRemainingPercent: null }),
+        ok: true, profile, requestedProfile: profile,
+        status: "available", rawStatus: "in_use",
+        leaseId, leasePhase: "reserved", stale: false,
+        lastProbeAtMs: h.clock.now(), rateLimits: null,
+        quotaRemainingPercent: null,
+        observationValid: true }),
     } });
   await assert.rejects(next.supervisor.launch(requested()),
     /runtime_prior_launch_unresolved/);

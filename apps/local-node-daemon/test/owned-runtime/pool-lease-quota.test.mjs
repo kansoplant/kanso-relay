@@ -1,8 +1,6 @@
-// PR #133 findings 1 (Pool part) / 5 / 6: real Pool wire
-// shapes, acquire ownership receipt settlement and
-// response-loss reconciliation, quota freshness at renew and
-// at the final gate. Simulated Pool only; no real endpoint,
-// credential or profile.
+// PR #133 findings 1/5/6: real Pool wire shapes, acquire
+// receipt settlement, response-loss reconciliation, quota
+// freshness at renew/final gate. Simulated Pool only.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPoolLeaseClient }
@@ -54,7 +52,7 @@ test("finding1: acquire speaks real Pool API, Pool chooses profile", async () =>
     "http://127.0.0.1:9999/api/v1/leases/acquire");
   assert.equal(calls[0].options.headers.authorization,
     "Bearer pool-secret");
-  // Exact Pool request shape; daemon binding never sent.
+  // Exact Pool request shape; binding never sent.
   assert.deepEqual(Object.keys(calls[0].body).sort(), [
     "consumerId", "excludeProfiles", "purpose", "requestId",
     "ttlSeconds"]);
@@ -67,7 +65,7 @@ test("finding1: acquire speaks real Pool API, Pool chooses profile", async () =>
   assert.equal(grant.launcherProfile, 7);
   assert.equal(grant.expiresAtMs, 1_700_000_120_000);
   assert.equal(grant.renewAfterSeconds, 45);
-  // No quota field on the real response: unknown, not invented.
+  // No quota field sent: unknown, not invented.
   assert.equal(grant.quotaRemainingPercent, null);
   assert.equal("epoch" in grant, false);
 });
@@ -101,7 +99,6 @@ test("finding1: activate/renew/release/fail wire shapes, local quiesce", async (
   assert.equal(renewed.quotaRemainingPercent, 55);
   assert.equal(renewed.expiresAtMs, 1_700_000_240_000);
 
-  // Quiesce is local: no wire call, no invented endpoint.
   const before = calls.length;
   const q = await client.quiesce({ leaseId: "lease-9" });
   assert.equal(q.local, true);
@@ -185,8 +182,7 @@ test("finding5: mismatch release failure retains receipt unhealthy", async () =>
   await assert.rejects(lease.acquire(BINDING),
     (e) => e.code === "lease_acquire_failed" &&
       e.detail === "profile_mismatch");
-  // Bounded settle attempts on the exact lease, then retained
-  // (not discarded) so settlement can persist unresolved.
+  // Bounded settle attempts, then retained for settlement.
   assert.equal(calls.length, 3);
   assert.ok(calls.every((a) => a.leaseId === "lease-1" &&
     a.outcome === "launch_failed"));
@@ -259,7 +255,7 @@ test("finding5: ambiguous acquire reconciles in background, releases", async () 
   clock.advance(5_000);
   clock.fireDue();
   await tick(); await tick(); await tick();
-  // Materialized lease released, never launched; resolved.
+  // Materialized lease released, never launched.
   assert.equal(releases.length, 1);
   assert.equal(releases[0].leaseId, "lease-1");
   assert.equal(lease.unresolvedAcquire, null);
@@ -292,7 +288,7 @@ test("finding6: renew missing/null/invalid quota clears positive", () => {
   tracker.observe({ quotaRemainingPercent: 80,
     renewAfterSeconds: 60 });
   assert.equal(tracker.value(), 80);
-  // Renew response without quota field: unknown immediately.
+  // Renew without quota field: unknown immediately.
   tracker.observe({ renewAfterSeconds: 60 });
   assert.equal(tracker.value(), null);
   assert.equal(tracker.observation(), null);
@@ -318,18 +314,18 @@ test("finding6: quota freshness, future skew and zero", () => {
   const tracker = createQuotaTracker({ now: clock.now });
   tracker.observe({ quotaRemainingPercent: 80,
     renewAfterSeconds: 60 });
-  clock.advance(89_000); // within renew cadence + grace
+  clock.advance(89_000); // within cadence + grace
   assert.equal(tracker.value(), 80);
-  clock.advance(2_000); // stale: never carried indefinitely
+  clock.advance(2_000); // stale, never carried
   assert.equal(tracker.value(), null);
   assert.equal(quotaBlockerFor(tracker.observation(), clock.now()),
     "quota_stale");
-  // Future-dated beyond skew is invalid, clears.
+  // Future-dated beyond skew: invalid, clears.
   tracker.observe({ quotaRemainingPercent: 80,
     quotaObservedAtMs: clock.now() + 60_000,
     renewAfterSeconds: 60 });
   assert.equal(tracker.value(), null);
-  // Old Pool timestamp: age counts from observed time.
+  // Old timestamp: age counts from observed time.
   tracker.observe({ quotaRemainingPercent: 80,
     quotaObservedAtMs: clock.now() - 200_000,
     renewAfterSeconds: 60 });
@@ -368,9 +364,9 @@ test("finding6: final gate refuses unknown/stale/zero quota", async () => {
     renewAfterSeconds: 60 });
   const ok = gate();
   assert.equal(ok.ok, true);
-  // Validity capped by quota freshness, not lease expiry.
+  // Validity capped by quota freshness.
   assert.ok(ok.validUntilMs <= clock.now() + 90_000);
-  // Renew with missing quota: final gate refuses at once.
+  // Missing quota: final gate refuses at once.
   tracker.observe({ leaseId: "lease-1", profile: "tk3",
     quotaRemainingPercent: null, renewAfterSeconds: 60 });
   assert.equal(gate().code, "quota_unknown");
@@ -382,7 +378,7 @@ test("finding6: final gate refuses unknown/stale/zero quota", async () => {
     expectedPoolLeaseRef: "lease-1", expectedFencingEpoch: 1 });
   assert.equal(denied.kind, "denied");
   assert.equal(denied.reasonCode, "quota_unknown");
-  // Stale positive refuses; zero refuses.
+  // Stale positive and zero refuse.
   tracker.observe({ leaseId: "lease-1", profile: "tk3",
     profileStatus: "available", quotaRemainingPercent: 80,
     renewAfterSeconds: 60 });
@@ -427,7 +423,10 @@ test("integration: refresh + profile status is the real quota contract", async (
     if (url.endsWith("/api/v1/refresh")) return jsonRes({ ok: true });
     if (url.endsWith("/api/v1/profiles/tk7")) {
       return jsonRes({ profile: "tk7", status: "in_use",
-        leaseId: "lease-9", leasePhase: "active" });
+        leaseId: "lease-9", leasePhase: "active", stale: false,
+        lastProbeAt: new Date().toISOString(), rateLimits: {
+          primary: { windowMinutes: 300, usedPercent: 20 },
+          secondary: { windowMinutes: 10080, usedPercent: 10 } } });
     }
     return jsonRes({ ok: true });
   });
@@ -437,11 +436,14 @@ test("integration: refresh + profile status is the real quota contract", async (
   await client.refresh();
   assert.equal(calls[0].url, "http://127.0.0.1:9999/api/v1/refresh");
   assert.equal(calls[0].options.method, "POST");
-  // in_use counts available only for this exact lease.
   const mine = await client.profile("tk7", { leaseId: "lease-9" });
   assert.equal(calls[1].options.method, "GET");
   assert.equal(mine.status, "available");
-  assert.equal(mine.quotaRemainingPercent, null);
+  assert.equal(mine.profile, "tk7");
+  assert.equal(mine.observationValid, true);
+  assert.equal(mine.quotaObservationValid, true);
+  // Percent derives from the windows: min(80, 90) remaining.
+  assert.equal(mine.quotaRemainingPercent, 80);
   const other = await client.profile("tk7", { leaseId: "lease-x" });
   assert.equal(other.status, "unknown");
   const anon = await client.profile("tk7");
@@ -468,15 +470,12 @@ test("integration: refresh + profile status is the real quota contract", async (
 test("integration: status primary, percent additional, freshness holds", () => {
   const clock = makeClock();
   const tracker = createQuotaTracker({ now: clock.now });
-  // Available with no percent (real Pool): admits, no percent
-  // synthesized.
   tracker.observe({ profileStatus: "available",
     quotaRemainingPercent: null, renewAfterSeconds: 60 });
   assert.equal(tracker.observation().percent, null);
   assert.equal(quotaBlockerFor(tracker.observation(), clock.now()),
     null);
   assert.equal(tracker.value(), null);
-  // Present zero/invalid percent blocks an available status.
   tracker.observe({ profileStatus: "available",
     quotaRemainingPercent: 0, renewAfterSeconds: 60 });
   assert.equal(quotaBlockerFor(tracker.observation(), clock.now()),
@@ -484,7 +483,6 @@ test("integration: status primary, percent additional, freshness holds", () => {
   tracker.observe({ profileStatus: "available",
     quotaRemainingPercent: "high", renewAfterSeconds: 60 });
   assert.equal(tracker.observation(), null);
-  // Exhausted / auth / unknown statuses block by name.
   for (const [status, code] of [
     ["quota_exhausted", "quota_exhausted"],
     ["auth_required", "auth_required"],
@@ -496,7 +494,6 @@ test("integration: status primary, percent additional, freshness holds", () => {
     assert.equal(
       quotaBlockerFor(tracker.observation(), clock.now()), code);
   }
-  // Stale available status refuses; validity capped by cadence.
   tracker.observe({ profileStatus: "available",
     renewAfterSeconds: 60 });
   clock.advance(91_000);
@@ -531,9 +528,16 @@ test("integration: observation wrapper inspects after acquire/renew", async () =
     profile: async (profile, { leaseId }) => {
       seen.push(["profile", profile, leaseId]);
       if (inspectFails) throw new Error("pool_unreachable");
-      return { ok: true, profile, status: profileStatus,
-        leaseId, leasePhase: "active",
-        quotaRemainingPercent: null };
+      return { ok: true, profile, requestedProfile: profile,
+        status: profileStatus, rawStatus: profileStatus, leaseId,
+        leasePhase: "active", stale: false,
+        lastProbeAtMs: clock.now(), quotaRemainingPercent: 80,
+        quotaObservedAtMs: clock.now(), observationValid: true,
+        quotaObservationValid: true, rateLimits: {
+          primary: { windowMinutes: 300, usedPercent: 20,
+            remainingPercent: 80 },
+          secondary: { windowMinutes: 10080, usedPercent: 10,
+            remainingPercent: 90 } } };
     },
   };
   const { tracker, leaseClient } = createQuotaObservation(
@@ -544,7 +548,6 @@ test("integration: observation wrapper inspects after acquire/renew", async () =
   assert.equal(tracker.observation().status, "available");
   assert.equal(quotaBlockerFor(tracker.observation(), clock.now()),
     null);
-  // Inspection failure clears to unknown, grant still returns.
   inspectFails = true;
   await leaseClient.renew({ leaseId: "lease-1", profile: "tk3" });
   assert.equal(tracker.observation(), null);
@@ -553,7 +556,6 @@ test("integration: observation wrapper inspects after acquire/renew", async () =
   await leaseClient.renew({ leaseId: "lease-1", profile: "tk3" });
   assert.equal(quotaBlockerFor(tracker.observation(), clock.now()),
     "auth_required");
-  // Renew reporting exhaustion records the status, then throws.
   profileStatus = "quota_exhausted";
   await assert.rejects(
     leaseClient.renew({ leaseId: "lease-1", profile: "tk3" }),

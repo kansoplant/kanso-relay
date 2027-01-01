@@ -9,6 +9,7 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { Worker } from "node:worker_threads";
 import { createDefaultRolloutReader }
   from "../../src/owned-runtime/adapters.mjs";
 import { expectedHelperDescribe }
@@ -18,17 +19,24 @@ const sha256 = (text) =>
   `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const TAIL = `sha256:${"a".repeat(64)}`;
 
-// The simulated helper is a shebang script; Windows cannot
-// exec it (production helper is a native .exe, qualified
-// through the same describe path on Windows). Spawn-mechanics
-// tests are POSIX-only for that fixture reason, not to hide a
-// production gap: digest/describe refusal logic is platform
-// code exercised here and in the launcher suites.
-const POSIX_HELPER = {
-  skip: process.platform === "win32"
-    ? "simulated helper is a shebang script; Windows helper is a native exe"
-    : false,
-};
+// The simulated helper is a Node script. POSIX execs it via
+// shebang through the production worker; Windows cannot exec
+// a shebang script (production helper is a native .exe), so
+// there the reader runs through the simulated-helper worker
+// seam: same bridge, same digest/describe gates, same
+// transport validation — only the spawn mechanics differ
+// (`node <script>` instead of exec'ing the pinned path).
+// No test is skipped on Windows; the native exe spawn itself
+// remains a Gate 3 qualification item, not claimed here.
+const WINDOWS = process.platform === "win32";
+const readerDeps = () => (WINDOWS
+  ? {
+      workerFactory: () => new Worker(
+        new URL("../fixtures/simulated-helper-worker.mjs",
+          import.meta.url),
+        { execArgv: [] }),
+    }
+  : {});
 
 function writeHelper(t, { describePatch = {}, slowMs = 0 } = {}) {
   const dir = fs.mkdtempSync(join(tmpdir(), "owned-helper-"));
@@ -37,8 +45,7 @@ function writeHelper(t, { describePatch = {}, slowMs = 0 } = {}) {
   const describe = {
     ...expectedHelperDescribe(process.platform), ...describePatch,
   };
-  const source = `#!/usr/bin/env node
-const fs = require("node:fs");
+  const source = `${WINDOWS ? "" : "#!/usr/bin/env node\n"}const fs = require("node:fs");
 fs.writeFileSync(${JSON.stringify(marker)}, "executed");
 let input = "";
 process.stdin.on("data", (c) => { input += c; });
@@ -63,7 +70,8 @@ process.stdin.on("end", () => {
     code: "native_unavailable", provenNotSubmitted: true }));
 });
 `;
-  const path = join(dir, "kanso-native-helper");
+  const path = join(dir, WINDOWS
+    ? "kanso-native-helper.cjs" : "kanso-native-helper");
   fs.writeFileSync(path, source, { mode: 0o755 });
   return { dir, path, marker, digest: sha256(source) };
 }
@@ -85,10 +93,11 @@ const getRecord = () => ({ child: {
   pid: 4242, creationIdentity: "sim-created-1",
 } });
 
-test("finding10: digest mismatch never executes helper", POSIX_HELPER, async (t) => {
+test("finding10: digest mismatch never executes helper", async (t) => {
   const helper = writeHelper(t);
   const reader = createDefaultRolloutReader({
     cfg: cfgFor(helper, sha256("other bytes")), getRecord,
+    ...readerDeps(),
   });
   assert.equal(reader.available, false);
   await assert.rejects(reader.qualify(),
@@ -103,12 +112,13 @@ test("finding10: digest mismatch never executes helper", POSIX_HELPER, async (t)
   reader.close();
 });
 
-test("finding10: describe mismatch rejects before claim", POSIX_HELPER, async (t) => {
+test("finding10: describe mismatch rejects before claim", async (t) => {
   const helper = writeHelper(t, {
     describePatch: { nativeLinked: false },
   });
   const reader = createDefaultRolloutReader({
     cfg: cfgFor(helper, helper.digest), getRecord,
+    ...readerDeps(),
   });
   await assert.rejects(reader.qualify(),
     (err) => err.code === "helper_capability_mismatch");
@@ -117,10 +127,11 @@ test("finding10: describe mismatch rejects before claim", POSIX_HELPER, async (t
   reader.close();
 });
 
-test("finding10: observed describe qualifies; slow op off-thread", POSIX_HELPER, async (t) => {
+test("finding10: observed describe qualifies; slow op off-thread", async (t) => {
   const helper = writeHelper(t, { slowMs: 400 });
   const reader = createDefaultRolloutReader({
     cfg: cfgFor(helper, helper.digest), getRecord,
+    ...readerDeps(),
   });
   assert.equal(reader.available, false); // pending observation
   const describe = await reader.qualify();
@@ -149,11 +160,11 @@ test("finding10: observed describe qualifies; slow op off-thread", POSIX_HELPER,
   reader.close();
 });
 
-test("finding10: op deadline terminates worker, fail-closed", POSIX_HELPER, async (t) => {
+test("finding10: op deadline terminates worker, fail-closed", async (t) => {
   const helper = writeHelper(t, { slowMs: 2000 });
   const reader = createDefaultRolloutReader({
     cfg: cfgFor(helper, helper.digest), getRecord,
-    opTimeoutMs: 150,
+    opTimeoutMs: 150, ...readerDeps(),
   });
   await reader.qualify();
   const started = Date.now();

@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   evaluateWindowsAcl, evaluatePathFacts, validateWindowsComponent,
-  sameWindowsPath, WindowsPathInspector, guardPath,
+  sameWindowsPath, WindowsPathInspector, guardPath, fsyncDirectory,
   SID_EVERYONE, SID_BUILTIN_USERS, SID_AUTHENTICATED_USERS, SID_SYSTEM,
 } = require('../dist/platform');
 
@@ -104,4 +104,18 @@ test('guardPath applies windows policy through an injected inspector', () => {
       { platform: 'windows', aclPolicy: policy }),
     (e) => e.code === 'alternate_data_stream',
   );
+});
+
+test('fsyncDirectory: win32 is a no-op, posix still fsyncs', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  // A missing directory proves win32 never opens the path (directory
+  // fsync would EPERM on Windows; namespace persistence is not
+  // claimed there), while posix still attempts the real fsync.
+  const missing = path.join(os.tmpdir(), 'kanso-no-such-dir-fsync');
+  fs.rmSync(missing, { recursive: true, force: true });
+  assert.doesNotThrow(() => fsyncDirectory(missing, 'win32'));
+  assert.throws(() => fsyncDirectory(missing, 'linux'));
+  assert.doesNotThrow(() => fsyncDirectory(os.tmpdir(), 'linux'));
 });

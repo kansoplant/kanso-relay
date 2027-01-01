@@ -1,18 +1,25 @@
-// Quota observation wiring (PR #133 finding 6, slice A):
-// real Pool quota is profile status, not a percent. After
-// acquire/activate/renew this wrapper refreshes Pool and
-// inspects the leased profile; only an inspection naming
-// this exact leaseId+profile in reserved/active phase can
-// become an available observation, bound to that lease/
-// profile and stamped with Pool's observation time when sent
-// (else observe time) plus a bounded renew-cadence validity.
-// Stale/unknown/exhausted/auth never become available: a
-// failed/mismatched observation clears the previous positive
+// Quota observation wiring (PR #133 finding 6, slice A;
+// source facts round 3): real Pool quota is profile status
+// plus provider-probe facts, not a percent. After acquire/
+// activate/renew this wrapper refreshes Pool and inspects
+// the leased profile; only an inspection naming this exact
+// leaseId+profile in reserved/active phase with fresh
+// source facts (stale === false, present lastProbeAtMs,
+// both required rate-limit windows present and not
+// exhausted) can become an available observation, bound to
+// that lease/profile and stamped with the probe time —
+// never fetch/refresh time, never a grant percent. Stale/
+// unknown/exhausted/auth never become available: a failed/
+// mismatched observation clears the previous positive
 // value, a grant whose pair/identity mismatches the request
 // is returned unsettled-observed (LeaseOwnership settles it)
 // with the tracker cleared, and release/fail clears the
 // bound observation. No percent-only fallback: a lease
-// client without profile inspection admits nothing.
+// client without profile inspection admits nothing. An
+// inspection carrying no source fields at all is the
+// injected simulated seam; the real wire client always
+// sends them, and then they are enforced here and again
+// in the tracker/final gate.
 import { createQuotaTracker } from "./pool-authority.mjs";
 import {
   grantProblem, profilePairProblem,
@@ -73,18 +80,41 @@ export function createQuotaObservation({
         inspected?.leaseId === leaseId &&
         (inspected?.leasePhase === "reserved" ||
           inspected?.leasePhase === "active");
-      const status = inspected?.status === "available" && !exact
+      // The real wire client always reports source facts;
+      // their presence switches this observation to the
+      // fail-closed source-checked path.
+      const sourceChecked = inspected != null &&
+        ("stale" in inspected || "lastProbeAtMs" in inspected ||
+          "rateLimits" in inspected ||
+          "observationValid" in inspected);
+      let status = inspected?.status === "available" && !exact
         ? "unknown" : inspected?.status ?? "unknown";
+      if (sourceChecked && status === "available" &&
+          inspected.quotaObservationValid !== true) {
+        status = "unknown";
+      }
       tracker.observe({
         leaseId, profile,
         profileStatus: status,
-        // Percent additional only, with Pool's timestamp when
-        // sent: an old percent never becomes fresh here.
-        quotaRemainingPercent:
-          inspected?.quotaRemainingPercent ??
-          grant?.quotaRemainingPercent ?? null,
-        quotaObservedAtMs: inspected?.quotaObservedAtMs ??
-          grant?.quotaObservedAtMs ?? now(),
+        ...(sourceChecked ? {
+          // Percent derives from the windows and the stamp
+          // is the probe time; neither grant fields nor
+          // fetch time can freshen a stale source.
+          sourceChecked: true,
+          stale: inspected.stale ?? null,
+          lastProbeAtMs: inspected.lastProbeAtMs ?? null,
+          rateLimits: inspected.rateLimits ?? null,
+          quotaRemainingPercent:
+            inspected.quotaRemainingPercent ?? null,
+        } : {
+          // Simulated seam only: percent additional, with
+          // the seam's timestamp when sent.
+          quotaRemainingPercent:
+            inspected?.quotaRemainingPercent ??
+            grant?.quotaRemainingPercent ?? null,
+          quotaObservedAtMs: inspected?.quotaObservedAtMs ??
+            grant?.quotaObservedAtMs ?? now(),
+        }),
         renewAfterSeconds,
       });
     } catch {

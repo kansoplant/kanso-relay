@@ -15,8 +15,8 @@ import { loadQualifiedChildAdapter }
 
 export {
   CHILD_ADAPTER_ABI_VERSION, CHILD_ADAPTER_PROTOCOL,
-  describeArtifactTree, expectedChildAdapterDescribe,
-  loadQualifiedChildAdapter,
+  CHILD_ARTIFACT_FORMAT, describeArtifactTree,
+  expectedChildAdapterDescribe, loadQualifiedChildAdapter,
 } from "./child-artifact-loader.mjs";
 
 const isAbsoluteAny = (p) =>
@@ -82,10 +82,19 @@ export function assertSuspendedInJob(child) {
  * contract before any POSIX claim, §4). With an artifact pin
  * ({path, sha256, qualified, root?, manifest}) it loads through
  * the production artifact loader: whole-tree manifest-verified
- * bytes, recorded qualification and an observed describe
+ * bytes executed from the verified bytes themselves, recorded
+ * qualification and an observed describe
  * handshake before any spawn — never
  * a plain-spawn fallback, never the injected test seam.
  * `artifact` may also ride as cfg.ownedRuntime.childAdapter.
+ * The artifact itself follows the supported format in
+ * child-artifact-format.mjs (ADR-0051): one self-contained
+ * .mjs entry exporting describe() and
+ * createChildAdapter({platform, nativeArtifacts, host}), where
+ * nativeArtifacts is the pinned .exe/.dll inventory and
+ * host.spawnPinnedNative(relPath, args, options) is the only
+ * native execution path. describe()/createSuspended contract
+ * above is unchanged.
  */
 export function createDefaultChildAdapter({
   platform = process.platform, artifact = null, cfg = null,

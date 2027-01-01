@@ -46,11 +46,22 @@ export function reconcilePriorLaunches(deps) {
 /**
  * Settle one prior rejected/ambiguous lease without its
  * token (never persisted): inspect the exact profile — our
- * lease gone only when Pool names a different/no lease with
- * a bounded status — or replay the ambiguous acquire on its
- * requestId and release the materialized lease with the
- * replayed token. Only pre-spawn priors (no child) qualify;
- * anything unproven stays blocking. True only on proof.
+ * lease gone only on factual evidence Pool currently names
+ * a different/no lease on that exact observed profile — or
+ * replay the ambiguous acquire on its requestId and release
+ * the materialized lease with the replayed token. Only
+ * pre-spawn priors (no child) qualify; anything unproven
+ * stays blocking. True only on proof.
+ *
+ * Availability-for-claim (`status`) is not the evidence
+ * here: a genuine release inspects as status unknown (the
+ * expected lease no longer holds the profile) with
+ * rawStatus available and leaseId null, and that exact
+ * no-lease record must settle. Conversely a wrong observed
+ * profile, an unknown raw status, a stale-marked record or
+ * an invalid observation never proves settlement, whatever
+ * leaseId it names. The client's explicit observationValid
+ * is re-checked field by field, never trusted alone.
  */
 export async function attemptRejectedLeaseSettlement(deps, prior) {
   const settlement = prior.settlement ?? {};
@@ -67,14 +78,36 @@ export async function attemptRejectedLeaseSettlement(deps, prior) {
       }
       const inspected = await client.profile(rejected.profile,
         { leaseId: rejected.leaseId });
-      // Gone when Pool names no lease with a bounded status,
-      // or names a different lease outright. Unknown with no
-      // lease named proves nothing and stays blocking.
-      return inspected?.profile === rejected.profile &&
-        inspected.leaseId !== rejected.leaseId &&
-        (inspected.leaseId != null ||
-          ["available", "quota_exhausted", "auth_required"]
-            .includes(inspected.status));
+      if (!inspected || inspected.observationValid !== true ||
+          inspected.profile !== rejected.profile ||
+          inspected.stale === true ||
+          inspected.leaseId === rejected.leaseId) {
+        return false;
+      }
+      // A probe time Pool sent must be neither future-dated
+      // beyond bounded skew nor ancient; missing probe facts
+      // block quota, not factual lease absence.
+      const probe = inspected.lastProbeAtMs;
+      if (probe != null && (!Number.isFinite(probe) ||
+          probe - deps.now() > 5_000 ||
+          deps.now() - probe > 600_000)) {
+        return false;
+      }
+      if (inspected.leaseId === null) {
+        // Exact fresh no-lease evidence: the profile is
+        // free, exhausted or auth-blocked, but in every
+        // case our rejected lease is not held.
+        return ["available", "quota_exhausted",
+          "auth_required"].includes(inspected.rawStatus) &&
+          inspected.leasePhase == null;
+      }
+      // A different lease now holds the exact profile in a
+      // live phase: ours is gone. Unknown status/phase or a
+      // malformed lease identity proves nothing.
+      return typeof inspected.leaseId === "string" &&
+        inspected.leaseId !== "" &&
+        ["in_use", "available"].includes(inspected.rawStatus) &&
+        ["reserved", "active"].includes(inspected.leasePhase);
     } catch { return false; }
   }
   if (!unresolved?.requestId ||

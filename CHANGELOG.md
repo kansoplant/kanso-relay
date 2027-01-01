@@ -68,7 +68,40 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   entry file. Windows lock/recovery-slot/registry creation
   goes through the protected-create boundary or fails closed,
   and the Windows test fixtures simulate that boundary instead
-  of relaxing production guards.
+  of relaxing production guards. Third PR #133 review round
+  (findings 1-2): the Pool profile client now carries the
+  actual source facts (`stale`, `lastProbeAt`, `rateLimits`
+  primary 300m / secondary 10080m `usedPercent`) into a
+  fail-closed quota observation stamped with probe time —
+  never fetch/refresh time — so unknown/stale/missing or
+  exhausted windows refuse at claim and at the final gate,
+  with percent derived from the windows. `profile()`
+  preserves the observed profile and explicit factual
+  observation validity beside availability-for-claim status,
+  so rejected-lease restart recovery settles only on exact
+  fresh no-lease/different-lease evidence and never on a
+  wrong-profile, unknown or stale inspection. Simulated
+  coverage only; not live or Windows-qualified.
+  Execution-closure slice after the third PR #133 review
+  (finding 3, ADR-0051): the child-adapter artifact format is
+  now one self-contained `.mjs` entry importing only
+  allowlisted `node:` builtins plus manifest-pinned
+  `.exe`/`.dll` native files; resolution outside that closure
+  (outside-root, absolute, package, dynamic import, require)
+  refuses before execution, the entry loads from its exact
+  verified bytes via a `data:` URL instead of by path, and
+  native binaries spawn only through the host's
+  digest-re-verifying `spawnPinnedNative()` API. Windows
+  fixture slice (finding 4): the simulated Windows durability
+  binding now carries its `platform` contract property,
+  delivery-transport/entrypoint fixtures inject the Windows
+  journal composition trio, reparse tests are privilege-aware
+  (junction fallback), and helper digest/describe/timer
+  coverage runs through a Windows-capable worker seam instead
+  of POSIX shebang skips; `fsyncDirectory` is a no-op on
+  win32 (directory fsync returns EPERM there and namespace
+  persistence is not claimed until the qualified binding
+  proves it), matching the gatekeeper/state-store precedent.
 
 ### Added (registration launchId idempotency, ADR-0048)
 

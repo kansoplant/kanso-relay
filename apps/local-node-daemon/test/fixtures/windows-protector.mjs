@@ -98,6 +98,13 @@ export function makeWindowsFixture({
     publishedPaths.push(path);
   };
   const durabilityBinding = {
+    // DurabilityBinding contract (packages/local-daemon
+    // durability-contract): the binding's own platform is a
+    // required property, compared by Journal.open against the
+    // guard platform — capabilities().platform alone does not
+    // satisfy it (PR #133 finding 4: entrypoint success tests
+    // stopped at durability_platform_mismatch without this).
+    platform: "windows",
     capabilities: () => ({
       platform: "windows",
       nativeAvailable: true,
@@ -257,6 +264,55 @@ export function registryOptionsForHost() {
 }
 
 /**
+ * Composition deps carrying the simulated Windows journal
+ * boundary, in the exact shape DaemonComposition consumes
+ * ({durability, durabilityGuard, inspector} — the same trio
+ * production wiring derives from the qualified guard).
+ * Without these, Journal.open on a Windows host resolves the
+ * unlinked default binding, the composition holds with no
+ * journal, and restart()/delivery never run (PR #133
+ * finding 4). Exported separately from the host gate so a
+ * POSIX host can force the Windows boundary in simulation
+ * tests; that proves fixture/interface wiring, not Windows.
+ */
+export function windowsCompositionDeps(fixture = makeWindowsFixture()) {
+  return {
+    durability: fixture.durabilityBinding,
+    durabilityGuard: {
+      platform: "windows",
+      aclPolicy: { ownerSid: SIM_OWNER_SID, allowSystem: false },
+    },
+    inspector: fixture.inspector,
+  };
+}
+
+/** Composition deps for the host: fixture boundary on win32. */
+export function compositionDepsForHost() {
+  return process.platform === "win32" ? windowsCompositionDeps() : {};
+}
+
+/**
+ * Create a reparse link at linkPath, privilege-aware: a file
+ * symlink where the host allows it, else a directory junction
+ * (junction creation needs no Windows symlink privilege, and
+ * a junction is still a reparse point every tree/guard walk
+ * must refuse). Returns "symlink" or "junction" so tests can
+ * state which reparse shape they actually exercised; only
+ * EPERM/EACCES fall back — any other error still fails.
+ */
+export function makeReparseLink({ fileTarget, linkPath, junctionTarget }) {
+  try {
+    fs.symlinkSync(fileTarget, linkPath);
+    return "symlink";
+  } catch (err) {
+    if (err?.code !== "EPERM" && err?.code !== "EACCES") throw err;
+    fs.mkdirSync(junctionTarget, { recursive: true });
+    fs.symlinkSync(junctionTarget, linkPath, "junction");
+    return "junction";
+  }
+}
+
+/**
  * Entrypoint deps for the host: on Windows, the simulated
  * qualified boundary for provision + owned runtime, with the
  * ACL owner declared in the setup spec / owned config the way
@@ -281,6 +337,13 @@ export function entrypointDepsForHost(setupSpec, ownedConfig) {
       platform: "win32",
       inspector: fixture.inspector,
       durabilityBinding: fixture.durabilityBinding,
+      // Committed-config consumption (loadConfigFile manifest
+      // path) builds its bootstrap guard from ownedDeps alone,
+      // with no config to derive the ACL policy from; without
+      // this the guard is unclaimable and manifest consumption
+      // refuses windows_protected_path_unavailable even though
+      // the owned runtime itself staged fine.
+      aclPolicy: { ownerSid: SIM_OWNER_SID, allowSystem: false },
     },
   };
 }

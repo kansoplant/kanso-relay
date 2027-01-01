@@ -8,24 +8,34 @@
 // surface refuses, and unknown/stale/zero quota holds at every
 // phase including the final gate (checkLease final_gate).
 //
-// Quota observation (finding 6, integration round 2): the
-// real Pool contract is profile status, not a percent. Lease
+// Quota observation (finding 6, integration round 2;
+// source facts round 3): the real Pool contract is profile
+// status plus provider-probe facts, not a percent. Lease
 // responses carry no quota percent; wiring refreshes Pool
 // (POST /api/v1/refresh) and inspects the leased profile
 // (GET /api/v1/profiles/:profile) after acquire/activate/
-// renew, and the observed status (available /
-// quota_exhausted / auth_required; a leased profile reported
-// in_use counts available only for this exact lease) is the
-// primary condition, stamped with its observed time and a
-// bounded validity window on the renew cadence. A percent
-// Pool actually sends is an additional condition only: absent
-// percent never blocks an available status, present invalid
-// or zero percent blocks, and no percent is ever synthesized
-// from status. Unknown/stale status, quota_exhausted and
-// auth_required refuse at claim time and at the final gate;
-// a failed observation clears the previous positive value to
-// unknown immediately, never carried forward indefinitely.
-// Future-dated observations beyond bounded skew are invalid.
+// renew. The observed status (available / quota_exhausted /
+// auth_required; a leased profile reported in_use counts
+// available only for this exact lease) is the primary
+// condition, and a wire observation (sourceChecked) also
+// carries stale/lastProbeAtMs/rateLimits: it admits only
+// when stale === false, the probe time is present, not
+// future-dated beyond bounded skew and inside the bounded
+// validity window on the renew cadence, and both required
+// windows (primary 300m, secondary 10080m) are present and
+// not exhausted. Fetch/refresh time never substitutes for
+// probe time. The percent is derived from the windows'
+// remaining share (min across windows), never synthesized
+// from status; a present invalid or zero percent blocks.
+// Unknown/stale/exhausted/auth refuse at claim time and at
+// the final gate; a failed observation clears the previous
+// positive value to unknown immediately, never carried
+// forward indefinitely. Observations without sourceChecked
+// are the injected simulated seam only (stamped status/
+// percent); production wiring always source-checks.
+import {
+  profileQuotaProblem,
+} from "./pool-profile-facts.mjs";
 
 /** Bounded clock skew tolerated on quota timestamps. */
 export const QUOTA_MAX_FUTURE_SKEW_MS = 5_000;
@@ -83,10 +93,20 @@ export function createQuotaTracker({ now = () => Date.now() } = {}) {
       if (status === null && percentAbsent) {
         current = null; return null;
       }
-      const observedAtMs = Number.isFinite(grant.quotaObservedAtMs)
-        ? grant.quotaObservedAtMs
-        : Number.isFinite(grant.observedAtMs)
-          ? grant.observedAtMs : now();
+      // A source-checked (wire) observation is stamped with
+      // the provider probe time only; a missing probe time
+      // clears instead of falling back to fetch time.
+      const sourceChecked = grant.sourceChecked === true;
+      if (sourceChecked &&
+          !Number.isFinite(grant.lastProbeAtMs)) {
+        current = null; return null;
+      }
+      const observedAtMs = sourceChecked
+        ? grant.lastProbeAtMs
+        : Number.isFinite(grant.quotaObservedAtMs)
+          ? grant.quotaObservedAtMs
+          : Number.isFinite(grant.observedAtMs)
+            ? grant.observedAtMs : now();
       if (observedAtMs - now() > QUOTA_MAX_FUTURE_SKEW_MS) {
         current = null; return null;
       }
@@ -101,7 +121,11 @@ export function createQuotaTracker({ now = () => Date.now() } = {}) {
         percent: percentAbsent || !validPercent(rawPercent)
           ? null : rawPercent,
         observedAtMs,
-        validUntilMs: observedAtMs + validForMs };
+        validUntilMs: observedAtMs + validForMs,
+        ...(sourceChecked ? { sourceChecked: true,
+          stale: grant.stale ?? null,
+          lastProbeAtMs: grant.lastProbeAtMs,
+          rateLimits: grant.rateLimits ?? null } : {}) };
       return { ...current };
     },
     clear() { current = null; },
@@ -158,6 +182,17 @@ export function quotaBlockerFor(quota, nowMs, expected = null) {
     return "quota_unknown";
   }
   if (nowMs >= obs.validUntilMs) return "quota_stale";
+  // Wire observations re-prove their source facts at every
+  // gate: stale/missing probe or windows and exhausted
+  // windows refuse here exactly as at claim time, and the
+  // stamp must be the probe time, never fetch time.
+  if (obs.sourceChecked === true) {
+    if (obs.observedAtMs !== obs.lastProbeAtMs) {
+      return "quota_unknown";
+    }
+    const sourceProblem = profileQuotaProblem(obs, nowMs);
+    if (sourceProblem !== null) return sourceProblem;
+  }
   if (status === "quota_exhausted") return "quota_exhausted";
   if (status === "auth_required") return "auth_required";
   if (status !== null && status !== "available") {

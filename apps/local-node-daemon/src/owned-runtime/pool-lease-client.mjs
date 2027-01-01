@@ -1,23 +1,28 @@
-// Real Kanso Pool lease client (PR #133, slice A),
-// normalized to the Pool API orca-wake speaks (ADR-0021):
-// POST /api/v1/leases/acquire {consumerId,requestId,purpose,
-// excludeProfiles,ttlSeconds} -> {lease:{leaseId,leaseToken,
-// profile:"tkN",launcherProfile:N,renewAfterSeconds,
-// expiresAt}}; activate/renew/release/fail on
-// /api/v1/leases/:id/* with leaseToken; POST /api/v1/refresh;
-// GET /api/v1/profiles/:profile -> {profile,status,leaseId,
-// leasePhase}. Pool chooses the pair; it never echoes a
-// daemon binding/epoch, has no quiesce endpoint and no
-// quota-percent field today. This client returns only Pool
-// facts: identity fields Pool sent are checked against the
-// requested lease/profile and never synthesized from the
-// request; quota is profile status (percent passed through
-// only when Pool sent one, additional, never synthesized).
-// leaseToken is memory-only, never logged/persisted. Errors
-// are bounded codes; only NO_ELIGIBLE_PROFILE is read from an
-// error body, everything else discarded unread.
+// Real Kanso Pool lease client (PR #133), normalized to
+// the Pool API orca-wake speaks (ADR-0021): acquire
+// {consumerId,requestId,purpose,excludeProfiles,ttlSeconds}
+// -> {lease:{leaseId,leaseToken,profile:"tkN",
+// launcherProfile:N,renewAfterSeconds,expiresAt}};
+// activate/renew/release/fail on /api/v1/leases/:id/* with
+// leaseToken; POST /api/v1/refresh; GET
+// /api/v1/profiles/:profile -> {profile,status,leaseId,
+// leasePhase,stale,lastProbeAt,rateLimits:{primary:
+// {windowMinutes:300,usedPercent},secondary:
+// {windowMinutes:10080,usedPercent}}}. Pool chooses the
+// pair, never echoes a daemon binding/epoch, has no
+// quiesce endpoint. Only Pool facts are returned: identity
+// is checked against the request, never synthesized from
+// it; profile() preserves the OBSERVED profile and source
+// probe facts beside availability-for-claim status
+// (pool-profile-facts.mjs). leaseToken is memory-only.
+// Errors are bounded codes; only NO_ELIGIBLE_PROFILE is
+// read from an error body, the rest discarded unread.
 import { randomUUID } from "node:crypto";
 import { resolveCredentialRef } from "../launcher/credential-ref.mjs";
+import {
+  parsePoolProfileRecord, profileLeaseObservationValid,
+  profileQuotaProblem, rateLimitsRemainingPercent,
+} from "./pool-profile-facts.mjs";
 
 const PROFILE_PATTERN = /^tk[1-9][0-9]*$/;
 const UUID_PATTERN =
@@ -204,14 +209,10 @@ export function createPoolLeaseClient({
   }
 
   return Object.freeze({
-    /**
-     * Acquire: Pool selects the profile. The daemon binding
-     * (agent/account/home) is never sent to Pool. The receipt
-     * is returned even when the profile pair is malformed, so
-     * LeaseOwnership can settle the exact lease instead of
-     * discarding it (finding 5); profile/launcher validation
-     * is LeaseOwnership's gate before any launch.
-     */
+    // Acquire: Pool selects the profile; the daemon binding
+    // is never sent. The receipt returns even when the pair
+    // is malformed, so LeaseOwnership can settle the exact
+    // lease (finding 5) instead of discarding it.
     async acquire(args = {}) {
       const body = await call("/api/v1/leases/acquire", {
         consumerId,
@@ -238,11 +239,8 @@ export function createPoolLeaseClient({
       };
     },
 
-    /**
-     * Activate against a bounded terminalRef naming this
-     * daemon-owned session. Pool knows no registration or
-     * generations; those stay daemon/Relay facts.
-     */
+    // Activate against a bounded terminalRef naming this
+    // daemon-owned session (Pool knows no generations).
     async activate(args = {}) {
       const ref = boundedString(args.terminalRef) ??
         boundedString(`owned-runtime:${args.launchId ?? ""}`) ??
@@ -284,13 +282,9 @@ export function createPoolLeaseClient({
       };
     },
 
-    /**
-     * Local quiesce only: Pool has no quiesce endpoint, so
-     * this never touches the wire. LeaseOwnership performs
-     * the real local quiesce (claims stopped, renewal settled)
-     * before release; this stub keeps the client surface
-     * honest for any other caller.
-     */
+    // Local quiesce only: Pool has no quiesce endpoint, so
+    // this never touches the wire; LeaseOwnership performs
+    // the real local quiesce before release.
     async quiesce(args = {}) {
       return { ok: true, quiesced: true, local: true,
         leaseId: args.leaseId ?? null };
@@ -324,21 +318,26 @@ export function createPoolLeaseClient({
         profile: id.profile };
     },
 
-    /**
-     * POST /api/v1/refresh: ask Pool to refresh profile
-     * quota/auth state from the provider. Response body is
-     * discarded; callers inspect the leased profile after.
-     */
+    // POST /api/v1/refresh: ask Pool to refresh profile
+    // quota/auth state. Body discarded; inspect after. A
+    // successful refresh never proves the probe refreshed.
     async refresh() {
       await call("/api/v1/refresh", {});
       return { ok: true };
     },
 
-    // GET profile: with a leaseId expected, available only
-    // for that exact lease in reserved/active phase (bare
-    // available/other lease/no phase = unknown). Without an
-    // expected lease, available only when no lease is named.
-    // quota_exhausted/auth_required pass through as blockers.
+    // GET profile: `status` is availability-for-claim only.
+    // With a leaseId expected, available only for that exact
+    // lease in reserved/active phase AND a fresh, complete,
+    // non-exhausted source probe (bare available/other
+    // lease/no phase/stale/missing windows = unknown, an
+    // exhausted window = quota_exhausted). Without an
+    // expected lease, available only when no lease is named
+    // under the same source conditions. The observed
+    // profile/rawStatus/lease facts and source probe facts
+    // ride along unrelabelled for recovery, with explicit
+    // observationValid (factual lease evidence) and
+    // quotaObservationValid (source quota evidence) flags.
     async profile(profile, { leaseId = null } = {}) {
       if (typeof profile !== "string" ||
           !PROFILE_PATTERN.test(profile)) {
@@ -348,42 +347,47 @@ export function createPoolLeaseClient({
         `/api/v1/profiles/${encodeURIComponent(profile)}`,
         undefined, "GET");
       const record = isPlain(body.profile) ? body.profile : body;
-      const rawStatus = pick(record, "status", "state");
-      const recordProfile = boundedString(
-        pick(record, "profile", "profileId"), 64);
-      const lease = isPlain(record.lease) ? record.lease : null;
-      const recordLeaseId = boundedString(
-        pick(lease, "leaseId", "lease_id", "id") ??
-        pick(record, "leaseId", "lease_id"));
-      const leasePhase = pick(lease, "phase", "leasePhase",
-        "lease_phase") ?? pick(record, "leasePhase",
-        "lease_phase", "phase");
-      let status;
+      const facts = parsePoolProfileRecord(record);
+      const nowMs = now();
+      const quotaProblem = profileQuotaProblem(facts, nowMs);
+      const exactProfile = facts.observedProfile === profile;
       const exactLease = leaseId !== null &&
-        recordLeaseId === leaseId &&
-        (leasePhase === "reserved" || leasePhase === "active");
-      if (recordProfile !== null && recordProfile !== profile) {
+        facts.leaseId === leaseId && facts.leasePhase !== null;
+      const claimableShape = leaseId !== null
+        ? exactLease &&
+          (facts.rawStatus === "in_use" ||
+            facts.rawStatus === "available")
+        : facts.rawStatus === "available" &&
+          facts.leaseId === null && facts.leaseIdPresent &&
+          !facts.leasePhasePresent;
+      let status;
+      if (!exactProfile) {
         status = "unknown";
-      } else if (rawStatus === "quota_exhausted" ||
-          rawStatus === "auth_required") {
-        status = rawStatus;
-      } else if (leaseId !== null) {
-        // Inspecting a leased profile: only this exact lease
-        // in reserved/active phase proves available. A bare
-        // "available" (free, another lease, or no phase) does
-        // not prove our lease holds the profile.
-        status = exactLease &&
-          (rawStatus === "in_use" || rawStatus === "available")
-          ? "available" : "unknown";
+      } else if (facts.rawStatus === "quota_exhausted" ||
+          facts.rawStatus === "auth_required") {
+        status = facts.rawStatus;
+      } else if (claimableShape && quotaProblem === null) {
+        status = "available";
+      } else if (claimableShape &&
+          quotaProblem === "quota_exhausted") {
+        status = "quota_exhausted";
       } else {
-        status = rawStatus === "available" &&
-          recordLeaseId === null ? "available" : "unknown";
+        status = "unknown";
       }
-      return { ok: true, profile, status,
-        leaseId: recordLeaseId,
-        leasePhase: leasePhase === "reserved" ||
-          leasePhase === "active" ? leasePhase : null,
-        ...quotaOf(record) };
+      return { ok: true,
+        profile: facts.observedProfile,
+        requestedProfile: profile,
+        status, rawStatus: facts.rawStatus,
+        leaseId: facts.leaseId, leasePhase: facts.leasePhase,
+        stale: facts.stale, lastProbeAtMs: facts.lastProbeAtMs,
+        rateLimits: facts.rateLimits,
+        quotaRemainingPercent:
+          rateLimitsRemainingPercent(facts.rateLimits),
+        quotaObservedAtMs: facts.lastProbeAtMs,
+        observationValid: profileLeaseObservationValid(
+          facts, profile, nowMs),
+        quotaObservationValid: exactProfile &&
+          quotaProblem === null };
     },
   });
 }
