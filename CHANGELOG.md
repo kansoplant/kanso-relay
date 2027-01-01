@@ -6,6 +6,19 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Local node runtime design, Workforce-shaped)
+
+- Plan `docs/plans/local-node-runtime-workforce-design-v0.1.md`
+  for Codex review on PR #132: one persistent local runtime
+  following the AgentWorkforce local-node shape (direct reuse of
+  the pinned delivery/observation seam, KANSO keeps server,
+  queue, identity, audit, admission, journal and ACK), with
+  `provision` as the single writing setup step, bounded lanes,
+  delivery-state evidence, and a lean proof sequence
+  (plan → implementation → Windows provision/preflight →
+  shadow → one real message → cutover replacing the watcher).
+  Plan only; no merge, deploy, provisioning or live action.
+
 ### Added (Local Node Daemon session observation seam, ADR-0047)
 
 - Owner-approved live model/policy observation over the
