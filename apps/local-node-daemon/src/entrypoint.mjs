@@ -1,11 +1,26 @@
 #!/usr/bin/env node
 // Production entrypoint for the Local Node Daemon (ADR-0041).
 //
+//   node src/entrypoint.mjs provision    --setup <file>
 //   node src/entrypoint.mjs check-config --config <file>
 //   node src/entrypoint.mjs preflight    --config <file>
 //        [--evidence <file>] [--approve-outstanding-check-write]
+//   node src/entrypoint.mjs status       --config <file>
 //   node src/entrypoint.mjs run-once     --config <file>
 //   node src/entrypoint.mjs run          --config <file>
+//
+// provision: machine setup only (plan v0.5 §7, provision/cli.mjs),
+// spawns nothing, no runtime config/journal, exit 0/2/3. With an
+// ownedRuntime config object, run/run-once stage setup -> owned
+// launch -> registration -> journal/config commit -> preflight ->
+// active (owned-runtime/command.mjs), delivering through the
+// existing composition over the retained connection; a committed
+// config manifest path is consumed through its manifest pointer.
+// status:
+// read-only scoped redacted delivery state (status/cli.mjs; never
+// GET /queue), exit 0/2/3. Preflight read-only ending logs state
+// read_only_outstanding_check_write_not_approved: expected, not
+// PASS; PASS requires the approved outstanding-check write.
 //
 // preflight is capability-limited (no claim/submit/ACK/fence/CAS/
 // recovery port is composed), writes only the evidence JSON, and
@@ -29,10 +44,8 @@
 // Config files must carry version:1; secrets are env-var names only.
 // Logs are metadata-only JSON lines (see relay/log.mjs): no secret,
 // payload, URL or filesystem path is ever printed.
-import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { validateRelayConfig } from "./relay/config.mjs";
 import { RelayClient } from "./relay/client.mjs";
 import { runOnce } from "./relay/single-route.mjs";
 import { runShadowLoop } from "./relay/shadow-loop.mjs";
@@ -45,45 +58,15 @@ import { runPreflight } from "./launcher/preflight.mjs";
 import { acquireInstanceLock } from "./relay/instance-lock.mjs";
 import { createLogger } from "./relay/log.mjs";
 import { safeBlockerCode } from "./launcher/evidence.mjs";
+import { runProvisionCommand } from "./provision/cli.mjs";
+import { classifyPreflightOutcome } from "./provision/preflight-outcome.mjs";
+import { runStatusCommand } from "./status/cli.mjs";
+import { runOwnedCommand } from "./owned-runtime/command.mjs";
 
-const COMMANDS = new Set(["check-config", "preflight", "run-once", "run"]);
-
-function fail(code) { const e = new Error(code); e.code = code; throw e; }
-
-export function parseArgs(argv) {
-  const [command, ...rest] = argv;
-  if (!COMMANDS.has(command)) fail("daemon_command_invalid");
-  let configPath = null;
-  let evidencePath = null;
-  let approveOutstandingCheckWrite = false;
-  for (let i = 0; i < rest.length; i += 1) {
-    if (rest[i] === "--config" && rest[i + 1]) { configPath = rest[i + 1]; i += 1; }
-    else if (command === "preflight" && rest[i] === "--evidence" && rest[i + 1]) {
-      evidencePath = rest[i + 1]; i += 1;
-    } else if (command === "preflight" &&
-        rest[i] === "--approve-outstanding-check-write") {
-      approveOutstandingCheckWrite = true;
-    } else fail("daemon_args_invalid");
-  }
-  if (!configPath) fail("daemon_config_path_missing");
-  return { command, configPath, evidencePath, approveOutstandingCheckWrite };
-}
-
-export function loadConfigFile(configPath, env = process.env) {
-  let raw;
-  try {
-    raw = JSON.parse(readFileSync(configPath, "utf8"));
-  } catch {
-    fail("daemon_config_unreadable");
-  }
-  // The production config surface is versioned explicitly; the
-  // in-code default exists only for legacy unit-test callers.
-  if (!raw || typeof raw !== "object" || raw.version !== 1) {
-    fail("relay_config_version_unsupported");
-  }
-  if (raw.mode === undefined) fail("relay_config_mode_missing");
-  return validateRelayConfig(raw, env);
-}
+export { parseArgs, loadConfigFile }
+  from "./owned-runtime/entrypoint-config.mjs";
+import { parseArgs, loadConfigFile }
+  from "./owned-runtime/entrypoint-config.mjs";
 
 function stateDirFor(cfg, configPath) {
   const base = dirname(resolve(configPath));
@@ -102,6 +85,13 @@ export async function main(argv, {
   compositionDependencies,
   launcherOverrides,
   sleepImpl,
+  // provision/status seams: writeOutput receives the one JSON
+  // result object those commands print; deps inject platform /
+  // protector / journal reader in tests.
+  writeOutput = (value) => process.stdout.write(`${JSON.stringify(value)}\n`),
+  provisionDeps,
+  statusDeps,
+  ownedDeps,
 } = {}) {
   let parsed;
   try {
@@ -111,16 +101,25 @@ export async function main(argv, {
       event: "daemon_exit", state: "held",
       code: safeBlockerCode(e, "daemon_args_invalid"),
     });
-    return argv[0] === "preflight" ? 3 : 1;
+    return ["preflight", "provision", "status"].includes(argv[0]) ? 3 : 1;
   }
   const { command, configPath } = parsed;
-  const load = () => loadConfigFile(configPath, env);
+  if (command === "provision") {
+    return runProvisionCommand({
+      setupPath: parsed.setupPath, env, log, writeOutput,
+      deps: provisionDeps ?? {},
+    });
+  }
+  // ownedDeps carries the qualified native boundary so a
+  // committed-config manifest loads through its guard on
+  // Windows (bootstrap guard validated before consumption).
+  const load = () => loadConfigFile(configPath, env, ownedDeps ?? {});
   let cfg;
   try {
     cfg = load();
   } catch (e) {
     log({ event: "daemon_exit", state: "held", code: safeBlockerCode(e, "relay_config_invalid"), command: command.replace("-", "_") });
-    return command === "preflight" ? 3 : 1;
+    return command === "preflight" || command === "status" ? 3 : 1;
   }
   const identity = {
     mode: cfg.mode, enabled: cfg.enabled, version: cfg.version,
@@ -130,7 +129,8 @@ export async function main(argv, {
   if (command === "check-config") {
     // An enabled single_route config without the composition
     // boundary can never run; say so at check time, not first claim.
-    if (cfg.enabled && cfg.mode === "single_route" && !cfg.composition) {
+    if (cfg.enabled && cfg.mode === "single_route" &&
+        !cfg.composition && !cfg.ownedRuntime) {
       log({
         event: "daemon_exit", state: "held",
         code: "composition_config_missing", ...identity,
@@ -171,9 +171,17 @@ export async function main(argv, {
       return 2;
     }
     const { exitCode, evidence } = result;
+    const outcome = classifyPreflightOutcome({
+      evidence,
+      approveOutstandingCheckWrite: parsed.approveOutstandingCheckWrite,
+    });
     log({
       event: "preflight",
-      state: evidence.preFenceReady ? "pre_fence_ready" : "blocked",
+      state: outcome.pass
+        ? "pre_fence_ready"
+        : outcome.expectedReadOnly
+          ? "read_only_outstanding_check_write_not_approved"
+          : "blocked",
       blockers: evidence.blockers,
       exactRunReady: evidence.exactRunReady,
       outstandingCheckCalled: evidence.sideEffects.outstandingCheckCalled,
@@ -181,9 +189,38 @@ export async function main(argv, {
     });
     return exitCode;
   }
+  if (command === "status") {
+    const deps = { ...(statusDeps ?? {}) };
+    if (!deps.inspector && cfg.composition?.launcher) {
+      // Real native inspector/ACL from the production builder,
+      // so Windows status verifies instead of degrading by
+      // default; observe capability makes no network call.
+      try {
+        const built = buildProductionDependencies({
+          cfg, configPath, capability: "observe", env, fetchImpl,
+          overrides: launcherOverrides ?? {},
+        });
+        if (built.inspector) deps.inspector = built.inspector;
+        if (built.aclPolicy) deps.aclPolicy = built.aclPolicy;
+        if (built.durabilityBinding) {
+          deps.durabilityBinding = built.durabilityBinding;
+        }
+      } catch { /* status reports the degradation honestly */ }
+    }
+    return runStatusCommand({
+      cfg, configPath, env, fetchImpl, log, writeOutput, identity, deps,
+    });
+  }
   if (!cfg.enabled || cfg.mode === "disabled") {
     log({ event: "daemon_exit", state: "disabled", ...identity });
     return 0;
+  }
+  if (cfg.mode === "single_route" && cfg.ownedRuntime) {
+    return runOwnedCommand({
+      cfg, env, fetchImpl, log, identity, command,
+      approveOutstandingCheckWrite: parsed.approveOutstandingCheckWrite,
+      signal, sleepImpl, deps: ownedDeps ?? {}, loadConfig: load,
+    });
   }
   let lock;
   try {
@@ -343,7 +380,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         code: "daemon_internal_error",
         blockers: ["daemon_internal_error"],
       });
-      process.exitCode = process.argv[2] === "preflight" ? 2 : 1;
+      process.exitCode = ["preflight", "provision", "status"]
+        .includes(process.argv[2]) ? 2 : 1;
     },
   );
 }

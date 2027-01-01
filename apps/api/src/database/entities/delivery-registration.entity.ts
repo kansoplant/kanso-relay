@@ -30,8 +30,20 @@ export enum DeliveryRouteMode {
 @Entity({ name: 'delivery_registrations' })
 @Index(['nodeId', 'status'])
 @Index(['recipientAgentId', 'status'])
+@Index('UQ_delivery_registrations_launch_scope', [
+  'tenantId',
+  'nodeId',
+  'recipientAgentId',
+  'launchId',
+], { unique: true, where: '"launch_id" IS NOT NULL' })
 @Check(`"status" IN ('active', 'superseded', 'revoked')`)
 @Check(`"session_generation" >= 1`)
+@Check(
+  `("launch_id" IS NULL AND "registration_request_hash" IS NULL) ` +
+    `OR ("launch_id" IS NOT NULL ` +
+    `AND "registration_request_hash" IS NOT NULL ` +
+    `AND "registration_request_hash" ~ '^[0-9a-f]{64}$')`,
+)
 export class DeliveryRegistration {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
@@ -95,6 +107,24 @@ export class DeliveryRegistration {
     nullable: true,
   })
   journalAnchorUpdatedAt!: Date | null;
+
+  /** Daemon-minted local launch id (ADR-0048): idempotency key
+   * for registration creation, unique per (tenant, node,
+   * recipient) when present. Null on legacy registrations created
+   * without one; never a server generation. */
+  @Column({ name: 'launch_id', type: 'uuid', nullable: true })
+  launchId!: string | null;
+
+  /** Canonical hash of the create payload the launchId was first
+   * presented with; a replay must match it exactly or conflict.
+   * Set iff launchId is set. */
+  @Column({
+    name: 'registration_request_hash',
+    type: 'char',
+    length: 64,
+    nullable: true,
+  })
+  registrationRequestHash!: string | null;
 
   @Column({
     name: 'status',

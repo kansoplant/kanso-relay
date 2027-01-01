@@ -734,7 +734,8 @@ leaseId/payloadDigest).
   `in_doubt_hold`, `stale_epoch`, `stale_generation`,
   `lease_expired`, `binding_mismatch`, `capability_mismatch`,
   `evidence_conflict`, `receipt_insufficient`,
-  `registration_revoked`, `terminal_delivery`, `disposition_conflict`,
+  `registration_revoked`, `registration_conflict`,
+  `terminal_delivery`, `disposition_conflict`,
   `outstanding_conflict`, `route_epoch_mismatch` (đều 409, nghĩa là
   chắc chắn chưa grant; chỉ mất response mới mơ hồ và phải retry
   cùng `commandId`).
@@ -794,6 +795,46 @@ leaseId/payloadDigest).
   append không cấp quyền inject/admission mới, không hồi sinh
   node/registration, không đổi epoch; response kèm
   `actorKind: operator`).
+- Registration create + `launchId` idempotency (ADR-0048, normative):
+  `POST /delivery-registrations` (admin) nhận body
+  `{nodeId, recipientAgentId, providerKind, providerSessionRef,
+  providerThreadRef?, accountHomeIdentity, launchId?}`.
+  `launchId` là UUID do daemon tự mint cho mỗi launch, không phải
+  generation của server; server chuẩn hoá về lowercase, sai định
+  dạng -> `422 VALIDATION_ERROR` với `details.field = "launchId"`.
+  Tính duy nhất của `launchId` scoped theo
+  `(tenantId, nodeId, recipientAgentId)`: cùng một `launchId` ở
+  scope khác là registration khác. Receipt `201` gồm
+  `{registrationId, nodeId, recipientAgentId, providerKind,
+  sessionGeneration, registrationGeneration,
+  accountHomeIdentityHash, providerThreadRefHash, status,
+  launchId, idempotentReplay}` — `sessionGeneration`/
+  `registrationGeneration` luôn do server mint, daemon lưu nguyên
+  văn giá trị trả về. Không gửi `launchId` (legacy): mỗi request
+  tạo row mới, receipt có `launchId: null`,
+  `idempotentReplay: false`. Gửi `launchId` lần đầu: tạo row mới,
+  `idempotentReplay: false`. Replay cùng `launchId` + cùng payload
+  (sau crash-after-commit/mất response): trả receipt gốc — cùng
+  `registrationId` và generations, `idempotentReplay: true`,
+  `status` là trạng thái hiện tại của row (replay sau supersede/
+  revoke báo đúng trạng thái đó, không hồi sinh registration,
+  không mint generation mới, không hold attempt). Replay cùng
+  `launchId` nhưng payload khác (providerKind/session/thread/home
+  đổi, kể cả bỏ `providerThreadRef`) -> `409` với
+  `error.code = "registration_conflict"` và
+  `error.details {launchId, registrationId}`, không ghi row mới.
+  Request đồng thời giống hệt nhau settle về một row/một receipt
+  (đúng một response `idempotentReplay: false`); đồng thời cùng
+  `launchId` khác payload settle một `201` + một `409
+  registration_conflict`. Audit: `delivery.registration_create` |
+  `delivery.registration_replay` |
+  `delivery.registration_conflict` (metadata chỉ id/generation/
+  launchId). Schema: `delivery_registrations.launch_id` và
+  `registration_request_hash` (sha256 hex của payload canonical)
+  hoặc cùng NULL (legacy) hoặc cùng có giá trị — CHECK
+  `CHK_delivery_registrations_launch` bắt buộc cặp này, gồm
+  `registration_request_hash IS NOT NULL` tường minh ở nhánh
+  `launch_id IS NOT NULL`.
 
 #### `GET /admin/queues` — độ sâu queue toàn hệ (admin)
 

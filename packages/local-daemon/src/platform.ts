@@ -193,8 +193,19 @@ export function guardPath(
   return facts;
 }
 
-/** fsync a directory so a creation/replacement inside it is durable. */
-export function fsyncDirectory(dir: string): void {
+/**
+ * fsync a directory so a creation/replacement inside it is durable.
+ * Windows has no directory-fsync equivalent (fsync on a directory
+ * handle returns EPERM) and namespace persistence there is NOT
+ * claimed until the qualified durability binding proves it
+ * (durability-contract.ts), so this is a no-op on win32 — the same
+ * precedent as the gatekeeper/state-store directory fsync guards.
+ */
+export function fsyncDirectory(
+  dir: string,
+  platform: NodeJS.Platform = process.platform,
+): void {
+  if (platform === 'win32') return;
   const fd = fs.openSync(dir, 'r');
   try {
     fs.fsyncSync(fd);

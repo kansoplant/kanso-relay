@@ -54,6 +54,7 @@ Repository layout (pnpm workspaces; see ADR-0007):
 apps/api/        NestJS service (REST + MCP)
 apps/web/        React dashboard (built in M4; scaffolded in M1)
 apps/hook/       Bash native hook + outbox spool client (M3)
+apps/local-node-daemon/  Owned-session local daemon (ADR-0049)
 packages/shared/ Shared types / DTOs / constants (no secrets, no DB code)
 ```
 
@@ -76,6 +77,15 @@ packages/shared/ Shared types / DTOs / constants (no secrets, no DB code)
 | `identity` | M9 human identity (flag-gated): Better Auth adapter, tenant memberships/roles, step-up gate, invites + transactional mail outbox, members list | `organizations`, `organization_members`, `human_invites`, `human_invite_grants`, `human_thread_grants`, `identity_mail_outbox`, `identity_invite_bindings` |
 | `decisions` | Decision cards (ADR-0034): atomic resolve/cancel, opaque state, idempotency, tombstones, artifact retention helpers | `decision_cards`, `decision_tombstones`, `decision_idempotency` (opaque only; content stays in encrypted messages) |
 | `delivery` | S1 admission/evidence (ADR-0035): node/registration provisioning, route cutover, admission CAS, exact-receipt evidence, in_doubt holds, reconcile/redeliver | `delivery_nodes`, `delivery_registrations`, `delivery_route_ownership`, `delivery_attempts`, `delivery_evidence_events` (metadata/hashes only) |
+
+### 2.1a `apps/local-node-daemon` — owned-session daemon (ADR-0049)
+
+| Module | Responsibility | Owns |
+|---|---|---|
+| `runtime/supervisor` | Owned provider child + its one connection from spawn to verified exit; lifecycle, single-supervisor registry/lock + restart reconciliation, Pool lease acquire/activate/renew/local-quiesce/release (record stores the Pool-chosen profile; ambiguous acquire persists `unresolvedAcquire` until reconciled), the one claim gate | Local launch registry, lifecycle journal (never server generations) |
+| `runtime/approval-broker` | Approval asks on the supervisor connection: pre-response buffering, single-use journaled references, method-specific encoding, expiry/refusal; human decision only | Pending approval references |
+| `owned-runtime` | Production wiring: staged setup -> launch (configured policy + provider version pin on the retained connection; digest-pinned `childAdapter` artifact, fail-closed until qualified) -> bounded-grant registration -> journal/config manifest commit -> preflight -> active; Pool quota by profile status (refresh + profile inspection after acquire/activate/renew, percent additional only) at claim and final gate; lifecycle journal appends via the guarded durability boundary; delivery only through existing composition/sidecar/permit/journal/receipt/ACK with frame-write gate | Committed config manifest pointer consumption |
+| `provision` / `status` | Machine setup only (idempotent/resumable) / read-only redacted reporting | Setup manifest / nothing |
 
 ### 2.2 `apps/web` — dashboard (M4)
 

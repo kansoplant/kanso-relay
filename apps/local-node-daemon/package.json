@@ -7,11 +7,15 @@
   "private": true,
   "scripts": {
     "test": "pnpm --filter @kanso-relay/local-daemon build && node --test \"test/**/*.test.mjs\"",
-    "test:integration": "pnpm --filter @kanso-relay/local-daemon build && node --test \"test/integration/*.test.mjs\""
+    "test:integration": "pnpm --filter @kanso-relay/local-daemon build && node --test \"test/integration/*.test.mjs\"",
+    "test:platform-matrix": "pnpm --filter @kanso-relay/local-daemon build && node --test \"test/runtime/*.test.mjs\" \"test/owned-runtime/*.test.mjs\" \"test/provision/*.test.mjs\""
   },
   "type": "module",
   "version": "0.1.0",
   "bin": {
     "kanso-local-node-daemon": "src/entrypoint.mjs"
+  },
+  "dependencies": {
+    "acorn": "^8.19.0"
   }
 }

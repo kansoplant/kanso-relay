@@ -6,6 +6,145 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Local Node Runtime v0.5, owned-session daemon)
+
+- Owned-session daemon wired through the production path: with an
+  `ownedRuntime` config, `run`/`run-once` stage setup verification
+  -> owned launch (lifetime lock, prior-launch reconciliation,
+  lease acquire/activate/renew/quiesce/release, suspended child,
+  one thread) -> bounded-grant registration -> journal/config
+  manifest commit -> full preflight -> active only on claimable
+  finalization. Delivery goes through the existing composition/
+  sidecar/permit/journal/receipt/ACK path over the retained
+  connection with an actual frame-write gate (25s grant cap,
+  `Ok(false)` proven-not-submitted, persisted `in_doubt` block);
+  single-connection approval broker with single-use journaled
+  references and method-specific encoding. Committed config is
+  consumed through its manifest pointer. `provision` (machine
+  setup only, idempotent/resumable) and read-only redacted
+  `status` added; preflight read-only outcome
+  `outstanding_check_write_not_approved` is expected, not PASS.
+  Windows registry/config/journal publication and consumption
+  require the qualified native inspector/ACL/durability binding
+  and refuse claimability without it. Still fail-closed by
+  default: native Windows suspended-child adapter, Pool lease
+  endpoint, registration grant, rollout reader and Windows
+  durability qualification are not yet wired to qualified
+  production artifacts, so no live claim is made. Ownership map:
+  `docs/adr/0049-owned-runtime-approval-ownership.md`.
+  Plan: `docs/plans/local-node-runtime-workforce-design-v0.5.md`.
+  Not merged/deployed/live by this entry; Windows qualification,
+  shadow, one real message and cutover remain separately approved.
+  PR #133 review rework (12 findings, two rounds, integration
+  wiring completed in round 2): production wiring now passes the
+  configured full provider policy + version pin to the retained
+  connection and the digest-pinned `childAdapter` artifact
+  (`{path, sha256, qualified}` config, strict schema) to the
+  default child adapter, which still fails closed until the
+  artifact is recorded qualified and its describe handshake is
+  observed. Pool quota follows the real profile-status contract
+  (`POST /api/v1/refresh` + `GET /api/v1/profiles/:profile` after
+  acquire/activate/renew; `available` primary, any percent Pool
+  sends additional only, unknown/stale/`quota_exhausted`/
+  `auth_required` block claim and the final gate). The launch
+  record stores the Pool-chosen profile, an ambiguous acquire
+  persists `unresolvedAcquire` and cannot settle as a clean
+  failure before reconciliation, and the lifecycle journal
+  appends through the guarded durability boundary on Windows
+  (handle-based append/flush, never a plain fs append). Still
+  simulated coverage only: not live, not Windows-qualified, not
+  merged or deployed by this entry. Narrow contract slice after
+  the second PR #133 review (7 findings): Pool quota
+  stale/unknown/exhausted can never become available, lease
+  identity is checked on renew/activate, the Pool-chosen
+  profile/launcher pair is validated strictly and bound to its
+  configured account home before spawn, and a rejected lease
+  whose release fails persists a durable ownership receipt for
+  restart reconciliation. `thread/start` sends the provider
+  wire sandbox enum (kebab-case) while effective-facts
+  validation stays strict. A qualified child adapter now pins
+  the whole artifact tree via a config manifest (every file
+  digest-verified, extra/missing files refused), not only the
+  entry file. Windows lock/recovery-slot/registry creation
+  goes through the protected-create boundary or fails closed,
+  and the Windows test fixtures simulate that boundary instead
+  of relaxing production guards. Third PR #133 review round
+  (findings 1-2): the Pool profile client now carries the
+  actual source facts (`stale`, `lastProbeAt`, `rateLimits`
+  primary 300m / secondary 10080m `usedPercent`) into a
+  fail-closed quota observation stamped with probe time —
+  never fetch/refresh time — so unknown/stale/missing or
+  exhausted windows refuse at claim and at the final gate,
+  with percent derived from the windows. `profile()`
+  preserves the observed profile and explicit factual
+  observation validity beside availability-for-claim status,
+  so rejected-lease restart recovery settles only on exact
+  fresh no-lease/different-lease evidence and never on a
+  wrong-profile, unknown or stale inspection. Simulated
+  coverage only; not live or Windows-qualified.
+  Execution-closure slice after the third PR #133 review
+  (finding 3, ADR-0051): the child-adapter artifact format is
+  now one self-contained `.mjs` entry importing only
+  allowlisted `node:` builtins plus manifest-pinned
+  `.exe`/`.dll` native files; resolution outside that closure
+  (outside-root, absolute, package, dynamic import, require)
+  refuses before execution, the entry loads from its exact
+  verified bytes via a `data:` URL instead of by path, and
+  native binaries spawn only through the host's
+  digest-re-verifying `spawnPinnedNative()` API. Windows
+  fixture slice (finding 4): the simulated Windows durability
+  binding now carries its `platform` contract property,
+  delivery-transport/entrypoint fixtures inject the Windows
+  journal composition trio, reparse tests are privilege-aware
+  (junction fallback), and helper digest/describe/timer
+  coverage runs through a Windows-capable worker seam instead
+  of POSIX shebang skips; `fsyncDirectory` is a no-op on
+  win32 (directory fsync returns EPERM there and namespace
+  persistence is not claimed until the qualified binding
+  proves it), matching the gatekeeper/state-store precedent.
+  Fourth PR #133 review round (3 findings): Pool quota
+  normalization now binds to the actual limit-set array shape
+  and requires observed `windowDurationMins` 300/10080
+  windows (wrong/missing durations refuse; no invented
+  duration identity), the child-adapter artifact format gate
+  is a grammar-aware lexer over the verified bytes so
+  comment/line-break/escape-separated import/export and
+  dynamic-import spellings cannot load code outside the
+  manifest, and helper worker cleanup settles on proven
+  worker exit (awaitable `close()`) while the Windows policy
+  test no longer forces a POSIX directory fsync on a Windows
+  host. Simulated coverage only; not live, not
+  Windows-qualified, not merged or deployed by this entry.
+  Fifth PR #133 review round (2 findings): the hand-written
+  lexer is replaced by acorn, a maintained complete module
+  parser declared as a runtime dependency of the local-node
+  daemon, judging the AST of the exact verified bytes — a
+  classic-for division slash around a dynamic import can no
+  longer hide it inside a misread regex literal — and the
+  helper exit-proof test holds a bounded referenced timer so
+  the Linux suite completes with zero cancelled tests.
+
+### Added (registration launchId idempotency, ADR-0048)
+
+- `POST /delivery-registrations` accepts an optional daemon-minted
+  `launchId` (UUID): durable uniqueness scoped
+  tenant+node+recipient, identical replay after a lost response
+  returns the original receipt (same registration and server
+  generations, `idempotentReplay: true`, current status), changed
+  payload under the same launchId is `409 registration_conflict`,
+  and concurrent identical requests settle to one row. Receipt
+  gains `launchId`/`idempotentReplay`; requests without a
+  launchId keep the legacy fresh-row behaviour. Expand-only
+  migration adds `launch_id` + `registration_request_hash` with a
+  partial unique index and a paired CHECK (both NULL, or launch_id
+  set with a non-null sha256-hex hash — explicit `IS NOT NULL`,
+  since a CHECK accepts UNKNOWN); create/replay/conflict are audited
+  (`delivery.registration_create|_replay|_conflict`).
+- The member-admin PostgreSQL harness migration down/up check now
+  undoes this migration first (newest-first), asserting
+  `launch_id`/`registration_request_hash` drop and return, before
+  the Step E checks below it.
+
 ### Fixed (Local Node Daemon launcher preflight hardening, PR #131 review)
 
 - Evidence output can no longer destroy validated state: the
