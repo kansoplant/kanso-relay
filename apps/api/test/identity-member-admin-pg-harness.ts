@@ -73,7 +73,8 @@ export async function setupMemberAdminPg(
 
   const ds = await resetTestDb();
   if (options.checkMigrations) {
-    // Step E server gates (ADR-0046) + Mailbox fences (ADR-0044)
+    // Registration launchId idempotency (ADR-0048) + Step E
+    // server gates (ADR-0046) + Mailbox fences (ADR-0044)
     // + Delivery admission/evidence
     // (ADR-0035) + Decision cards (ADR-0034) + Human chat
     // principal (ADR-0033) + Message dispositions (ADR-0031)
@@ -82,6 +83,13 @@ export async function setupMemberAdminPg(
     // exists (newest first; a new migration on top of
     // TEST_MIGRATIONS must add its undo step here, or every
     // expectation below shifts by one migration).
+    await ds.undoLastMigration();
+    const launchGone = await ds.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'delivery_registrations'
+          AND column_name IN ('launch_id',
+            'registration_request_hash')`);
+    expect(launchGone).toHaveLength(0);
     await ds.undoLastMigration();
     const stepEGone = await ds.query(
       `SELECT column_name FROM information_schema.columns
@@ -201,6 +209,12 @@ export async function setupMemberAdminPg(
           OR (table_name = 'delivery_registrations'
           AND column_name = 'registration_generation')`);
     expect(stepEBack).toHaveLength(2);
+    const launchBack = await ds.query(
+      `SELECT column_name FROM information_schema.columns
+        WHERE table_name = 'delivery_registrations'
+          AND column_name IN ('launch_id',
+            'registration_request_hash')`);
+    expect(launchBack).toHaveLength(2);
   }
   const dbOptions = testDbOptions();
   process.env.DATABASE_URL =

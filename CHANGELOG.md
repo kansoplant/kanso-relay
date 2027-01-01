@@ -140,6 +140,10 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   set with a non-null sha256-hex hash — explicit `IS NOT NULL`,
   since a CHECK accepts UNKNOWN); create/replay/conflict are audited
   (`delivery.registration_create|_replay|_conflict`).
+- The member-admin PostgreSQL harness migration down/up check now
+  undoes this migration first (newest-first), asserting
+  `launch_id`/`registration_request_hash` drop and return, before
+  the Step E checks below it.
 
 ### Fixed (Local Node Daemon launcher preflight hardening, PR #131 review)
 
