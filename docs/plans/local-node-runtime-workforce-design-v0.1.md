@@ -1,189 +1,182 @@
-# Local node runtime — Workforce-shaped design v0.1
+# Local node runtime — Workforce-shaped design v0.2
 
-Status: plan for Codex review, carried on PR #132
+Status: plan for Codex re-review, carried on PR #132
 (`feat/local-node-daemon-session-observe`, base main
-`81985115c615b160dd4592ea961e36ab7f9776ed`). Owner approved
-2027-01-01: build the session observation seam and prepare the
-daemon; direction reaffirmed 2026-12-30–2027-01-01: keep it
-simple, reuse the proven AgentWorkforce local path instead of
-reinventing it, replace the flawed local watcher once the daemon
-runs and proves itself, do not run old and new in parallel
-indefinitely, and never let daemon work block business on the
-current route. This document is the design for the missing local
-runtime. It approves no code beyond PR #132, no merge, deploy,
-provisioning, dry-run, real message or cutover by itself.
+`81985115c615b160dd4592ea961e36ab7f9776ed`). Supersedes v0.1
+and the session-observation seam direction. Owner decision
+2027-01-01: stop assembling the observation seam; redesign the
+local runtime the AgentWorkforce way — the daemon owns the
+session from spawn instead of attaching to a session someone
+else started and then proving facts about it. PR #132's seam
+code is held, not merged; its review findings are recorded in
+§7 so nothing is lost if any part is ever reused. This document
+approves no code, merge, deploy, provisioning, dry-run, real
+message or cutover by itself. Business continues on the current
+route; daemon work never blocks it.
 
-## 1. What exists, what is missing
+## 1. Why v0.1 was wrong
 
-Exists on main `8198511` (PR #131, trial-deployed healthy):
-production launcher builder, versioned config schema,
-capability-limited `preflight`, mailbox fence, disposition /
-outstanding / defer / confirm contract, native helper directly
-linking pinned `agent-relay-node` (ADR-0047), spawn-grant cap,
-observed `describe` qualification. PR #132 adds the session
-observation seam: live model/policy over the existing-session
-proxy through a strict JSON-RPC whitelist, loaded-list gate,
-observation-only `thread/resume`, no turn, fail-closed.
+v0.1 kept the existing-session shape: a Coordinator session is
+started by Orca/watcher/Pool machinery, then the daemon must
+observe and prove providerSessionRef, sessionGeneration, live
+model/policy, env provenance and lease binding about a process
+it did not start. Every proof became a gate, every gate a
+blocked round, and several facts (authoritative
+sessionGeneration, live policy) have no clean source. That is
+the flawed watcher model with more checks, not the Workforce
+model. AgentWorkforce's local node does not prove facts about
+a foreign session: it starts/owns the session, so home,
+process, thread and lease are known by construction.
 
-Missing, and why preflight stopped on Windows: there is no
-approved current config, no successor registration/binding for
-the current Coordinator session (Step B tk11 is retired, no
-inheritance, no silent rebind), no generated local runtime
-state (journal/anchor), no qualified Windows helper artifact,
-no real Pool `/pool/observe` evidence, and no persistent local
-runtime process that owns the loop the way AgentWorkforce's
-local node does. Each missing piece surfaced as its own blocked
-round. This design collapses them into one runnable path with
-one approval list, proven by dry-run before any exact run.
+## 2. Target model
 
-## 2. Boundary: reuse, adapt, KANSO-only
+One independent local application per agent machine (the
+daemon), separately enable/disable, low idle cost, bundled by
+a future installer: install once, register the agent, pick the
+project directory. No Orca requirement.
 
-AgentWorkforce shape being followed: a central server, a local
-node process on the agent machine that delivers into the real
-session, and a human web surface. KANSO already has the server
-and web surface; only the local node shape is adopted.
+- **Daemon owns the Codex session.** At spawn it chooses the
+  account/`CODEX_HOME` (from Pool selection, §4), working
+  directory/branch, model and policy flags, and launches the
+  session itself through the pinned AgentWorkforce transport
+  (`agent-relay-node` existing-session/owned-child lifecycle,
+  ADR-0047). Immediately at spawn it writes its registry:
+  home, pid/process identity, thread id, lease reference,
+  generation (daemon-minted, monotonic per agent). These are
+  facts by construction — no observation seam, no
+  providerSessionRef archaeology, no env-provenance proof.
+- **No model/policy gate.** The daemon set them at spawn; it
+  records what it set. A gate re-proving them blocks no real
+  operational error and is removed. Same for env provenance:
+  the daemon constructs the child environment (scrubbed,
+  spawn-grant cap 25s as approved), so there is nothing to
+  observe.
+- **Orca is observation only.** Terminal/worktree/child
+  visibility when a human wants it; Orca holds no wake
+  authority and is not in the message path. A machine with
+  Codex and no Orca works fully.
+- **Watcher is removed at cutover**, not kept as a parallel
+  wake centre. No indefinite dual legacy/daemon running:
+  shadow is bounded observation, then one real message, then
+  cutover, then the old path is deleted.
+- **KANSO Relay stays the only authority** for server, queue,
+  identity, claim, journal, ACK, audit, UI. No Relaycast
+  server, second queue or client instantiation; Relaycast
+  remains an Apache-2.0 client SDK in the build graph only.
+- **Muse machines**: same runtime shape, provider adapter
+  integrates KANSO's existing Muse wake mechanism; hook is
+  fallback only until cutover proves itself, then removed.
 
-| Piece | Choice | Source / licence | Why |
-| --- | --- | --- | --- |
-| Existing-session delivery + observation | **Direct reuse** (already linked) | `AgentWorkforce/relay` `6c500d5f3b5f1407c476ad84a647087d1840c73a`, `crates/relay-node`, Apache-2.0, `default-features=false`; Relaycast client SDK `a7433eb2` Apache-2.0 build dependency only, never instantiated | Proven local delivery path. Denylisted upstream serve/core/fleet/spawn/queue/router capabilities are never named or instantiated. |
-| Local runtime shape: one installed process, one generated config, register once, status/doctor surface | **Adapt the shape**, KANSO code | — | Upstream daemon owns its own queue/identity; KANSO config must pin registration, binding and helper digest and fail closed. Only the shape is followed. |
-| Server, queue, identity, audit, admission, claim, journal, ACK, fence, disposition | **KANSO-only authority** | — | AgentWorkforce never becomes a second authority; no Relaycast server, second queue or client. |
-| Pool lease/quota/account selection | **KANSO-only, observe-only** | — | Pool alone selects and reserves accounts; runtime observes, never acquires/renews/releases/rotates by itself. |
-| Windows durability (LockFileEx, ACL, anchor) | **KANSO-only helper primitives** | — | No allowlisted upstream seam covers Win32 durability for the KANSO journal. |
-| Muse wake | **KANSO existing mechanism**, provider adapter | — | Not replaced by AgentWorkforce; integrated behind the same runtime interface, hook stays fallback until cutover proves itself. |
+## 3. Reuse boundary (unchanged from v0.1 §2, restated)
 
-Any further self-built piece proposed during implementation
-must name why the proven upstream part cannot be used, in the
-PR, before it is written.
+| Piece | Choice |
+| --- | --- |
+| Session spawn/delivery/observation transport | **Direct reuse**, pinned `AgentWorkforce/relay` `6c500d5f`, `crates/relay-node`, Apache-2.0, `default-features=false`; denylisted serve/core/fleet/queue/router never named |
+| Local node shape (one process, one generated config, register once, status/doctor) | **Adapt shape**, KANSO code |
+| Server/queue/identity/claim/journal/ACK/audit/fence/disposition | **KANSO-only** |
+| Pool selection/lease | **KANSO Pool**, §4 |
+| Windows durability (LockFileEx, ACL, anchor) | **KANSO helper primitives** (already built) |
+| Muse wake | **KANSO existing mechanism**, adapter |
 
-## 3. Runtime design
+Any further self-built piece must name why the proven upstream
+part cannot be used, in the PR, before it is written.
 
-One independent local application per agent machine, separately
-enable/disable, low idle cost, no Orca requirement (Orca is an
-optional observation host, never the message path). A future
-installer bundles runtime + helper; a new machine installs
-once, registers the agent, picks the project directory.
+## 4. Account, quota, session replacement
 
-Commands, deliberately few, all through the single builder and
-the versioned config schema from PR #131:
+- Pool selects and reserves the account **before spawn**; the
+  daemon spawns with that home and holds the lease for the
+  session's life. Pool never rotates an account mid-session
+  and the daemon never acquires/renews/releases outside the
+  spawn/close boundaries agreed with Pool.
+- One job stays bound to one account/session. Quota exhausted
+  or session dead: daemon closes the old session, preserves
+  checkpoint/uncertain state, Pool selects a successor, daemon
+  spawns a **new** session and registers it explicitly (new
+  generation, new registration binding, announced takeover
+  with the checkpoint resumed from). No credential or
+  registration inheritance, no silent rebind, never blind
+  resend of an in-doubt message.
+- A stale wake/notice pointing at a dead session is ignored;
+  the daemon claims its Relay queue directly.
 
-- `provision --config-out <file>` — the only writing setup
-  step, separately approved: successor registration for the
-  current binding (bounded temporary admin, revoked in
-  `finally`), credential references only (DPAPI on Windows,
-  never secret values in config/Relay/chat/logs), fresh state
-  root with journal/anchor created once through the durability
-  binding, helper built on the target and digest-pinned, and a
-  generated config with **no placeholders** filled from observed
-  facts only. If the state root already holds another run's
-  journal/anchor, stop and report; never delete or reuse to
-  mint continuity. Any value not observable is a named blocker,
-  never invented from fixtures.
-- `preflight --config <file>` — existing capability-limited
-  dry-run: observe only, ordered blocker list, hash-only
-  evidence, exit 0/2/3. Outstanding-check server write only
-  under its explicit approval flag.
-- `run --config <file>` — the persistent runtime loop below.
-- `status --config <file>` — read-only: binding, route, queue
-  counts, journal anchor, last delivery state, blockers.
-  Redacted by construction; no secret, no message content.
+## 5. Runtime loop and commands
 
-Runtime loop, single writer for journal/ACK:
+Commands stay few, through the PR #131 builder and versioned
+config schema: `provision` (only writing setup step,
+separately approved: registration for the daemon-owned
+binding, credential references/DPAPI only, fresh state root
+journal/anchor once, helper digest-pinned, generated config
+with no placeholders — values come from spawn-time choices,
+not observation), `preflight` (capability-limited dry-run,
+ordered blockers, exit 0/2/3), `run` (persistent loop),
+`status` (read-only delivery state, redacted).
 
-1. Observe Pool lease/quota and session facts (PR #132 seam for
-   live model/policy; process/env/rollout observation as in
-   PR #131). Binding mismatch, stale lease, zero quota,
-   `envProvenance=unknown` or failed observation hold before
-   claim — fail closed, no waiver.
-2. Claim from KANSO Relay only, journal durably, then submit
-   through the provider adapter (Codex: helper `send_if_loaded`,
-   `Hide::Never`, narrow 25s spawn grant, final write gate;
-   Muse: existing wake mechanism). ACK only after the result
-   is durable, never on claim alone.
-3. Receipt is KANSO-authoritative (trailer/hash chain) with
-   upstream turn-id agreement. Ambiguous submit/receipt/ACK
-   stops that lane in `in_doubt`; never blind-resend.
-4. Bounded parallelism: one long message must not block later
-   ones. Lanes are bounded, with an urgent/Owner lane and
-   aging so normal work is not starved. One job stays bound to
-   one account/session; if quota dies mid-job, preserve
-   checkpoint/uncertain state and continue from checkpoint on
-   the Pool-selected successor — never resend blindly.
-5. Session replacement is explicit: successor binding needs
-   its own approval, the new session announces takeover with
-   the checkpoint it resumed from, and a stale wake pointing at
-   a dead session is ignored in favour of claiming the queue
-   directly. No credential or registration inheritance.
+Loop, single writer for journal/ACK:
 
-Delivery-state evidence is a first-class output: for any
-message, `status` answers where it is (queued, claimed,
-submitted, receipt observed, ACKed, in doubt) from journal +
-server state, without message content.
+1. Ensure owned session alive and lease valid; if not, §4
+   replacement before claiming new work.
+2. Claim from KANSO Relay only, journal durably, submit via
+   provider adapter, ACK only after durable result.
+3. Receipt KANSO-authoritative (trailer/hash chain) with
+   upstream turn-id agreement; ambiguity → `in_doubt`, lane
+   stops, no blind resend.
+4. Bounded parallelism with urgent/Owner lane and aging: one
+   long message must not block later ones.
 
-## 4. Proof sequence and approvals
+Delivery-state evidence is first-class: `status` answers
+queued/claimed/submitted/receipt/ACKed/in-doubt per message
+from journal + server, without content.
 
-Each step is separately approved; the list is stated once here
-so no step invents a new gate later. Gates that block no real
-error are not added.
+## 6. Proof sequence (lean, each step separately approved)
 
-1. **Plan review** (this document + PR #132 diff): Codex
-   verdict in one round — gaps, faults, optimisations, and
-   every missing runtime piece named at once.
-2. **Runtime implementation**: one branch/PR, Hanah team codes,
-   Codex reviews the whole diff base→head. Reuse builder,
-   preflight, helper and journal; new code is the loop, lanes,
-   `provision`/`status` and provider adapter wiring only.
-   ES-21/ES-22, simulated-data tests first, one handover.
-3. **Windows provision + preflight**: successor binding,
-   credential references, journal/anchor, helper build and
-   qualification matrix, generated config, then preflight
-   PASS or ordered blockers. Outstanding-check write named in
-   that approval if wanted.
-4. **Shadow**: observe-only beside the legacy route, bounded
-   time, no claim/ACK/submit. Proves observation stability
-   only — not delivery.
-5. **One real message**: locked packet, fence, route CAS,
-   exactly one claim/submit/ACK/reply, handback to legacy.
-   Ambiguity keeps fence + `admission_required`.
-6. **Cutover**: only after the real message proves itself.
-   Daemon becomes the route, watcher/hook path is removed,
-   not kept in indefinite parallel. Rollback is route CAS back
-   to legacy plus fence release, rehearsed in step 5.
+1. **Plan re-review** (this v0.2): one Codex verdict, all
+   blockers in one round.
+2. **Implementation**: one branch/PR, Hanah team codes, Codex
+   reviews whole diff. Reuse builder/preflight/helper/journal;
+   new code is spawn/registry/loop/lanes/provision/status and
+   adapter wiring. ES-21/ES-22, simulated tests first.
+3. **Windows provision + preflight**: daemon spawns its own
+   session on the trial machine, registry written, preflight
+   PASS or ordered blockers.
+4. **Shadow**: bounded observe-only beside legacy; proves
+   stability only.
+5. **One real message**: locked packet, fence, route CAS, one
+   claim/submit/ACK/reply, handback rehearsed.
+6. **Cutover**: daemon becomes the route; watcher/hook wake
+   path removed. Manual rollback = route CAS back to legacy +
+   fence release, as rehearsed in step 5.
 
-Merge and deploy stay separate approvals at every stage.
-Business continues on the current route throughout; no step
-waits on daemon perfection.
+Acceptance minimum: spawn registry matches live process;
+kill session → explicit successor registration, no inherited
+credential; quota-zero at spawn → no claim; in-doubt message
+never resent; long message does not block urgent lane;
+cutover + rollback both exercised once.
 
-## 5. Known blockers this design must close or name
+## 7. Disposition of PR #132 seam findings
 
-- `providerSessionRef` and authoritative `sessionGeneration`
-  source for the current binding: PR #132 closes live
-  model/policy; it does not by itself mint these two facts.
-  `provision` must observe them from an authoritative source
-  (Pool wire carries `sessionGeneration`; never echo the
-  request) or stop with the exact blocker.
-- Real Pool `/pool/observe`: wire contract exists and fails
-  closed; a real Pool implementation/evidence is still owed.
-- Windows helper qualification: build, `cargo tree`, licence
-  inventory, exact digest, observation-seam matrix on target.
-- Receipt-mismatch evidence and real-session matrix remain
-  qualification items, not plan assumptions.
+Codex CHANGES REQUESTED on the seam (head `fe2501b`): missing
+`spawnSync` import breaking the production path, MCP set
+comparison by order not set equality, unknown hook-trust
+coerced to `untrusted`. Under v0.2 the seam is not merged, so
+these are not fixed in place; they are recorded here and any
+future reuse of seam code must fix all three with regression
+tests first. The `spawnSync` production-path lesson applies
+to the runtime PR: every default production path gets a
+regression test, not only injected seams.
 
-## 6. Questions for Codex (one verdict)
+## 8. Questions for Codex (one verdict)
 
-1. Is the reuse boundary in §2 exact — any upstream symbol or
-   shape proposed here that should be direct reuse instead of
-   KANSO code, or any KANSO code that duplicates a proven part?
-2. Does `provision` as the single writing setup step close the
-   config/registration/state/helper gaps in one approved
-   action, or is a piece still missing before preflight can
-   PASS on the current session?
-3. Are lane bounds, urgent lane and aging sufficient for the
-   no-head-of-line-blocking requirement without weakening the
-   single-writer journal or in-doubt semantics?
-4. Is the proof sequence lean — any step that blocks no real
-   error and should collapse, any real error no step catches?
-5. Verdict on PR #132 itself (whole diff base `8198511` →
-   head) together with this plan: APPROVED or CHANGES
-   REQUESTED, findings ordered, ES-21/ES-22 and test evidence
-   checked, not taken from the PR body.
+1. Is the owned-session model exact against the pinned
+   upstream — any spawn/lifecycle symbol that should be
+   direct reuse instead of KANSO code, or vice versa?
+2. Does spawn-time registry fully replace the
+   providerSessionRef/sessionGeneration/model/policy/env
+   proofs, or is one fact still unprovable by construction?
+3. Pool boundary: selection before spawn, lease held for
+   session life, replacement only at close — any real error
+   this misses?
+4. Is the proof sequence lean — any step blocking no real
+   error, any real error no step catches?
+5. Verdict: APPROVED or CHANGES REQUESTED, findings ordered,
+   ES-21/ES-22 noted. No code/merge/deploy/live authority is
+   requested in this round.
