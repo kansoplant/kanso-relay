@@ -32,7 +32,7 @@ its build graph even with `default-features=false`. PR #131 review
   SystemRunner::proxy_in_account}`,
   `relay::codex::app_server::{loaded_threads, try_loaded_threads,
   send_if_loaded, Hide::Never, TurnError}`,
-  `relay::codex::CodexConfig`, `relay::codex::threads::read_one`,
+  `relay::codex::app_server::{frame, upgrade_request, Decoder}`,
   `relay::codex::rollout::{RolloutSummary::load,
   RolloutSummary::turn_for}`,
   `relay::codex::processes::{process_sessions, thread_is_live,
@@ -109,9 +109,43 @@ artifact.
   RolloutSummary::turn_for(correlationId)` non-empty and in
   agreement, else `receipt_mismatch` / in_doubt.
   `RolloutSummary::idle()`/`recorded()` alone never prove
-  idle/receipt. `read_one` exposes no model/policy, so readThread
-  reports null and preflight blocks `model_not_allowed` — an
-  honest blocker until upstream exposes them.
+  idle/receipt. Live model/policy do not come from `read_one`
+  (it exposes neither); they come from the session observation
+  seam below, so readThread no longer reports null for them and
+  preflight's `model_not_allowed` / `policy_mismatch` verdicts
+  rest on observed live values.
+- **Session observation seam (Owner-approved 2027-01-01).**
+  Live model/policy are observed over the same existing-session
+  proxy through a strict JSON-RPC whitelist, and nothing else:
+  `initialize` (handshake only), `thread/loaded/list`,
+  `thread/resume`, `mcpServerStatus/list` and `hooks/list`.
+  The loaded list is a gate, checked first: `thread/resume` may
+  be issued only for a thread id already present in that list,
+  with `excludeTurns: true` and no overrides of any kind (no
+  model, cwd, approval, sandbox or config override), purely to
+  read the live model, approval policy, sandbox (including its
+  network-access flag) and cwd from the response. This is
+  observation of an already-loaded thread, and it is explicitly
+  not resume-to-force-load: resuming a thread that is not
+  already loaded — to load it, wake it or make it sendable —
+  remains forbidden, and a thread absent from the loaded list
+  fails closed without any resume attempt. The seam starts no
+  turn (`turn/start` is not whitelisted) and sends no
+  `thread/unsubscribe`; it disconnects the proxy when done.
+  `policy.mcpServers` is the set of names of MCP servers whose
+  `mcpServerStatus/list` status is connected — configured but
+  disconnected servers are excluded, duplicates collapse, and
+  comparison against the registered policy is set equality,
+  never order-sensitive. `policy.hookTrust` is an aggregate
+  over enabled hooks only, from `hooks/list`: `trusted` when
+  at least one hook is enabled and every enabled hook is
+  trusted, `untrusted` when any enabled hook is not trusted,
+  and null when no hook is enabled (no hook trust to assert);
+  disabled hooks do not affect the aggregate. Any
+  non-whitelisted method, malformed or incomplete response,
+  missing live field, unknown hook-trust state or timeout
+  fails closed: the observation is refused and preflight
+  blocks, never a synthesized or defaulted model/policy.
 - **Process verification composes both sides.** Upstream
   `SystemProcesses` + `current_uid` + `process_sessions` +
   trusted-executable + actual process environment
@@ -155,7 +189,13 @@ artifact.
   inventory, then re-runs the full matrix (proxy joins the
   exact existing session, env provenance, Windows durability,
   exact binary digest) before `qualified: true` may be
-  recorded. Until then production stays fail-closed.
+  recorded. Until then production stays fail-closed. The
+  qualification matrix must also prove the session observation
+  seam on the target: resume is issued only for an
+  already-loaded thread with `excludeTurns` and no overrides,
+  starts no turn, and the observed model/approval/sandbox/cwd,
+  connected-MCP set and enabled-hook trust aggregate match the
+  live session.
 - Behaviour drift is now dependency-pinned: bumping the rev is a
   spec change plus requalification, never a string edit.
 - The daemon keeps a single writer for journal/ACK; the helper
@@ -172,6 +212,16 @@ artifact.
 - Vendor/extract upstream seam source: rejected — direct git
   dependency is feasible, so vendoring only adds maintenance and
   provenance blur.
+- Wait for upstream `read_one` to expose model/policy, leaving
+  them null and preflight permanently blocked
+  `model_not_allowed`: rejected — the Owner approved observing
+  the live session directly over the existing proxy instead,
+  under the whitelist above.
+- Resume a not-loaded thread to force it loaded so it can be
+  observed or sent to: rejected, and still forbidden — the
+  approved resume is observation-only on an already-loaded
+  thread; loading or waking a thread is a lifecycle action
+  this seam must never take.
 - Instantiate the Relaycast client SDK: rejected — KANSO Relay
   owns queue/admission/claim/journal/ACK; the SDK stays an
   uninstantiated build-graph dependency, stated exactly that way

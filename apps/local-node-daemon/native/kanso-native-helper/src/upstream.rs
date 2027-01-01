@@ -32,8 +32,12 @@
 //!   (never resend). The upstream internal receipt is not
 //!   public, so KANSO's trailer + rollout hash chain stays
 //!   authoritative, corroborated by RolloutSummary::turn_for.
-//! - read_one exposes no model/policy; the facade reports null
-//!   and preflight blocks honestly instead of inventing values.
+//! - Session observation (session_observe) reuses only the
+//!   public websocket frame/upgrade_request/Decoder exports
+//!   re-exported below, on one connect() proxy connection
+//!   with a whitelisted read-only JSON-RPC sequence; model/
+//!   policy are observed from the live session or the call
+//!   fails closed, never invented.
 //! - Process env provenance comes from the target process's
 //!   actual environment as the upstream ProcessTable reads it
 //!   (PEB on Windows), bound to pid/start/image/home/thread.
@@ -48,15 +52,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use agent_relay_node::relay::codex::app_server::{
     send_if_loaded, try_loaded_threads, Hide, TurnError,
 };
+pub(crate) use agent_relay_node::relay::codex::app_server::{
+    frame, upgrade_request, Decoder,
+};
 use agent_relay_node::relay::codex::processes::{
     app_server_login_problem, process_sessions, running_app_server_in,
 };
 use agent_relay_node::relay::codex::rollout::RolloutSummary;
-use agent_relay_node::relay::codex::runner::{
-    CodexRunner, ProxyStream, SystemRunner,
-};
-use agent_relay_node::relay::codex::threads::read_one;
-use agent_relay_node::relay::codex::CodexConfig;
+use agent_relay_node::relay::codex::runner::{CodexRunner, SystemRunner};
+pub(crate) use agent_relay_node::relay::codex::runner::ProxyStream;
 use agent_relay_node::relay::peer::current_uid;
 use agent_relay_node::relay::process::{ProcessTable, SystemProcesses};
 
@@ -67,7 +71,7 @@ use crate::process_facts::{
 use crate::send_gate::{remaining_timeout_ms, TurnStartGate};
 
 /// Observation budget for loaded/read calls on one connection.
-const OBSERVE_TIMEOUT: Duration = Duration::from_secs(20);
+pub(crate) const OBSERVE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Environment names kept when scrubbing this process's env.
 /// Narrow spawn grant: PATH is never inherited (rebuilt
@@ -84,18 +88,6 @@ const ENV_ALLOWLIST: [&str; 8] = [
 pub struct FacadeConfig {
     pub executable: String,
     pub home: String,
-}
-
-impl FacadeConfig {
-    fn upstream(&self) -> CodexConfig {
-        let home = PathBuf::from(&self.home);
-        CodexConfig {
-            ipc_socket: home.join("ipc").join("ipc.sock"),
-            sqlite_home: home.clone(),
-            executable: Some(PathBuf::from(&self.executable)),
-            home,
-        }
-    }
 }
 
 fn now_ms() -> i64 {
@@ -138,7 +130,7 @@ fn scrub_own_env(home: &str) {
 
 /// Connect to the existing session for the exact home. Failure
 /// here is before any send: proven not submitted.
-fn connect(cfg: &FacadeConfig) -> io::Result<Box<dyn ProxyStream>> {
+pub(crate) fn connect(cfg: &FacadeConfig) -> io::Result<Box<dyn ProxyStream>> {
     scrub_own_env(&cfg.home);
     SystemRunner.proxy_in_account(
         Path::new(&cfg.executable),
@@ -153,24 +145,6 @@ pub fn loaded_threads(cfg: &FacadeConfig) -> Result<Vec<String>, String> {
     try_loaded_threads(stream.as_mut(), OBSERVE_TIMEOUT)
         .map(|ids| ids.into_iter().collect())
         .map_err(|e| format!("loaded threads: {e}"))
-}
-
-/// Observed thread facts. Model/policy are deliberately absent:
-/// read_one does not expose them and the facade reports null.
-pub struct ThreadFacts {
-    pub id: String,
-    pub cwd: Option<String>,
-}
-
-pub fn read_thread(
-    cfg: &FacadeConfig,
-    thread_id: &str,
-) -> Result<Option<ThreadFacts>, String> {
-    scrub_own_env(&cfg.home);
-    Ok(read_one(&cfg.upstream(), thread_id).map(|thread| ThreadFacts {
-        id: thread.id,
-        cwd: thread.directory,
-    }))
 }
 
 /// Exact send outcomes; see module docs for the mapping. Every

@@ -241,7 +241,7 @@ test("F7 contract allowlist names only direct-reuse symbols", () => {
   for (const symbol of [
     "SystemRunner::proxy_in_account", "send_if_loaded",
     "try_loaded_threads", "Hide::Never", "TurnError",
-    "CodexConfig", "threads::read_one", "RolloutSummary::load",
+    "frame", "upgrade_request", "Decoder", "RolloutSummary::load",
     "RolloutSummary::turn_for", "process_sessions",
     "thread_is_live", "running_app_server_in",
     "app_server_login_problem", "ProcessTable",

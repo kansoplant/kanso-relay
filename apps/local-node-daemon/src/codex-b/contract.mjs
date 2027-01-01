@@ -29,9 +29,7 @@ export const SEAM_ALLOWLIST = Object.freeze([
     "{ProxyStream, CodexRunner, SystemRunner::proxy_in_account}",
   "agent_relay_node::relay::codex::app_server::" +
     "{loaded_threads, try_loaded_threads, send_if_loaded, " +
-    "Hide::Never, TurnError}",
-  "agent_relay_node::relay::codex::CodexConfig",
-  "agent_relay_node::relay::codex::threads::read_one",
+    "Hide::Never, TurnError, frame, upgrade_request, Decoder}",
   // RolloutSummary::load/turn_for corroborate the KANSO trailer +
   // hash chain; idle()/recorded() alone never prove idle/receipt.
   "agent_relay_node::relay::codex::rollout::" +

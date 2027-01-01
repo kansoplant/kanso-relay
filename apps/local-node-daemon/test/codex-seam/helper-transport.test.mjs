@@ -400,24 +400,109 @@ test("send outcome mapping: false/refused proven, unknown ambiguous", async () =
   );
 });
 
-test("readThread model/policy stay null (upstream exposes none)", async () => {
+const observedThread = () => ({
+  id: "thread-1", cwd: "/ws", model: "model-a",
+  policy: {
+    sandbox: "readOnly", approval: "on-request",
+    networkAccess: false, mcpServers: ["docs"], hookTrust: "trusted",
+  },
+});
+
+test("readThread passes through live-observed model/policy frozen", async () => {
+  const observed = observedThread();
   const { transport } = setup({
     qualified: true,
-    responses: {
-      readThread: {
-        thread: {
-          id: "thread-1", cwd: "/ws",
-          model: "model-a", policy: { sandbox: "readOnly" },
-        },
-      },
-    },
+    responses: { readThread: { thread: observed } },
   });
   const thread = await transport.readThread({
     homeIdentity: "home-hash-2", threadId: "thread-1",
   });
+  assert.equal(thread.threadId, "thread-1");
+  assert.equal(thread.homeIdentity, "home-hash-2");
   assert.equal(thread.workspaceCwd, "/ws");
-  assert.equal(thread.model, null);
-  assert.equal(thread.policy, null);
+  assert.equal(thread.model, "model-a");
+  assert.deepEqual(thread.policy, observed.policy);
+  // Frozen copy, not the helper's objects: later mutation of the
+  // observed value cannot rewrite what preflight was handed.
+  assert.notEqual(thread.policy, observed.policy);
+  assert.notEqual(thread.policy.mcpServers, observed.policy.mcpServers);
+  assert.equal(Object.isFrozen(thread), true);
+  assert.equal(Object.isFrozen(thread.policy), true);
+  assert.equal(Object.isFrozen(thread.policy.mcpServers), true);
+  observed.policy.sandbox = "dangerFullAccess";
+  observed.policy.mcpServers.push("evil");
+  assert.equal(thread.policy.sandbox, "readOnly");
+  assert.deepEqual(thread.policy.mcpServers, ["docs"]);
+
+  // hookTrust null (unobserved) and empty mcpServers are valid.
+  const bare = observedThread();
+  bare.policy = { ...bare.policy, mcpServers: [], hookTrust: null };
+  const second = setup({
+    qualified: true,
+    responses: { readThread: { thread: bare } },
+  });
+  const again = await second.transport.readThread({
+    homeIdentity: "home-hash-2", threadId: "thread-1",
+  });
+  assert.equal(again.policy.hookTrust, null);
+  assert.deepEqual(again.policy.mcpServers, []);
+});
+
+test("readThread rejects malformed model/policy as unavailable", async () => {
+  const patches = [
+    { model: undefined }, { model: null }, { model: "" },
+    { model: 42 }, { model: {} },
+    { policy: undefined }, { policy: null }, { policy: "readOnly" },
+    { policy: [] }, { policy: {} },
+    ...[
+      { sandbox: "" }, { sandbox: null }, { sandbox: 42 },
+      { approval: "" }, { approval: undefined }, { approval: true },
+      { networkAccess: "false" }, { networkAccess: 0 },
+      { networkAccess: undefined },
+      { mcpServers: "docs" }, { mcpServers: null },
+      { mcpServers: [""] }, { mcpServers: [42] },
+      { mcpServers: ["docs", null] },
+      { hookTrust: undefined }, { hookTrust: 42 },
+      { hookTrust: {} }, { hookTrust: true },
+    ].map((policyPatch) => ({
+      policy: { ...observedThread().policy, ...policyPatch },
+    })),
+  ];
+  for (const patch of patches) {
+    const { transport } = setup({
+      qualified: true,
+      responses: {
+        readThread: { thread: { ...observedThread(), ...patch } },
+      },
+    });
+    await assert.rejects(
+      transport.readThread({
+        homeIdentity: "home-hash-2", threadId: "thread-1",
+      }),
+      (err) => err.code === "native_unavailable" &&
+        err.provenNotSubmitted === true,
+      JSON.stringify(patch),
+    );
+  }
+});
+
+test("readThread rejects thread id mismatch or missing id", async () => {
+  for (const id of ["thread-2", undefined, null, ""]) {
+    const { transport } = setup({
+      qualified: true,
+      responses: {
+        readThread: { thread: { ...observedThread(), id } },
+      },
+    });
+    await assert.rejects(
+      transport.readThread({
+        homeIdentity: "home-hash-2", threadId: "thread-1",
+      }),
+      (err) => err.code === "thread_home_mismatch" &&
+        err.provenNotSubmitted === true,
+      String(id),
+    );
+  }
 });
 
 test("observeReceipt requires upstream turn agreement", async () => {

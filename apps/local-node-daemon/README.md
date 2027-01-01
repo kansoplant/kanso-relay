@@ -342,9 +342,19 @@ construction. The journal is scanned read-only through the
 builder's native handle inspector on Windows (anchor parent,
 journal, state and registration guarded by the same ACL policy),
 native readiness comes from observed process/session facts —
-loaded thread, model/policy (null from upstream `read_one`, so
-preflight blocks `model_not_allowed` honestly until upstream
-exposes them), exact process identity, observed
+loaded thread, live model/policy observed through the
+Owner-approved session observation seam (ADR-0047: whitelisted
+JSON-RPC on the existing proxy — `initialize`,
+`thread/loaded/list` as the gate, `thread/resume` with
+`excludeTurns` and no overrides only on an already-loaded
+thread to observe live model/approval/sandbox/cwd,
+`mcpServerStatus/list` connected names as the `mcpServers`
+set, `hooks/list` enabled-hook trust aggregate as `hookTrust`;
+no turn, no `thread/unsubscribe`, fail-closed, and
+resume-to-force-load a not-loaded thread remains forbidden —
+upstream `read_one` exposes no model/policy, so this seam is
+their source and `model_not_allowed`/`policy_mismatch` rest on
+observed values), exact process identity, observed
 env map (`envProvenance=unknown` blocks as
 `env_provenance_unknown`, no waiver) and a complete idle rollout
 — and the Pool lease is observed over the wire (never

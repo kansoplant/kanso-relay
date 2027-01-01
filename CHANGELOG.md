@@ -6,6 +6,32 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Local Node Daemon session observation seam, ADR-0047)
+
+- Owner-approved live model/policy observation over the
+  existing-session proxy, replacing the former null
+  model/policy blocker (upstream `read_one` exposes neither):
+  a strict JSON-RPC whitelist — `initialize`,
+  `thread/loaded/list`, `thread/resume`,
+  `mcpServerStatus/list`, `hooks/list` — with the loaded list
+  as a gate. `thread/resume` is issued only for an
+  already-loaded thread, with `excludeTurns: true` and no
+  overrides, purely to observe the live model, approval
+  policy, sandbox (including its network-access flag) and cwd;
+  resume-to-force-load a not-loaded thread remains forbidden
+  and fails closed with no resume attempt. The seam starts no
+  turn and sends no `thread/unsubscribe`.
+  `policy.mcpServers` is the set of connected MCP server names
+  (disconnected excluded, duplicates collapsed, set equality
+  against the registered policy); `policy.hookTrust` is the
+  enabled-hook trust aggregate (`trusted` when enabled hooks
+  exist and all are trusted, `untrusted` when any enabled
+  hook is not, null when none is enabled). Malformed or
+  incomplete observation fails closed — preflight blocks
+  rather than defaulting model/policy. Windows qualification
+  of the seam on the target machine remains pending; no merge,
+  deploy, exact-run or cutover in this slice.
+
 ### Fixed (Local Node Daemon launcher preflight hardening, PR #131 review)
 
 - Evidence output can no longer destroy validated state: the
@@ -37,8 +63,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   build-graph dependency only, never instantiated. Send carries
   the final-gate deadline (`permit_expired` before connecting),
   receipt requires upstream turn-id agreement with the
-  trailer/hash chain, and model/policy stay null (upstream
-  `read_one` exposes neither). Windows qualification still
+  trailer/hash chain, and live model/policy come from the
+  session observation seam below (upstream `read_one` exposes
+  neither). Windows qualification still
   builds the helper on the target machine and records the
   licence inventory.
 - Helper qualification is observed, not asserted (finding 11):
