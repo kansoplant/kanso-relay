@@ -1,0 +1,129 @@
+// Supervisor lifecycle state machine (plan v0.5 §4). Requested
+// settings are recorded as requested; only provider-accepted
+// identity lands in `accepted`. The record is a launch record,
+// not proof of success: nothing is claimable before `active`,
+// and every failure settles to `failed`, never to `active`.
+import { RuntimeCode, fail, isNonEmptyString, isPlainObject }
+  from "./errors.mjs";
+
+export const LifecycleState = Object.freeze({
+  SPAWN_INTENT: "spawn_intent",
+  LEASE_ACQUIRED: "lease_acquired",
+  CHILD_CREATED: "child_created",
+  THREAD_ACKNOWLEDGED: "thread_acknowledged",
+  REGISTERED: "registered",
+  ACTIVE: "active",
+  RETIRING: "retiring",
+  CLOSED: "closed",
+  FAILED: "failed",
+});
+
+const S = LifecycleState;
+// Forward path plus failure settlement from every non-terminal
+// state. `retiring` may still fail (e.g. exit unverifiable) but
+// a failed/closed record never moves again.
+export const LIFECYCLE_TRANSITIONS = Object.freeze({
+  [S.SPAWN_INTENT]: Object.freeze([S.LEASE_ACQUIRED, S.FAILED]),
+  [S.LEASE_ACQUIRED]: Object.freeze([S.CHILD_CREATED, S.FAILED]),
+  [S.CHILD_CREATED]: Object.freeze([S.THREAD_ACKNOWLEDGED, S.FAILED]),
+  [S.THREAD_ACKNOWLEDGED]: Object.freeze([S.REGISTERED, S.FAILED]),
+  [S.REGISTERED]: Object.freeze([S.ACTIVE, S.RETIRING, S.FAILED]),
+  [S.ACTIVE]: Object.freeze([S.RETIRING, S.FAILED]),
+  [S.RETIRING]: Object.freeze([S.CLOSED, S.FAILED]),
+  [S.CLOSED]: Object.freeze([]),
+  [S.FAILED]: Object.freeze([]),
+});
+
+export const isTerminalState = (state) =>
+  state === S.CLOSED || state === S.FAILED;
+export const isClaimableState = (state) => state === S.ACTIVE;
+
+export function canTransition(from, to) {
+  return (LIFECYCLE_TRANSITIONS[from] ?? []).includes(to);
+}
+
+const REQUESTED_FIELDS = Object.freeze([
+  "agentId", "accountId", "profileId", "homeIdentity",
+  "codexHome", "cwd", "executable", "model", "policy",
+]);
+const SECRET_KEY = /token|password|secret|credential|api[_-]?key/i;
+
+/**
+ * Validate + freeze the requested launch facts. Unknown fields
+ * and anything secret-shaped are refused so a lease token or
+ * credential can never be journaled as a "requested setting".
+ */
+export function validateRequested(input) {
+  if (!isPlainObject(input)) fail(RuntimeCode.INVALID_REQUESTED);
+  for (const key of Object.keys(input)) {
+    if (!REQUESTED_FIELDS.includes(key) || SECRET_KEY.test(key)) {
+      fail(RuntimeCode.INVALID_REQUESTED, key);
+    }
+  }
+  for (const field of ["agentId", "accountId", "homeIdentity",
+    "codexHome", "cwd", "executable", "model", "policy"]) {
+    if (!isNonEmptyString(input[field])) {
+      fail(RuntimeCode.INVALID_REQUESTED, field);
+    }
+  }
+  if (input.profileId !== undefined &&
+      !isNonEmptyString(input.profileId)) {
+    fail(RuntimeCode.INVALID_REQUESTED, "profileId");
+  }
+  return Object.freeze({ ...input });
+}
+
+/**
+ * Mint the spawn_intent record. launchId + localSessionSequence
+ * are local ordering facts only, never Relay generations (§3).
+ */
+export function createLaunchRecord({
+  launchId, localSessionSequence, requested, configDigest, nowMs,
+}) {
+  if (!isNonEmptyString(launchId) ||
+      !Number.isInteger(localSessionSequence) ||
+      localSessionSequence < 1 ||
+      !/^[0-9a-f]{64}$/.test(configDigest ?? "") ||
+      !Number.isFinite(nowMs)) {
+    fail(RuntimeCode.INVALID_REQUESTED, "launch_identity");
+  }
+  return {
+    schemaVersion: 1,
+    launchId,
+    localSessionSequence,
+    agentId: requested.agentId,
+    state: S.SPAWN_INTENT,
+    requested: { ...requested },
+    configDigest,
+    // Accepted facts start empty and are filled only from the
+    // provider/registration responses, never copied across.
+    accepted: null,
+    child: null,
+    lease: null,
+    registration: null,
+    failureCode: null,
+    createdAtMs: nowMs,
+    updatedAtMs: nowMs,
+    history: [{ state: S.SPAWN_INTENT, atMs: nowMs }],
+  };
+}
+
+/** Pure transition: returns a new record, input untouched. */
+export function transitionRecord(record, to, patch = {}, nowMs) {
+  if (!canTransition(record.state, to)) {
+    fail(RuntimeCode.INVALID_TRANSITION, `${record.state}->${to}`);
+  }
+  if (!Number.isFinite(nowMs)) fail(RuntimeCode.INVALID_TRANSITION);
+  // A patch may never rewrite identity or requested facts.
+  for (const key of ["launchId", "localSessionSequence",
+    "agentId", "requested", "configDigest", "createdAtMs"]) {
+    if (key in patch) fail(RuntimeCode.INVALID_TRANSITION, key);
+  }
+  return {
+    ...record,
+    ...patch,
+    state: to,
+    updatedAtMs: nowMs,
+    history: [...record.history, { state: to, atMs: nowMs }],
+  };
+}

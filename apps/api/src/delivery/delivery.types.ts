@@ -26,7 +26,8 @@ export type DeliveryErrorCode =
   | 'terminal_delivery'
   | 'disposition_conflict'
   | 'outstanding_conflict'
-  | 'route_epoch_mismatch';
+  | 'route_epoch_mismatch'
+  | 'registration_conflict';
 
 export class DeliveryError extends RelayApiError {
   constructor(

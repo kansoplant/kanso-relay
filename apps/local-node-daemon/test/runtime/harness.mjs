@@ -1,0 +1,155 @@
+// Simulated supervisor harness: fake Pool lease client, fake
+// suspended-in-Job child, fake anchor connection, fake
+// registrar. No real account, home, credential or process.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { RuntimeRegistry, RuntimeSupervisor }
+  from "../../src/runtime/index.mjs";
+
+export const requested = (overrides = {}) => ({
+  agentId: "agent-1", accountId: "acct-1", profileId: "tk-sim",
+  homeIdentity: "home-hash-1", codexHome: "/sim/codex-home",
+  cwd: "/sim/work", executable: "/sim/codex",
+  model: "sim-model", policy: "on-request", ...overrides,
+});
+
+export function makeClock(start = 1_000_000) {
+  let now = start;
+  const timers = [];
+  return {
+    now: () => now,
+    advance: (ms) => { now += ms; },
+    setTimer: (fn, ms) => {
+      const t = { fn, at: now + ms, cleared: false, unref() {} };
+      timers.push(t);
+      return t;
+    },
+    clearTimer: (t) => { if (t) t.cleared = true; },
+    fireDue: () => {
+      for (const t of timers.splice(0)) {
+        if (!t.cleared && t.at <= now) t.fn();
+        else if (!t.cleared) timers.push(t);
+      }
+    },
+  };
+}
+
+export function makeLeaseClient(clock, overrides = {}) {
+  const calls = [];
+  return {
+    calls,
+    async acquire(args) {
+      calls.push(["acquire", args]);
+      if (overrides.acquireFails) throw new Error("pool_down");
+      return { leaseId: "lease-1", epoch: 3, token: "sim-token",
+        expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60 };
+    },
+    async renew(args) {
+      calls.push(["renew", args]);
+      if (overrides.renewFails) throw new Error("lease_revoked");
+      return { leaseId: "lease-1",
+        expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60 };
+    },
+    async release(args) {
+      calls.push(["release", args]);
+      return { ok: true };
+    },
+  };
+}
+
+export function makeChild(overrides = {}) {
+  const calls = [];
+  return {
+    pid: 4242, creationIdentity: "created-sim-1",
+    suspended: true, jobAssigned: true, calls,
+    async resume() { calls.push("resume"); },
+    async terminateTree() { calls.push("terminateTree"); },
+    async verifyExit() {
+      calls.push("verifyExit");
+      return overrides.exitVerifiable !== false;
+    },
+    ...overrides.extra,
+  };
+}
+
+export function makeConnection(overrides = {}) {
+  const calls = [];
+  let serverHandler = null;
+  let closeHandler = null;
+  const loaded = new Set(overrides.loadedBefore ?? []);
+  return {
+    calls, loaded,
+    async proveOwnedChild() {
+      calls.push("proveOwnedChild");
+      return { owned: overrides.foreignServer !== true };
+    },
+    async loadedThreads() { return [...loaded]; },
+    async threadStart() {
+      calls.push("threadStart");
+      if (overrides.threadStartError) {
+        if (overrides.ambiguousThreadId) {
+          loaded.add(overrides.ambiguousThreadId);
+        }
+        const e = new Error(overrides.threadStartError);
+        e.code = overrides.threadStartError;
+        throw e;
+      }
+      const threadId = overrides.threadId ?? "thread-sim-1";
+      if (overrides.threadLoaded !== false) loaded.add(threadId);
+      return { threadId };
+    },
+    async turnStart(args) {
+      calls.push(["turnStart", args]);
+      if (overrides.turnStart) return overrides.turnStart(args);
+      return { turnId: "turn-sim-1" };
+    },
+    async waitTurnCompleted(turnId) {
+      calls.push(["waitTurnCompleted", turnId]);
+      if (overrides.waitTurn) return overrides.waitTurn(turnId);
+      return { status: "completed" };
+    },
+    async closeThread(id) { calls.push(["closeThread", id]); },
+    close() { calls.push("close"); },
+    onServerRequest(fn) { serverHandler = fn; },
+    onClose(fn) { closeHandler = fn; },
+    respond(id, result) { calls.push(["respond", id, result]); },
+    respondError(id, code, message) {
+      calls.push(["respondError", id, code, message]);
+    },
+    emitServerRequest(req) { return serverHandler(req); },
+    emitClose() { closeHandler?.(); },
+  };
+}
+
+export function makeSupervisor(overrides = {}) {
+  const clock = overrides.clock ?? makeClock();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-reg-"));
+  const registry = new RuntimeRegistry(dir);
+  const journalEntries = [];
+  const journal = { append: (e) => journalEntries.push(e) };
+  const leaseClient = overrides.leaseClient ??
+    makeLeaseClient(clock, overrides.lease ?? {});
+  const child = overrides.child ?? makeChild(overrides.childOpts);
+  const connection = overrides.connection ??
+    makeConnection(overrides.connectionOpts);
+  const childAdapter = overrides.childAdapter ?? {
+    async createSuspended(spec) {
+      child.spec = spec;
+      return child;
+    },
+  };
+  const supervisor = new RuntimeSupervisor({
+    registry, leaseClient, childAdapter,
+    connectionFactory: async () => connection,
+    registrar: overrides.registrar ?? (async () => ({
+      registrationId: "reg-sim-1", sessionGeneration: 7,
+      registrationGeneration: 11 })),
+    journal, now: clock.now, setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+    sourceEnv: { PATH: "/usr/bin", SECRET_X: "must-not-ride" },
+    quotaProvider: overrides.quotaProvider ?? (() => 80),
+  });
+  return { supervisor, registry, clock, dir, journalEntries,
+    leaseClient, child, connection };
+}

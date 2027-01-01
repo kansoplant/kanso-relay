@@ -1,11 +1,20 @@
 #!/usr/bin/env node
 // Production entrypoint for the Local Node Daemon (ADR-0041).
 //
+//   node src/entrypoint.mjs provision    --setup <file>
 //   node src/entrypoint.mjs check-config --config <file>
 //   node src/entrypoint.mjs preflight    --config <file>
 //        [--evidence <file>] [--approve-outstanding-check-write]
+//   node src/entrypoint.mjs status       --config <file>
 //   node src/entrypoint.mjs run-once     --config <file>
 //   node src/entrypoint.mjs run          --config <file>
+//
+// provision: machine setup only (plan v0.5 §7, provision/cli.mjs),
+// spawns nothing, no runtime config/journal, exit 0/2/3. status:
+// read-only scoped redacted delivery state (status/cli.mjs; never
+// GET /queue), exit 0/2/3. Preflight read-only ending logs state
+// read_only_outstanding_check_write_not_approved: expected, not
+// PASS; PASS requires the approved outstanding-check write.
 //
 // preflight is capability-limited (no claim/submit/ACK/fence/CAS/
 // recovery port is composed), writes only the evidence JSON, and
@@ -45,8 +54,12 @@ import { runPreflight } from "./launcher/preflight.mjs";
 import { acquireInstanceLock } from "./relay/instance-lock.mjs";
 import { createLogger } from "./relay/log.mjs";
 import { safeBlockerCode } from "./launcher/evidence.mjs";
+import { runProvisionCommand } from "./provision/cli.mjs";
+import { classifyPreflightOutcome } from "./provision/preflight-outcome.mjs";
+import { runStatusCommand } from "./status/cli.mjs";
 
-const COMMANDS = new Set(["check-config", "preflight", "run-once", "run"]);
+const COMMANDS = new Set(["provision", "check-config", "preflight",
+  "status", "run-once", "run"]);
 
 function fail(code) { const e = new Error(code); e.code = code; throw e; }
 
@@ -54,19 +67,28 @@ export function parseArgs(argv) {
   const [command, ...rest] = argv;
   if (!COMMANDS.has(command)) fail("daemon_command_invalid");
   let configPath = null;
+  let setupPath = null;
   let evidencePath = null;
   let approveOutstandingCheckWrite = false;
   for (let i = 0; i < rest.length; i += 1) {
-    if (rest[i] === "--config" && rest[i + 1]) { configPath = rest[i + 1]; i += 1; }
-    else if (command === "preflight" && rest[i] === "--evidence" && rest[i + 1]) {
+    if (command !== "provision" && rest[i] === "--config" && rest[i + 1]) {
+      configPath = rest[i + 1]; i += 1;
+    } else if (command === "provision" && rest[i] === "--setup" && rest[i + 1]) {
+      setupPath = rest[i + 1]; i += 1;
+    } else if (command === "preflight" && rest[i] === "--evidence" && rest[i + 1]) {
       evidencePath = rest[i + 1]; i += 1;
     } else if (command === "preflight" &&
         rest[i] === "--approve-outstanding-check-write") {
       approveOutstandingCheckWrite = true;
     } else fail("daemon_args_invalid");
   }
-  if (!configPath) fail("daemon_config_path_missing");
-  return { command, configPath, evidencePath, approveOutstandingCheckWrite };
+  if (command === "provision") {
+    if (!setupPath) fail("daemon_setup_path_missing");
+  } else if (!configPath) fail("daemon_config_path_missing");
+  return {
+    command, configPath, setupPath, evidencePath,
+    approveOutstandingCheckWrite,
+  };
 }
 
 export function loadConfigFile(configPath, env = process.env) {
@@ -102,6 +124,12 @@ export async function main(argv, {
   compositionDependencies,
   launcherOverrides,
   sleepImpl,
+  // provision/status seams: writeOutput receives the one JSON
+  // result object those commands print; deps inject platform /
+  // protector / journal reader in tests.
+  writeOutput = (value) => process.stdout.write(`${JSON.stringify(value)}\n`),
+  provisionDeps,
+  statusDeps,
 } = {}) {
   let parsed;
   try {
@@ -111,16 +139,22 @@ export async function main(argv, {
       event: "daemon_exit", state: "held",
       code: safeBlockerCode(e, "daemon_args_invalid"),
     });
-    return argv[0] === "preflight" ? 3 : 1;
+    return ["preflight", "provision", "status"].includes(argv[0]) ? 3 : 1;
   }
   const { command, configPath } = parsed;
+  if (command === "provision") {
+    return runProvisionCommand({
+      setupPath: parsed.setupPath, env, log, writeOutput,
+      deps: provisionDeps ?? {},
+    });
+  }
   const load = () => loadConfigFile(configPath, env);
   let cfg;
   try {
     cfg = load();
   } catch (e) {
     log({ event: "daemon_exit", state: "held", code: safeBlockerCode(e, "relay_config_invalid"), command: command.replace("-", "_") });
-    return command === "preflight" ? 3 : 1;
+    return command === "preflight" || command === "status" ? 3 : 1;
   }
   const identity = {
     mode: cfg.mode, enabled: cfg.enabled, version: cfg.version,
@@ -171,15 +205,29 @@ export async function main(argv, {
       return 2;
     }
     const { exitCode, evidence } = result;
+    const outcome = classifyPreflightOutcome({
+      evidence,
+      approveOutstandingCheckWrite: parsed.approveOutstandingCheckWrite,
+    });
     log({
       event: "preflight",
-      state: evidence.preFenceReady ? "pre_fence_ready" : "blocked",
+      state: outcome.pass
+        ? "pre_fence_ready"
+        : outcome.expectedReadOnly
+          ? "read_only_outstanding_check_write_not_approved"
+          : "blocked",
       blockers: evidence.blockers,
       exactRunReady: evidence.exactRunReady,
       outstandingCheckCalled: evidence.sideEffects.outstandingCheckCalled,
       ...identity,
     });
     return exitCode;
+  }
+  if (command === "status") {
+    return runStatusCommand({
+      cfg, configPath, env, fetchImpl, log, writeOutput, identity,
+      deps: statusDeps ?? {},
+    });
   }
   if (!cfg.enabled || cfg.mode === "disabled") {
     log({ event: "daemon_exit", state: "disabled", ...identity });
@@ -343,7 +391,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         code: "daemon_internal_error",
         blockers: ["daemon_internal_error"],
       });
-      process.exitCode = process.argv[2] === "preflight" ? 2 : 1;
+      process.exitCode = ["preflight", "provision", "status"]
+        .includes(process.argv[2]) ? 2 : 1;
     },
   );
 }

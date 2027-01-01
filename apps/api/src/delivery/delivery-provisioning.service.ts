@@ -15,8 +15,8 @@ import {
   DeliveryRouteOwnership,
 } from '../database/entities/delivery-registration.entity';
 import { AUDIT_LOGGER, IAuditLogger } from '../ports/policy-audit.port';
-import { holdAdmittedAttempts } from './delivery-attempts';
-import { DeliveryError, assertCode, assertOpaqueRef, sha256Hex } from './delivery.types';
+import { createRegistration } from './delivery-registration-create';
+import { DeliveryError } from './delivery.types';
 import type { OperatorActor } from './delivery-operator.service';
 
 /**
@@ -65,97 +65,10 @@ export class DeliveryProvisioningService {
     actor: OperatorActor,
     body: Record<string, unknown>,
   ) {
-    const nodeId = String(body.nodeId ?? '');
-    const recipientAgentId = String(body.recipientAgentId ?? '');
-    const providerKind = assertCode(body.providerKind, 'providerKind');
-    const sessionRef = assertOpaqueRef(body.providerSessionRef, 'providerSessionRef');
-    const threadRef =
-      body.providerThreadRef == null
-        ? null
-        : assertOpaqueRef(body.providerThreadRef, 'providerThreadRef');
-    const home = assertOpaqueRef(body.accountHomeIdentity, 'accountHomeIdentity');
-    return this.dataSource.transaction(async (manager) => {
-      const node = await manager
-        .getRepository(DeliveryNode)
-        .findOne({ where: { id: nodeId } });
-      const recipient = await manager
-        .getRepository(Agent)
-        .findOne({ where: { id: recipientAgentId } });
-      if (
-        !node ||
-        node.tenantId !== actor.tenantId ||
-        node.status !== DeliveryNodeStatus.Active ||
-        !recipient ||
-        recipient.tenantId !== actor.tenantId
-      ) {
-        throw new NotFoundError('Node or recipient not found');
-      }
-      const repo = manager.getRepository(DeliveryRegistration);
-      const previous = await repo.findOne({
-        where: {
-          nodeId,
-          recipientAgentId,
-          providerKind,
-          status: DeliveryRegistrationStatus.Active,
-        },
-      });
-      const rows: { next_gen: string }[] = await manager.query(
-        `SELECT COALESCE(MAX(session_generation), 0) + 1 AS next_gen
-           FROM delivery_registrations
-          WHERE node_id = $1 AND recipient_agent_id = $2
-            AND provider_kind = $3`,
-        [nodeId, recipientAgentId, providerKind],
-      );
-      if (previous) {
-        previous.status = DeliveryRegistrationStatus.Superseded;
-        await repo.save(previous);
-        await holdAdmittedAttempts(manager, previous.id, 'registration_superseded');
-      }
-      const registration = await repo.save(
-        repo.create({
-          tenantId: actor.tenantId,
-          nodeId,
-          recipientAgentId,
-          providerKind,
-          providerSessionRefHash: sha256Hex(sessionRef),
-          providerThreadRefHash: threadRef ? sha256Hex(threadRef) : null,
-          accountHomeIdentityHash: sha256Hex(home),
-          sessionGeneration: String(rows[0].next_gen),
-          registrationGeneration: String(rows[0].next_gen),
-          journalId: null,
-          journalLastSeq: null,
-          journalLastHash: null,
-          journalAnchorUpdatedAt: null,
-          status: DeliveryRegistrationStatus.Active,
-          revokedAt: null,
-        }),
-      );
-      await this.audit.log({
-        tenantId: actor.tenantId,
-        actor: actor.handle,
-        actorAgentId: actor.agentId,
-        action: 'delivery.registration_create',
-        targetType: 'delivery_registration',
-        targetId: registration.id,
-        metadata: {
-          nodeId,
-          recipientAgentId,
-          providerKind,
-          sessionGeneration: Number(registration.sessionGeneration),
-        },
-      });
-      return {
-        registrationId: registration.id,
-        nodeId,
-        recipientAgentId,
-        providerKind,
-        sessionGeneration: Number(registration.sessionGeneration),
-        registrationGeneration: Number(registration.registrationGeneration),
-        accountHomeIdentityHash: registration.accountHomeIdentityHash,
-        providerThreadRefHash: registration.providerThreadRefHash,
-        status: registration.status,
-      };
-    });
+    // LaunchId idempotency lives in delivery-registration-create
+    // (ADR-0048): identical replay returns the original receipt,
+    // changed payload conflicts, legacy no-launchId unchanged.
+    return createRegistration(this.dataSource, this.audit, actor, body);
   }
 
   /**

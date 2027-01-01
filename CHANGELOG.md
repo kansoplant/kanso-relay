@@ -6,6 +6,36 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Added (Local Node Runtime v0.5, owned-session daemon)
+
+- Daemon supervisor owns the Codex session from spawn (lifecycle
+  state machine, manifest-pointer registry, lease renewal through
+  session life, single-connection approval broker with single-use
+  journaled references, serial FIFO delivery, `Ok(false)` recorded
+  proven-not-submitted); native Windows child adapter fails closed
+  until wired and qualified. `provision` (machine setup only,
+  idempotent/resumable, no runtime config/journal) and read-only
+  redacted `status` commands added; preflight read-only outcome
+  `outstanding_check_write_not_approved` is expected, not PASS.
+  Plan: `docs/plans/local-node-runtime-workforce-design-v0.5.md`.
+  Not merged/deployed/live by this entry; Windows qualification,
+  shadow, one real message and cutover remain separately approved.
+
+### Added (registration launchId idempotency, ADR-0048)
+
+- `POST /delivery-registrations` accepts an optional daemon-minted
+  `launchId` (UUID): durable uniqueness scoped
+  tenant+node+recipient, identical replay after a lost response
+  returns the original receipt (same registration and server
+  generations, `idempotentReplay: true`, current status), changed
+  payload under the same launchId is `409 registration_conflict`,
+  and concurrent identical requests settle to one row. Receipt
+  gains `launchId`/`idempotentReplay`; requests without a
+  launchId keep the legacy fresh-row behaviour. Expand-only
+  migration adds `launch_id` + `registration_request_hash` with a
+  partial unique index; create/replay/conflict are audited
+  (`delivery.registration_create|_replay|_conflict`).
+
 ### Fixed (Local Node Daemon launcher preflight hardening, PR #131 review)
 
 - Evidence output can no longer destroy validated state: the
