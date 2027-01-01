@@ -57,11 +57,24 @@ export class SerialDeliveryQueue {
   #tail = Promise.resolve();
   #blockedBindings = new Set();
   #inFlight = 0;
+  #depth = 0; // accepted, unfinished (running + waiting)
+  #maxPending;
   maxObservedInFlight = 0;
 
+  // Bounded backlog: work is claimed only when ready to submit,
+  // so the supervisor runs maxPending 0 (no speculative claimed
+  // backlog); overflow is deferred, never queued silently.
+  constructor({ maxPending = 1 } = {}) {
+    this.#maxPending = Number.isInteger(maxPending) &&
+      maxPending >= 0 ? maxPending : 1;
+  }
+
   get inFlight() { return this.#inFlight; }
+  get pending() { return Math.max(0, this.#depth - this.#inFlight); }
+  get busy() { return this.#depth > 0; }
   isBlocked(bindingKey) { return this.#blockedBindings.has(bindingKey); }
   blockBinding(bindingKey) { this.#blockedBindings.add(bindingKey); }
+  blockedBindings() { return [...this.#blockedBindings]; }
 
   enqueue(bindingKey, task) {
     if (this.#blockedBindings.has(bindingKey)) {
@@ -70,10 +83,19 @@ export class SerialDeliveryQueue {
         outcome: DeliveryOutcome.IN_DOUBT,
       });
     }
+    if (this.#depth >= 1 + this.#maxPending) {
+      return Promise.resolve({
+        ok: false, code: RuntimeCode.DELIVERY_QUEUE_FULL,
+        deferred: true,
+        outcome: DeliveryOutcome.PROVEN_NOT_SUBMITTED,
+      });
+    }
+    this.#depth += 1;
     const run = async () => {
       // Re-check at run time: an earlier task on this binding
       // may have settled in_doubt while this one queued.
       if (this.#blockedBindings.has(bindingKey)) {
+        this.#depth -= 1;
         return { ok: false, code: RuntimeCode.BINDING_BLOCKED_IN_DOUBT,
           outcome: DeliveryOutcome.IN_DOUBT };
       }
@@ -88,6 +110,7 @@ export class SerialDeliveryQueue {
         return result;
       } finally {
         this.#inFlight -= 1;
+        this.#depth -= 1;
       }
     };
     const result = this.#tail.then(run, run);

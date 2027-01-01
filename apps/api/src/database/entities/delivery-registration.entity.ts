@@ -41,6 +41,7 @@ export enum DeliveryRouteMode {
 @Check(
   `("launch_id" IS NULL AND "registration_request_hash" IS NULL) ` +
     `OR ("launch_id" IS NOT NULL ` +
+    `AND "registration_request_hash" IS NOT NULL ` +
     `AND "registration_request_hash" ~ '^[0-9a-f]{64}$')`,
 )
 export class DeliveryRegistration {

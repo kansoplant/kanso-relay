@@ -22,10 +22,14 @@
 import fs from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { RelayClient } from "../relay/client.mjs";
+import { validateRelayConfig } from "../relay/config.mjs";
 import {
   assertEvidenceRedacted, safeBlockerCode,
 } from "../launcher/evidence.mjs";
 import { readJournalReadOnly } from "./journal-reader.mjs";
+import { join } from "node:path";
+import { createPathGuard } from "../owned-runtime/path-guard.mjs";
+import { readCommittedConfig } from "../provision/finalize.mjs";
 
 const isPlain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const WINDOWS_ABSOLUTE = /^([A-Za-z]:[\\/]|\\\\)/;
@@ -142,17 +146,60 @@ export async function collectStatus({
   cfg, configPath, env = process.env, fetchImpl,
   journalReader = readJournalReadOnly, serverPort = null,
   inspector = null, aclPolicy = null, platform = process.platform,
+  durabilityBinding = null, registry = null,
   now = () => Date.now(),
 } = {}) {
   const blockers = [];
   let journal = null;
   let delivery = null;
-  if (cfg.composition) {
+  // Protected-path consumption (finding 10): committed config
+  // and registry state are only reported trustworthy when the
+  // guard verifies them; on Windows without the qualified
+  // inspector/binding status stays degraded, never ready.
+  let owned = null;
+  let effectiveCfg = cfg;
+  if (cfg.ownedRuntime) {
+    const guard = createPathGuard({
+      platform, inspector,
+      aclPolicy: aclPolicy ?? (cfg.ownedRuntime.durability
+        ? { ownerSid: cfg.ownedRuntime.durability.aclOwnerSid,
+            allowSystem: cfg.ownedRuntime.durability.aclAllowSystem }
+        : null),
+      durability: durabilityBinding,
+    });
+    owned = { guardClaimable: guard.claimable,
+      guardCode: guard.unavailableCode, configRevision: null,
+      registryRevision: null };
+    if (!guard.claimable) blockers.push(guard.unavailableCode);
+    try {
+      const committed = readCommittedConfig(
+        cfg.ownedRuntime.stateRoot, { guard });
+      owned.configRevision = committed?.revision ?? null;
+      if (committed?.files["config.json"] && !cfg.composition) {
+        // Operator config has no composition yet; the committed
+        // final config names the journal namespace to report.
+        effectiveCfg = validateRelayConfig(
+          JSON.parse(committed.files["config.json"]), env);
+      }
+    } catch (err) {
+      blockers.push(safeBlockerCode(err, "config_manifest_unreadable"));
+    }
+    if (registry) {
+      const consumption = guard.assertRegistryConsumption({
+        registryDir: join(cfg.ownedRuntime.stateRoot, "registry"),
+        registry,
+      });
+      owned.registryRevision = consumption.revision ?? null;
+      if (!consumption.ok) blockers.push(consumption.code);
+    }
+  }
+  if (effectiveCfg.composition) {
     const read = journalReader({
-      cfg, configPath, inspector, aclPolicy, platform,
+      cfg: effectiveCfg, configPath, inspector, aclPolicy, platform,
     });
     if (read.ok) {
-      const ackIds = readAckCompletionIds(cfg, configPath, blockers);
+      const ackIds = readAckCompletionIds(
+        effectiveCfg, configPath, blockers);
       delivery = deriveDeliveryCounts(read.records, ackIds);
       journal = Object.freeze({
         journalId: read.anchor.journalId,
@@ -211,6 +258,7 @@ export async function collectStatus({
     }),
     mailbox,
     journal,
+    owned,
     blockers: Object.freeze([...new Set(blockers)]),
   });
   assertEvidenceRedacted(status, []);

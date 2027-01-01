@@ -30,6 +30,7 @@ import {
   assertEvidenceRedacted, canonicalJson,
 } from "../launcher/evidence.mjs";
 import { classifyPreflightOutcome } from "./preflight-outcome.mjs";
+import { createPathGuard } from "../owned-runtime/path-guard.mjs";
 
 export const CONFIG_MANIFEST_KIND = "local_node_daemon_config_manifest";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -41,18 +42,23 @@ const isPlain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const sha256Of = (text) =>
   `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
 
-function writeFileAtomic(path, contents) {
-  const tmp = `${path}.tmp-${process.pid}`;
-  const fd = fs.openSync(tmp, "w", 0o600);
-  try {
-    fs.writeFileSync(fd, contents);
-    fs.fsyncSync(fd);
-  } finally { fs.closeSync(fd); }
-  fs.renameSync(tmp, path);
-  try {
-    const dirFd = fs.openSync(join(path, ".."), "r");
-    try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
-  } catch { /* POSIX best effort; see provision.mjs */ }
+// Protected publication (finding 10): every marker/revision/
+// manifest write goes through the path guard — POSIX atomic
+// write+fsync file+directory with owner-only modes, Windows
+// only through the qualified native durability binding. No
+// silent best-effort directory fsync remains.
+function resolveGuard(guard, platform) {
+  return guard ?? createPathGuard({ platform });
+}
+
+function ensureProtectedDir(path, guard) {
+  fs.mkdirSync(path, { recursive: true, mode: 0o700 });
+  if (!guard.windows) {
+    // Tighten each level this call may have created loosely;
+    // a symlink at any level refuses in assertProtected.
+    try { fs.chmodSync(path, 0o700); } catch { /* asserted next */ }
+  }
+  guard.assertProtected(path, "directory");
 }
 
 /**
@@ -89,12 +95,15 @@ function namespaceHasJournalContent(ns) {
  */
 export function initializeJournalNamespaceOnce({
   stateRoot, registrationId, journalInitializer, now = () => Date.now(),
+  guard = null, platform = process.platform,
 }) {
+  const pathGuard = resolveGuard(guard, platform);
   const ns = journalNamespaceFor(stateRoot, registrationId);
   if (typeof journalInitializer?.initialize !== "function") {
     fail("journal_initializer_unavailable");
   }
   if (fs.existsSync(ns.markerPath)) {
+    pathGuard.assertProtected(ns.markerPath, "file");
     let marker;
     try { marker = JSON.parse(fs.readFileSync(ns.markerPath, "utf8")); }
     catch { fail("journal_namespace_ambiguous"); }
@@ -105,7 +114,9 @@ export function initializeJournalNamespaceOnce({
     return Object.freeze({ ...ns, journalId: marker.journalId, created: false });
   }
   if (namespaceHasJournalContent(ns)) fail("journal_namespace_ambiguous");
-  fs.mkdirSync(ns.journalDir, { recursive: true, mode: 0o700 });
+  ensureProtectedDir(join(stateRoot, "bindings"), pathGuard);
+  ensureProtectedDir(ns.dir, pathGuard);
+  ensureProtectedDir(ns.journalDir, pathGuard);
   const { journalId } = journalInitializer.initialize({
     journalDir: ns.journalDir,
     anchorPath: ns.anchorPath,
@@ -114,7 +125,7 @@ export function initializeJournalNamespaceOnce({
   if (typeof journalId !== "string" || journalId === "") {
     fail("journal_initialization_failed");
   }
-  writeFileAtomic(ns.markerPath, `${JSON.stringify({
+  pathGuard.publishFile(ns.markerPath, `${JSON.stringify({
     schemaVersion: 1,
     kind: "local_node_daemon_journal_namespace",
     registrationId,
@@ -151,7 +162,9 @@ function readConfigManifest(stateRoot) {
  */
 export function commitConfigRevision({
   stateRoot, revision, files, now = () => Date.now(),
+  guard = null, platform = process.platform,
 }) {
+  const pathGuard = resolveGuard(guard, platform);
   if (!Number.isInteger(revision) || revision < 1) {
     fail("config_revision_invalid");
   }
@@ -174,9 +187,21 @@ export function commitConfigRevision({
     return Object.freeze({ revision, manifest: current, committed: false });
   }
   const revisionDir = join(stateRoot, "config", "revisions", String(revision));
-  fs.mkdirSync(revisionDir, { recursive: true, mode: 0o700 });
+  ensureProtectedDir(join(stateRoot, "config"), pathGuard);
+  ensureProtectedDir(join(stateRoot, "config", "revisions"), pathGuard);
+  ensureProtectedDir(revisionDir, pathGuard);
   for (const entry of entries) {
-    writeFileAtomic(join(revisionDir, entry.name), entry.contents);
+    const target = join(revisionDir, entry.name);
+    if (fs.existsSync(target)) {
+      // Revision files are immutable: identical bytes from a
+      // crashed publish may complete, different bytes conflict.
+      pathGuard.assertProtected(target, "file");
+      if (fs.readFileSync(target, "utf8") !== entry.contents) {
+        fail("config_revision_conflict");
+      }
+      continue;
+    }
+    pathGuard.publishFile(target, entry.contents);
   }
   const manifest = {
     schemaVersion: 1,
@@ -187,7 +212,7 @@ export function commitConfigRevision({
     ])),
     committedAtMs: now(),
   };
-  writeFileAtomic(join(stateRoot, "config", "manifest.json"),
+  pathGuard.publishFile(join(stateRoot, "config", "manifest.json"),
     `${JSON.stringify(manifest, null, 2)}\n`);
   return Object.freeze({ revision, manifest, committed: true });
 }
@@ -198,14 +223,22 @@ export function commitConfigRevision({
  * revision has been committed; a digest mismatch refuses —
  * readers never accept a mixed revision.
  */
-export function readCommittedConfig(stateRoot) {
+export function readCommittedConfig(stateRoot, {
+  guard = null, platform = process.platform,
+} = {}) {
+  const pathGuard = resolveGuard(guard, platform);
   const manifest = readConfigManifest(stateRoot);
   if (manifest === null) return null;
+  // Consumption gate: commit pointer + revision files must
+  // pass protected-path verification before digests are read.
+  pathGuard.assertProtected(
+    join(stateRoot, "config", "manifest.json"), "file");
   const revisionDir = join(
     stateRoot, "config", "revisions", String(manifest.revision));
   const files = {};
   for (const [name, meta] of Object.entries(manifest.files)) {
     if (!FILE_NAME.test(name)) fail("config_manifest_corrupt");
+    pathGuard.assertProtected(join(revisionDir, name), "file");
     let contents;
     try { contents = fs.readFileSync(join(revisionDir, name), "utf8"); }
     catch { fail("config_manifest_digest_mismatch"); }
@@ -239,7 +272,9 @@ export async function finalizeBinding({
   stateRoot, registrationId, receipt, registrationCache, finalConfig,
   revision, journalInitializer, runPreflight,
   approveOutstandingCheckWrite = false, now = () => Date.now(),
+  guard = null, platform = process.platform,
 }) {
+  const pathGuard = resolveGuard(guard, platform);
   validateReceipt(receipt, registrationId);
   if (!isPlain(registrationCache) || !isPlain(finalConfig)) {
     fail("binding_finalization_invalid");
@@ -247,8 +282,10 @@ export async function finalizeBinding({
   // The committed files must carry references, never secrets;
   // bearer/placeholder shapes refuse before anything is written.
   assertEvidenceRedacted({ registrationCache, finalConfig }, []);
+  pathGuard.assertProtected(stateRoot, "directory");
   const namespace = initializeJournalNamespaceOnce({
     stateRoot, registrationId, journalInitializer, now,
+    guard: pathGuard,
   });
   const committed = commitConfigRevision({
     stateRoot,
@@ -257,9 +294,16 @@ export async function finalizeBinding({
       "registration.json": `${canonicalJson(registrationCache)}\n`,
       "config.json": `${canonicalJson(finalConfig)}\n`,
     },
-    now,
+    now, guard: pathGuard,
   });
-  const { evidence } = await runPreflight();
+  const { evidence: rawEvidence } = await runPreflight();
+  // Windows durability qualification is part of claimability:
+  // a preflight PASS over an unqualified namespace is blocked.
+  const evidence = pathGuard.claimable ? rawEvidence : {
+    ...rawEvidence,
+    blockers: [...(rawEvidence?.blockers ?? []),
+      pathGuard.unavailableCode ?? "protected_path_unavailable"],
+  };
   const outcome = classifyPreflightOutcome({
     evidence, approveOutstandingCheckWrite,
   });

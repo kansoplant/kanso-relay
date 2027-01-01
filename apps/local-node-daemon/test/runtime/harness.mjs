@@ -37,23 +37,54 @@ export function makeClock(start = 1_000_000) {
 
 export function makeLeaseClient(clock, overrides = {}) {
   const calls = [];
+  const bindingOf = (args) => ({
+    agentId: args.agentId, accountId: args.accountId,
+    launchId: args.launchId, profileId: args.profileId ?? null,
+    homeIdentity: args.homeIdentity ?? null });
   return {
     calls,
     async acquire(args) {
       calls.push(["acquire", args]);
+      if (overrides.onAcquire) return overrides.onAcquire(args);
       if (overrides.acquireFails) throw new Error("pool_down");
-      return { leaseId: "lease-1", epoch: 3, token: "sim-token",
+      return { ok: true, leaseId: "lease-1", epoch: 3,
+        token: "sim-token", ...bindingOf(args),
         expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60 };
+    },
+    async activate(args) {
+      calls.push(["activate", args]);
+      if (overrides.onActivate) return overrides.onActivate(args);
+      if (overrides.activateFails) throw new Error("pool_down");
+      return { ok: true, leaseId: args.leaseId, epoch: args.epoch,
+        ...bindingOf(args), registrationId: args.registrationId,
+        sessionGeneration: args.sessionGeneration,
+        registrationGeneration: args.registrationGeneration };
     },
     async renew(args) {
       calls.push(["renew", args]);
+      if (overrides.onRenew) return overrides.onRenew(args);
       if (overrides.renewFails) throw new Error("lease_revoked");
-      return { leaseId: "lease-1",
+      return { ok: true, leaseId: args.leaseId, epoch: args.epoch,
+        ...bindingOf(args),
+        ...(args.registrationId ? {
+          registrationId: args.registrationId,
+          sessionGeneration: args.sessionGeneration,
+          registrationGeneration: args.registrationGeneration,
+        } : {}),
         expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60 };
+    },
+    async quiesce(args) {
+      calls.push(["quiesce", args]);
+      if (overrides.onQuiesce) return overrides.onQuiesce(args);
+      if (overrides.quiesceFails) throw new Error("pool_down");
+      return { ok: true, quiesced: true, leaseId: args.leaseId,
+        epoch: args.epoch, receipt: "handover-sim-1" };
     },
     async release(args) {
       calls.push(["release", args]);
-      return { ok: true };
+      if (overrides.onRelease) return overrides.onRelease(args);
+      if (overrides.releaseRefuses) return { ok: false };
+      return { ok: true, leaseId: args.leaseId, epoch: args.epoch };
     },
   };
 }
@@ -62,9 +93,12 @@ export function makeChild(overrides = {}) {
   const calls = [];
   return {
     pid: 4242, creationIdentity: "created-sim-1",
-    suspended: true, jobAssigned: true, calls,
+    suspended: true, jobAssigned: true, alive: true, calls,
     async resume() { calls.push("resume"); },
-    async terminateTree() { calls.push("terminateTree"); },
+    async terminateTree() {
+      calls.push("terminateTree");
+      if (overrides.exitVerifiable !== false) this.alive = false;
+    },
     async verifyExit() {
       calls.push("verifyExit");
       return overrides.exitVerifiable !== false;
@@ -124,10 +158,12 @@ export function makeConnection(overrides = {}) {
 
 export function makeSupervisor(overrides = {}) {
   const clock = overrides.clock ?? makeClock();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-reg-"));
-  const registry = new RuntimeRegistry(dir);
-  const journalEntries = [];
-  const journal = { append: (e) => journalEntries.push(e) };
+  const dir = overrides.dir ??
+    fs.mkdtempSync(path.join(os.tmpdir(), "runtime-reg-"));
+  const registry = overrides.registry ?? new RuntimeRegistry(dir);
+  const journalEntries = overrides.journalEntries ?? [];
+  const journal = overrides.journal ??
+    { append: (e) => journalEntries.push(e) };
   const leaseClient = overrides.leaseClient ??
     makeLeaseClient(clock, overrides.lease ?? {});
   const child = overrides.child ?? makeChild(overrides.childOpts);
@@ -149,6 +185,7 @@ export function makeSupervisor(overrides = {}) {
     clearTimer: clock.clearTimer,
     sourceEnv: { PATH: "/usr/bin", SECRET_X: "must-not-ride" },
     quotaProvider: overrides.quotaProvider ?? (() => 80),
+    approvalAuthorizer: overrides.approvalAuthorizer ?? null,
   });
   return { supervisor, registry, clock, dir, journalEntries,
     leaseClient, child, connection };

@@ -84,18 +84,23 @@ test("registry manifest publish/read, sequence monotonic durable", () => {
         requested: validateRequested(requested()),
         configDigest: digest, nowMs: 1000 }),
   });
+  const lock = registry.acquireLock();
   assert.equal(mint(registry, "l1").localSessionSequence, 1);
   assert.equal(mint(registry, "l2").localSessionSequence, 2);
+  lock.release();
   // Fresh reader over same dir: counter never resets.
   const reopened = new RuntimeRegistry(dir);
+  const lock2 = reopened.acquireLock();
   assert.equal(mint(reopened, "l3").localSessionSequence, 3);
   assert.equal(reopened.snapshot().counters["agent-1"], 3);
   assert.throws(() => mint(reopened, "l3"),
     /registry_sequence_unavailable/);
+  lock2.release();
 });
 
 test("mixed revision is never claimable; crash mid-publish keeps prior", () => {
   const { dir, registry } = tmpRegistry();
+  registry.acquireLock();
   const r = registry.mintLaunch({
     agentId: "agent-1", launchId: "l1", nowMs: 1000,
     buildRecord: ({ launchId, localSessionSequence }) =>
@@ -107,8 +112,8 @@ test("mixed revision is never claimable; crash mid-publish keeps prior", () => {
   for (const to of [S.LEASE_ACQUIRED, S.CHILD_CREATED,
     S.THREAD_ACKNOWLEDGED, S.REGISTERED, S.ACTIVE]) {
     active = transitionRecord(active, to, {}, 2000);
+    registry.saveLaunch(active, 2000);
   }
-  registry.saveLaunch(active, 2000);
   assert.equal(registry.isClaimable("l1"), true);
   const rev = registry.read().revision;
   // Orphan partial next revision (crash before manifest rename):

@@ -41,7 +41,14 @@ expand-only reversible migration.
   (`20270101120000-RegistrationLaunchIdempotency`) adds nullable
   `launch_id` (uuid) and `registration_request_hash` (char(64))
   to `delivery_registrations`, a CHECK that they are set together
-  (hash is sha256 hex), and the partial unique index
+  — `(launch_id IS NULL AND registration_request_hash IS NULL) OR
+  (launch_id IS NOT NULL AND registration_request_hash IS NOT NULL
+  AND registration_request_hash ~ '^[0-9a-f]{64}$')`; the explicit
+  hash `IS NOT NULL` is load-bearing because a PostgreSQL CHECK
+  accepts UNKNOWN and `NULL ~ regex` is NULL, so the regex alone
+  would admit a launch_id with a NULL hash (PR #133 finding 12).
+  The entity `@Check` carries the identical expression. Also the
+  partial unique index
   `UQ_delivery_registrations_launch_scope` on
   `(tenant_id, node_id, recipient_agent_id, launch_id) WHERE
   launch_id IS NOT NULL`. Legacy rows stay NULL in both columns;

@@ -284,6 +284,51 @@ describe('Delivery registration launchId idempotency (integration)', () => {
     expect(await launchRows(launchA)).toHaveLength(1);
   });
 
+  it('CHECK pairs launch_id with a sha256-hex hash (both asymmetric NULLs and bad hashes rejected)', async () => {
+    // Direct SQL against the migrated constraint (PR #133 finding
+    // 12): a CHECK passes on UNKNOWN, so the nonnull-launch branch
+    // must state registration_request_hash IS NOT NULL explicitly —
+    // NULL ~ regex is NULL, not false. Rows are cloned from a real
+    // registration so every other column/FK stays valid.
+    const template = await create({ launchId: randomUUID() }).expect(201);
+    const insertPair = (
+      launchId: string | null,
+      hash: string | null,
+    ): Promise<unknown> =>
+      ds.query(
+        `INSERT INTO delivery_registrations
+           (id, tenant_id, node_id, recipient_agent_id, provider_kind,
+            provider_session_ref_hash, provider_thread_ref_hash,
+            account_home_identity_hash, session_generation,
+            registration_generation, launch_id,
+            registration_request_hash, status)
+         SELECT $1, tenant_id, node_id, recipient_agent_id,
+                provider_kind, provider_session_ref_hash,
+                provider_thread_ref_hash, account_home_identity_hash,
+                session_generation, registration_generation, $2, $3,
+                'superseded'
+           FROM delivery_registrations WHERE id = $4`,
+        [randomUUID(), launchId, hash, template.body.registrationId],
+      );
+    const validHash = 'a'.repeat(64);
+    // Positive controls: both NULL (legacy) and both set (valid).
+    await insertPair(null, null);
+    await insertPair(randomUUID(), validHash);
+    // Asymmetric NULLs, both directions.
+    await expect(insertPair(randomUUID(), null)).rejects.toMatchObject({
+      code: '23514',
+    });
+    await expect(insertPair(null, validHash)).rejects.toMatchObject({
+      code: '23514',
+    });
+    // Bad hashes beside a launch_id: non-hex, uppercase, short.
+    for (const bad of ['g'.repeat(64), 'A'.repeat(64), 'abc123']) {
+      await expect(insertPair(randomUUID(), bad)).rejects.toMatchObject({
+        code: '23514',
+      });
+    }
+  });
+
   it('migration down/up on the scratch database', async () => {
     const migration = new RegistrationLaunchIdempotency20270101120000();
     const runner = ds.createQueryRunner();

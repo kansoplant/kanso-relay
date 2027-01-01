@@ -14,6 +14,10 @@ export const LifecycleState = Object.freeze({
   REGISTERED: "registered",
   ACTIVE: "active",
   RETIRING: "retiring",
+  // Exit/lease settlement unknown: NOT safely closed. A possibly
+  // live child or held lease may remain; settlement is retried
+  // from here and no successor may launch past it.
+  UNRESOLVED: "unresolved",
   CLOSED: "closed",
   FAILED: "failed",
 });
@@ -23,20 +27,40 @@ const S = LifecycleState;
 // state. `retiring` may still fail (e.g. exit unverifiable) but
 // a failed/closed record never moves again.
 export const LIFECYCLE_TRANSITIONS = Object.freeze({
-  [S.SPAWN_INTENT]: Object.freeze([S.LEASE_ACQUIRED, S.FAILED]),
-  [S.LEASE_ACQUIRED]: Object.freeze([S.CHILD_CREATED, S.FAILED]),
-  [S.CHILD_CREATED]: Object.freeze([S.THREAD_ACKNOWLEDGED, S.FAILED]),
-  [S.THREAD_ACKNOWLEDGED]: Object.freeze([S.REGISTERED, S.FAILED]),
-  [S.REGISTERED]: Object.freeze([S.ACTIVE, S.RETIRING, S.FAILED]),
-  [S.ACTIVE]: Object.freeze([S.RETIRING, S.FAILED]),
-  [S.RETIRING]: Object.freeze([S.CLOSED, S.FAILED]),
+  [S.SPAWN_INTENT]: Object.freeze(
+    [S.LEASE_ACQUIRED, S.UNRESOLVED, S.FAILED]),
+  [S.LEASE_ACQUIRED]: Object.freeze(
+    [S.CHILD_CREATED, S.UNRESOLVED, S.FAILED]),
+  [S.CHILD_CREATED]: Object.freeze(
+    [S.THREAD_ACKNOWLEDGED, S.UNRESOLVED, S.FAILED]),
+  [S.THREAD_ACKNOWLEDGED]: Object.freeze(
+    [S.REGISTERED, S.UNRESOLVED, S.FAILED]),
+  [S.REGISTERED]: Object.freeze(
+    [S.ACTIVE, S.RETIRING, S.UNRESOLVED, S.FAILED]),
+  [S.ACTIVE]: Object.freeze([S.RETIRING, S.UNRESOLVED, S.FAILED]),
+  [S.RETIRING]: Object.freeze([S.CLOSED, S.UNRESOLVED, S.FAILED]),
+  // Self-transition persists repeated settlement attempts.
+  [S.UNRESOLVED]: Object.freeze(
+    [S.UNRESOLVED, S.RETIRING, S.CLOSED, S.FAILED]),
   [S.CLOSED]: Object.freeze([]),
-  [S.FAILED]: Object.freeze([]),
+  // Legacy failed records whose settlement was never proven are
+  // reopened into unresolved by recovery, never treated closed.
+  [S.FAILED]: Object.freeze([S.UNRESOLVED]),
 });
 
 export const isTerminalState = (state) =>
   state === S.CLOSED || state === S.FAILED;
 export const isClaimableState = (state) => state === S.ACTIVE;
+
+/** Terminal AND settlement proven: the only safe-to-succeed end. */
+export const isSettledTerminalRecord = (record) => !!record &&
+  (record.state === S.CLOSED ||
+    (record.state === S.FAILED &&
+      record.settlement?.unresolved !== true));
+
+/** Any prior launch that must block a successor until reconciled. */
+export const isBlockingPriorRecord = (record) =>
+  !!record && !isSettledTerminalRecord(record);
 
 export function canTransition(from, to) {
   return (LIFECYCLE_TRANSITIONS[from] ?? []).includes(to);
@@ -102,6 +126,11 @@ export function createLaunchRecord({
     lease: null,
     registration: null,
     failureCode: null,
+    // Settlement/delivery uncertainty, persisted so a restart
+    // cannot clear it: {unresolved, intendedTerminal, reason,
+    // child, lease, attempts} / {code, turnId, atMs}.
+    settlement: null,
+    deliveryBlock: null,
     createdAtMs: nowMs,
     updatedAtMs: nowMs,
     history: [{ state: S.SPAWN_INTENT, atMs: nowMs }],

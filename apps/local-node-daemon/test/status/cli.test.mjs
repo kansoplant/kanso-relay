@@ -7,6 +7,9 @@ import fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main, parseArgs } from "../../src/entrypoint.mjs";
+import {
+  SIM_OWNER_SID, makeWindowsFixture, provisionDepsForHost,
+} from "../fixtures/windows-protector.mjs";
 
 const RECIPIENT = "70b9cac4-88d0-4153-bbda-65fc6032b564";
 const REG = "55555555-5555-4555-8555-555555555555";
@@ -54,7 +57,9 @@ test("provision CLI: complete 0, incomplete 2, invalid spec 3", async (t) => {
     env: {}, log: (f) => lines.push(f),
     writeOutput: (v) => outputs.push(v),
     fetchImpl: async () => { throw new Error("network must not be called"); },
+    provisionDeps: provisionDepsForHost(spec),
   };
+  fs.writeFileSync(setupPath, JSON.stringify(spec));
   assert.equal(await main(["provision", "--setup", setupPath], deps), 0);
   assert.equal(outputs.at(-1).complete, true);
   assert.equal(outputs.at(-1).manifest.runtime, false);
@@ -68,6 +73,44 @@ test("provision CLI: complete 0, incomplete 2, invalid spec 3", async (t) => {
   fs.writeFileSync(setupPath, JSON.stringify({ ...spec, schemaVersion: 9 }));
   assert.equal(await main(["provision", "--setup", setupPath], deps), 3);
   assert.equal(await main(["provision", "--setup", join(dir, "nope.json")], deps), 3);
+});
+
+test("provision CLI windows: simulated fixture completes, default refuses", async (t) => {
+  const dir = tempDir(t);
+  const helperPath = join(dir, "helper.bin");
+  fs.writeFileSync(helperPath, "helper-bytes");
+  const spec = {
+    schemaVersion: 1, kind: "local_node_daemon_setup_spec",
+    stateRoot: join(dir, "state"), recipientAgentId: RECIPIENT,
+    helper: { path: helperPath, sha256: sha("helper-bytes") },
+    credentials: {
+      agentTokenRef: { kind: "env", name: "KANSO_AGENT_TOKEN" },
+      nodeTokenRef: { kind: "env", name: "KANSO_NODE_TOKEN" },
+    },
+    aclOwnerSid: SIM_OWNER_SID,
+  };
+  const setupPath = join(dir, "setup.json");
+  fs.writeFileSync(setupPath, JSON.stringify(spec));
+  const outputs = [];
+  const base = {
+    env: {}, log: () => {}, writeOutput: (v) => outputs.push(v),
+  };
+  // Default Windows path, no native protector: incomplete (2).
+  assert.equal(await main(["provision", "--setup", setupPath], {
+    ...base, provisionDeps: { platform: "win32" },
+  }), 2);
+  assert.ok(outputs.at(-1).blockers.includes("state_root_acl_not_applied"));
+  // Simulated qualified protector/inspector/durability: complete.
+  const fixture = makeWindowsFixture();
+  assert.equal(await main(["provision", "--setup", setupPath], {
+    ...base,
+    provisionDeps: {
+      platform: "win32", protectPath: fixture.protectPath,
+      inspector: fixture.inspector,
+      durabilityBinding: fixture.durabilityBinding,
+    },
+  }), 0);
+  assert.equal(outputs.at(-1).complete, true);
 });
 
 test("status CLI: reported 0, degraded 2, config invalid 3, no queue read", async (t) => {

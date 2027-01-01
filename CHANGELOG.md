@@ -8,15 +8,30 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ### Added (Local Node Runtime v0.5, owned-session daemon)
 
-- Daemon supervisor owns the Codex session from spawn (lifecycle
-  state machine, manifest-pointer registry, lease renewal through
-  session life, single-connection approval broker with single-use
-  journaled references, serial FIFO delivery, `Ok(false)` recorded
-  proven-not-submitted); native Windows child adapter fails closed
-  until wired and qualified. `provision` (machine setup only,
-  idempotent/resumable, no runtime config/journal) and read-only
-  redacted `status` commands added; preflight read-only outcome
+- Owned-session daemon wired through the production path: with an
+  `ownedRuntime` config, `run`/`run-once` stage setup verification
+  -> owned launch (lifetime lock, prior-launch reconciliation,
+  lease acquire/activate/renew/quiesce/release, suspended child,
+  one thread) -> bounded-grant registration -> journal/config
+  manifest commit -> full preflight -> active only on claimable
+  finalization. Delivery goes through the existing composition/
+  sidecar/permit/journal/receipt/ACK path over the retained
+  connection with an actual frame-write gate (25s grant cap,
+  `Ok(false)` proven-not-submitted, persisted `in_doubt` block);
+  single-connection approval broker with single-use journaled
+  references and method-specific encoding. Committed config is
+  consumed through its manifest pointer. `provision` (machine
+  setup only, idempotent/resumable) and read-only redacted
+  `status` added; preflight read-only outcome
   `outstanding_check_write_not_approved` is expected, not PASS.
+  Windows registry/config/journal publication and consumption
+  require the qualified native inspector/ACL/durability binding
+  and refuse claimability without it. Still fail-closed by
+  default: native Windows suspended-child adapter, Pool lease
+  endpoint, registration grant, rollout reader and Windows
+  durability qualification are not yet wired to qualified
+  production artifacts, so no live claim is made. Ownership map:
+  `docs/adr/0049-owned-runtime-approval-ownership.md`.
   Plan: `docs/plans/local-node-runtime-workforce-design-v0.5.md`.
   Not merged/deployed/live by this entry; Windows qualification,
   shadow, one real message and cutover remain separately approved.
@@ -33,7 +48,9 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   gains `launchId`/`idempotentReplay`; requests without a
   launchId keep the legacy fresh-row behaviour. Expand-only
   migration adds `launch_id` + `registration_request_hash` with a
-  partial unique index; create/replay/conflict are audited
+  partial unique index and a paired CHECK (both NULL, or launch_id
+  set with a non-null sha256-hex hash — explicit `IS NOT NULL`,
+  since a CHECK accepts UNKNOWN); create/replay/conflict are audited
   (`delivery.registration_create|_replay|_conflict`).
 
 ### Fixed (Local Node Daemon launcher preflight hardening, PR #131 review)

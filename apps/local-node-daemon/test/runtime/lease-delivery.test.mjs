@@ -16,7 +16,10 @@ async function heldLease(overrides = {}) {
     setTimer: clock.setTimer, clearTimer: clock.clearTimer,
     onFailure: (code) => failures.push(code) });
   await lease.acquire({ agentId: "a", accountId: "acct",
-    launchId: "l1" });
+    launchId: "l1", profileId: "tk-sim",
+    homeIdentity: "home-hash-1" });
+  await lease.activate({ registrationId: "reg-1",
+    sessionGeneration: 7, registrationGeneration: 11 });
   return { clock, client, lease, failures };
 }
 
@@ -93,7 +96,7 @@ test("25s per-delivery grant cap retained, never extends", () => {
 });
 
 test("global in-flight 1, FIFO order, in_doubt blocks only its binding", async () => {
-  const queue = new SerialDeliveryQueue();
+  const queue = new SerialDeliveryQueue({ maxPending: 8 });
   const order = [];
   const task = (name, outcome = "submitted") => async () => {
     order.push(`start:${name}`);
@@ -115,4 +118,39 @@ test("global in-flight 1, FIFO order, in_doubt blocks only its binding", async (
   const late = await queue.enqueue("b1", task("four"));
   assert.equal(late.ok, false);
   assert.equal(order.includes("start:four"), false);
+});
+
+test("renewal vs release race: release waits, renewal defers", async () => {
+  const clock = makeClock();
+  let finishRenew;
+  const client = makeLeaseClient(clock, {
+    onRenew: (args) => new Promise((resolve) => {
+      finishRenew = () => resolve({ ok: true,
+        leaseId: args.leaseId, epoch: args.epoch,
+        agentId: args.agentId, accountId: args.accountId,
+        launchId: args.launchId, profileId: args.profileId,
+        homeIdentity: args.homeIdentity,
+        registrationId: args.registrationId,
+        sessionGeneration: args.sessionGeneration,
+        registrationGeneration: args.registrationGeneration,
+        expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60 });
+    }),
+  });
+  const lease = new LeaseOwnership({ client, now: clock.now,
+    setTimer: clock.setTimer, clearTimer: clock.clearTimer });
+  await lease.acquire({ agentId: "a", accountId: "acct",
+    launchId: "l1", profileId: "tk-sim",
+    homeIdentity: "home-hash-1" });
+  await lease.activate({ registrationId: "reg-1",
+    sessionGeneration: 7, registrationGeneration: 11 });
+  await lease.quiesce({});
+  const renewing = lease.renewOnce();
+  const releasing = lease.release({ childExited: true });
+  await Promise.resolve();
+  // Release must not hit the wire while renewal is in flight.
+  assert.equal(client.calls.some(([k]) => k === "release"), false);
+  finishRenew();
+  assert.equal((await renewing).ok, true);
+  assert.equal((await releasing).ok, true);
+  assert.equal(lease.snapshot(), null);
 });

@@ -134,18 +134,22 @@ test("retire order: stop claims, close thread, terminate, verify, release lease"
   assert.equal(result.ok, true);
   assert.deepEqual(h.supervisor.events,
     ["stop_claims", "drain_in_flight", "close_thread",
-     "terminate_child", "verify_exit", "release_lease"]);
+     "terminate_child", "verify_exit", "quiesce_lease",
+     "release_lease"]);
   assert.equal(h.supervisor.record.state, "closed");
   assert.equal(h.leaseClient.calls.at(-1)[0], "release");
 });
 
-test("unverified exit keeps retiring and holds lease (no successor overlap)", async () => {
+test("unverified exit lands unresolved and holds lease (no successor overlap)", async () => {
   const h = makeSupervisor({ childOpts: { exitVerifiable: false } });
   await h.supervisor.launch(requested());
   const result = await h.supervisor.retire();
   assert.equal(result.ok, false);
   assert.equal(result.code, "child_exit_unverified");
-  assert.equal(h.supervisor.record.state, "retiring");
+  assert.equal(h.supervisor.record.state, "unresolved");
+  assert.equal(h.supervisor.record.settlement.unresolved, true);
+  assert.equal(h.supervisor.record.settlement.intendedTerminal,
+    "closed");
   assert.equal(h.leaseClient.calls
     .some(([k]) => k === "release"), false);
 });

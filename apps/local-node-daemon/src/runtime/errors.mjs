@@ -33,6 +33,13 @@ export const RuntimeCode = Object.freeze({
   NOT_CLAIMABLE: "runtime_not_claimable",
   DELIVERY_GRANT_EXPIRED: "delivery_grant_expired",
   BINDING_BLOCKED_IN_DOUBT: "binding_blocked_in_doubt",
+  RECOVERY_REQUIRED: "runtime_recovery_required",
+  PRIOR_LAUNCH_UNRESOLVED: "runtime_prior_launch_unresolved",
+  LEASE_ACTIVATION_FAILED: "lease_activation_failed",
+  LEASE_QUIESCE_FAILED: "lease_quiesce_failed",
+  LEASE_RELEASE_REFUSED: "lease_release_refused",
+  DELIVERY_BUSY: "delivery_busy",
+  DELIVERY_QUEUE_FULL: "delivery_queue_full",
 });
 
 export const fail = (code, detail = null) => {

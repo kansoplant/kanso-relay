@@ -80,13 +80,22 @@ test("unknown method and other-thread refused immediately, never held", () => {
 
 test("legacy aliases and requestUserInput are whitelisted", () => {
   const { broker } = makeBroker();
-  for (const method of ["execCommandApproval", "applyPatchApproval",
-    "item/fileChange/requestApproval",
-    "item/permissions/requestApproval",
-    "item/tool/requestUserInput"]) {
-    assert.equal(broker.handleServerRequest(
-      approval({ method })).held, true, method);
-  }
+  const cases = [
+    ["execCommandApproval", {}],
+    ["applyPatchApproval", {}],
+    ["item/fileChange/requestApproval", {}],
+    ["item/permissions/requestApproval",
+      { permissions: { network: { enabled: true } } }],
+    ["item/tool/requestUserInput",
+      { questions: [{ id: "q1", question: "Proceed?" }] }],
+  ];
+  cases.forEach(([method, extra], i) => {
+    assert.equal(broker.handleServerRequest(approval({
+      id: 100 + i, method,
+      params: { threadId: "thread-1", turnId: "turn-1",
+        command: "sim-command", ...extra },
+    })).held, true, method);
+  });
 });
 
 test("15min expiry declines on live connection and journals", () => {

@@ -32,25 +32,16 @@ import {
   SETUP_DIRECTORIES, SETUP_MANIFEST_NAME, buildSetupManifest,
   emptySteps, isSetupManifest, setupSpecDigest, validateSetupSpec,
 } from "./setup-spec.mjs";
+import { createPathGuard } from "../owned-runtime/path-guard.mjs";
 
 const sha256OfFile = (path) => `sha256:${createHash("sha256")
   .update(fs.readFileSync(path)).digest("hex")}`;
 
-function writeJsonAtomic(path, value) {
-  const tmp = `${path}.tmp-${process.pid}`;
-  const fd = fs.openSync(tmp, "w", 0o600);
-  try {
-    fs.writeFileSync(fd, `${JSON.stringify(value, null, 2)}\n`);
-    fs.fsyncSync(fd);
-  } finally { fs.closeSync(fd); }
-  fs.renameSync(tmp, path);
-  // Directory durability is POSIX-only here, matching the state
-  // store's documented boundary; Windows namespace durability
-  // belongs to the native durability binding, not provision.
-  try {
-    const dirFd = fs.openSync(join(path, ".."), "r");
-    try { fs.fsyncSync(dirFd); } finally { fs.closeSync(dirFd); }
-  } catch { /* best effort */ }
+function writeJsonAtomic(path, value, guard) {
+  // Protected publication (finding 10): POSIX atomic+fsync,
+  // Windows only through the qualified durability binding in
+  // the guard. No best-effort namespace claim remains.
+  guard.publishFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 function readManifest(root) {
@@ -72,6 +63,16 @@ function bindingAlreadyPresent(root) {
 }
 
 function ensureProtectedDir(path, platform) {
+  // A pre-existing symlink/reparse alias is never tightened
+  // in place or followed into a protected root.
+  try {
+    if (fs.lstatSync(path).isSymbolicLink()) {
+      const e = new Error("reparse_point"); e.code = "reparse_point";
+      throw e;
+    }
+  } catch (err) {
+    if (err?.code === "reparse_point") throw err;
+  }
   fs.mkdirSync(path, { recursive: true, mode: 0o700 });
   const stat = fs.statSync(path);
   if (!stat.isDirectory()) {
@@ -117,8 +118,15 @@ function describeReference(ref, env) {
 export function runProvision(rawSpec, {
   env = process.env, platform = process.platform,
   now = () => Date.now(), protectPath = null, beforeStep = null,
+  inspector = null, durabilityBinding = null, guard = null,
 } = {}) {
   const spec = validateSetupSpec(rawSpec);
+  const effectiveGuard = guard ?? createPathGuard({
+    platform, inspector,
+    aclPolicy: spec.aclOwnerSid
+      ? { ownerSid: spec.aclOwnerSid, allowSystem: false } : null,
+    durability: durabilityBinding,
+  });
   const specDigest = setupSpecDigest(spec);
   const root = spec.stateRoot;
   const blockers = [];
@@ -148,7 +156,16 @@ export function runProvision(rawSpec, {
       spec, specDigest, steps, protection,
       createdAtMs, updatedAtMs: now(),
     });
-    writeJsonAtomic(join(root, SETUP_MANIFEST_NAME), manifest);
+    try {
+      writeJsonAtomic(
+        join(root, SETUP_MANIFEST_NAME), manifest, effectiveGuard);
+    } catch (err) {
+      // Without the qualified Windows binding the manifest
+      // cannot be published protected; report incomplete with
+      // the in-memory manifest instead of a plain write.
+      const code = safeBlockerCode(err, "setup_manifest_unprotected");
+      if (!blockers.includes(code)) blockers.push(code);
+    }
     return manifest;
   };
 
@@ -172,7 +189,16 @@ export function runProvision(rawSpec, {
     if (platform === "win32") {
       if (protectPath) {
         protectPath(root, spec.aclOwnerSid);
-        protection = { mode: "acl_applied", aclOwnerSid: spec.aclOwnerSid };
+        if (inspector && spec.aclOwnerSid) {
+          // Applied is not verified: the native inspector must
+          // prove protected DACL + exact owner + no reparse.
+          effectiveGuard.assertProtected(root, "directory");
+          protection = { mode: "acl_applied_verified",
+            aclOwnerSid: spec.aclOwnerSid };
+        } else {
+          protection = { mode: "acl_applied_unverified",
+            aclOwnerSid: spec.aclOwnerSid };
+        }
       } else {
         protection = {
           mode: "acl_declared_not_applied", aclOwnerSid: spec.aclOwnerSid,
@@ -183,9 +209,12 @@ export function runProvision(rawSpec, {
     }
     return {};
   });
-  if (protection?.mode === "acl_declared_not_applied") {
-    steps.state_root = { state: "failed", code: "state_root_acl_not_applied" };
-    blockers.push("state_root_acl_not_applied");
+  if (protection?.mode === "acl_declared_not_applied" ||
+      protection?.mode === "acl_applied_unverified") {
+    const code = protection.mode === "acl_declared_not_applied"
+      ? "state_root_acl_not_applied" : "state_root_acl_unverified";
+    steps.state_root = { state: "failed", code };
+    blockers.push(code);
     if (fs.existsSync(root)) persist();
   }
 
@@ -194,6 +223,9 @@ export function runProvision(rawSpec, {
       ensureProtectedDir(join(root, dir), platform);
       if (platform === "win32" && protectPath) {
         protectPath(join(root, dir), spec.aclOwnerSid);
+        if (inspector && spec.aclOwnerSid) {
+          effectiveGuard.assertProtected(join(root, dir), "directory");
+        }
       }
     }
     return { directories: [...SETUP_DIRECTORIES] };

@@ -26,5 +26,9 @@ export function buildStatusView({ record, lease, broker, claimBlocker }) {
     lease: lease?.snapshot() ?? null,
     pendingApprovals: broker?.pendingSnapshot() ?? [],
     failureCode: r.failureCode,
+    // Unresolved settlement / delivery uncertainty are visible,
+    // never hidden behind a terminal-looking state.
+    settlement: r.settlement ?? null,
+    deliveryBlock: r.deliveryBlock ?? null,
   };
 }

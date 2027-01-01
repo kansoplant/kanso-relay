@@ -19,6 +19,8 @@ function root(t) {
   const dir = fs.mkdtempSync(join(tmpdir(), "finalize-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(join(dir, "config", "revisions"), { recursive: true });
+  for (const d of [dir, join(dir, "config"),
+    join(dir, "config", "revisions")]) fs.chmodSync(d, 0o700);
   return dir;
 }
 
@@ -26,8 +28,10 @@ function fakeInitializer(calls) {
   return {
     initialize({ journalDir, anchorPath, registrationId }) {
       calls.push(registrationId);
-      fs.writeFileSync(join(journalDir, "journal-000001.seg"), "genesis\n");
-      fs.writeFileSync(anchorPath, JSON.stringify({ registrationId }));
+      fs.writeFileSync(join(journalDir, "journal-000001.seg"),
+        "genesis\n", { mode: 0o600 });
+      fs.writeFileSync(anchorPath, JSON.stringify({ registrationId }),
+        { mode: 0o600 });
       return { journalId: `journal-${registrationId.slice(0, 4)}` };
     },
   };
@@ -103,8 +107,9 @@ test("manifest-pointer commit: digests verified, stale/conflict refused, crash k
   // yet renamed — revision 1 stays authoritative.
   fs.mkdirSync(join(stateRoot, "config", "revisions", "2"),
     { recursive: true });
+  fs.chmodSync(join(stateRoot, "config", "revisions", "2"), 0o700);
   fs.writeFileSync(join(stateRoot, "config", "revisions", "2", "config.json"),
-    "{\"v\":2}\n");
+    "{\"v\":2}\n", { mode: 0o600 });
   assert.equal(readCommittedConfig(stateRoot).revision, 1);
   const second = commitConfigRevision({
     stateRoot, revision: 2, files: { "config.json": "{\"v\":2}\n" },
