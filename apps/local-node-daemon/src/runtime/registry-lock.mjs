@@ -14,10 +14,16 @@
 // recovery is in progress; a slot left by a dead recoverer
 // may be taken over once with the same exact-token verify.
 //
-// Publication boundary: on Windows without a guard, lock
-// acquisition refuses instead of plain-fs best effort; with a
-// guard, the claimed file + parent identity are verified
-// through it.
+// Publication boundary (finding 6): on Windows without a
+// guard, lock acquisition refuses instead of plain-fs best
+// effort; with a guard, the lock and the recovery slot are
+// CREATED through the guard's protected exclusive-create
+// boundary (atomic CREATE_NEW + DACL, contents via the
+// guarded append handle) — never plain openSync("wx") first
+// with verification afterwards. A guard whose binding lacks
+// that creation mechanic fails closed before creating
+// anything. Guard-less POSIX keeps the same exclusive-create
+// mechanics locally.
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -30,6 +36,7 @@ export class RegistryLock {
   #guard;
   #windows;
   #fd = null;
+  #held = false;
   #token = null;
   #identity = null;
   #recoveryToken = null;
@@ -40,7 +47,7 @@ export class RegistryLock {
     this.#windows = windows;
   }
 
-  get holdsLock() { return this.#fd !== null; }
+  get holdsLock() { return this.#held; }
   get token() { return this.#token; }
   get #lockPath() { return path.join(this.#dir, "supervisor.lock"); }
   get #slotPath() {
@@ -51,6 +58,29 @@ export class RegistryLock {
     if (this.#windows && !this.#guard) {
       fail("windows_protected_path_unavailable", "registry_guard");
     }
+  }
+
+  // Exclusive-create one claim file with its contents. With a
+  // guard this is the protected boundary on every platform;
+  // guard-less is POSIX-only (Windows refused above). Returns
+  // the held fd on the plain path, null through the guard
+  // (the claim is the file's existence + exact token, fenced
+  // by verifyOwnership — no fd needs to stay open).
+  #createExclusive(p, contents) {
+    if (this.#guard) {
+      this.#guard.createExclusiveFile(p, contents);
+      return null;
+    }
+    const fd = fs.openSync(p, "wx", 0o600);
+    try {
+      fs.writeSync(fd, contents);
+      fs.fsyncSync(fd);
+    } catch (err) {
+      try { fs.closeSync(fd); } catch { /* already closed */ }
+      try { fs.unlinkSync(p); } catch { /* leftover */ }
+      throw err;
+    }
+    return fd;
   }
 
   #readLockFile(p) {
@@ -72,23 +102,31 @@ export class RegistryLock {
   }
 
   #acquire() {
-    if (this.#fd !== null) fail(RuntimeCode.REGISTRY_LOCKED);
+    if (this.#held) fail(RuntimeCode.REGISTRY_LOCKED);
     this.#requireBoundary();
     const parentFacts = this.#guard
       ? this.#guard.assertProtected(this.#dir, "directory") : null;
-    let fd;
-    try {
-      fd = fs.openSync(this.#lockPath, "wx", 0o600);
-    } catch (e) {
-      fail(e?.code === "EEXIST"
-        ? RuntimeCode.REGISTRY_LOCKED : RuntimeCode.REGISTRY_CORRUPT);
-    }
     const token = randomUUID();
+    let fd = null;
     try {
-      fs.writeSync(fd,
+      fd = this.#createExclusive(this.#lockPath,
         `${JSON.stringify({ pid: process.pid, token })}\n`);
-      fs.fsyncSync(fd);
-      const identity = identityOf(fs.fstatSync(fd));
+    } catch (e) {
+      if (e?.code === "EEXIST") fail(RuntimeCode.REGISTRY_LOCKED);
+      // Boundary refusals keep their code: a Windows guard
+      // without the protected-creation mechanic is
+      // unavailable, not corrupt.
+      if (typeof e?.code === "string" &&
+          (e.code.startsWith("windows_") ||
+            e.code.startsWith("protected_") ||
+            e.code === "reparse_point" ||
+            e.code.startsWith("acl_"))) {
+        fail(e.code, "registry_lock");
+      }
+      fail(RuntimeCode.REGISTRY_CORRUPT);
+    }
+    try {
+      const identity = identityOf(fs.statSync(this.#lockPath));
       if (this.#guard) {
         // Protected-boundary verification of the exact file just
         // claimed, with the parent identity pinned across it.
@@ -113,10 +151,13 @@ export class RegistryLock {
         fail(RuntimeCode.REGISTRY_LOCKED, "lock_replaced");
       }
       this.#fd = fd;
+      this.#held = true;
       this.#token = token;
       this.#identity = identity;
     } catch (err) {
-      try { fs.closeSync(fd); } catch { /* already closed */ }
+      if (fd !== null) {
+        try { fs.closeSync(fd); } catch { /* already closed */ }
+      }
       // Unlink only the exact file we created (token match).
       const back = this.#readLockFile(this.#lockPath);
       if (back?.held?.token === token) {
@@ -146,14 +187,17 @@ export class RegistryLock {
 
   /** Release; only unlinks our exact token + identity file. */
   release() {
-    if (this.#fd === null) return false;
+    if (!this.#held) return false;
     const fd = this.#fd;
     const token = this.#token;
     const identity = this.#identity;
     this.#fd = null;
+    this.#held = false;
     this.#token = null;
     this.#identity = null;
-    try { fs.closeSync(fd); } catch { /* already closed */ }
+    if (fd !== null) {
+      try { fs.closeSync(fd); } catch { /* already closed */ }
+    }
     const back = this.#readLockFile(this.#lockPath);
     if (back?.held?.token === token && back.identity === identity) {
       try { fs.unlinkSync(this.#lockPath); } catch { /* leftover */ }
@@ -163,20 +207,40 @@ export class RegistryLock {
 
   #pidAlive(pid) {
     try { process.kill(pid, 0); return true; }
-    catch (e) { return e?.code !== "ESRCH"; }
+    catch (e) {
+      // ESRCH: no such process. EINVAL: pid out of range for
+      // the platform (Windows reports dead/invalid pids this
+      // way where POSIX reports ESRCH) — signal 0 itself is
+      // valid, so EINVAL can only be the pid. EPERM and
+      // anything else mean a live process we cannot signal.
+      return e?.code !== "ESRCH" && e?.code !== "EINVAL";
+    }
   }
 
   // Claim the recovery slot by exclusive create. A slot left
   // by a dead recoverer may be taken over once: rename it
   // aside, verify the exact token moved, restore on mismatch.
   #claimRecoverySlot(target) {
+    this.#requireBoundary();
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const token = randomUUID();
-      let fd;
+      let fd = null;
       try {
-        fd = fs.openSync(this.#slotPath, "wx", 0o600);
+        // Same protected exclusive-create boundary as the lock
+        // itself: the slot is a claim file, so on Windows it is
+        // born with the protected DACL, never plain-created.
+        fd = this.#createExclusive(this.#slotPath,
+          `${JSON.stringify({
+            pid: process.pid, token,
+            targetToken: target.held.token,
+            targetIdentity: target.identity,
+          })}\n`);
       } catch (e) {
         if (e?.code !== "EEXIST") {
+          if (typeof e?.code === "string" &&
+              e.code.startsWith("windows_")) {
+            fail(e.code, "recovery_slot");
+          }
           fail(RuntimeCode.REGISTRY_CORRUPT, "recovery_slot");
         }
         const slot = this.#readLockFile(this.#slotPath);
@@ -200,14 +264,10 @@ export class RegistryLock {
         try { fs.unlinkSync(aside); } catch { /* evidence kept */ }
         continue;
       }
-      try {
-        fs.writeSync(fd, `${JSON.stringify({
-          pid: process.pid, token,
-          targetToken: target.held.token,
-          targetIdentity: target.identity,
-        })}\n`);
-        fs.fsyncSync(fd);
-      } finally { fs.closeSync(fd); }
+      if (fd !== null) fs.closeSync(fd);
+      if (this.#guard) {
+        this.#guard.assertProtected(this.#slotPath, "file");
+      }
       this.#recoveryToken = token;
       return token;
     }

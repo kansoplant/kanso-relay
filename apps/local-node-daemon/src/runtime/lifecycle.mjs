@@ -63,6 +63,7 @@ export const isClaimableState = (state) => state === S.ACTIVE;
  */
 export const isSettledTerminalRecord = (record) => !!record &&
   !record.settlement?.unresolvedAcquire &&
+  !record.settlement?.rejectedLease &&
   (record.state === S.CLOSED ||
     (record.state === S.FAILED &&
       record.settlement?.unresolved === false));
@@ -76,9 +77,49 @@ export function canTransition(from, to) {
 }
 
 const REQUESTED_FIELDS = Object.freeze([
-  "agentId", "accountId", "profileId", "homeIdentity",
-  "codexHome", "cwd", "executable", "model", "policy",
+  "agentId", "accountId", "profileId", "profileHomes",
+  "homeIdentity", "accountHomeIdentity", "homeRef",
+  "homeBareName", "codexHome", "cwd", "executable", "model",
+  "policy",
 ]);
+const POOL_PROFILE = /^tk[1-9][0-9]*$/;
+const PROFILE_HOME_FIELDS = Object.freeze([
+  "accountId", "homeIdentity", "accountHomeIdentity",
+  "homeRef", "homeBareName", "codexHome", "rolloutPath",
+]);
+
+function validateProfileHomes(input) {
+  if (input.profileHomes === undefined) return;
+  const map = input.profileHomes;
+  if (!isPlainObject(map)) {
+    fail(RuntimeCode.INVALID_REQUESTED, "profileHomes");
+  }
+  const entries = Object.entries(map);
+  if (entries.length === 0 || entries.length > 64) {
+    fail(RuntimeCode.INVALID_REQUESTED, "profileHomes");
+  }
+  const homes = new Set(); const identities = new Set();
+  for (const [profile, entry] of entries) {
+    if (!POOL_PROFILE.test(profile) || !isPlainObject(entry) ||
+        Object.keys(entry).some(
+          (k) => !PROFILE_HOME_FIELDS.includes(k)) ||
+        !isNonEmptyString(entry.accountId) ||
+        !isNonEmptyString(entry.homeIdentity) ||
+        !isNonEmptyString(entry.codexHome) ||
+        !isNonEmptyString(entry.accountHomeIdentity) ||
+        !isNonEmptyString(entry.homeRef) ||
+        !isNonEmptyString(entry.homeBareName) ||
+        homes.has(entry.codexHome) ||
+        identities.has(entry.homeIdentity)) {
+      fail(RuntimeCode.INVALID_REQUESTED, "profileHomes");
+    }
+    homes.add(entry.codexHome);
+    identities.add(entry.homeIdentity);
+  }
+  if (input.profileId !== undefined && !map[input.profileId]) {
+    fail(RuntimeCode.INVALID_REQUESTED, "profileHomes");
+  }
+}
 const SECRET_KEY = /token|password|secret|credential|api[_-]?key/i;
 
 /**
@@ -100,9 +141,17 @@ export function validateRequested(input) {
     }
   }
   if (input.profileId !== undefined &&
-      !isNonEmptyString(input.profileId)) {
+      !POOL_PROFILE.test(input.profileId ?? "")) {
     fail(RuntimeCode.INVALID_REQUESTED, "profileId");
   }
+  for (const field of ["accountHomeIdentity", "homeRef",
+      "homeBareName"]) {
+    if (input[field] !== undefined &&
+        !isNonEmptyString(input[field])) {
+      fail(RuntimeCode.INVALID_REQUESTED, field);
+    }
+  }
+  validateProfileHomes(input);
   return Object.freeze({ ...input });
 }
 

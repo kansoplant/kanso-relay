@@ -16,7 +16,8 @@ import { validateOwnedRuntimeConfig }
 import { commitConfigRevision, readCommittedConfig }
   from "../../src/provision/finalize.mjs";
 import {
-  SIM_OWNER_SID, makeWindowsFixture,
+  SIM_OWNER_SID, makeHostGuard, makeWindowsFixture,
+  registryOptionsForHost,
 } from "../fixtures/windows-protector.mjs";
 
 function root(t) {
@@ -97,12 +98,13 @@ test("windows qualified fixture verifies ACL and refuses reparse/foreign ACL", (
 test("registry consumption refuses missing pointer with revisions", (t) => {
   const dir = root(t);
   const registryDir = join(dir, "registry");
-  const registry = new RuntimeRegistry(registryDir);
+  const registry = new RuntimeRegistry(
+    registryDir, registryOptionsForHost());
   const lock = registry.acquireLock();
   registry.publish({ "registry.json": {
     schemaVersion: 1, counters: {}, launches: {},
   } });
-  const guard = createPathGuard({});
+  const { guard } = makeHostGuard();
   guard.tightenPosixTree(registryDir);
   assert.equal(guard.assertRegistryConsumption(
     { registryDir, registry }).ok, true);
@@ -115,9 +117,17 @@ test("registry consumption refuses missing pointer with revisions", (t) => {
     "registry_manifest_missing_with_revisions");
 });
 
-test("posix guard refuses symlink and hardlink aliases", (t) => {
+test("posix guard refuses symlink and hardlink aliases", {
+  // POSIX-only mechanics: symlink creation needs privilege on
+  // Windows and mode bits are meaningless there; the Windows
+  // equivalents (reparse/ADS/ACL) are covered through the
+  // fixture inspector above and below.
+  skip: process.platform === "win32"
+    ? "POSIX symlink/mode mechanics; Windows reparse covered via fixture"
+    : false,
+}, (t) => {
   const dir = root(t);
-  const guard = createPathGuard({});
+  const guard = createPathGuard({ platform: "linux" });
   const target = join(dir, "target.json");
   guard.publishFile(target, "{}\n");
   const link = join(dir, "link.json");
@@ -133,7 +143,6 @@ test("posix guard refuses symlink and hardlink aliases", (t) => {
 
 test("config commit/read through windows guard; tamper and reparse refused", (t) => {
   const dir = root(t);
-  fs.mkdirSync(join(dir, "config", "revisions"), { recursive: true });
   const fixture = makeWindowsFixture();
   const guard = createPathGuard({
     platform: "win32", inspector: fixture.inspector,
@@ -191,6 +200,54 @@ test("integration: lifecycle journal appends via guarded boundary", (t) => {
     /windows_protected_path_unavailable/);
 });
 
+test("windows protected creation: exclusive file + dir chain via boundary", (t) => {
+  const dir = root(t);
+  const fixture = makeWindowsFixture();
+  const guard = createPathGuard({
+    platform: "win32", inspector: fixture.inspector,
+    aclPolicy: { ownerSid: SIM_OWNER_SID, allowSystem: false },
+    durability: fixture.durabilityBinding,
+  });
+  assert.equal(guard.canCreateProtected, true);
+  const nested = join(dir, "a", "b");
+  guard.ensureProtectedDir(nested);
+  assert.ok(fixture.createdPaths.includes(join(dir, "a")));
+  assert.ok(fixture.createdPaths.includes(nested));
+  // Idempotent for an existing protected dir: no re-create.
+  guard.ensureProtectedDir(nested);
+  const lockPath = join(nested, "supervisor.lock");
+  guard.createExclusiveFile(lockPath, "{\"token\":\"x\"}\n");
+  assert.ok(fixture.createdPaths.includes(lockPath));
+  assert.equal(fs.readFileSync(lockPath, "utf8"),
+    "{\"token\":\"x\"}\n");
+  // Exclusive means exclusive: second claim is EEXIST and the
+  // original contents are untouched.
+  assert.throws(
+    () => guard.createExclusiveFile(lockPath, "foreign\n"),
+    (err) => err.code === "EEXIST");
+  assert.equal(fs.readFileSync(lockPath, "utf8"),
+    "{\"token\":\"x\"}\n");
+  // Bare Windows guard creates nothing at all.
+  const bare = createPathGuard({ platform: "win32" });
+  assert.equal(bare.canCreateProtected, false);
+  assert.throws(() => bare.ensureProtectedDir(join(dir, "c")),
+    /windows_protected_path_unavailable/);
+  assert.equal(fs.existsSync(join(dir, "c")), false);
+  assert.throws(
+    () => bare.createExclusiveFile(join(dir, "x.lock"), "x"),
+    /windows_protected_path_unavailable/);
+  assert.equal(fs.existsSync(join(dir, "x.lock")), false);
+  // Alternate data streams refuse consumption.
+  const ads = makeWindowsFixture({ adsPaths: new Set([lockPath]) });
+  const adsGuard = createPathGuard({
+    platform: "win32", inspector: ads.inspector,
+    aclPolicy: { ownerSid: SIM_OWNER_SID, allowSystem: false },
+    durability: ads.durabilityBinding,
+  });
+  assert.throws(() => adsGuard.assertProtected(lockPath, "file"),
+    (err) => err.code === "alternate_data_stream");
+});
+
 test("integration: childAdapter artifact pin config is strict", () => {
   const base = {
     version: 1, stateRoot: "/sim/state",
@@ -223,4 +280,32 @@ test("integration: childAdapter artifact pin config is strict", () => {
   assert.throws(() => validateOwnedRuntimeConfig(
     { ...base, childAdapter: { ...pin, path: "relative.mjs" } }),
     /owned_runtime_config_invalid/);
+  // Finding 5: qualified requires the whole-tree manifest.
+  assert.throws(() => validateOwnedRuntimeConfig(
+    { ...base, childAdapter: { ...pin, qualified: true } }),
+    /owned_runtime_config_invalid/);
+  const manifest = [
+    { path: "child-adapter.mjs", sha256: pin.sha256 },
+    { path: "native\\helper.node",
+      sha256: `sha256:${"b".repeat(64)}` },
+  ];
+  const qualified = validateOwnedRuntimeConfig({ ...base,
+    childAdapter: { ...pin, qualified: true, manifest } });
+  assert.deepEqual(qualified.childAdapter.manifest, [
+    manifest[0],
+    { path: "native/helper.node", sha256: manifest[1].sha256 },
+  ]);
+  for (const bad of [
+    [],
+    [{ path: "../escape.mjs", sha256: pin.sha256 }],
+    [{ path: "/abs.mjs", sha256: pin.sha256 }],
+    [{ path: "a.mjs", sha256: "abc" }],
+    [{ path: "a.mjs", sha256: pin.sha256, extra: true }],
+    [{ path: "a.mjs", sha256: pin.sha256 },
+      { path: "A.mjs", sha256: pin.sha256 }],
+  ]) {
+    assert.throws(() => validateOwnedRuntimeConfig({ ...base,
+      childAdapter: { ...pin, qualified: true, manifest: bad } }),
+    /owned_runtime_config_invalid|relay_config_unknown_field/);
+  }
 });

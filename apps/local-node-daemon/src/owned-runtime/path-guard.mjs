@@ -1,38 +1,39 @@
-// Protected-path / namespace-durability guard (PR #133 finding
-// 10, plan v0.5 §4/§7). One shared gate for every place that
-// publishes or consumes registry/config/journal state:
-// provision, binding finalization, status and registry
-// consumption in the owned-runtime wiring. The supervisor's
-// claim gate (src/runtime, parallel workstream) should call
-// registryClaimable() here as its registry check — until it
-// does, the wiring enforces the same gate before any claim and
-// the delivery transport refuses while the guard is not
-// claimable, so no claim path bypasses it.
+// Protected-path / namespace-durability guard (PR #133
+// findings 6/10, plan v0.5 §4/§7): one shared gate for every
+// place that creates, publishes or consumes registry/config/
+// journal state — provision, binding finalization, status and
+// registry consumption in the owned-runtime wiring. The
+// supervisor claim gate should call registryClaimable() here;
+// until it does, wiring enforces the same gate before any
+// claim and delivery refuses while the guard is unclaimable.
 //
-// Windows: ordinary mkdir/mode/rename proves nothing. The guard
-// requires the qualified native handle inspector + ACL policy
-// (the journal package's guardPath policy over handle facts:
-// reparse, hardlink, ADS, protected DACL, exact owner) AND a
-// durability binding whose capabilities report a qualified
-// namespace before anything is claimable. A linked-but-
-// unqualified binding may publish through its protected
-// tmp/flush/move mechanics, but claimable stays false with
-// windows_durability_unqualified until Gate 3 qualification
-// flips the binding's reported namespacePersistence. Without
-// inspector/ACL/binding at all, every Windows check fails
-// closed (windows_protected_path_unavailable) — never a silent
-// best-effort fsync claim.
+// Windows: ordinary mkdir/mode/rename proves nothing, and
+// creating first then tightening the ACL leaves an
+// unprotected race window. New files/directories on the
+// claimable path (registry dir/revisions, lock, recovery
+// slot, provision/finalize dirs, lifecycle journal dir)
+// appear only through ensureProtectedDir/createExclusiveFile
+// (protected-create.mjs — atomic CREATE_NEW + protected
+// DACL) or the guard fails closed. Claimability requires the
+// qualified native handle inspector + ACL policy (journal
+// guardPath over handle facts: reparse, hardlink, ADS,
+// protected DACL, exact owner) AND a durability binding
+// reporting a qualified namespace; a linked-but-unqualified
+// binding may publish/create through its protected mechanics
+// but claimable stays false (windows_durability_unqualified)
+// until Gate 3. Without inspector/ACL/binding at all, every
+// Windows check fails closed
+// (windows_protected_path_unavailable).
 //
 // POSIX: lstat without following links, owner-only mode,
-// single-link files, fsync of file and parent directory on
-// publish. Revision files stay immutable: publish refuses to
-// replace a path that resolves through a symlink/reparse/
-// hardlink, and consumption re-verifies manifest + revision
-// files before trusting digests.
+// single-link files, fsync of file and parent on publish;
+// publication refuses symlink/reparse/hardlink aliases and
+// consumption re-verifies before trusting digests.
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { createProtectedCreation } from "./protected-create.mjs";
 
 const require = createRequire(import.meta.url);
 
@@ -219,6 +220,52 @@ export function createPathGuard({
     else publishPosix(path, contents);
   }
 
+  // Atomic protected creation boundary (finding 6): the only
+  // way a new file/directory may appear on the Windows
+  // claimable path. The binding's provisionProtectedPath is
+  // CREATE_NEW with the protected owner-only DACL set in
+  // SECURITY_ATTRIBUTES at creation, then handle-verified —
+  // never mkdir/write first and tighten the ACL afterwards,
+  // which would leave an unprotected race window. A binding
+  // without that mechanic (or no binding) fails closed here;
+  // callers must not fall back to plain fs creation.
+  const canCreateProtected = !windows || Boolean(
+    inspector && aclPolicy && durability &&
+    (typeof durability.provisionProtectedPath === "function" ||
+      typeof durability.createProtected === "function"));
+
+  function createProtectedNative(path, kind) {
+    assertWindowsReady();
+    if (!canCreateProtected) {
+      fail("windows_protected_path_unavailable");
+    }
+    try {
+      if (typeof durability.provisionProtectedPath === "function") {
+        durability.provisionProtectedPath(path, kind, aclPolicy);
+      } else {
+        durability.createProtected(path, kind, aclPolicy);
+      }
+    } catch (err) {
+      // CREATE_NEW on an existing path: normalize the Win32
+      // exists codes (80 ERROR_FILE_EXISTS, 183
+      // ERROR_ALREADY_EXISTS) to EEXIST so exclusive-create
+      // callers (registry lock/recovery slot) can treat it as
+      // the atomic-claim loss it is, on every platform.
+      const errno = Math.abs(err?.errno ?? 0);
+      if (err?.code === "EEXIST" || errno === 80 || errno === 183) {
+        const e = new Error("EEXIST"); e.code = "EEXIST"; throw e;
+      }
+      throw err;
+    }
+  }
+
+  const { ensureProtectedDir, createExclusiveFile,
+    tightenPosixTree } =
+    createProtectedCreation({
+      windows, assertProtected, assertWindowsReady,
+      canCreateProtected, createProtectedNative, durability,
+    });
+
   /**
    * Durably append to an existing protected file through the
    * guarded boundary. Windows: the durability binding's
@@ -309,38 +356,15 @@ export function createPathGuard({
     return { claimable: true, code: null, revision: consumption.revision };
   }
 
-  /**
-   * POSIX: tighten a state tree this daemon owns to owner-only
-   * (dirs 0700, files 0600), refusing symlink aliases. The
-   * registry publisher (src/runtime) still creates revision
-   * directories with default modes; consumption tightens then
-   * verifies until the publisher itself is protected — the
-   * integration point for the registry workstream. Windows is
-   * a no-op: ACLs are never tightened in place there.
-   */
-  function tightenPosixTree(root) {
-    if (windows || !fs.existsSync(root)) return;
-    const walk = (path) => {
-      const stat = fs.lstatSync(path);
-      if (stat.isSymbolicLink()) fail("reparse_point");
-      if (stat.isDirectory()) {
-        fs.chmodSync(path, 0o700);
-        for (const name of fs.readdirSync(path)) walk(join(path, name));
-      } else if (stat.isFile()) {
-        fs.chmodSync(path, 0o600);
-      }
-    };
-    walk(root);
-  }
-
   return Object.freeze({
     platform,
     windows,
     claimable,
     unavailableCode,
     namespaceQualified: windows ? namespaceQualified : true,
-    inspector, aclPolicy, durability,
+    inspector, aclPolicy, durability, canCreateProtected,
     assertProtected, assertTree, publishFile, appendFile,
+    ensureProtectedDir, createExclusiveFile,
     tightenPosixTree,
     assertRegistryConsumption, registryClaimable,
   });

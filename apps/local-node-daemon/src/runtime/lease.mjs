@@ -1,21 +1,16 @@
-// Lease ownership through session life (plan v0.5 §5, R6;
-// PR #133 findings 1/5/6) over the real Pool API (ADR-0021):
-// acquire (Pool chooses profile/launcher; daemon binding is
-// never sent to or echoed by Pool) -> activate (bounded
-// terminalRef) -> renew (same leaseId/profile corroborated)
-// -> LOCAL quiesce (Pool has no quiesce endpoint: claims stop
-// here, renewal settles) -> release after quiescence +
-// verified child exit. Receipt first (finding 5): a grant is
-// retained (leaseId/token) before validation; an invalid or
-// profile-mismatched grant is settled by releasing that exact
-// lease or retained unhealthy for unresolved settlement,
-// never discarded, never launched. A lost acquire response is
-// ambiguous ownership: bounded same-requestId replay (Pool
-// idempotency), then background reconciliation on that
-// requestId; a materialized lease is released, not launched.
-// Token memory-only. Epoch is a daemon-local fencing
-// generation (Pool issues none); fencing identity downstream
-// is the pair (leaseId, epoch), leaseId Pool-unique per lease.
+// Lease ownership (plan v0.5 §5; PR #133 findings 1/5/6,
+// slice A) over the real Pool API (ADR-0021): acquire (Pool
+// chooses strict tkN/launcher pair; daemon binding never sent
+// or echoed) -> activate -> renew (sent identity must match)
+// -> LOCAL quiesce (no Pool endpoint) -> release after
+// quiescence + verified exit. Receipt first: an invalid/
+// mismatched/exhausted grant is settled by releasing that
+// exact lease or retained unhealthy with a durable rejected
+// receipt (no token), never discarded, never launched. Lost
+// acquire response: bounded same-requestId replay, then
+// background reconciliation; a materialized lease is
+// released, not launched. Token memory-only; epoch is a
+// daemon-local fencing generation (Pool issues none).
 import { randomUUID } from "node:crypto";
 import { RuntimeCode, fail, isNonEmptyString } from "./errors.mjs";
 import {
@@ -25,24 +20,13 @@ import {
 
 const LOCAL_EPOCH = 1;
 
-/**
- * Client contract (pool-lease-client.mjs is the real wire
- * client; tests simulate it). Pool facts only, no binding or
- * epoch echo required/trusted:
- *   acquire({agentId, accountId, launchId, profileId,
- *     homeIdentity, requestId}) -> {ok, leaseId, token,
- *     profile, launcherProfile, expiresAtMs,
- *     renewAfterSeconds, quotaRemainingPercent, ...}
- *   activate({leaseId, token, profile, launchId,
- *     registrationId, sessionGeneration,
- *     registrationGeneration}) -> {ok, leaseId}
- *   renew({leaseId, token, profile}) -> {ok, leaseId,
- *     profile?, expiresAtMs, renewAfterSeconds, quota...}
- *   release({leaseId, token, outcome, requestId})
- *     -> {ok, leaseId}
- * profileId is the expected profile or null (Pool chooses);
- * a differing returned profile is never launched.
- */
+// Client contract (pool-lease-client.mjs; tests simulate):
+// acquire({agentId,accountId,launchId,profileId,homeIdentity,
+// requestId})->{ok,leaseId,token,profile,launcherProfile,
+// expiresAtMs,renewAfterSeconds,...}; activate/renew/release
+// take {leaseId,token,profile,...}. profileId is the expected
+// profile or null (Pool chooses); a differing profile, a
+// malformed pair or an exhausted/auth grant never launches.
 export class LeaseOwnership {
   #client; #now; #setTimer; #clearTimer; #onFailure; #uuid;
   #timer = null; #token = null; #childKey = null;
@@ -51,6 +35,7 @@ export class LeaseOwnership {
   #profile = null; #launcherProfile = null;
   #renewInFlight = null; #releasing = false;
   #unresolved = null; // ambiguous acquire, no receipt yet
+  #rejected = null; // rejected receipt, release unproven
   lease = null; // redacted view, no token
   healthy = false; failureCode = null;
 
@@ -69,12 +54,33 @@ export class LeaseOwnership {
   get activated() { return this.#activation !== null; }
   get quiescent() { return this.#quiescent; }
   get profile() { return this.#profile; }
-  /** Ambiguous-acquire state for settlement persistence. */
   get unresolvedAcquire() {
     return this.#unresolved ? { ...this.#unresolved } : null;
   }
+  // Rejected receipt (no token) for durable settlement.
+  get rejectedLease() {
+    return this.#rejected ? { ...this.#rejected } : null;
+  }
+  /** Refuse a held lease pre-spawn (e.g. no home mapping). */
+  markRejected(reason) {
+    if (!this.lease) return;
+    this.#markRejected({ leaseId: this.lease.leaseId,
+      profile: this.#profile,
+      launcherProfile: this.#launcherProfile,
+      expiresAtMs: this.lease.expiresAtMs }, reason);
+    this.healthy = false; this.failureCode = reason;
+  }
+  #markRejected(grant, reason, requestId = null) {
+    if (!isNonEmptyString(grant?.leaseId)) return;
+    this.#rejected = { leaseId: grant.leaseId,
+      profile: typeof grant.profile === "string"
+        ? grant.profile : null,
+      launcherProfile: grant.launcherProfile ?? null,
+      reason, requestId, sinceMs: this.#now(),
+      expiresAtMs: Number.isFinite(grant.expiresAtMs)
+        ? grant.expiresAtMs : null };
+  }
 
-  /** Retain a receipt unhealthy for supervisor settlement. */
   #retain(grant, binding) {
     this.#token = isNonEmptyString(grant.token) ? grant.token : null;
     this.#binding = binding;
@@ -97,10 +103,7 @@ export class LeaseOwnership {
     }
   }
 
-  // Bounded background reconciliation of an ambiguous acquire
-  // on its requestId: a materialized lease is released, or
-  // retained for settlement when release is unproven.
-  // Exhaustion leaves #unresolved set (Pool TTL backstop).
+  // Background reconciliation of an ambiguous acquire.
   #reconcileInBackground(binding, requestId, reason) {
     this.#unresolved = { requestId, leaseId: null, reason,
       attempts: 0, sinceMs: this.#now() };
@@ -116,7 +119,10 @@ export class LeaseOwnership {
           state.leaseId = grant.leaseId;
           resolved = await settleReceipt(this.#client, grant,
             "launch_failed", this.#uuid);
-          if (!resolved && !this.lease) this.#retain(grant, binding);
+          if (!resolved) {
+            this.#markRejected(grant, reason, requestId);
+            if (!this.lease) this.#retain(grant, binding);
+          }
           // Receipt now owned by settlement either way.
           resolved = true;
         }
@@ -169,12 +175,13 @@ export class LeaseOwnership {
     }
     const problem = grantProblem(grant, {
       expectedProfile: profileId ?? null, requireToken: true,
-      nowMs: this.#now() });
+      requireProfilePair: true, nowMs: this.#now() });
     if (problem) {
       // Settle this exact lease or retain it unhealthy; the
       // mismatched/invalid profile is never launched.
       const settled = await settleReceipt(
         this.#client, grant, "launch_failed", this.#uuid);
+      if (!settled) this.#markRejected(grant, problem, requestId);
       if (!settled && isNonEmptyString(grant.leaseId)) {
         this.#retain(grant, binding);
       } else if (!settled) {
@@ -195,8 +202,7 @@ export class LeaseOwnership {
     return this.snapshot();
   }
 
-  // Activate: registration/generations are local facts; Pool
-  // receives only the client's bounded terminalRef.
+  // Activate: Pool receives only a bounded terminalRef.
   async activate({ registrationId, sessionGeneration,
     registrationGeneration }) {
     if (!this.lease || this.#activation || !this.healthy) {
@@ -211,7 +217,12 @@ export class LeaseOwnership {
     } catch {
       fail(RuntimeCode.LEASE_ACTIVATION_FAILED);
     }
-    if (res?.ok !== true || res.leaseId !== this.lease.leaseId) {
+    if (res?.ok !== true ||
+        (res.leaseId != null &&
+          res.leaseId !== this.lease.leaseId) ||
+        (res.profile != null && res.profile !== this.#profile) ||
+        res.profileStatus === "quota_exhausted" ||
+        res.profileStatus === "auth_required") {
       fail(RuntimeCode.LEASE_ACTIVATION_FAILED, "receipt");
     }
     this.#activation = { registrationId, sessionGeneration,
@@ -248,7 +259,6 @@ export class LeaseOwnership {
     return { ok: false, code };
   }
 
-  /** One renewal; also the deterministic test entry point. */
   renewOnce() {
     if (!this.lease) {
       return Promise.resolve(
@@ -300,11 +310,9 @@ export class LeaseOwnership {
     this.#childKey = childKey;
   }
 
-  /** Local-only legacy marker; supervisor uses quiesce(). */
   markQuiescent() { this.#quiescent = true; }
 
-  // Local quiesce (no Pool endpoint): claims stop at once and
-  // in-flight renewal settles before release can race it.
+  // Local quiesce: claims stop; in-flight renewal settles.
   async quiesce({ outcome = "closed" } = {}) {
     void outcome;
     if (!this.lease) return { ok: true, alreadyReleased: true };
@@ -319,19 +327,22 @@ export class LeaseOwnership {
     return { ok: true, receipt: this.#quiesceReceipt, local: true };
   }
 
-  // Claim gate: activated, healthy, unexpired, and a fresh
-  // quota observation (status primary, percent additional;
-  // quotaClaimBlocker in lease-acquire.mjs).
+  // Claim gate: fresh bound quota observation required.
   claimBlocker(quota = {}) {
     if (!this.lease || !this.healthy) return "lease_unhealthy";
     if (!this.#activation) return "lease_not_activated";
     if (this.#quiescent || this.#releasing) return "lease_quiescent";
-    if (this.#now() >= this.lease.expiresAtMs) return "lease_expired";
-    return quotaClaimBlocker(quota, this.#now());
+    if (this.#now() >= this.lease.expiresAtMs) {
+      return "lease_expired"; }
+    return quotaClaimBlocker({ ...quota,
+      expectedLeaseId: quota.quotaLeaseId != null ||
+        quota.quotaProfile != null ? this.lease.leaseId : null,
+      expectedProfile: quota.quotaLeaseId != null ||
+        quota.quotaProfile != null ? this.#profile : null,
+    }, this.#now());
   }
 
-  // Release only after local quiescence + verified exit, on
-  // an exact receipt; refusal retains ownership + renewal.
+  // Release after quiescence + verified exit only.
   async release({ childExited, outcome = "closed" } = {}) {
     if (!this.lease) return { ok: true, alreadyReleased: true };
     if (!this.#quiescent || childExited !== true) {
@@ -360,6 +371,7 @@ export class LeaseOwnership {
     this.#activation = null;
     this.#profile = null;
     this.#launcherProfile = null;
+    this.#rejected = null;
     this.healthy = false;
     return { ok: true, leaseId };
   }
@@ -379,6 +391,7 @@ export class LeaseOwnership {
       activated: this.activated, quiescent: this.#quiescent,
       childAttached: this.#childKey !== null,
       unresolvedAcquire: this.unresolvedAcquire,
+      rejectedLease: this.rejectedLease,
     };
   }
 }

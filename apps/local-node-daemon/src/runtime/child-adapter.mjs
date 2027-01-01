@@ -15,7 +15,8 @@ import { loadQualifiedChildAdapter }
 
 export {
   CHILD_ADAPTER_ABI_VERSION, CHILD_ADAPTER_PROTOCOL,
-  expectedChildAdapterDescribe, loadQualifiedChildAdapter,
+  describeArtifactTree, expectedChildAdapterDescribe,
+  loadQualifiedChildAdapter,
 } from "./child-artifact-loader.mjs";
 
 const isAbsoluteAny = (p) =>
@@ -79,9 +80,10 @@ export function assertSuspendedInJob(child) {
  * Default production adapter. With no qualified artifact pin in
  * config it fails closed on every platform (POSIX gets its own
  * contract before any POSIX claim, §4). With an artifact pin
- * ({path, sha256, qualified}) it loads through the production
- * artifact loader: digest-verified bytes, recorded qualification
- * and an observed describe handshake before any spawn — never
+ * ({path, sha256, qualified, root?, manifest}) it loads through
+ * the production artifact loader: whole-tree manifest-verified
+ * bytes, recorded qualification and an observed describe
+ * handshake before any spawn — never
  * a plain-spawn fallback, never the injected test seam.
  * `artifact` may also ride as cfg.ownedRuntime.childAdapter.
  */

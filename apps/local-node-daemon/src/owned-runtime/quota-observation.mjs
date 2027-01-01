@@ -1,56 +1,90 @@
-// Quota observation wiring (PR #133 finding 6, integration
-// round 2): real Pool quota is profile status, not a
-// percent. After every acquire/activate/renew this wrapper
-// refreshes Pool and inspects the leased profile
-// (POST /api/v1/refresh + GET /api/v1/profiles/:profile, the
-// orca-wake contract); that status, stamped at observation
-// time on the renew cadence, is the primary claim/final-gate
-// condition and a percent Pool sent is additional only. A
-// failed observation clears the previous positive value to
-// unknown; a renew reporting quota_exhausted/auth_required
-// records that status before the failure propagates. A lease
-// client without profile inspection (injected simulated
-// seam) falls back to the percent it carries; the real Pool
-// client always inspects, so a percent alone never admits.
+// Quota observation wiring (PR #133 finding 6, slice A):
+// real Pool quota is profile status, not a percent. After
+// acquire/activate/renew this wrapper refreshes Pool and
+// inspects the leased profile; only an inspection naming
+// this exact leaseId+profile in reserved/active phase can
+// become an available observation, bound to that lease/
+// profile and stamped with Pool's observation time when sent
+// (else observe time) plus a bounded renew-cadence validity.
+// Stale/unknown/exhausted/auth never become available: a
+// failed/mismatched observation clears the previous positive
+// value, a grant whose pair/identity mismatches the request
+// is returned unsettled-observed (LeaseOwnership settles it)
+// with the tracker cleared, and release/fail clears the
+// bound observation. No percent-only fallback: a lease
+// client without profile inspection admits nothing.
 import { createQuotaTracker } from "./pool-authority.mjs";
+import {
+  grantProblem, profilePairProblem,
+} from "../runtime/lease-acquire.mjs";
 
 export function createQuotaObservation({
   baseLeaseClient, now = () => Date.now(),
 }) {
   const tracker = createQuotaTracker({ now });
-  let lastProfile = null;
-  let lastLeaseId = null;
   let lastRenewAfterSeconds = null;
 
-  async function observeQuota(grant, args) {
-    const profile = grant?.profile ?? args?.profile ?? lastProfile;
-    const leaseId = grant?.leaseId ?? args?.leaseId ?? lastLeaseId;
-    if (profile) lastProfile = profile;
-    if (leaseId) lastLeaseId = leaseId;
+  async function observeQuota(method, grant, args) {
     if (Number.isFinite(grant?.renewAfterSeconds) &&
         grant.renewAfterSeconds > 0) {
       lastRenewAfterSeconds = grant.renewAfterSeconds;
     }
     const renewAfterSeconds = grant?.renewAfterSeconds ??
       lastRenewAfterSeconds;
+    // Expected identity: acquire proves its own pair (and the
+    // requested profile when set); renew/activate must name
+    // the lease/profile they were addressed to when Pool sent
+    // identity fields. Anything else clears and observes
+    // nothing — the grant still returns for settlement.
+    let leaseId; let profile;
+    if (method === "acquire") {
+      if (grantProblem(grant, {
+        expectedProfile: args?.profileId ?? null,
+        requireToken: true, requireProfilePair: true,
+        nowMs: now(),
+      }) !== null) {
+        tracker.clear(); return;
+      }
+      leaseId = grant.leaseId; profile = grant.profile;
+    } else {
+      leaseId = args?.leaseId ?? null;
+      profile = args?.profile ?? null;
+      if (!leaseId || profilePairProblem(profile,
+            Number(profile?.slice(2))) !== null ||
+          (grant?.leaseId != null && grant.leaseId !== leaseId) ||
+          (grant?.profile != null && grant.profile !== profile) ||
+          grant?.profileStatus === "quota_exhausted" ||
+          grant?.profileStatus === "auth_required" ||
+          (method === "renew" && grantProblem(grant, {
+            expectedLeaseId: leaseId, expectedProfile: profile,
+            nowMs: now() }) !== null)) {
+        tracker.clear(); return;
+      }
+    }
     if (typeof baseLeaseClient.profile !== "function" ||
-        typeof baseLeaseClient.refresh !== "function" ||
-        !profile) {
-      tracker.observe({ ...grant, renewAfterSeconds });
-      return;
+        typeof baseLeaseClient.refresh !== "function") {
+      tracker.clear(); return;
     }
     try {
       await baseLeaseClient.refresh();
       const inspected = await baseLeaseClient.profile(
         profile, { leaseId });
+      const exact = inspected?.profile === profile &&
+        inspected?.leaseId === leaseId &&
+        (inspected?.leasePhase === "reserved" ||
+          inspected?.leasePhase === "active");
+      const status = inspected?.status === "available" && !exact
+        ? "unknown" : inspected?.status ?? "unknown";
       tracker.observe({
-        profileStatus: inspected?.status ?? "unknown",
-        // Percent additional only: the inspected record's
-        // percent wins, else the lease response's.
+        leaseId, profile,
+        profileStatus: status,
+        // Percent additional only, with Pool's timestamp when
+        // sent: an old percent never becomes fresh here.
         quotaRemainingPercent:
           inspected?.quotaRemainingPercent ??
           grant?.quotaRemainingPercent ?? null,
-        quotaObservedAtMs: now(),
+        quotaObservedAtMs: inspected?.quotaObservedAtMs ??
+          grant?.quotaObservedAtMs ?? now(),
         renewAfterSeconds,
       });
     } catch {
@@ -63,17 +97,28 @@ export function createQuotaObservation({
     try {
       grant = await baseLeaseClient[method](args);
     } catch (err) {
-      if (err?.code === "quota_exhausted" ||
-          err?.code === "auth_required") {
-        tracker.observe({ profileStatus: err.code,
+      if ((err?.code === "quota_exhausted" ||
+            err?.code === "auth_required") &&
+          args?.leaseId && args?.profile) {
+        tracker.observe({ leaseId: args.leaseId,
+          profile: args.profile, profileStatus: err.code,
           renewAfterSeconds: lastRenewAfterSeconds });
       } else {
         tracker.clear();
       }
       throw err;
     }
-    await observeQuota(grant, args);
+    await observeQuota(method, grant, args);
     return grant;
+  };
+
+  const settling = (method) => async (args) => {
+    try {
+      return await baseLeaseClient[method](args);
+    } finally {
+      const obs = tracker.observation();
+      if (obs && obs.leaseId === args?.leaseId) tracker.clear();
+    }
   };
 
   const leaseClient = {
@@ -81,9 +126,15 @@ export function createQuotaObservation({
     renew: observing("renew"),
     activate: observing("activate"),
     quiesce: (args) => baseLeaseClient.quiesce(args),
-    release: (args) => baseLeaseClient.release(args),
+    release: settling("release"),
     ...(typeof baseLeaseClient.fail === "function"
-      ? { fail: (args) => baseLeaseClient.fail(args) } : {}),
+      ? { fail: settling("fail") } : {}),
+    // Recovery inspection passthrough: never observes quota.
+    ...(typeof baseLeaseClient.profile === "function"
+      ? { profile: (profile, opts) =>
+            baseLeaseClient.profile(profile, opts) } : {}),
+    ...(typeof baseLeaseClient.refresh === "function"
+      ? { refresh: () => baseLeaseClient.refresh() } : {}),
   };
   return Object.freeze({ tracker, leaseClient });
 }

@@ -53,7 +53,22 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   appends through the guarded durability boundary on Windows
   (handle-based append/flush, never a plain fs append). Still
   simulated coverage only: not live, not Windows-qualified, not
-  merged or deployed by this entry.
+  merged or deployed by this entry. Narrow contract slice after
+  the second PR #133 review (7 findings): Pool quota
+  stale/unknown/exhausted can never become available, lease
+  identity is checked on renew/activate, the Pool-chosen
+  profile/launcher pair is validated strictly and bound to its
+  configured account home before spawn, and a rejected lease
+  whose release fails persists a durable ownership receipt for
+  restart reconciliation. `thread/start` sends the provider
+  wire sandbox enum (kebab-case) while effective-facts
+  validation stays strict. A qualified child adapter now pins
+  the whole artifact tree via a config manifest (every file
+  digest-verified, extra/missing files refused), not only the
+  entry file. Windows lock/recovery-slot/registry creation
+  goes through the protected-create boundary or fails closed,
+  and the Windows test fixtures simulate that boundary instead
+  of relaxing production guards.
 
 ### Added (registration launchId idempotency, ADR-0048)
 

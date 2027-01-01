@@ -17,12 +17,13 @@ import { reconcilePriorLaunches }
   from "../../src/runtime/supervisor-recovery.mjs";
 import { createPathGuard }
   from "../../src/owned-runtime/path-guard.mjs";
-import { makeWindowsFixture, SIM_OWNER_SID }
-  from "../fixtures/windows-protector.mjs";
+import {
+  makeWindowsFixture, registryOptionsForHost, SIM_OWNER_SID,
+} from "../fixtures/windows-protector.mjs";
 
 const digest = "a".repeat(64);
 const requested = () => validateRequested({
-  agentId: "agent-1", accountId: "acct", profileId: "tk",
+  agentId: "agent-1", accountId: "acct", profileId: "tk1",
   homeIdentity: "vol1:file1", codexHome: "/homes/.codex",
   cwd: "/ws", executable: "/sim/codex", model: "model-a",
   policy: "workspace-write",
@@ -46,7 +47,9 @@ function root(t) {
 function deadPid() {
   for (const pid of [2_147_483_646, 1_999_999_999, 987_654_321]) {
     try { process.kill(pid, 0); } catch (e) {
-      if (e.code === "ESRCH") return pid;
+      // Windows reports dead/out-of-range pids as EINVAL
+      // where POSIX reports ESRCH (see registry-lock pidAlive).
+      if (e.code === "ESRCH" || e.code === "EINVAL") return pid;
     }
   }
   throw new Error("no dead pid available");
@@ -61,8 +64,8 @@ function writeStaleLock(dir, token = "stale-token") {
 test("recoverLock is single-winner under interleaving", (t) => {
   const dir = root(t);
   writeStaleLock(dir);
-  const a = new RuntimeRegistry(dir);
-  const b = new RuntimeRegistry(dir);
+  const a = new RuntimeRegistry(dir, registryOptionsForHost());
+  const b = new RuntimeRegistry(dir, registryOptionsForHost());
   const attempts = [];
   const lock = a.recoverLock({ priorOwnerDead: true, hooks: {
     afterRecoverySlot: () => {
@@ -99,9 +102,9 @@ test("recoverLock is single-winner under interleaving", (t) => {
 
 test("recoverLock refuses live owner and unproven recovery", (t) => {
   const dir = root(t);
-  const holder = new RuntimeRegistry(dir);
+  const holder = new RuntimeRegistry(dir, registryOptionsForHost());
   const lock = holder.acquireLock();
-  const other = new RuntimeRegistry(dir);
+  const other = new RuntimeRegistry(dir, registryOptionsForHost());
   assert.throws(() => other.recoverLock({ priorOwnerDead: true }),
     /registry_supervisor_locked/);
   assert.throws(() => other.recoverLock({}),
@@ -121,7 +124,7 @@ test("stale recovery slot from a dead recoverer is taken over once", (t) => {
     `${JSON.stringify({ pid: deadPid(), token: "dead-slot",
       targetToken: "stale-token", targetIdentity: "0:0" })}\n`,
     { mode: 0o600 });
-  const registry = new RuntimeRegistry(dir);
+  const registry = new RuntimeRegistry(dir, registryOptionsForHost());
   const lock = registry.recoverLock({ priorOwnerDead: true });
   assert.equal(registry.holdsLock, true);
   lock.release();
@@ -131,7 +134,7 @@ test("stale recovery slot from a dead recoverer is taken over once", (t) => {
 
 test("publish fencing refuses after lock file replacement", (t) => {
   const dir = root(t);
-  const registry = new RuntimeRegistry(dir);
+  const registry = new RuntimeRegistry(dir, registryOptionsForHost());
   const lock = registry.acquireLock();
   mint(registry, "launch-1");
   // Replace the lock file under the holder (foreign writer):
@@ -151,7 +154,7 @@ test("publish fencing refuses after lock file replacement", (t) => {
 
 test("FAILED without settlement evidence reopens unresolved", (t) => {
   const dir = root(t);
-  const registry = new RuntimeRegistry(dir);
+  const registry = new RuntimeRegistry(dir, registryOptionsForHost());
   const lock = registry.acquireLock();
   const record = mint(registry, "launch-legacy");
   // Prior-version persisted shape: failed, settlement null.
@@ -174,7 +177,7 @@ test("FAILED without settlement evidence reopens unresolved", (t) => {
 
 test("FAILED with positive settlement evidence is settled", (t) => {
   const dir = root(t);
-  const registry = new RuntimeRegistry(dir);
+  const registry = new RuntimeRegistry(dir, registryOptionsForHost());
   const lock = registry.acquireLock();
   const record = mint(registry, "launch-settled");
   const failed = transitionRecord(record, S.FAILED, {
@@ -207,6 +210,13 @@ test("windows guarded registry publication through fixture", (t) => {
   assert.equal(read.ok, true);
   assert.equal(read.files["registry.json"].launches["launch-win"]
     .state, S.SPAWN_INTENT);
+  // Registry dir, revisions and the lock itself were CREATED
+  // through the protected boundary (finding 6), not plain fs.
+  assert.ok(fixture.createdPaths.includes(registryDir));
+  assert.ok(fixture.createdPaths.includes(
+    join(registryDir, "revisions")));
+  assert.ok(fixture.createdPaths.includes(
+    join(registryDir, "supervisor.lock")));
   // Revision + manifest went through the protected boundary.
   assert.ok(fixture.publishedPaths.some(
     (p) => p.endsWith("manifest.json")));
@@ -216,13 +226,42 @@ test("windows guarded registry publication through fixture", (t) => {
   // Recovery of a stale lock also works under the guard.
   writeStaleLock(registryDir);
   const recovered = registry.recoverLock({ priorOwnerDead: true });
+  // The recovery slot was also created through the boundary.
+  assert.ok(fixture.createdPaths.includes(
+    join(registryDir, "supervisor.lock.recovery")));
   mint(registry, "launch-win-2");
   recovered.release();
 });
 
-test("windows registry without guard refuses publication", (t) => {
+test("windows registry without guard refuses before creating anything", (t) => {
+  const dir = join(root(t), "registry");
+  assert.throws(
+    () => new RuntimeRegistry(dir, { platform: "win32" }),
+    /windows_protected_path_unavailable/);
+  // Fail-closed means no plain-created tree left behind.
+  assert.equal(fs.existsSync(dir), false);
+});
+
+test("windows guard without creation mechanic fails lock closed, creates nothing", (t) => {
   const dir = root(t);
-  const registry = new RuntimeRegistry(dir, { platform: "win32" });
+  const fixture = makeWindowsFixture();
+  // Inspector/ACL/publish present and namespace qualified,
+  // but the binding has no atomic protected-creation
+  // mechanic: lock acquisition must refuse, not plain-create.
+  const { provisionProtectedPath, ...binding } =
+    fixture.durabilityBinding;
+  void provisionProtectedPath;
+  const guard = createPathGuard({ platform: "win32",
+    inspector: fixture.inspector,
+    aclPolicy: { ownerSid: SIM_OWNER_SID, allowSystem: false },
+    durability: binding });
+  assert.equal(guard.claimable, true);
+  assert.equal(guard.canCreateProtected, false);
+  const registryDir = join(dir, "registry");
+  fs.mkdirSync(join(registryDir, "revisions"), { recursive: true });
+  const registry = new RuntimeRegistry(registryDir, { guard });
   assert.throws(() => registry.acquireLock(),
     /windows_protected_path_unavailable/);
+  assert.equal(fs.existsSync(join(registryDir, "supervisor.lock")),
+    false);
 });

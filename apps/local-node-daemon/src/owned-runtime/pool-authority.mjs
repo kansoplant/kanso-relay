@@ -39,6 +39,7 @@ const PROFILE_STATUSES = new Set(
   ["available", "quota_exhausted", "auth_required"]);
 const normalizeStatus = (v) =>
   PROFILE_STATUSES.has(v) ? v : "unknown";
+const PROFILE_PATTERN = /^tk[1-9][0-9]*$/;
 
 /**
  * Quota/status observation tracker fed by wiring. observe()
@@ -56,6 +57,15 @@ export function createQuotaTracker({ now = () => Date.now() } = {}) {
   return Object.freeze({
     observe(grant) {
       if (!grant || typeof grant !== "object") {
+        current = null; return null;
+      }
+      // Observation is bound to one exact lease/profile; an
+      // unbound or malformed binding clears, never admits.
+      const leaseId = grant.leaseId ?? null;
+      const profile = grant.profile ?? null;
+      if ((leaseId !== null &&
+            (typeof leaseId !== "string" || leaseId === "")) ||
+          (profile !== null && !PROFILE_PATTERN.test(profile))) {
         current = null; return null;
       }
       const rawStatus = grant.profileStatus ?? grant.status ?? null;
@@ -87,7 +97,7 @@ export function createQuotaTracker({ now = () => Date.now() } = {}) {
         ? grant.renewAfterSeconds * 1000 + QUOTA_RENEW_GRACE_MS
         : QUOTA_DEFAULT_MAX_AGE_MS;
       const validForMs = Math.min(renewMs, QUOTA_MAX_VALIDITY_MS);
-      current = { status,
+      current = { status, leaseId, profile,
         percent: percentAbsent || !validPercent(rawPercent)
           ? null : rawPercent,
         observedAtMs,
@@ -113,12 +123,17 @@ export function createQuotaTracker({ now = () => Date.now() } = {}) {
  * null/undefined (unknown). Freshness is enforced here so
  * the final gate never trusts a stale positive value.
  */
-export function quotaBlockerFor(quota, nowMs) {
-  if (quota === null || quota === undefined) return "quota_unknown";
-  const obs = typeof quota === "number"
-    ? { status: null, percent: quota, observedAtMs: nowMs,
-        validUntilMs: nowMs + QUOTA_DEFAULT_MAX_AGE_MS }
-    : quota;
+export function quotaBlockerFor(quota, nowMs, expected = null) {
+  // A bare percent carries no observation time or lease
+  // binding: unknown, never synthesized fresh at gate time.
+  if (quota === null || quota === undefined ||
+      typeof quota === "number") return "quota_unknown";
+  const obs = quota;
+  if (expected !== null &&
+      (obs.leaseId !== expected.leaseId ||
+       obs.profile !== expected.profile)) {
+    return "quota_unknown";
+  }
   if (!obs || typeof obs !== "object") return "quota_unknown";
   const rawStatus = obs.status ?? obs.profileStatus ?? null;
   const status = rawStatus === null
@@ -136,10 +151,13 @@ export function quotaBlockerFor(quota, nowMs) {
       obs.observedAtMs - nowMs > QUOTA_MAX_FUTURE_SKEW_MS) {
     return "quota_unknown";
   }
-  const validUntilMs = Number.isFinite(obs.validUntilMs)
-    ? obs.validUntilMs
-    : obs.observedAtMs + QUOTA_DEFAULT_MAX_AGE_MS;
-  if (nowMs >= validUntilMs) return "quota_stale";
+  if (!Number.isFinite(obs.validUntilMs) ||
+      obs.validUntilMs <= obs.observedAtMs ||
+      obs.validUntilMs - obs.observedAtMs >
+        QUOTA_MAX_VALIDITY_MS) {
+    return "quota_unknown";
+  }
+  if (nowMs >= obs.validUntilMs) return "quota_stale";
   if (status === "quota_exhausted") return "quota_exhausted";
   if (status === "auth_required") return "auth_required";
   if (status !== null && status !== "available") {
@@ -150,14 +168,8 @@ export function quotaBlockerFor(quota, nowMs) {
 }
 
 function quotaValidUntilMs(quota, nowMs) {
-  if (typeof quota === "number") {
-    return nowMs + QUOTA_DEFAULT_MAX_AGE_MS;
-  }
-  if (Number.isFinite(quota?.validUntilMs)) return quota.validUntilMs;
-  if (Number.isFinite(quota?.observedAtMs)) {
-    return quota.observedAtMs + QUOTA_DEFAULT_MAX_AGE_MS;
-  }
-  return nowMs;
+  return Number.isFinite(quota?.validUntilMs)
+    ? quota.validUntilMs : nowMs;
 }
 
 export class OwnedPoolAuthority {
@@ -181,8 +193,16 @@ export class OwnedPoolAuthority {
     return this.#getSupervisor()?.status()?.lease ?? null;
   }
 
+  #expectedQuotaBinding() {
+    const lease = this.#lease();
+    return lease
+      ? { leaseId: lease.leaseId, profile: lease.profile ?? null }
+      : null;
+  }
+
   #quotaBlocker() {
-    const code = quotaBlockerFor(this.#quotaProvider(), this.#now());
+    const code = quotaBlockerFor(this.#quotaProvider(),
+      this.#now(), this.#expectedQuotaBinding());
     return code
       ? { ok: false, outcome: "waiting", code }
       : null;
@@ -294,7 +314,8 @@ export class OwnedPoolAuthority {
     const lease = this.#lease();
     if (!binding || !lease) return Object.freeze([]);
     const quota = this.#quotaProvider();
-    const quotaCode = quotaBlockerFor(quota, this.#now());
+    const quotaCode = quotaBlockerFor(quota, this.#now(),
+      this.#expectedQuotaBinding());
     return Object.freeze([Object.freeze({
       homeIdentity: binding.homeIdentity,
       registrationId: binding.registrationId,
@@ -303,8 +324,7 @@ export class OwnedPoolAuthority {
       profileStatus: typeof quota === "object" && quota !== null
         ? quota.status ?? quota.profileStatus ?? null : null,
       quotaRemainingPercent:
-        typeof quota === "number" ? quota
-        : validPercent(quota?.percent) ? quota.percent : null,
+        validPercent(quota?.percent) ? quota.percent : null,
       quotaObservedAtMs:
         Number.isFinite(quota?.observedAtMs)
           ? quota.observedAtMs : null,

@@ -130,22 +130,28 @@ test("changed spec, corrupt manifest and active binding are refused", (t) => {
   assert.deepEqual(corrupt.blockers, ["provision_manifest_corrupt"]);
 });
 
-test("windows without an ACL protector stays incomplete, never claims protection", (t) => {
+test("windows without qualified creation boundary fails closed, creates nothing", (t) => {
   const { spec } = setup(t);
   spec.aclOwnerSid = SIM_OWNER_SID;
   const unprotected = runProvision(spec, { env: {}, platform: "win32" });
   assert.equal(unprotected.complete, false);
-  assert.ok(unprotected.blockers.includes("state_root_acl_not_applied"));
-  assert.equal(unprotected.manifest.protection.mode,
-    "acl_declared_not_applied");
-  // Protector alone, without inspector verification, is not
-  // complete either: applied is not verified.
+  assert.ok(unprotected.blockers.includes(
+    "windows_protected_path_unavailable"));
+  // Finding 6: no plain-created state root left behind to be
+  // tightened later; creation itself is the boundary.
+  assert.equal(fs.existsSync(spec.stateRoot), false);
+  // A protectPath ACL applier alone is not the boundary
+  // either: mkdir-then-tighten would leave an unprotected
+  // race window, so without inspector+durability creation it
+  // still fails closed and creates nothing.
   const fixture = makeWindowsFixture();
   const unverified = runProvision(spec, {
     env: {}, platform: "win32", protectPath: fixture.protectPath,
   });
   assert.equal(unverified.complete, false);
-  assert.ok(unverified.blockers.includes("state_root_acl_unverified"));
+  assert.ok(unverified.blockers.includes(
+    "windows_protected_path_unavailable"));
+  assert.equal(fs.existsSync(spec.stateRoot), false);
 });
 
 test("windows simulated protector+inspector+durability completes provision", (t) => {
@@ -161,6 +167,9 @@ test("windows simulated protector+inspector+durability completes provision", (t)
   assert.equal(done.complete, true, JSON.stringify(done.blockers));
   assert.equal(done.manifest.protection.mode, "acl_applied_verified");
   assert.ok(fixture.protectedPaths.includes(spec.stateRoot));
+  assert.ok(fixture.createdPaths.includes(spec.stateRoot));
+  assert.ok(fixture.createdPaths.includes(
+    join(spec.stateRoot, "bindings")));
   assert.ok(fs.existsSync(join(spec.stateRoot, "setup-manifest.json")));
 });
 

@@ -16,6 +16,8 @@
 import fs from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
+import { createPathGuard }
+  from "../../src/owned-runtime/path-guard.mjs";
 
 export const SIM_OWNER_SID = "S-1-5-21-1000-2000-3000-1001";
 
@@ -25,10 +27,12 @@ export function makeWindowsFixture({
   reparsePaths = new Set(),
   aclOverride = null,
   aliasFinalPath = false,
+  adsPaths = new Set(),
 } = {}) {
   const protectedPaths = [];
   const publishedPaths = [];
   const appendedPaths = [];
+  const createdPaths = [];
   const identityOf = (stat) => `sim-vol:${stat.dev}:${stat.ino}`;
   const inspector = {
     inspect(path) {
@@ -55,7 +59,8 @@ export function makeWindowsFixture({
           aces: [{ sid: ownerSid, type: "allow", rights: "full" }],
         },
         mode: null,
-        alternateDataStreams: [],
+        alternateDataStreams: adsPaths.has(path)
+          ? ["simulated-stream:$DATA"] : [],
         finalPath: aliasFinalPath ? `\\\\?\\${path}` : path,
       };
     },
@@ -118,6 +123,52 @@ export function makeWindowsFixture({
         namespacePersistenceClaimed: namespacePersistence === "qualified" };
     },
     inspectPath: (path) => inspector.inspect(path),
+    // Atomic protected creation (CREATE_NEW + DACL at creation
+    // in the real binding): exclusive — an existing path is
+    // EEXIST, never truncated/tightened in place — and the
+    // created path is recorded so tests can prove the lock,
+    // recovery slot and directories rode this boundary, not
+    // plain fs. Reparse targets refuse before creation.
+    provisionProtectedPath: (path, kind, policy) => {
+      if (policy?.ownerSid && policy.ownerSid !== ownerSid) {
+        fail("acl_owner_mismatch");
+      }
+      if (reparsePaths.has(path)) fail("reparse_point");
+      if (kind === "directory") {
+        fs.mkdirSync(path, { mode: 0o700 });
+      } else if (kind === "file") {
+        const fd = fs.openSync(path, "wx", 0o600);
+        try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+      } else {
+        fail("protected_path_kind_invalid");
+      }
+      createdPaths.push(path);
+      return inspector.inspect(path);
+    },
+    // Simulated LockFileEx single-writer lock: exclusive
+    // create, release unlinks only the lock we created.
+    acquireSingleWriterLock: (lockPath) => {
+      if (reparsePaths.has(lockPath)) fail("reparse_point");
+      let fd;
+      try {
+        fd = fs.openSync(lockPath, "wx", 0o600);
+      } catch {
+        fail("single_writer_lock_held");
+      }
+      fs.writeSync(fd, `${process.pid}\n`);
+      fs.fsyncSync(fd);
+      createdPaths.push(lockPath);
+      let released = false;
+      return {
+        mechanism: "simulated_lockfileex",
+        release() {
+          if (released) return;
+          released = true;
+          try { fs.closeSync(fd); } catch { /* closed */ }
+          try { fs.unlinkSync(lockPath); } catch { /* gone */ }
+        },
+      };
+    },
     // Simulated handle-based append: refuse reparse targets,
     // append + flush, record the path so tests can prove the
     // guarded boundary (not plain fs) carried the bytes.
@@ -144,6 +195,7 @@ export function makeWindowsFixture({
     protectedPaths,
     publishedPaths,
     appendedPaths,
+    createdPaths,
     protectPath(path, sid) {
       if (sid !== ownerSid) {
         const e = new Error("acl_owner_mismatch");
@@ -167,5 +219,68 @@ export function provisionDepsForHost(spec) {
     protectPath: fixture.protectPath,
     inspector: fixture.inspector,
     durabilityBinding: fixture.durabilityBinding,
+  };
+}
+
+/**
+ * Guard that succeeds on the host platform: POSIX mechanics on
+ * a POSIX host, the simulated qualified Windows binding on a
+ * Windows host. Tests of platform-neutral mechanics (registry
+ * publish/lock/recovery, config commit, close receipts) use
+ * this instead of a bare createPathGuard({}) — on Windows a
+ * bare guard is production-correct fail-closed, so mechanics
+ * tests must inject the fixture boundary exactly as production
+ * injects the native one. Returns {guard, fixture|null}.
+ */
+export function makeHostGuard() {
+  if (process.platform !== "win32") {
+    return { guard: createPathGuard({}), fixture: null };
+  }
+  const fixture = makeWindowsFixture();
+  const guard = createPathGuard({
+    platform: "win32",
+    inspector: fixture.inspector,
+    aclPolicy: { ownerSid: SIM_OWNER_SID, allowSystem: false },
+    durability: fixture.durabilityBinding,
+  });
+  return { guard, fixture };
+}
+
+/**
+ * RuntimeRegistry constructor options for the host: guard-less
+ * POSIX mechanics off Windows, fixture-guarded on Windows
+ * (guard-less Windows registry construction refuses by design).
+ */
+export function registryOptionsForHost() {
+  return process.platform === "win32"
+    ? { guard: makeHostGuard().guard } : {};
+}
+
+/**
+ * Entrypoint deps for the host: on Windows, the simulated
+ * qualified boundary for provision + owned runtime, with the
+ * ACL owner declared in the setup spec / owned config the way
+ * production config declares it. Mutates spec/config only on
+ * win32; returns {} deps on POSIX hosts.
+ */
+export function entrypointDepsForHost(setupSpec, ownedConfig) {
+  if (process.platform !== "win32") return {};
+  const fixture = makeWindowsFixture();
+  setupSpec.aclOwnerSid = SIM_OWNER_SID;
+  ownedConfig.ownedRuntime.durability = {
+    aclOwnerSid: SIM_OWNER_SID, aclAllowSystem: false,
+  };
+  return {
+    provisionDeps: {
+      platform: "win32",
+      protectPath: fixture.protectPath,
+      inspector: fixture.inspector,
+      durabilityBinding: fixture.durabilityBinding,
+    },
+    ownedDeps: {
+      platform: "win32",
+      inspector: fixture.inspector,
+      durabilityBinding: fixture.durabilityBinding,
+    },
   };
 }

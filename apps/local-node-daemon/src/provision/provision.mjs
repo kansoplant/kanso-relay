@@ -18,12 +18,16 @@
 // manifest, or an already-finalized/active binding (journal
 // namespace or config manifest present) is refused, not merged.
 //
-// Protection: POSIX directories are created/tightened to 0700
-// and verified. On Windows the ACL must be applied by an
-// injected in-process protector (installer/runtime native
-// binding); provision itself spawns nothing, so without one it
-// records acl_declared_not_applied and stays incomplete rather
-// than claiming a protected root it did not protect.
+// Protection (finding 6): directories are created through
+// the path guard's protected boundary — POSIX 0700 at
+// creation, Windows atomic CREATE_NEW with the protected
+// DACL from the injected native binding, verified by the
+// inspector. Provision itself spawns nothing, so on Windows
+// without that qualified creation boundary it fails closed
+// BEFORE creating anything (a protectPath ACL applier alone
+// would mean mkdir-then-tighten, an unprotected race window)
+// and stays incomplete rather than claiming a protected root
+// it did not protect.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { join } from "node:path";
@@ -62,27 +66,12 @@ function bindingAlreadyPresent(root) {
   return fs.existsSync(join(root, "config", "manifest.json"));
 }
 
-function ensureProtectedDir(path, platform) {
-  // A pre-existing symlink/reparse alias is never tightened
-  // in place or followed into a protected root.
-  try {
-    if (fs.lstatSync(path).isSymbolicLink()) {
-      const e = new Error("reparse_point"); e.code = "reparse_point";
-      throw e;
-    }
-  } catch (err) {
-    if (err?.code === "reparse_point") throw err;
-  }
-  fs.mkdirSync(path, { recursive: true, mode: 0o700 });
-  const stat = fs.statSync(path);
-  if (!stat.isDirectory()) {
-    const e = new Error("state_root_not_directory");
-    e.code = "state_root_not_directory";
-    throw e;
-  }
-  if (platform !== "win32" && (stat.mode & 0o077) !== 0) {
-    fs.chmodSync(path, 0o700);
-  }
+function ensureProtectedDir(path, guard) {
+  // Guard boundary only: Windows without the qualified
+  // creation mechanic throws windows_protected_path_unavailable
+  // here and nothing is plain-created; POSIX refuses symlink
+  // aliases and tightens to 0700 before verifying.
+  guard.ensureProtectedDir(path);
 }
 
 /**
@@ -185,42 +174,26 @@ export function runProvision(rawSpec, {
   };
 
   runStep("state_root", () => {
-    ensureProtectedDir(root, platform);
+    ensureProtectedDir(root, effectiveGuard);
     if (platform === "win32") {
-      if (protectPath) {
-        protectPath(root, spec.aclOwnerSid);
-        if (inspector && spec.aclOwnerSid) {
-          // Applied is not verified: the native inspector must
-          // prove protected DACL + exact owner + no reparse.
-          effectiveGuard.assertProtected(root, "directory");
-          protection = { mode: "acl_applied_verified",
-            aclOwnerSid: spec.aclOwnerSid };
-        } else {
-          protection = { mode: "acl_applied_unverified",
-            aclOwnerSid: spec.aclOwnerSid };
-        }
-      } else {
-        protection = {
-          mode: "acl_declared_not_applied", aclOwnerSid: spec.aclOwnerSid,
-        };
-      }
+      // The DACL was applied atomically at creation by the
+      // binding; protectPath (installer applier) is still
+      // invoked when injected, and the native inspector must
+      // prove protected DACL + exact owner + no reparse —
+      // applied is not verified until it does.
+      protectPath?.(root, spec.aclOwnerSid);
+      effectiveGuard.assertProtected(root, "directory");
+      protection = { mode: "acl_applied_verified",
+        aclOwnerSid: spec.aclOwnerSid };
     } else {
       protection = { mode: "posix_0700", aclOwnerSid: spec.aclOwnerSid };
     }
     return {};
   });
-  if (protection?.mode === "acl_declared_not_applied" ||
-      protection?.mode === "acl_applied_unverified") {
-    const code = protection.mode === "acl_declared_not_applied"
-      ? "state_root_acl_not_applied" : "state_root_acl_unverified";
-    steps.state_root = { state: "failed", code };
-    blockers.push(code);
-    if (fs.existsSync(root)) persist();
-  }
 
   runStep("directories", () => {
     for (const dir of SETUP_DIRECTORIES) {
-      ensureProtectedDir(join(root, dir), platform);
+      ensureProtectedDir(join(root, dir), effectiveGuard);
       if (platform === "win32" && protectPath) {
         protectPath(join(root, dir), spec.aclOwnerSid);
         if (inspector && spec.aclOwnerSid) {

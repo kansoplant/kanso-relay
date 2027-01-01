@@ -3,7 +3,17 @@
 // policy {sandbox, approval, networkAccess, mcpServers,
 // hookTrust} is applied in full at thread/start using the Codex
 // app-server schema (approvalPolicy + sandbox mode + config
-// overrides), then proven from what the provider reports back:
+// overrides), then proven from what the provider reports back.
+// Wire casing differs by direction (PR #133 finding 4): the
+// thread/start request `sandbox` is the app-server SandboxMode
+// enum, kebab-case ("read-only" | "workspace-write" |
+// "danger-full-access", per the generated app-server schema),
+// while the effective-facts response reports a SandboxPolicy
+// object whose `type` tag is camelCase ("readOnly" |
+// "workspaceWrite" | "dangerFullAccess"). Internal policy stays
+// camelCase; only the request mapping translates, and effective
+// facts accept either casing strictly (known values only),
+// normalised back to the internal form.
 // thread/start effective model/cwd/approval/sandbox, config/read
 // effective config, mcpServerStatus/list enabled set and
 // hooks/list trust. Configured values are never relabelled
@@ -13,6 +23,14 @@
 export const SANDBOX_MODES = Object.freeze([
   "readOnly", "workspaceWrite", "dangerFullAccess",
 ]);
+// Internal mode -> thread/start request SandboxMode wire value.
+export const SANDBOX_WIRE_MODES = Object.freeze({
+  readOnly: "read-only",
+  workspaceWrite: "workspace-write",
+  dangerFullAccess: "danger-full-access",
+});
+const SANDBOX_FROM_WIRE = Object.freeze(Object.fromEntries(
+  Object.entries(SANDBOX_WIRE_MODES).map(([k, v]) => [v, k])));
 export const APPROVAL_POLICIES = Object.freeze([
   "untrusted", "on-failure", "on-request", "never",
 ]);
@@ -126,11 +144,13 @@ export function buildThreadStartParams({
   }
   config["features.hooks"] =
     policy.hookTrust === "trusted" || policy.hookTrust === "managed";
+  const sandbox = SANDBOX_WIRE_MODES[policy.sandbox];
+  if (sandbox === undefined) fail("provider_policy_invalid");
   return Object.freeze({
     model,
     cwd,
     approvalPolicy: policy.approval,
-    sandbox: policy.sandbox,
+    sandbox,
     config: Object.freeze(config),
   });
 }
@@ -150,14 +170,28 @@ export function configuredMcpServersFromConfigRead(result) {
 }
 
 function sandboxFacts(sandbox) {
-  // Effective sandbox: object {type, networkAccess?, ...} in
-  // current app-server, mode string in older transcripts.
+  // Effective sandbox: SandboxPolicy object {type,
+  // networkAccess?, ...} with a camelCase type tag in current
+  // app-server, mode string in older transcripts. Either casing
+  // is accepted, but only exact known values, normalised to the
+  // internal mode; anything else (unknown tag such as
+  // externalSandbox, wrong case, non-boolean networkAccess) is
+  // not a usable fact and fails closed upstream.
+  const normalise = (value) => SANDBOX_MODES.includes(value)
+    ? value : SANDBOX_FROM_WIRE[value] ?? null;
   if (typeof sandbox === "string") {
-    return { type: sandbox, networkAccess: undefined };
+    const type = normalise(sandbox);
+    return type === null
+      ? null : { type, networkAccess: undefined };
   }
   if (isPlain(sandbox) && isNonEmptyString(sandbox.type)) {
-    return { type: sandbox.type,
-      networkAccess: sandbox.networkAccess };
+    const type = normalise(sandbox.type);
+    if (type === null ||
+        (sandbox.networkAccess !== undefined &&
+          typeof sandbox.networkAccess !== "boolean")) {
+      return null;
+    }
+    return { type, networkAccess: sandbox.networkAccess };
   }
   return null;
 }

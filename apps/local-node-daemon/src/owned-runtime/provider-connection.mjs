@@ -33,7 +33,8 @@ import {
 } from "./provider-policy.mjs";
 
 export {
-  SANDBOX_MODES, APPROVAL_POLICIES, validateProviderPolicy,
+  SANDBOX_MODES, SANDBOX_WIRE_MODES, APPROVAL_POLICIES,
+  validateProviderPolicy,
 } from "./provider-policy.mjs";
 
 function fail(code, extra = {}) {

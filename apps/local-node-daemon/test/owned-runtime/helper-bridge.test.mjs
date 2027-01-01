@@ -18,6 +18,18 @@ const sha256 = (text) =>
   `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const TAIL = `sha256:${"a".repeat(64)}`;
 
+// The simulated helper is a shebang script; Windows cannot
+// exec it (production helper is a native .exe, qualified
+// through the same describe path on Windows). Spawn-mechanics
+// tests are POSIX-only for that fixture reason, not to hide a
+// production gap: digest/describe refusal logic is platform
+// code exercised here and in the launcher suites.
+const POSIX_HELPER = {
+  skip: process.platform === "win32"
+    ? "simulated helper is a shebang script; Windows helper is a native exe"
+    : false,
+};
+
 function writeHelper(t, { describePatch = {}, slowMs = 0 } = {}) {
   const dir = fs.mkdtempSync(join(tmpdir(), "owned-helper-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -73,7 +85,7 @@ const getRecord = () => ({ child: {
   pid: 4242, creationIdentity: "sim-created-1",
 } });
 
-test("finding10: digest mismatch never executes helper", async (t) => {
+test("finding10: digest mismatch never executes helper", POSIX_HELPER, async (t) => {
   const helper = writeHelper(t);
   const reader = createDefaultRolloutReader({
     cfg: cfgFor(helper, sha256("other bytes")), getRecord,
@@ -91,7 +103,7 @@ test("finding10: digest mismatch never executes helper", async (t) => {
   reader.close();
 });
 
-test("finding10: describe mismatch rejects before claim", async (t) => {
+test("finding10: describe mismatch rejects before claim", POSIX_HELPER, async (t) => {
   const helper = writeHelper(t, {
     describePatch: { nativeLinked: false },
   });
@@ -105,7 +117,7 @@ test("finding10: describe mismatch rejects before claim", async (t) => {
   reader.close();
 });
 
-test("finding10: observed describe qualifies; slow op off-thread", async (t) => {
+test("finding10: observed describe qualifies; slow op off-thread", POSIX_HELPER, async (t) => {
   const helper = writeHelper(t, { slowMs: 400 });
   const reader = createDefaultRolloutReader({
     cfg: cfgFor(helper, helper.digest), getRecord,
@@ -137,7 +149,7 @@ test("finding10: observed describe qualifies; slow op off-thread", async (t) => 
   reader.close();
 });
 
-test("finding10: op deadline terminates worker, fail-closed", async (t) => {
+test("finding10: op deadline terminates worker, fail-closed", POSIX_HELPER, async (t) => {
   const helper = writeHelper(t, { slowMs: 2000 });
   const reader = createDefaultRolloutReader({
     cfg: cfgFor(helper, helper.digest), getRecord,

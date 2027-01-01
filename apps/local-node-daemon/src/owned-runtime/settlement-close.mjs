@@ -27,10 +27,17 @@ export function createCloseHandler({ state, guard, registryDir, now }) {
       code,
       settlement: record.settlement ?? null,
       child: record.child ?? null,
-      lease: record.lease ? {
-        leaseId: record.lease.leaseId ?? null,
-        epoch: record.lease.epoch ?? null,
+      lease: (record.lease ?? record.settlement?.lease) ? {
+        leaseId: (record.lease ??
+          record.settlement.lease).leaseId ?? null,
+        epoch: (record.lease ??
+          record.settlement.lease).epoch ?? null,
+        profileId: (record.lease ??
+          record.settlement.lease).profileId ?? null,
       } : null,
+      rejectedLease: record.settlement?.rejectedLease ?? null,
+      unresolvedAcquire:
+        record.settlement?.unresolvedAcquire ?? null,
       registration: record.registration ?? null,
       recordedAtMs: now(),
     };

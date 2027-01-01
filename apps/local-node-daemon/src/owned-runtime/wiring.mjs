@@ -22,7 +22,6 @@ import { RuntimeRegistry, RuntimeSupervisor }
   from "../runtime/index.mjs";
 import { createDefaultChildAdapter }
   from "../runtime/child-adapter.mjs";
-import { isSettledTerminalRecord } from "../runtime/lifecycle.mjs";
 import { finalizeBinding, readCommittedConfig }
   from "../provision/finalize.mjs";
 import { SETUP_MANIFEST_NAME, isSetupManifest }
@@ -118,13 +117,12 @@ export function createOwnedRuntime({
   const poolAuthority = new OwnedPoolAuthority({
     getSupervisor: () => state.supervisor,
     getBinding: () => state.binding,
-    // Final gate sees the stamped observation, not just the
-    // percent, so stale quota refuses there too. An injected
-    // provider is a live reading asserted at call time.
-    quotaProvider: deps.quotaProvider
-      ? () => ({ percent: deps.quotaProvider(),
-          observedAtMs: now() })
-      : () => quotaTracker.observation(),
+    // Final gate sees the stamped, lease-bound observation;
+    // stale/unknown/unbound quota refuses there too. An
+    // injected provider must return that same stamped shape
+    // — a bare percent is unknown, never stamped fresh here.
+    quotaProvider: deps.quotaProvider ??
+      (() => quotaTracker.observation()),
     now,
   });
 
@@ -215,18 +213,31 @@ export function createOwnedRuntime({
     } };
   }
 
-  async function beforeActive({ registration, threadId }) {
+  async function beforeActive({ record, registration, threadId }) {
+    // Home facts resolved from the leased profile's mapping
+    // (record.lease), never the top-level default home.
+    const home = {
+      homeIdentity: record?.lease?.homeIdentity ??
+        owned.homeIdentity,
+      accountHomeIdentity:
+        record?.lease?.accountHomeIdentity ??
+        owned.accountHomeIdentity,
+      homeRef: record?.lease?.homeRef ?? owned.homeRef,
+      homeBareName: record?.lease?.homeBareName ??
+        owned.homeBareName,
+      codexHome: record?.lease?.codexHome ?? owned.codexHome,
+    };
     state.binding = {
       active: true,
       threadId,
-      homeIdentity: owned.homeIdentity,
+      homeIdentity: home.homeIdentity,
       workspaceCwd: owned.cwd,
       model: owned.model,
       registrationId: registration.registrationId,
       registrationGeneration: registration.registrationGeneration,
       sessionGeneration: registration.sessionGeneration,
       recipientId: cfg.recipientAgentId,
-      homeRef: owned.homeRef,
+      homeRef: home.homeRef,
     };
     const current = readCommittedConfig(owned.stateRoot, { guard });
     const revision = (current?.revision ?? 0) + 1;
@@ -236,9 +247,10 @@ export function createOwnedRuntime({
       registrationId: registration.registrationId,
       receipt: registration,
       registrationCache: buildRegistrationCache(
-        { cfg, receipt: registration, threadId }),
+        { cfg, receipt: registration, threadId, home }),
       finalConfig: buildFinalConfig(
-        { cfg, receipt: registration, threadId, revision }),
+        { cfg, receipt: registration, threadId, revision,
+          home }),
       revision,
       journalInitializer: deps.journalInitializer ??
         createJournalInitializer({ guard, now }),
@@ -266,7 +278,8 @@ export function createOwnedRuntime({
       approveOutstandingCheckWrite ||
       owned.approveOutstandingCheckWrite;
     verifySetup();
-    fs.mkdirSync(registryDir, { recursive: true, mode: 0o700 });
+    // Protected creation boundary (finding 6), not plain mkdir.
+    guard.ensureProtectedDir(registryDir);
     // Registry publication/consumption routes through the same
     // qualified guard as config/journal state (finding 7).
     state.registry = new RuntimeRegistry(registryDir, { guard });
@@ -281,11 +294,9 @@ export function createOwnedRuntime({
     // prior `failed` record without positive settlement
     // evidence blocks exactly like an unresolved one.
     try {
-      const unresolved = state.registry.listLaunches()
-        .filter((l) => !isSettledTerminalRecord(l));
-      if (unresolved.length > 0) {
-        fail("owned_registry_reconciliation_required");
-      }
+      // No pre-fail on unresolved priors here: supervisor
+      // launch first attempts rejected-lease recovery under
+      // the lifetime lock, then blocks on anything unproven.
       const lifecycleJournal = createLifecycleJournal(
         { stateRoot: owned.stateRoot, guard, now });
       const connectionFactory = deps.connectionFactory ??

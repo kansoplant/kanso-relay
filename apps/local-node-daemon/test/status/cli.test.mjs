@@ -99,7 +99,11 @@ test("provision CLI windows: simulated fixture completes, default refuses", asyn
   assert.equal(await main(["provision", "--setup", setupPath], {
     ...base, provisionDeps: { platform: "win32" },
   }), 2);
-  assert.ok(outputs.at(-1).blockers.includes("state_root_acl_not_applied"));
+  // Finding 6: without the qualified creation boundary it
+  // fails closed before creating the state root at all.
+  assert.ok(outputs.at(-1).blockers.includes(
+    "windows_protected_path_unavailable"));
+  assert.equal(fs.existsSync(spec.stateRoot), false);
   // Simulated qualified protector/inspector/durability: complete.
   const fixture = makeWindowsFixture();
   assert.equal(await main(["provision", "--setup", setupPath], {

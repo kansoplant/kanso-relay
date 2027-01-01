@@ -16,12 +16,14 @@ import {
   makeChild, makeClock, makeLeaseClient, makeSupervisor,
   requested,
 } from "./harness.mjs";
+import { registryOptionsForHost }
+  from "../fixtures/windows-protector.mjs";
 
 const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
 const tick = () => new Promise((r) => setImmediate(r));
 
 function craftPrior(dir, targetState, patch = {}) {
-  const registry = new RuntimeRegistry(dir);
+  const registry = new RuntimeRegistry(dir, registryOptionsForHost());
   const lock = registry.acquireLock();
   let record = registry.mintLaunch({
     agentId: "agent-1", launchId: "prior-1", nowMs: 1000,
@@ -66,14 +68,14 @@ test("finding3: second supervisor never reaches active or lease", async () => {
 });
 test("finding3: registry writes require the lock; missing manifest over revisions is corrupt", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-reg-"));
-  const registry = new RuntimeRegistry(dir);
+  const registry = new RuntimeRegistry(dir, registryOptionsForHost());
   assert.throws(() => registry.publish({ "registry.json": {} }),
     /registry_supervisor_locked/);
   const h = makeSupervisor();
   await h.supervisor.launch(requested());
   await h.supervisor.retire();
   fs.unlinkSync(path.join(h.dir, "manifest.json"));
-  const reopened = new RuntimeRegistry(h.dir);
+  const reopened = new RuntimeRegistry(h.dir, registryOptionsForHost());
   assert.equal(reopened.read().ok, false);
   assert.equal(reopened.read().code, "registry_corrupt");
   reopened.acquireLock();
@@ -233,7 +235,7 @@ test("finding5: renewal profile change fails; not-activated cannot claim", async
     setTimer: clock.setTimer, clearTimer: clock.clearTimer,
     onFailure: (c) => failures.push(c) });
   await lease.acquire({ agentId: "a", accountId: "acct",
-    launchId: "l1", profileId: "tk-sim",
+    launchId: "l1", profileId: "tk1",
     homeIdentity: "home-hash-1" });
   assert.equal(lease.claimBlocker({ quotaRemainingPercent: 50 }),
     "lease_not_activated");
@@ -253,7 +255,7 @@ test("finding5: refused/ambiguous release retains ownership and renewal", async 
   const lease = new LeaseOwnership({ client, now: clock.now,
     setTimer: clock.setTimer, clearTimer: clock.clearTimer });
   await lease.acquire({ agentId: "a", accountId: "acct",
-    launchId: "l1", profileId: "tk-sim",
+    launchId: "l1", profileId: "tk1",
     homeIdentity: "home-hash-1" });
   await lease.activate({ registrationId: "reg-1",
     sessionGeneration: 7, registrationGeneration: 11 });
@@ -379,12 +381,17 @@ test("finding6: loaded-thread and child liveness are claim gates", async () => {
 });
 
 test("finding6: quota rechecked at frame-write boundary", async () => {
-  let quota = 80;
+  const stamped = (percent) => ({ status: "available",
+    percent, leaseId: "lease-1", profile: "tk1",
+    observedAtMs: h.clock.now(),
+    validUntilMs: h.clock.now() + 90_000 });
+  let quota = null;
   const h = makeSupervisor({ quotaProvider: () => quota });
+  quota = stamped(80);
   await h.supervisor.launch(requested());
   const loaded = h.connection.loaded;
   h.connection.loadedThreads = async () => {
-    quota = 0; // drops after the pre-claim check, before write
+    quota = stamped(0); // drops before write
     return [...loaded];
   };
   const r = await h.supervisor.deliver(

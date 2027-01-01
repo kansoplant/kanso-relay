@@ -7,8 +7,9 @@
 // (loadConfigFile on config/manifest.json), never hand-edited.
 import { join } from "node:path";
 
-export function buildRegistrationCache({ cfg, receipt, threadId }) {
+export function buildRegistrationCache({ cfg, receipt, threadId, home = null }) {
   const owned = cfg.ownedRuntime;
+  const resolved = { ...owned, ...(home ?? {}) };
   return Object.freeze({
     schemaVersion: 1,
     registrationId: receipt.registrationId,
@@ -16,9 +17,9 @@ export function buildRegistrationCache({ cfg, receipt, threadId }) {
     recipientId: cfg.recipientAgentId,
     providerKind: "codex",
     routeKind: "queue",
-    homeRef: owned.homeRef,
-    homeIdentityLocal: owned.homeIdentity,
-    accountHomeIdentity: owned.accountHomeIdentity,
+    homeRef: resolved.homeRef,
+    homeIdentityLocal: resolved.homeIdentity,
+    accountHomeIdentity: resolved.accountHomeIdentity,
     providerThreadRef: threadId,
     workspaceRef: owned.workspaceRef,
     providerVersionPin: owned.providerVersionPin,
@@ -33,8 +34,9 @@ export function buildRegistrationCache({ cfg, receipt, threadId }) {
   });
 }
 
-export function buildFinalConfig({ cfg, receipt, threadId, revision }) {
+export function buildFinalConfig({ cfg, receipt, threadId, revision, home = null }) {
   const owned = cfg.ownedRuntime;
+  const resolved = { ...owned, ...(home ?? {}) };
   const bindingDir = join(
     owned.stateRoot, "bindings", receipt.registrationId);
   return Object.freeze({
@@ -61,8 +63,8 @@ export function buildFinalConfig({ cfg, receipt, threadId, revision }) {
       expectedSessionGeneration: receipt.sessionGeneration,
       provisionNewJournal: false,
       localConfig: Object.freeze({
-        homeBareName: owned.homeBareName,
-        homeRealPath: owned.codexHome,
+        homeBareName: resolved.homeBareName,
+        homeRealPath: resolved.codexHome,
         workspaceCwd: owned.cwd,
         model: owned.model,
         allowedModels: owned.allowedModels,
@@ -72,8 +74,8 @@ export function buildFinalConfig({ cfg, receipt, threadId, revision }) {
         registrationId: receipt.registrationId,
         recipientId: cfg.recipientAgentId,
         generation: receipt.registrationGeneration,
-        homeIdentity: owned.homeIdentity,
-        homeBareName: owned.homeBareName,
+        homeIdentity: resolved.homeIdentity,
+        homeBareName: resolved.homeBareName,
         threadId,
         workspaceCwd: owned.cwd,
         model: owned.model,

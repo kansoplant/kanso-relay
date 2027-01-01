@@ -4,7 +4,9 @@
 // Faithful to the app-server contract (ADR-0050): initialize
 // must be followed by the initialized notification before any
 // other request, thread/start reports effective model/cwd/
-// approval/sandbox at top level, and MCP/hook facts come from
+// approval/sandbox at top level (request sandbox is the
+// kebab-case SandboxMode enum; the response SandboxPolicy
+// type tag is camelCase), and MCP/hook facts come from
 // mcpServerStatus/list + hooks/list + config/read.
 // Simulated only: no process, account, home or credential.
 import { PassThrough } from "node:stream";
@@ -106,7 +108,17 @@ export function makeSimulatedChild({
       } else if (frame.method === "thread/start") {
         loaded.add(threadId);
         threadConfig = frame.params?.config ?? {};
-        const sandbox = frame.params?.sandbox ?? policy.sandbox;
+        // Faithful wire: request carries kebab-case
+        // SandboxMode, response type tag is camelCase. An
+        // unrecognised request value is echoed verbatim so
+        // mismatch tests still observe it.
+        const wireToType = {
+          "read-only": "readOnly",
+          "workspace-write": "workspaceWrite",
+          "danger-full-access": "dangerFullAccess",
+        };
+        const sandbox = wireToType[frame.params?.sandbox] ??
+          frame.params?.sandbox ?? policy.sandbox;
         const result = {
           thread: { id: threadId },
           model: frame.params?.model ?? model,

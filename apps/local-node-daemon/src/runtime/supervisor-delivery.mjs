@@ -55,17 +55,25 @@ export function gateBlocker(deps, state, ignoreBusy = false) {
   if (!deps.registry.isClaimable(state.record.launchId)) {
     return "registry_not_claimable";
   }
-  // quotaProvider: bare percent (injected seam) or a stamped
-  // status observation {status, percent, observedAtMs,
-  // validUntilMs} from the Pool profile inspection.
+  // quotaProvider: a stamped observation {status, percent,
+  // observedAtMs, validUntilMs, leaseId, profile} bound to
+  // this exact lease from the Pool profile inspection. A
+  // bare percent or unbound/unstamped value is unknown —
+  // never synthesized fresh at gate time.
   const quota = deps.quotaProvider();
-  return state.lease.claimBlocker(typeof quota === "number" ||
-    quota === null || quota === undefined
-    ? { quotaRemainingPercent: quota ?? null }
-    : { quotaRemainingPercent: quota.percent ?? null,
-        quotaStatus: quota.status ?? quota.profileStatus ?? null,
-        quotaObservedAtMs: quota.observedAtMs ?? null,
-        quotaValidUntilMs: quota.validUntilMs ?? null });
+  if (!quota || typeof quota !== "object" ||
+      !quota.leaseId || !quota.profile ||
+      !Number.isFinite(quota.observedAtMs) ||
+      !Number.isFinite(quota.validUntilMs)) {
+    return state.lease.claimBlocker(
+      { quotaRemainingPercent: null, quotaStatus: "unknown" });
+  }
+  return state.lease.claimBlocker({
+    quotaRemainingPercent: quota.percent ?? null,
+    quotaStatus: quota.status ?? quota.profileStatus ?? null,
+    quotaObservedAtMs: quota.observedAtMs,
+    quotaValidUntilMs: quota.validUntilMs,
+    quotaLeaseId: quota.leaseId, quotaProfile: quota.profile });
 }
 
 export async function refreshClaimReadiness(deps, state) {

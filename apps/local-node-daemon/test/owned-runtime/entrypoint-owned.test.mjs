@@ -19,6 +19,8 @@ import { MockCodexSeam, makeRegistration }
 import { makeSimulatedChild, SIM_POLICY }
   from "./simulated-child.mjs";
 import { UPSTREAM_PIN } from "../../src/codex-b/contract.mjs";
+import { entrypointDepsForHost }
+  from "../fixtures/windows-protector.mjs";
 
 const sha = (data) =>
   `sha256:${createHash("sha256").update(data).digest("hex")}`;
@@ -59,6 +61,11 @@ function setup(t, { approve = true, grantExpiresAtMs = null } = {}) {
     ownedRuntime: {
       version: 1, stateRoot, nodeId: IDS.nodeId,
       accountId: "acct-sim", profileId: null,
+      profileHomes: { tk3: { accountId: "acct-sim",
+        homeIdentity: "vol1:file42",
+        accountHomeIdentity: "acct-home-a",
+        homeRef: "codex-home-a", homeBareName: ".codex-2",
+        codexHome: "/local/homes/.codex-2" } },
       homeIdentity: "vol1:file42",
       accountHomeIdentity: "acct-home-a",
       homeRef: "codex-home-a", workspaceRef: "side-project",
@@ -165,10 +172,21 @@ function setup(t, { approve = true, grantExpiresAtMs = null } = {}) {
     return relay.fetch(url, options);
   };
   const lines = [];
+  // On a Windows host the simulated qualified boundary is
+  // injected for provision + owned runtime (production
+  // injects the native binding); POSIX hosts need neither.
+  const hostDeps = entrypointDepsForHost(setupSpec, ownedConfig);
+  // Spec/config files were written before the ACL owner was
+  // declared for Windows; rewrite with the final shapes.
+  fs.writeFileSync(setupPath, JSON.stringify(setupSpec));
+  fs.writeFileSync(configPath, JSON.stringify(ownedConfig));
   const deps = {
     env, fetchImpl, log: (f) => lines.push(f),
     writeOutput: () => {},
+    ...(hostDeps.provisionDeps
+      ? { provisionDeps: hostDeps.provisionDeps } : {}),
     ownedDeps: {
+      ...(hostDeps.ownedDeps ?? {}),
       childAdapter, leaseClient,
       rolloutReader: {
         available: true,
@@ -226,7 +244,8 @@ test("owned run-once stages, finalizes, delivers via composition, ACKs, retires"
 
   // Journal/config commit consumed through the manifest.
   const manifestPath = join(ctx.stateRoot, "config", "manifest.json");
-  const committed = loadConfigFile(manifestPath, ctx.env);
+  const committed = loadConfigFile(
+    manifestPath, ctx.env, ctx.deps.ownedDeps);
   assert.equal(committed.registrationId, IDS.registrationId);
   assert.equal(committed.composition.expectedBinding.threadId, "thread-1");
   const bindingDir = join(

@@ -30,7 +30,8 @@ import { SerialDeliveryQueue } from "./delivery.mjs";
 import { buildStatusView } from "./status-view.mjs";
 import { advanceRecord } from "./supervisor-state.mjs";
 import {
-  assertNoBlockingPriors, recoverSupervisor,
+  assertNoBlockingPriors, recoverRejectedPriors,
+  recoverSupervisor,
 } from "./supervisor-recovery.mjs";
 import {
   deliverMessage, gateBlocker, persistDeliveryBlock,
@@ -46,6 +47,7 @@ export class RuntimeSupervisor {
     broker: null, lock: null, claimsStopped: true,
     anchorAlive: false, inFlightTurnId: null, settling: false,
     loadedThreadIds: new Set(), queue: null, events: [],
+    effectiveRequested: null,
   };
 
   constructor({ registry, leaseClient, childAdapter = null,
@@ -95,6 +97,9 @@ export class RuntimeSupervisor {
     // Lifetime lock first: a second supervisor never mints,
     // acquires or spawns against the same registry.
     if (!st.lock) st.lock = this.#deps.registry.acquireLock();
+    // Rejected-lease recovery before mint/acquire: settle or
+    // reconcile a prior refused lease, else stay blocked.
+    await recoverRejectedPriors(this.#deps);
     assertNoBlockingPriors(this.#deps);
     st.record = this.#deps.registry.mintLaunch({
       agentId: requested.agentId, nowMs: this.#deps.now(),
@@ -107,10 +112,10 @@ export class RuntimeSupervisor {
       launchId: st.record.launchId,
       localSessionSequence: st.record.localSessionSequence });
     try {
-      await this.#acquireLease(requested);
-      await this.#spawnChild(requested);
-      const threadId = await this.#startThread(requested);
-      const registration = await this.#register(requested, threadId);
+      const effective = await this.#acquireLease(requested);
+      await this.#spawnChild(effective);
+      const threadId = await this.#startThread(effective);
+      const registration = await this.#register(effective, threadId);
       // Finalization boundary (finding 1): registration-bound
       // journal/config commit + full preflight must approve
       // before ACTIVE; anything but {activate:true} settles
@@ -150,13 +155,44 @@ export class RuntimeSupervisor {
       profileId: requested.profileId ?? null,
       homeIdentity: requested.homeIdentity,
     });
-    // Record the profile Pool actually chose (lease snapshot),
-    // never the requested expectation.
+    // Bind the leased profile to its declared account/home
+    // before spawn (slice A finding 2): the profileHomes
+    // entry for the exact leased profile, or — only with an
+    // exact requested profileId — the single declared home.
+    // No mapping: refuse pre-spawn; settleFailed releases the
+    // lease or persists it rejected/unresolved. The default
+    // home is never used for a different profile.
+    const entry = requested.profileHomes?.[lease.profile] ??
+      (requested.profileId === lease.profile
+        ? { accountId: requested.accountId,
+            homeIdentity: requested.homeIdentity,
+            accountHomeIdentity: requested.accountHomeIdentity,
+            homeRef: requested.homeRef,
+            homeBareName: requested.homeBareName,
+            codexHome: requested.codexHome }
+        : null);
+    if (!entry) {
+      st.lease.markRejected("profile_home_unmapped");
+      fail("profile_home_unmapped", lease.profile ?? "unknown");
+    }
+    const effective = Object.freeze({ ...requested, ...entry,
+      profileId: lease.profile });
+    st.effectiveRequested = effective;
+    // Record the profile Pool actually chose and the home it
+    // resolved to, never the requested expectation alone.
     this.#advance(S.LEASE_ACQUIRED, { lease: {
       leaseId: lease.leaseId, epoch: lease.epoch,
       profileId: lease.profile ?? null,
       launcherProfile: lease.launcherProfile ?? null,
-      homeIdentity: requested.homeIdentity, activated: false } });
+      accountId: entry.accountId,
+      homeIdentity: entry.homeIdentity,
+      accountHomeIdentity: entry.accountHomeIdentity ?? null,
+      homeRef: entry.homeRef ?? null,
+      homeBareName: entry.homeBareName ?? null,
+      codexHome: entry.codexHome,
+      rolloutPath: entry.rolloutPath ?? null,
+      activated: false } });
+    return effective;
   }
 
   async #spawnChild(requested) {

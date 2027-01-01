@@ -40,17 +40,37 @@ function unresolvedAcquireOf(state) {
     state.record.settlement?.unresolvedAcquire ?? null;
 }
 
+// Rejected lease whose release is unproven (slice A
+// finding 3): persisted in settlement (leaseId/profile/
+// reason/expiry, never token) so restart recovery can
+// reconcile the exact lease instead of assuming release.
+function rejectedLeaseOf(state) {
+  return state.lease?.rejectedLease ??
+    state.record.settlement?.rejectedLease ?? null;
+}
+
+function leaseFactsOf(state) {
+  if (state.record.lease) return state.record.lease;
+  const snap = state.lease?.snapshot?.() ?? null;
+  if (!snap) return state.record.settlement?.lease ?? null;
+  return { leaseId: snap.leaseId, epoch: snap.epoch,
+    profileId: snap.profile ?? null,
+    launcherProfile: snap.launcherProfile ?? null,
+    expiresAtMs: snap.expiresAtMs, activated: snap.activated };
+}
+
 function settlementPatch(deps, state, reason, intended, attempts) {
   return { unresolved: true, intendedTerminal: intended, reason,
     // Ambiguous acquire without a receipt: persisted so the
     // record cannot close clean before reconciliation proves
     // no lease (or releases the materialized one).
     unresolvedAcquire: unresolvedAcquireOf(state),
+    rejectedLease: rejectedLeaseOf(state),
     child: state.record.child ?? (state.child ? {
       pid: state.child.pid ?? null,
       creationIdentity: state.child.creationIdentity ?? null,
     } : null),
-    lease: state.record.lease ?? null,
+    lease: leaseFactsOf(state),
     attempts,
     sinceMs: state.record.settlement?.sinceMs ?? deps.now() };
 }
@@ -101,6 +121,10 @@ async function retrySettlement(deps, state, reason, evidence) {
       !(state.lease && !state.lease.unresolvedAcquire) &&
       evidence.unresolvedAcquireSettled !== true) {
     released = { ok: false, code: "lease_acquire_unresolved" };
+  } else if (rejectedLeaseOf(state) &&
+      evidence.leaseSettled !== true &&
+      evidence.rejectedLeaseSettled !== true) {
+    released = { ok: false, code: "lease_rejected_unresolved" };
   } else if (state.record.lease) {
     released = evidence.leaseSettled === true
       ? { ok: true }
@@ -113,7 +137,7 @@ async function retrySettlement(deps, state, reason, evidence) {
   try { state.connection?.close(); } catch { /* already closed */ }
   advanceRecord(deps, state, intended,
     { settlement: { unresolved: false, reason,
-      unresolvedAcquire: null } });
+      unresolvedAcquire: null, rejectedLease: null } });
   deps.journal.append({ type: intended,
     launchId: state.record.launchId, reason });
   releaseLock(state);
@@ -151,7 +175,7 @@ export async function settleFailed(deps, state, err) {
   if (exited && released.ok) {
     advanceRecord(deps, state, S.FAILED, { failureCode: code,
       settlement: { unresolved: false, reason: code,
-        unresolvedAcquire: null } });
+        unresolvedAcquire: null, rejectedLease: null } });
     deps.journal.append({ type: "failed",
       launchId: state.record.launchId, code, leaseReleased: true });
     releaseLock(state);
@@ -224,7 +248,7 @@ export async function retireSupervisor(deps, state, reason,
     try { state.connection?.close(); } catch { /* already closed */ }
     advanceRecord(deps, state, S.CLOSED,
       { settlement: { unresolved: false, reason,
-        unresolvedAcquire: null } });
+        unresolvedAcquire: null, rejectedLease: null } });
     deps.journal.append({ type: "closed",
       launchId: state.record.launchId, reason });
     releaseLock(state);

@@ -12,6 +12,8 @@ import {
   createDefaultChildAdapter, buildSpawnSpec,
 } from "../../src/runtime/index.mjs";
 import { requested } from "./harness.mjs";
+import { registryOptionsForHost }
+  from "../fixtures/windows-protector.mjs";
 
 const digest = "a".repeat(64);
 const record = () => createLaunchRecord({
@@ -70,7 +72,7 @@ test("owned_launch_ack validator binds launch/thread, no provenance claim", () =
 
 function tmpRegistry() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "runtime-reg-"));
-  return { dir, registry: new RuntimeRegistry(dir) };
+  return { dir, registry: new RuntimeRegistry(dir, registryOptionsForHost()) };
 }
 
 test("registry manifest publish/read, sequence monotonic durable", () => {
@@ -89,7 +91,7 @@ test("registry manifest publish/read, sequence monotonic durable", () => {
   assert.equal(mint(registry, "l2").localSessionSequence, 2);
   lock.release();
   // Fresh reader over same dir: counter never resets.
-  const reopened = new RuntimeRegistry(dir);
+  const reopened = new RuntimeRegistry(dir, registryOptionsForHost());
   const lock2 = reopened.acquireLock();
   assert.equal(mint(reopened, "l3").localSessionSequence, 3);
   assert.equal(reopened.snapshot().counters["agent-1"], 3);
@@ -139,10 +141,10 @@ test("mixed revision is never claimable; crash mid-publish keeps prior", () => {
 test("single-supervisor lock fails closed for second holder", () => {
   const { dir, registry } = tmpRegistry();
   const lock = registry.acquireLock();
-  assert.throws(() => new RuntimeRegistry(dir).acquireLock(),
+  assert.throws(() => new RuntimeRegistry(dir, registryOptionsForHost()).acquireLock(),
     /registry_supervisor_locked/);
   lock.release();
-  const lock2 = new RuntimeRegistry(dir).acquireLock();
+  const lock2 = new RuntimeRegistry(dir, registryOptionsForHost()).acquireLock();
   lock2.release();
 });
 

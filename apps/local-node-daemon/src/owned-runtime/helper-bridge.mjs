@@ -137,7 +137,17 @@ export function createQualifiedHelperReader({
 
   const op = async (name, args) => {
     await qualify();
-    const record = getRecord?.()?.child ?? null;
+    const launchRecord = getRecord?.() ?? null;
+    const record = launchRecord?.child ?? null;
+    // Observe the home the leased profile resolved to, not
+    // the top-level default home.
+    const leaseHome = launchRecord?.lease ?? null;
+    const opConfig = leaseHome?.codexHome
+      ? { ...config, codexHome: leaseHome.codexHome,
+          homeIdentity: leaseHome.homeIdentity,
+          rolloutPath: leaseHome.rolloutPath ??
+            config.rolloutPath }
+      : config;
     try {
       return await runHelperWorker(
         { kind: "op", op: name, args, nowMs: now(),
@@ -145,8 +155,8 @@ export function createQualifiedHelperReader({
             ? { pid: record.pid,
               creationIdentity: record.creationIdentity }
             : null,
-          config: { ...config, observedDescribe } },
-        { codexHome: owned.codexHome, env,
+          config: { ...opConfig, observedDescribe } },
+        { codexHome: opConfig.codexHome, env,
           timeoutMs: opTimeoutMs, workerFactory });
     } catch (err) {
       // A replaced/unreadable helper loses qualification; the

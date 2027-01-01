@@ -91,7 +91,8 @@ export function createBoundedGrantRegistrar({
             // the providerThreadRef the server hashes.
             providerSessionRef: threadId,
             providerThreadRef: threadId,
-            accountHomeIdentity: owned.accountHomeIdentity,
+            accountHomeIdentity: requested?.accountHomeIdentity ??
+              owned.accountHomeIdentity,
             launchId,
           },
         });
@@ -139,7 +140,10 @@ export { createPoolLeaseClient } from "./pool-lease-client.mjs";
 export function createLifecycleJournal({ stateRoot, guard, now }) {
   const dir = join(stateRoot, "registry");
   const path = join(dir, "lifecycle.jsonl");
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  // Registry dir through the protected boundary (finding 6):
+  // on Windows it is created with the protected DACL or the
+  // guard fails closed, never plain mkdir first.
+  guard.ensureProtectedDir(dir);
   if (!fs.existsSync(path)) {
     guard.publishFile(path, "");
   }

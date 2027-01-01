@@ -363,15 +363,16 @@ test("finding6: final gate refuses unknown/stale/zero quota", async () => {
     "final_gate");
   // Unknown before any observation.
   assert.equal(gate().code, "quota_unknown");
-  tracker.observe({ quotaRemainingPercent: 80,
+  tracker.observe({ leaseId: "lease-1", profile: "tk3",
+    profileStatus: "available", quotaRemainingPercent: 80,
     renewAfterSeconds: 60 });
   const ok = gate();
   assert.equal(ok.ok, true);
   // Validity capped by quota freshness, not lease expiry.
   assert.ok(ok.validUntilMs <= clock.now() + 90_000);
   // Renew with missing quota: final gate refuses at once.
-  tracker.observe({ quotaRemainingPercent: null,
-    renewAfterSeconds: 60 });
+  tracker.observe({ leaseId: "lease-1", profile: "tk3",
+    quotaRemainingPercent: null, renewAfterSeconds: 60 });
   assert.equal(gate().code, "quota_unknown");
   const denied = await authority.check({
     registrationId: "reg-1", registrationGeneration: 3,
@@ -382,11 +383,13 @@ test("finding6: final gate refuses unknown/stale/zero quota", async () => {
   assert.equal(denied.kind, "denied");
   assert.equal(denied.reasonCode, "quota_unknown");
   // Stale positive refuses; zero refuses.
-  tracker.observe({ quotaRemainingPercent: 80,
+  tracker.observe({ leaseId: "lease-1", profile: "tk3",
+    profileStatus: "available", quotaRemainingPercent: 80,
     renewAfterSeconds: 60 });
   clock.advance(91_000);
   assert.equal(gate().code, "quota_stale");
-  tracker.observe({ quotaRemainingPercent: 0,
+  tracker.observe({ leaseId: "lease-1", profile: "tk3",
+    profileStatus: "available", quotaRemainingPercent: 0,
     renewAfterSeconds: 60 });
   assert.equal(gate().code, "quota_exhausted");
   assert.equal(authority.readiness({ registrationId: "reg-1",
@@ -454,8 +457,11 @@ test("integration: refresh + profile status is the real quota contract", async (
       fetchImpl: stub.fetchImpl,
       resolveCredential: () => "pool-secret" });
     const got = await c.profile("tk7", { leaseId: "lease-9" });
+    // Bare available does not prove our lease; exhausted/
+    // auth block by name; anything else is unknown.
     assert.equal(got.status,
-      status === "disabled" ? "unknown" : status);
+      status === "available" || status === "disabled"
+        ? "unknown" : status);
   }
 });
 
@@ -526,7 +532,8 @@ test("integration: observation wrapper inspects after acquire/renew", async () =
       seen.push(["profile", profile, leaseId]);
       if (inspectFails) throw new Error("pool_unreachable");
       return { ok: true, profile, status: profileStatus,
-        leaseId, quotaRemainingPercent: null };
+        leaseId, leasePhase: "active",
+        quotaRemainingPercent: null };
     },
   };
   const { tracker, leaseClient } = createQuotaObservation(
@@ -572,13 +579,15 @@ test("integration: final gate admits available status, no percent", async () => 
   const gate = () => authority.checkLease({ leaseId: "lease-1",
     epoch: 1, homeIdentity: "home-1", registrationId: "reg-1" },
     "final_gate");
-  tracker.observe({ profileStatus: "available",
+  tracker.observe({ leaseId: "lease-1", profile: "tk3",
+    profileStatus: "available",
     quotaRemainingPercent: null, renewAfterSeconds: 60 });
   assert.equal(gate().ok, true);
   assert.equal(authority.snapshot()[0].profileStatus, "available");
   assert.equal(authority.snapshot()[0].quotaRemainingPercent, null);
   assert.equal(authority.snapshot()[0].leased, true);
-  tracker.observe({ profileStatus: "auth_required",
+  tracker.observe({ leaseId: "lease-1", profile: "tk3",
+    profileStatus: "auth_required",
     renewAfterSeconds: 60 });
   assert.equal(gate().code, "auth_required");
   assert.equal(authority.readiness({ registrationId: "reg-1",

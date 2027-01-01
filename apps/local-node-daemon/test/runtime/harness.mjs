@@ -6,9 +6,17 @@ import os from "node:os";
 import path from "node:path";
 import { RuntimeRegistry, RuntimeSupervisor }
   from "../../src/runtime/index.mjs";
+import { registryOptionsForHost }
+  from "../fixtures/windows-protector.mjs";
 
 export const requested = (overrides = {}) => ({
-  agentId: "agent-1", accountId: "acct-1", profileId: "tk-sim",
+  agentId: "agent-1", accountId: "acct-1", profileId: "tk1",
+  profileHomes: { tk1: { accountId: "acct-1",
+    homeIdentity: "home-hash-1",
+    accountHomeIdentity: "acct-home-1", homeRef: "home-a",
+    homeBareName: ".codex-1", codexHome: "/sim/codex-home" } },
+  accountHomeIdentity: "acct-home-1", homeRef: "home-a",
+  homeBareName: ".codex-1",
   homeIdentity: "home-hash-1", codexHome: "/sim/codex-home",
   cwd: "/sim/work", executable: "/sim/codex",
   model: "sim-model", policy: "on-request", ...overrides,
@@ -47,7 +55,8 @@ export function makeLeaseClient(clock, overrides = {}) {
       if (overrides.acquireFails) throw new Error("pool_down");
       return { ok: true, leaseId: "lease-1", token: "sim-token",
         profile: args.profileId ?? "tk1",
-        launcherProfile: args.profileId ? null : 1,
+        launcherProfile: Number(
+          (args.profileId ?? "tk1").slice(2)),
         expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60,
         quotaRemainingPercent: 80 };
     },
@@ -153,7 +162,7 @@ export function makeSupervisor(overrides = {}) {
   const clock = overrides.clock ?? makeClock();
   const dir = overrides.dir ??
     fs.mkdtempSync(path.join(os.tmpdir(), "runtime-reg-"));
-  const registry = overrides.registry ?? new RuntimeRegistry(dir);
+  const registry = overrides.registry ?? new RuntimeRegistry(dir, registryOptionsForHost());
   const journalEntries = overrides.journalEntries ?? [];
   const journal = overrides.journal ??
     { append: (e) => journalEntries.push(e) };
@@ -177,7 +186,12 @@ export function makeSupervisor(overrides = {}) {
     journal, now: clock.now, setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
     sourceEnv: { PATH: "/usr/bin", SECRET_X: "must-not-ride" },
-    quotaProvider: overrides.quotaProvider ?? (() => 80),
+    // Stamped, lease-bound observation (slice A): a bare
+    // percent is unknown at the claim gate.
+    quotaProvider: overrides.quotaProvider ?? (() => ({
+      status: "available", percent: 80, leaseId: "lease-1",
+      profile: "tk1", observedAtMs: clock.now(),
+      validUntilMs: clock.now() + 90_000 })),
     approvalAuthorizer: overrides.approvalAuthorizer ?? null,
   });
   return { supervisor, registry, clock, dir, journalEntries,

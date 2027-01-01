@@ -52,13 +52,10 @@ function resolveGuard(guard, platform) {
 }
 
 function ensureProtectedDir(path, guard) {
-  fs.mkdirSync(path, { recursive: true, mode: 0o700 });
-  if (!guard.windows) {
-    // Tighten each level this call may have created loosely;
-    // a symlink at any level refuses in assertProtected.
-    try { fs.chmodSync(path, 0o700); } catch { /* asserted next */ }
-  }
-  guard.assertProtected(path, "directory");
+  // Protected creation boundary (finding 6): Windows levels
+  // are born with the protected DACL via the binding or the
+  // guard fails closed; never plain mkdir + assert after.
+  guard.ensureProtectedDir(path);
 }
 
 /**

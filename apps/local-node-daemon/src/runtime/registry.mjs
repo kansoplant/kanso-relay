@@ -7,9 +7,12 @@
 // per-agent local sequence counter lives in the same published
 // state, is durable before it is handed out, and is never reset.
 //
-// Publication boundary (PR #133 finding 7): when a path guard
-// is injected (owned-runtime wiring always injects one), every
-// registry/lock/revision/manifest publication routes through it
+// Publication boundary (PR #133 findings 6/7): when a path
+// guard is injected (owned-runtime wiring always injects
+// one), every registry/lock/revision/manifest creation and
+// publication routes through it — directories and the lock /
+// recovery slot are created through the protected boundary,
+// not plain mkdir/openSync verified afterwards.
 // — POSIX atomic write+fsync file+parent with owner-only modes,
 // Windows only through the qualified native durability binding,
 // ancestor identity pinned across check+write. On Windows with
@@ -71,18 +74,16 @@ export class RuntimeRegistry {
     this.#platform = platform;
     this.#lock = new RegistryLock(dir,
       { guard, windows: this.#windows });
-    fs.mkdirSync(path.join(dir, "revisions"),
-      { recursive: true, mode: 0o700 });
-    if (guard && !guard.windows) {
-      // Tighten the dirs this registry owns so guard consumption
-      // verifies instead of refusing a default-mode tree; a
-      // symlink at either level refuses, never chmod-through.
-      for (const p of [dir, path.join(dir, "revisions")]) {
-        if (fs.lstatSync(p).isSymbolicLink()) {
-          fail(RuntimeCode.REGISTRY_CORRUPT, "registry_dir_alias");
-        }
-        fs.chmodSync(p, 0o700);
-      }
+    // Fail closed BEFORE creating anything: a Windows registry
+    // without a guard must not plain-mkdir its tree and only
+    // refuse later at publish time.
+    this.#requireBoundary();
+    if (guard) {
+      guard.ensureProtectedDir(dir);
+      guard.ensureProtectedDir(path.join(dir, "revisions"));
+    } else {
+      fs.mkdirSync(path.join(dir, "revisions"),
+        { recursive: true, mode: 0o700 });
     }
   }
 
@@ -97,14 +98,9 @@ export class RuntimeRegistry {
   }
 
   #ensureDir(p) {
+    if (this.#guard) return this.#guard.ensureProtectedDir(p);
     fs.mkdirSync(p, { recursive: true, mode: 0o700 });
-    if (this.#guard && !this.#guard.windows) {
-      if (fs.lstatSync(p).isSymbolicLink()) {
-        fail(RuntimeCode.REGISTRY_CORRUPT, "registry_dir_alias");
-      }
-      fs.chmodSync(p, 0o700);
-    }
-    return this.#assertDir(p);
+    return null;
   }
 
   #publishFile(p, bytes) {

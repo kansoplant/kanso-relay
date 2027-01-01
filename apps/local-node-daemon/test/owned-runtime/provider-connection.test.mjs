@@ -8,6 +8,9 @@ import test from "node:test";
 import { ProviderConnection }
   from "../../src/owned-runtime/provider-connection.mjs";
 import {
+  buildThreadStartParams, validateThreadStartFacts,
+} from "../../src/owned-runtime/provider-policy.mjs";
+import {
   SIM_PROVIDER_VERSION_PIN, makeSimulatedChild,
 } from "./simulated-child.mjs";
 
@@ -55,7 +58,9 @@ test("finding2: initialized enforced; full policy in thread/start", async () => 
     (f) => f.method === "thread/start");
   assert.deepEqual(start.params, {
     model: "model-a", cwd: "/local/workspace/project",
-    approvalPolicy: "on-request", sandbox: "workspaceWrite",
+    // Exact wire value: SandboxMode enum is kebab-case, the
+    // internal policy mode stays camelCase.
+    approvalPolicy: "on-request", sandbox: "workspace-write",
     config: {
       "sandbox_workspace_write.network_access": true,
       "mcp_servers.docs.enabled": true,
@@ -156,4 +161,75 @@ test("finding2: unconfigured allowlisted MCP server is a blocker", async () => {
   (err) => err.code === "provider_mcp_server_unconfigured");
   assert.equal(sim.server.frames.some(
     (f) => f.method === "thread/start"), false);
+});
+
+test("finding4: sandbox wire is kebab-case for every mode", () => {
+  const cases = [
+    ["readOnly", "read-only", false],
+    ["workspaceWrite", "workspace-write", true],
+    ["dangerFullAccess", "danger-full-access", true],
+  ];
+  for (const [mode, wire, networkAccess] of cases) {
+    const policy = { sandbox: mode, approval: "never",
+      networkAccess, mcpServers: [] };
+    const params = buildThreadStartParams({
+      model: "model-a", cwd: "/local/workspace/project",
+      policy, configuredMcpServers: [],
+    });
+    assert.equal(params.sandbox, wire);
+    // Effective facts: camelCase SandboxPolicy type tag and
+    // kebab-case mode string both normalise to the internal
+    // mode; the recorded fact is the internal form.
+    // Bare string forms carry no networkAccess, so they can
+    // only prove modes whose network fact is implied.
+    const forms = mode === "workspaceWrite"
+      ? [{ type: mode, networkAccess },
+        { type: wire, networkAccess }]
+      : [{ type: mode, networkAccess }, wire, mode,
+        { type: wire, networkAccess }];
+    for (const sandbox of forms) {
+      const facts = validateThreadStartFacts({
+        thread: { id: "thread-1" }, model: "model-a",
+        cwd: "/local/workspace/project",
+        approvalPolicy: "never", sandbox,
+      }, { model: "model-a", cwd: "/local/workspace/project",
+        policy });
+      assert.equal(facts.sandbox, mode);
+      assert.equal(facts.networkAccess, networkAccess);
+    }
+  }
+});
+
+test("finding4: unknown effective sandbox forms fail closed", () => {
+  const policy = { sandbox: "workspaceWrite",
+    approval: "never", networkAccess: false, mcpServers: [] };
+  const base = {
+    thread: { id: "thread-1" }, model: "model-a",
+    cwd: "/local/workspace/project", approvalPolicy: "never",
+  };
+  const ctx = { model: "model-a",
+    cwd: "/local/workspace/project", policy };
+  for (const sandbox of [
+    { type: "externalSandbox", networkAccess: "restricted" },
+    { type: "WorkspaceWrite", networkAccess: false },
+    { type: "workspace_write", networkAccess: false },
+    { type: "workspaceWrite", networkAccess: "enabled" },
+    "workspace_write", "full-access", 42, null,
+    // Bare workspace-write string cannot prove networkAccess.
+    "workspace-write", "workspaceWrite",
+  ]) {
+    assert.throws(
+      () => validateThreadStartFacts({ ...base, sandbox }, ctx),
+      (err) => err.code ===
+        "provider_effective_facts_unavailable",
+      JSON.stringify(sandbox));
+  }
+  // A known but different mode is a mismatch, either casing.
+  for (const sandbox of [
+    { type: "dangerFullAccess" }, "danger-full-access",
+  ]) {
+    assert.throws(
+      () => validateThreadStartFacts({ ...base, sandbox }, ctx),
+      (err) => err.code === "provider_policy_mismatch");
+  }
 });

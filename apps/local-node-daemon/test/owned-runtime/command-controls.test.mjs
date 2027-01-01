@@ -20,7 +20,9 @@ import { loadConfigFile }
 import { commitConfigRevision }
   from "../../src/provision/finalize.mjs";
 import { main } from "../../src/entrypoint.mjs";
-import { makeWindowsFixture, SIM_OWNER_SID }
+import {
+  makeHostGuard, makeWindowsFixture, SIM_OWNER_SID,
+}
   from "../fixtures/windows-protector.mjs";
 
 const baseCfg = () => ({
@@ -164,7 +166,7 @@ test("settlement close persists ownership receipt on release refusal", async (t)
       retire: async () => ({ ok: false,
         code: "lease_release_refused", state: "unresolved" }) } };
   const close = createCloseHandler({ state,
-    guard: createPathGuard({}), registryDir: dir, now: () => 1234 });
+    guard: makeHostGuard().guard, registryDir: dir, now: () => 1234 });
   const result = await close("retire");
   assert.equal(result.ok, false);
   assert.equal(result.code, "lease_release_refused");
@@ -197,7 +199,7 @@ test("quiesce failure and composition close exception hold", async (t) => {
         state: "unresolved" };
     } } };
   const close = createCloseHandler({ state,
-    guard: createPathGuard({}), registryDir: dir, now: () => 99 });
+    guard: makeHostGuard().guard, registryDir: dir, now: () => 99 });
   const result = await close("retire");
   assert.equal(result.ok, false);
   assert.equal(result.code, "lease_quiesce_failed");
@@ -254,7 +256,7 @@ test("entrypoint propagates owned close exception as nonzero", async (t) => {
     ownedRuntime: {
       version: 1, stateRoot: join(dir, "state"),
       nodeId: "55555555-5555-4555-8555-555555555555",
-      accountId: "acct-sim", profileId: "tk-sim",
+      accountId: "acct-sim", profileId: "tk2",
       homeIdentity: "vol1:file42", accountHomeIdentity: "acct-home-a",
       homeRef: "codex-home-a", workspaceRef: "side-project",
       homeBareName: ".codex-2", codexHome: "/local/homes/.codex-2",

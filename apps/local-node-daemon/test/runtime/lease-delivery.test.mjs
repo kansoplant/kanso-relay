@@ -16,7 +16,7 @@ async function heldLease(overrides = {}) {
     setTimer: clock.setTimer, clearTimer: clock.clearTimer,
     onFailure: (code) => failures.push(code) });
   await lease.acquire({ agentId: "a", accountId: "acct",
-    launchId: "l1", profileId: "tk-sim",
+    launchId: "l1", profileId: "tk1",
     homeIdentity: "home-hash-1" });
   await lease.activate({ registrationId: "reg-1",
     sessionGeneration: 7, registrationGeneration: 11 });
@@ -134,7 +134,7 @@ test("renewal vs release race: release waits, renewal defers", async () => {
   const lease = new LeaseOwnership({ client, now: clock.now,
     setTimer: clock.setTimer, clearTimer: clock.clearTimer });
   await lease.acquire({ agentId: "a", accountId: "acct",
-    launchId: "l1", profileId: "tk-sim",
+    launchId: "l1", profileId: "tk1",
     homeIdentity: "home-hash-1" });
   await lease.activate({ registrationId: "reg-1",
     sessionGeneration: 7, registrationGeneration: 11 });
