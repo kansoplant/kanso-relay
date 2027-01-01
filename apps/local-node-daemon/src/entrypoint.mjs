@@ -44,6 +44,7 @@ import { buildProductionDependencies } from "./launcher/builder.mjs";
 import { runPreflight } from "./launcher/preflight.mjs";
 import { acquireInstanceLock } from "./relay/instance-lock.mjs";
 import { createLogger } from "./relay/log.mjs";
+import { safeBlockerCode } from "./launcher/evidence.mjs";
 
 const COMMANDS = new Set(["check-config", "preflight", "run-once", "run"]);
 
@@ -106,7 +107,10 @@ export async function main(argv, {
   try {
     parsed = parseArgs(argv);
   } catch (e) {
-    log({ event: "daemon_exit", state: "held", code: e.code });
+    log({
+      event: "daemon_exit", state: "held",
+      code: safeBlockerCode(e, "daemon_args_invalid"),
+    });
     return argv[0] === "preflight" ? 3 : 1;
   }
   const { command, configPath } = parsed;
@@ -115,7 +119,7 @@ export async function main(argv, {
   try {
     cfg = load();
   } catch (e) {
-    log({ event: "daemon_exit", state: "held", code: e.code ?? "relay_config_invalid", command: command.replace("-", "_") });
+    log({ event: "daemon_exit", state: "held", code: safeBlockerCode(e, "relay_config_invalid"), command: command.replace("-", "_") });
     return command === "preflight" ? 3 : 1;
   }
   const identity = {
@@ -140,12 +144,28 @@ export async function main(argv, {
     return 0;
   }
   if (command === "preflight") {
-    const { exitCode, evidence } = await runPreflight({
-      cfg, configPath, env, fetchImpl,
-      approveOutstandingCheckWrite: parsed.approveOutstandingCheckWrite,
-      evidencePath: parsed.evidencePath,
-      overrides: launcherOverrides ?? {},
-    });
+    // Preflight exit policy is exactly 0/2/3: config invalid is
+    // 3 above, ready is 0, and every other failure — including
+    // an unexpected internal throw — is 2 with a blocker list
+    // through the real logger, never a silent exit 1.
+    let result;
+    try {
+      result = await runPreflight({
+        cfg, configPath, env, fetchImpl,
+        approveOutstandingCheckWrite: parsed.approveOutstandingCheckWrite,
+        evidencePath: parsed.evidencePath,
+        overrides: launcherOverrides ?? {},
+      });
+    } catch (e) {
+      const code = safeBlockerCode(e, "preflight_unavailable");
+      log({
+        event: "preflight", state: "blocked", code,
+        blockers: [code], exactRunReady: "not_evaluated",
+        outstandingCheckCalled: false, ...identity,
+      });
+      return 2;
+    }
+    const { exitCode, evidence } = result;
     log({
       event: "preflight",
       state: evidence.preFenceReady ? "pre_fence_ready" : "blocked",
@@ -182,10 +202,20 @@ export async function main(argv, {
     let clientEnv = env;
     if (cfg.mode === "single_route" && cfg.composition?.launcher &&
         !compositionDependencies) {
-      const built = buildProductionDependencies({
-        cfg, configPath, capability: "run", env, fetchImpl,
-        overrides: launcherOverrides ?? {},
-      });
+      let built;
+      try {
+        built = buildProductionDependencies({
+          cfg, configPath, capability: "run", env, fetchImpl,
+          overrides: launcherOverrides ?? {},
+        });
+      } catch (e) {
+        const code = safeBlockerCode(e, "builder_unavailable");
+        log({
+          event: "daemon_exit", state: "held", code,
+          blockers: [code], ...identity,
+        });
+        return 1;
+      }
       if (built.blockers.length > 0) {
         log({
           event: "daemon_exit", state: "held",
@@ -299,6 +329,14 @@ export async function main(argv, {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main(process.argv.slice(2)).then(
     (code) => { process.exitCode = code; },
-    () => { process.exitCode = 1; },
+    (err) => {
+      // Last-resort boundary: one safe blocker line, stable exit
+      // (preflight stays inside its 0/2/3 policy), no raw error.
+      const code = safeBlockerCode(err, "daemon_internal_error");
+      createLogger()({
+        event: "daemon_exit", state: "held", code, blockers: [code],
+      });
+      process.exitCode = process.argv[2] === "preflight" ? 2 : 1;
+    },
   );
 }

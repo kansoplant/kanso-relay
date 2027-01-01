@@ -134,6 +134,10 @@ export function createProductionComposition({
     nativeTransport: dependencies.nativeTransport,
     durability: dependencies.durabilityBinding,
     durabilityGuard: dependencies.durabilityGuard ?? durabilityGuard,
+    // Native handle inspector from the same builder binding;
+    // without it Journal.open would fall back to the unlinked
+    // Windows placeholder inspector and refuse every path.
+    inspector: dependencies.inspector,
     now: dependencies.now,
     setTimer: dependencies.setTimer,
     clearTimer: dependencies.clearTimer,

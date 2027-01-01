@@ -127,3 +127,18 @@ test("JSON Schema contract matches validator key sets", () => {
     assert.equal(node.additionalProperties, false, name);
   }
 });
+
+test("helper.codexExecutable is required absolute, no default", (t) => {
+  const missing = validLauncher(t);
+  delete missing.helper.codexExecutable;
+  assert.equal(codeOf(() => validateLauncherConfig(missing)),
+    "launcher_config_invalid");
+  const bare = validLauncher(t);
+  bare.helper.codexExecutable = "codex";
+  assert.equal(codeOf(() => validateLauncherConfig(bare)),
+    "launcher_config_invalid");
+  const win = validLauncher(t);
+  win.helper.codexExecutable = "C:\\tools\\codex.exe";
+  assert.equal(validateLauncherConfig(win).helper.codexExecutable,
+    "C:\\tools\\codex.exe");
+});

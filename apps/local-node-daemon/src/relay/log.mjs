@@ -5,7 +5,11 @@
 // text handed to log() are dropped, never redacted-after-the-fact.
 const SAFE_TOKEN = /^[a-z][a-z0-9_]{0,63}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const TOKEN_FIELDS = ["event", "state", "code", "mode", "command"];
+const TOKEN_FIELDS = [
+  "event", "state", "code", "mode", "command", "exactRunReady",
+];
+const BOOLEAN_FIELDS = ["enabled", "launcher", "outstandingCheckCalled"];
+const MAX_BLOCKERS = 32;
 const ID_FIELDS = [
   "registrationId", "recipientAgentId", "entryId", "gatekeeperRunId",
 ];
@@ -25,7 +29,17 @@ export function metadataLine(fields = {}, now = new Date()) {
   for (const f of NUMBER_FIELDS) {
     if (Number.isFinite(fields[f]) && fields[f] >= 0) out[f] = Math.round(fields[f]);
   }
-  if (typeof fields.enabled === "boolean") out.enabled = fields.enabled;
+  for (const f of BOOLEAN_FIELDS) {
+    if (typeof fields[f] === "boolean") out[f] = fields[f];
+  }
+  // Blocker reason codes: bounded list, each entry must already
+  // be a safe token; anything else is dropped, never sanitized
+  // into a plausible-looking code.
+  if (Array.isArray(fields.blockers)) {
+    out.blockers = fields.blockers
+      .filter((b) => typeof b === "string" && SAFE_TOKEN.test(b))
+      .slice(0, MAX_BLOCKERS);
+  }
   return JSON.stringify(out);
 }
 

@@ -141,3 +141,22 @@ mocks/tests only:
   requires positive env provenance (`envProvenance: "verified"`
   with a readable exact-home env and no credential override);
   unknown, error or missing provenance refuses.
+
+## Amendment — direct upstream linkage (ADR-0047)
+
+The seam allowlist in this ADR is now linked directly: the Rust
+helper depends on the pinned `agent-relay-node` crate
+(`default-features=false`) and names only the allowlisted symbols
+(corrected prefix `agent_relay_node::relay::…`, plus
+`relay::peer::current_uid`), superseding ADR-0045's
+reimplementation. The wrapper contract here is unchanged —
+observation-only, permit-bound single `send_if_loaded` with
+`Hide::Never`, exact receipt correlation — with three facade
+additions recorded in ADR-0047: the final-gate `validUntilMs`
+deadline rides into the helper request (`permit_expired` before
+proxying), receipt observation requires the upstream turn id for
+the correlation in agreement with the trailer/hash chain, and
+helper qualification is an observed `describe` handshake after a
+digest match, never a config assertion. `read_one` exposes no
+model/policy, so that preflight check blocks honestly until
+upstream exposes them.

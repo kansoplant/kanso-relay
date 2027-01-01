@@ -1,30 +1,33 @@
-// Native helper transport: spawns kanso-native-helper (Rust, zero
-// dependencies, no Relaycast) one request per invocation. The helper
-// reimplements the allowlisted seam behaviour over the public Codex
-// app-server protocol, joining the EXISTING session via
-// `app-server proxy` — never a fresh server. See native/README.md
-// and ADR-0045.
-//
-// Fail-closed by construction:
-// - `available` only when qualified AND the exact helper file bytes
-//   hash to the recorded SHA-256, re-verified before every spawn.
-//   Missing/replaced binary or unqualified: every operation refuses
-//   with zero runner/spawn calls.
-// - Caller homeIdentity must equal the configured home on every op.
-// - Process/env facts are only what the helper observed; env
-//   provenance is never asserted from configured strings, so an
-//   unobserved env stays "unknown" and preflight refuses.
-// - Receipt evidence is the helper's observed suffix hash chain;
-//   nothing is synthesized from caller claims.
-// Test injection (`run`) requires explicit `testInjection: true`
-// and is never a production path.
+// Native helper transport: spawns kanso-native-helper (Rust,
+// directly linking the pinned agent-relay-node crate,
+// default-features=false; ADR-0047) one request per invocation.
+// The helper joins the EXISTING session through the upstream
+// proxy — never a fresh server or spawned thread. The Relaycast
+// Rust client SDK is a build-graph dependency only; no client is
+// instantiated. Fail-closed: `available` only when qualified
+// (builder-observed describe match) AND the exact helper bytes
+// hash to the recorded SHA-256, re-verified before every spawn;
+// describe() returns that cached observation or
+// native_unavailable, never static metadata. Send carries
+// messageId=correlationId, the final-gate validUntilMs and the
+// configured codexExecutable; an expired/too-close deadline
+// refuses permit_expired before spawn. Receipt is the observed
+// trailer + hash chain plus the upstream turn id; disagreement
+// is receipt_mismatch. Test injection (`run`) requires explicit
+// `testInjection: true` and is never a production path.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
 
-import { CREDENTIAL_OVERRIDES } from "../codex-b/clean-env.mjs";
-import { Code, SeamError, UPSTREAM_PIN, isSha256Digest } from "../codex-b/contract.mjs";
+import {
+  CREDENTIAL_OVERRIDES, scrubbedHelperEnv,
+} from "../codex-b/clean-env.mjs";
+import { Code, SeamError, isSha256Digest } from "../codex-b/contract.mjs";
+import { sendTimeoutMs } from "./send-deadline.mjs";
+
+export { SEND_TIMEOUT_FLOOR_MS, SEND_TIMEOUT_MS, sendTimeoutMs }
+  from "./send-deadline.mjs";
 
 const sha256 = (data) =>
   `sha256:${createHash("sha256").update(data).digest("hex")}`;
@@ -33,40 +36,38 @@ function fail(code, provenNotSubmitted = true) {
   return new SeamError(code, { provenNotSubmitted });
 }
 
+// Helper error codes whose proven-not-submitted flag may be
+// trusted. Anything else from the helper is native_unavailable
+// (and, for a send, ambiguous: never resend on an unknown code).
+const KNOWN_HELPER_CODES = new Set([
+  "native_unavailable", "invalid_request", "thread_not_loaded",
+  "permit_expired", "policy_mismatch", "process_unverified",
+  "rollout_unreadable", "receipt_missing", "receipt_unreadable",
+  "receipt_mismatch", "submit_ambiguous", "submit_refused",
+]);
+
 export class HelperNativeTransport {
-  #helperPath;
-  #codexHome;
-  #workspaceCwd;
-  #rolloutPath;
-  #homeIdentity;
-  #pid;
-  #expectedProcess;
-  #qualified;
-  #helperSha256;
-  #run;
+  #helperPath; #codexHome; #codexExecutable; #workspaceCwd;
+  #rolloutPath; #homeIdentity; #pid; #expectedProcess;
+  #qualified; #helperSha256; #observedDescribe; #now; #run;
 
   constructor({
-    helperPath,
-    codexHome,
-    workspaceCwd,
-    rolloutPath,
-    homeIdentity,
-    pid = null,
-    expectedProcess = null,
-    qualified = false,
-    helperSha256 = null,
-    run = null,
-    testInjection = false,
+    helperPath, codexHome, codexExecutable, workspaceCwd,
+    rolloutPath, homeIdentity, pid = null, expectedProcess = null,
+    qualified = false, helperSha256 = null, observedDescribe = null,
+    now = () => Date.now(), run = null, testInjection = false,
   } = {}) {
     for (const [name, value] of Object.entries({
-      helperPath, codexHome, workspaceCwd, rolloutPath, homeIdentity,
+      helperPath, codexHome, codexExecutable, workspaceCwd,
+      rolloutPath, homeIdentity,
     })) {
       if (typeof value !== "string" || value.length === 0) {
         throw new TypeError(`HelperNativeTransport: ${name} is required`);
       }
     }
     for (const [name, value] of Object.entries({
-      helperPath, codexHome, workspaceCwd, rolloutPath,
+      helperPath, codexHome, codexExecutable, workspaceCwd,
+      rolloutPath,
     })) {
       if (!isAbsolute(value)) {
         throw new TypeError(
@@ -86,6 +87,7 @@ export class HelperNativeTransport {
     }
     this.#helperPath = helperPath;
     this.#codexHome = codexHome;
+    this.#codexExecutable = codexExecutable;
     this.#workspaceCwd = workspaceCwd;
     this.#rolloutPath = rolloutPath;
     this.#homeIdentity = homeIdentity;
@@ -93,6 +95,10 @@ export class HelperNativeTransport {
     this.#expectedProcess = expectedProcess;
     this.#qualified = qualified === true;
     this.#helperSha256 = helperSha256;
+    this.#observedDescribe = observedDescribe &&
+        typeof observedDescribe === "object"
+      ? Object.freeze({ ...observedDescribe }) : null;
+    this.#now = now;
     this.#run = run ?? ((request, env) => this.#spawn(request, env));
     this.available = this.#qualified && this.#digestMatches();
   }
@@ -109,28 +115,19 @@ export class HelperNativeTransport {
     }
   }
 
+  /**
+   * Observed capability only: the describe the builder observed
+   * from the digest-matched helper, cached at construction.
+   * Without that observation this transport claims nothing.
+   */
   describe() {
-    return Object.freeze({
-      repository: UPSTREAM_PIN.repository,
-      revision: UPSTREAM_PIN.revision,
-      features: UPSTREAM_PIN.features,
-      // Reference pin only: no upstream crate is linked.
-      nativeLinked: false,
-      relaycast: false,
-      helper: "kanso-native-helper",
-      sessionMode: "existing-proxy",
-      inspection: "handle",
-      code: this.available ? "ready" : Code.NATIVE_UNAVAILABLE,
-    });
+    return this.#observedDescribe ??
+      Object.freeze({ code: Code.NATIVE_UNAVAILABLE });
   }
 
-  /** Scrubbed env for the helper (and, through it, the proxy). */
+  /** Allowlist-scrubbed env for the helper spawn. */
   #scrubbedEnv(sourceEnv) {
-    const env = { ...(sourceEnv ?? process.env) };
-    for (const name of CREDENTIAL_OVERRIDES) delete env[name];
-    env.CODEX_HOME = this.#codexHome;
-    env.CODEX_SQLITE_HOME = this.#codexHome;
-    return env;
+    return scrubbedHelperEnv(sourceEnv ?? process.env, this.#codexHome);
   }
 
   #spawn(request, env) {
@@ -158,9 +155,12 @@ export class HelperNativeTransport {
       throw fail(Code.NATIVE_UNAVAILABLE, request.op !== "sendIfLoaded");
     }
     if (!response.ok) {
-      throw new SeamError(response.code ?? Code.NATIVE_UNAVAILABLE, {
-        provenNotSubmitted: response.provenNotSubmitted === true,
-      });
+      const known = KNOWN_HELPER_CODES.has(response.code);
+      throw new SeamError(
+        known ? response.code : Code.NATIVE_UNAVAILABLE, {
+          provenNotSubmitted: known &&
+            response.provenNotSubmitted === true,
+        });
     }
     return response.result;
   }
@@ -178,6 +178,7 @@ export class HelperNativeTransport {
       {
         op,
         codexHome: this.#codexHome,
+        codexExecutable: this.#codexExecutable,
         workspaceCwd: this.#workspaceCwd,
         ...extra,
       },
@@ -207,25 +208,24 @@ export class HelperNativeTransport {
     if (!thread || (thread.id ?? threadId) !== threadId) {
       throw fail(Code.THREAD_HOME_MISMATCH);
     }
+    // Upstream read_one exposes no model/policy: stay null, so
+    // preflight blocks model_not_allowed — an honest blocker,
+    // never a configured value dressed as observed.
     return {
-      threadId,
-      homeIdentity: this.#homeIdentity,
-      // Observed only: absent cwd/model/policy stays null and
-      // preflight refuses; never defaulted from configuration.
-      workspaceCwd: thread.cwd ?? null,
-      model: thread.model ?? null,
-      policy: thread.policy ?? null,
+      threadId, homeIdentity: this.#homeIdentity,
+      workspaceCwd: thread.cwd ?? null, model: null, policy: null,
     };
   }
 
-  async verifyProcess({ homeIdentity }) {
+  async verifyProcess({ homeIdentity, threadId = null }) {
     this.#checkHome(homeIdentity);
     const expected = this.#expectedProcess;
     if (!this.#pid || !expected?.startTime || !expected?.executable) {
       // No registered expected process: a bare pid proves nothing.
       throw fail(Code.PROCESS_UNVERIFIED);
     }
-    const result = this.#call("verifyProcess", { pid: this.#pid });
+    const result = this.#call("verifyProcess",
+      { pid: this.#pid, threadId });
     const observed = {
       pid: result?.pid,
       startTime: result?.startTime,
@@ -249,11 +249,8 @@ export class HelperNativeTransport {
       env?.CODEX_SQLITE_HOME === this.#codexHome &&
       CREDENTIAL_OVERRIDES.every((name) => !Object.hasOwn(env, name));
     return {
-      ok: true,
-      homeIdentity: this.#homeIdentity,
-      pid: observed.pid,
-      startTime: observed.startTime,
-      executable: observed.executable,
+      ok: true, homeIdentity: this.#homeIdentity, pid: observed.pid,
+      startTime: observed.startTime, executable: observed.executable,
       identity: result.identity ?? null,
       envProvenance: envVerified ? "verified" : "unknown",
       envObserved: envVerified ? env : null,
@@ -263,7 +260,7 @@ export class HelperNativeTransport {
   async rolloutState({ homeIdentity, threadId }) {
     this.#checkHome(homeIdentity);
     const result = this.#call("rolloutState", {
-      rolloutPath: this.#rolloutPath,
+      rolloutPath: this.#rolloutPath, threadId,
     });
     if (
       result?.known !== true ||
@@ -276,17 +273,12 @@ export class HelperNativeTransport {
       throw fail(Code.ROLLOUT_UNREADABLE);
     }
     return {
-      readable: true,
-      eventComplete: true,
-      idle: result.idle === true,
+      readable: true, eventComplete: true, idle: result.idle === true,
       hiddenWaiting: result.hiddenWaiting === true,
       approvalPending: result.approvalPending === true,
-      rolloutId: `rollout:${result.sessionId}`,
-      threadId,
-      homeIdentity: this.#homeIdentity,
-      offset: result.offset,
-      sequence: result.sequence,
-      tailHash: result.tailHash,
+      rolloutId: `rollout:${result.sessionId}`, threadId,
+      homeIdentity: this.#homeIdentity, offset: result.offset,
+      sequence: result.sequence, tailHash: result.tailHash,
     };
   }
 
@@ -308,18 +300,33 @@ export class HelperNativeTransport {
     ) {
       throw fail(Code.ENV_UNREADABLE);
     }
+    // Final-gate deadline: refuse before spawn when expired or
+    // too close; the helper re-checks before proxying. The
+    // wrapper ran finalGate + consumePermit immediately before
+    // this call, with no await in between.
+    if (sendTimeoutMs(args.validUntilMs, this.#now()) === null) {
+      throw fail(Code.PERMIT_EXPIRED);
+    }
     // Exact binding trailer rides in the visible turn text so
     // receipt observation matches the whole binding, not a substring.
     const text =
       `${args.payload}\n\n[kanso-command:${args.commandId} ` +
       `correlation:${args.correlationId} digest:${args.payloadDigest} ` +
       `thread:${args.threadId} home:${this.#homeIdentity}]`;
-    this.#call(
-      "sendIfLoaded",
-      { threadId: args.threadId, text, hide: "Never" },
-      env,
-    );
-    return { submitted: true };
+    const result = this.#call("sendIfLoaded", {
+      threadId: args.threadId, text, hide: "Never",
+      // Upstream turn lookup key: messageId is the correlation id,
+      // so RolloutSummary::turn_for(correlationId) finds this turn.
+      messageId: args.correlationId,
+      validUntilMs: args.validUntilMs,
+    }, env);
+    // Outcome mapping: submitted:true only. A false is the
+    // upstream not-loaded proof; any other shape is ambiguous.
+    if (result?.submitted === true) return { submitted: true };
+    if (result?.submitted === false) {
+      throw fail(Code.THREAD_NOT_LOADED);
+    }
+    throw fail(Code.SUBMIT_AMBIGUOUS, false);
   }
 
   async observeReceipt(args) {
@@ -339,6 +346,7 @@ export class HelperNativeTransport {
       rolloutPath: this.#rolloutPath,
       commandId: args.commandId,
       correlationId: args.correlationId,
+      messageId: args.correlationId,
       payloadDigest: args.payloadDigest,
       threadId: args.threadId,
       homeIdentity: this.#homeIdentity,
@@ -352,27 +360,25 @@ export class HelperNativeTransport {
       !Array.isArray(chain) ||
       chain.length === 0 ||
       typeof result.payloadText !== "string" ||
+      // Upstream turn lookup must agree with the trailer/chain:
+      // a recorded trailer with no upstream turn (or vice versa)
+      // is a mismatch, never a delivered guess.
+      typeof result.upstreamTurnId !== "string" ||
+      result.upstreamTurnId.length === 0 ||
       sha256(Buffer.from(result.payloadText, "utf8")) !== args.payloadDigest
     ) {
       throw fail(Code.RECEIPT_MISMATCH, false);
     }
     const last = chain.at(-1);
     return {
-      readable: true,
-      recorded: true,
-      eventComplete: true,
-      rolloutId: before.rolloutId,
-      threadId: args.threadId,
-      homeIdentity: this.#homeIdentity,
-      commandId: args.commandId,
-      correlationId: args.correlationId,
-      payloadDigest: args.payloadDigest,
-      eventId: last.eventId,
-      sequence: last.sequence,
-      startOffset: last.startOffset,
-      offset: last.endOffset,
-      prevHash: last.prevHash,
-      eventHash: last.eventHash,
+      readable: true, recorded: true, eventComplete: true,
+      rolloutId: before.rolloutId, threadId: args.threadId,
+      homeIdentity: this.#homeIdentity, commandId: args.commandId,
+      correlationId: args.correlationId, messageId: args.correlationId,
+      payloadDigest: args.payloadDigest, eventId: last.eventId,
+      sequence: last.sequence, startOffset: last.startOffset,
+      offset: last.endOffset, prevHash: last.prevHash,
+      eventHash: last.eventHash, upstreamTurnId: result.upstreamTurnId,
       chain,
     };
   }

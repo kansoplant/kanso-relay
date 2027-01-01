@@ -173,10 +173,14 @@ export class CodexProductionAdapter {
     return Object.freeze({
       nativeAvailable: available,
       code: available ? "ready" : Code.NATIVE_UNAVAILABLE,
-      repository: info.repository,
-      revision: info.revision,
-      features: info.features,
+      repository: info.repository ?? null,
+      revision: info.revision ?? null,
+      features: info.features ?? null,
       nativeLinked: info.nativeLinked === true,
+      relaycastBuildDependency:
+        info.relaycastBuildDependency ?? null,
+      relaycastClientInstantiated:
+        info.relaycastClientInstantiated ?? null,
       registrationId: this.#expected.registrationId,
       recipientId: this.#expected.recipientId,
       homeIdentity: this.#expected.homeIdentity,

@@ -62,3 +62,28 @@ export function checkExistingProcessEnv(observedEnv, registration, envProvenance
   }
   return { ok: true };
 }
+
+const HELPER_ENV_ALLOWLIST = [
+  "PATH", "SystemRoot", "WINDIR", "TEMP", "TMP", "USERPROFILE",
+  "HOME", "LANG", "LC_ALL", "COMSPEC", "PATHEXT",
+  "NUMBER_OF_PROCESSORS",
+];
+
+/**
+ * Allowlist-scrubbed env for spawning the native helper (and,
+ * through its own self-scrub, the upstream proxy): allowlisted
+ * inheritance only, credential overrides removed, both Codex
+ * homes pinned. Daemon secrets never ride into the helper.
+ */
+export function scrubbedHelperEnv(sourceEnv, codexHome) {
+  const env = {};
+  for (const name of HELPER_ENV_ALLOWLIST) {
+    if (sourceEnv?.[name] !== undefined &&
+        !CREDENTIAL_OVERRIDES.includes(name)) {
+      env[name] = sourceEnv[name];
+    }
+  }
+  env.CODEX_HOME = codexHome;
+  env.CODEX_SQLITE_HOME = codexHome;
+  return env;
+}

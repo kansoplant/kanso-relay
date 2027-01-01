@@ -3,156 +3,85 @@
 // production builder and proves pre-fence readiness without
 // claiming. The builder's "observe" capability hands this module
 // no claim/submit/ACK/fence/CAS/recovery port at all, the journal
-// is scanned read-only (opening it would take the writer lock
+// is scanned read-only through the builder's native handle
+// inspector on Windows (opening it would take the writer lock
 // and could run recovery writes), and the only local write is
-// the evidence JSON. The one disclosed server write is
-// outstanding-check: called at most once, only after every other
-// check passes, and only when the operator approval flag names
-// it; otherwise blocker outstanding_check_write_not_approved.
+// the evidence JSON — whose destination is validated against
+// every protected runtime path before anything else, so it can
+// never destroy the state being certified. The one disclosed
+// server write is outstanding-check: called at most once, only
+// after every other check passes, and only when the operator
+// approval flag names it; otherwise blocker
+// outstanding_check_write_not_approved.
 //
 // Exit codes: 0 pre-fence ready, 2 blocker list, 3 config
-// invalid (handled by the entrypoint before this runs).
+// invalid (handled by the entrypoint before this runs). Every
+// internal failure is a blocker in the evidence, never a throw.
 // exact_run_ready is always not_evaluated here.
-import { existsSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
-import { createRequire } from "node:module";
 import { buildProductionDependencies } from "./builder.mjs";
+import { checkJournalReadOnly } from "./journal-check.mjs";
+
+export { checkJournalReadOnly };
 import {
   compareRegistrationToServerRecord, registrationEvidenceSummary,
 } from "./registration-loader.mjs";
 import {
-  assertEvidenceRedacted, buildEvidence, hashOfJson,
+  assertEvidenceRedacted, buildEvidence, hashOfJson, safeBlockerCode,
 } from "./evidence.mjs";
+import {
+  validateEvidenceDestination, writeEvidenceAtomic,
+} from "./evidence-output.mjs";
+import { checkNativeObservation } from "./native-observation.mjs";
 import { outstandingGate } from "../composition/disposition-v2.mjs";
 
-const require = createRequire(import.meta.url);
-const WINDOWS_ABSOLUTE = /^([A-Za-z]:[\\/]|\\\\)/;
-const resolveConfigPath = (configDir, value) =>
-  isAbsolute(value) || WINDOWS_ABSOLUTE.test(value)
-    ? value : resolve(configDir, value);
+const isPlain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-function loadJournalPackage() {
-  const dist = (name) =>
-    require(`../../../../packages/local-daemon/dist/${name}.js`);
+/**
+ * Validate the mailbox-fence snapshot for the empty-mailbox
+ * proof: version 1, all three counts present and zero (dead
+ * letters block exactly like pending/claimed), and fence facts
+ * either absent, explicitly released, or a well-formed sealed
+ * fence (which blocks as present). Malformed fence state is
+ * invalid, never carried into evidence as-is.
+ */
+export function validateMailboxStatus(status, recipientAgentId) {
+  const invalid = { ok: false, code: "mailbox_fence_status_invalid" };
+  if (!isPlain(status) || status.version !== 1 || !isPlain(status.counts)) {
+    return invalid;
+  }
+  const { pending, claimed, deadLetter } = status.counts;
+  if (![pending, claimed, deadLetter]
+      .every((n) => Number.isInteger(n) && n >= 0)) {
+    return invalid;
+  }
+  const fence = status.fence ?? null;
+  let fenceState = null;
+  let fenceEpoch = null;
+  if (fence !== null) {
+    if (!isPlain(fence) ||
+        !["sealed", "released"].includes(fence.state) ||
+        !Number.isInteger(fence.epoch) || fence.epoch < 1 ||
+        (fence.recipientAgentId !== undefined &&
+          fence.recipientAgentId !== recipientAgentId) ||
+        (fence.expired !== undefined &&
+          typeof fence.expired !== "boolean")) {
+      return invalid;
+    }
+    fenceState = fence.state;
+    fenceEpoch = fence.epoch;
+  }
+  const blockers = [];
+  if (fenceState === "sealed") blockers.push("mailbox_fence_present");
+  if (claimed !== 0) blockers.push("mailbox_claimed_not_zero");
+  if (pending !== 0) blockers.push("mailbox_not_empty");
+  if (deadLetter !== 0) blockers.push("mailbox_dead_letter_not_zero");
   return {
-    ...dist("journal-scan"),
-    ...dist("continuity-anchor"),
-    ...dist("platform"),
+    ok: blockers.length === 0,
+    blockers,
+    summary: Object.freeze({
+      fenceState, fenceEpoch, pending, claimed, deadLetter,
+    }),
   };
-}
-
-/**
- * Read-only journal/anchor proof: anchor validates, segments
- * scan clean, anchor matches the journal tail exactly. A torn
- * tail or an anchor behind the tail needs recovery, which
- * preflight must not perform — both are blockers here.
- */
-export function checkJournalReadOnly({ cfg, configPath, journalPackage }) {
-  const pkg = journalPackage ?? loadJournalPackage();
-  const composition = cfg.composition;
-  const configDir = dirname(resolve(configPath));
-  const journalDir = resolveConfigPath(configDir, composition.journalDir);
-  const anchorPath = resolveConfigPath(
-    configDir, composition.continuityAnchorPath);
-  const { inspector, platform } = pkg.defaultInspector();
-  const guard = {
-    platform,
-    ...(composition.durability?.aclOwnerSid
-      ? {
-          aclPolicy: {
-            ownerSid: composition.durability.aclOwnerSid,
-            allowSystem: composition.durability.aclAllowSystem,
-          },
-        }
-      : {}),
-  };
-  const registrationId = composition.expectedBinding.registrationId;
-  if (!existsSync(anchorPath) || !existsSync(journalDir)) {
-    return { ok: false, code: "missing_journal_or_anchor" };
-  }
-  let anchor;
-  try {
-    anchor = pkg.readContinuityAnchor(anchorPath, inspector, guard);
-  } catch (err) {
-    return { ok: false, code: err?.code ?? "missing_journal_or_anchor" };
-  }
-  try {
-    const { segmentNames } = pkg.listSegments(journalDir);
-    if (segmentNames.length === 0) {
-      return { ok: false, code: "missing_journal_or_anchor" };
-    }
-    const scan = pkg.scanJournalSegments(
-      journalDir, segmentNames, registrationId, inspector, guard);
-    pkg.validateAnchorAgainstRecords(anchor, scan.records, registrationId);
-    if (scan.tornTailBytes > 0) {
-      return { ok: false, code: "journal_recovery_required" };
-    }
-    const tail = scan.records.at(-1);
-    if (anchor.lastSeq !== tail.seq || anchor.lastHash !== tail.hash) {
-      return { ok: false, code: "journal_anchor_behind_tail" };
-    }
-    return {
-      ok: true,
-      summary: Object.freeze({
-        journalId: anchor.journalId,
-        lastSeq: anchor.lastSeq,
-        lastHash: anchor.lastHash,
-        records: scan.records.length,
-        tornTailBytes: 0,
-      }),
-      anchor: {
-        journalId: anchor.journalId,
-        lastSeq: anchor.lastSeq,
-        lastHash: anchor.lastHash,
-      },
-    };
-  } catch (err) {
-    return { ok: false, code: err?.code ?? "journal_integrity_failed" };
-  }
-}
-
-function policyMatches(observed, expected) {
-  if (!observed || typeof observed !== "object") return false;
-  return observed.sandbox === expected.sandbox &&
-    observed.approval === expected.approval &&
-    observed.networkAccess === expected.networkAccess &&
-    (observed.hookTrust ?? null) === (expected.hookTrust ?? null) &&
-    Array.isArray(observed.mcpServers) &&
-    observed.mcpServers.length === expected.mcpServers.length &&
-    observed.mcpServers.every((v, i) => v === expected.mcpServers[i]);
-}
-
-/**
- * Native observation from the target process/session itself —
- * never config-declared values. envProvenance unknown is a
- * blocker with no waiver.
- */
-async function checkNativeObservation({ transport, expected, blockers }) {
-  if (!transport || transport.available !== true) return null;
-  const homeIdentity = expected.homeIdentity;
-  let envProvenance = "unknown";
-  try {
-    const loaded = await transport.loadedThreads({ homeIdentity });
-    if (!loaded.threadIds?.includes(expected.threadId)) {
-      blockers.push("native_thread_not_loaded");
-    }
-    const thread = await transport.readThread({
-      homeIdentity, threadId: expected.threadId,
-    });
-    if (thread.workspaceCwd !== expected.workspaceCwd ||
-        thread.model !== expected.model ||
-        !policyMatches(thread.policy, expected.policy)) {
-      blockers.push("native_binding_mismatch");
-    }
-    const process_ = await transport.verifyProcess({ homeIdentity });
-    envProvenance = process_.envProvenance ?? "unknown";
-    if (envProvenance !== "verified") {
-      blockers.push("env_provenance_unknown");
-    }
-  } catch (err) {
-    blockers.push(err?.code ?? "native_unavailable");
-  }
-  return Object.freeze({ envProvenance });
 }
 
 async function checkMailbox({ observeClient, cfg, blockers }) {
@@ -161,30 +90,16 @@ async function checkMailbox({ observeClient, cfg, blockers }) {
   try {
     status = await observeClient.mailboxFence();
   } catch (err) {
-    blockers.push(err?.code ?? "mailbox_fence_unavailable");
+    blockers.push(safeBlockerCode(err, "mailbox_fence_unavailable"));
     return null;
   }
-  const counts = status?.counts ?? {};
-  const fence = status?.fence ?? null;
-  const summary = Object.freeze({
-    fenceState: fence?.state ?? null,
-    fenceEpoch: fence?.epoch ?? null,
-    pending: counts.pending ?? null,
-    claimed: counts.claimed ?? null,
-    deadLetter: counts.deadLetter ?? null,
-  });
-  if (status?.version !== 1 ||
-      ![counts.pending, counts.claimed, counts.deadLetter]
-        .every((n) => Number.isInteger(n) && n >= 0)) {
-    blockers.push("mailbox_fence_status_invalid");
-    return summary;
+  const checked = validateMailboxStatus(status, cfg.recipientAgentId);
+  if (!checked.summary) {
+    blockers.push(checked.code);
+    return null;
   }
-  if (fence && fence.state !== "released") {
-    blockers.push("mailbox_fence_present");
-  }
-  if (counts.claimed !== 0) blockers.push("mailbox_claimed_not_zero");
-  if (counts.pending !== 0) blockers.push("mailbox_not_empty");
-  return summary;
+  blockers.push(...checked.blockers);
+  return checked.summary;
 }
 
 /**
@@ -198,6 +113,15 @@ export async function runPreflight({
   now = () => Date.now(), overrides = {},
 } = {}) {
   const blockers = [];
+  const platform = overrides.platform ?? process.platform;
+  // Evidence destination first, before any server write: an
+  // unsafe destination blocks the disclosed write too.
+  if (evidencePath) {
+    const dest = validateEvidenceDestination({
+      evidencePath, cfg, configPath, platform,
+    });
+    if (!dest.ok) blockers.push(dest.code);
+  }
   // Disabled (or non-single_route) makes no network call and
   // spawns no helper, preflight included: local checks only.
   const liveChecks = cfg.enabled && cfg.mode === "single_route";
@@ -208,37 +132,64 @@ export async function runPreflight({
     // the exact runtime config yet.
     blockers.push("provisioning_not_approved");
   }
-  const built = buildProductionDependencies({
-    cfg, configPath, capability: "observe", env, fetchImpl, now,
-    overrides,
-  });
+  let built;
+  try {
+    built = buildProductionDependencies({
+      cfg, configPath, capability: "observe", env, fetchImpl, now,
+      overrides,
+    });
+  } catch (err) {
+    blockers.push(safeBlockerCode(err, "builder_unavailable"));
+    built = {
+      blockers: [], registration: null, nativeTransport: null,
+      poolClient: null, observeClient: null, secretValues: [],
+      helperSummary: null, configHash: null, inspector: null,
+      durabilityBinding: null, aclPolicy: null, platform,
+    };
+  }
   blockers.push(...built.blockers);
   const expected = cfg.composition?.expectedBinding ?? null;
 
-  const native = expected && liveChecks
+  const native = expected && liveChecks && cfg.composition?.launcher
     ? await checkNativeObservation({
-        transport: built.nativeTransport, expected, blockers,
+        transport: built.nativeTransport,
+        expected,
+        localConfig: cfg.composition.localConfig,
+        helper: cfg.composition.launcher.helper,
+        blockers,
       })
     : null;
 
   let poolSummary = null;
   if (built.poolClient && liveChecks) {
     try {
+      // observe() enforces the full readiness predicate (freshness
+      // of both timestamps, expiry, state, zero quota, identity);
+      // an "active" label alone never passes.
       poolSummary = await built.poolClient.observe();
-      if (poolSummary.leaseState !== "active") {
-        blockers.push("pool_lease_mismatch");
-      }
+      const readiness = built.poolClient.readiness?.({
+        registrationId: expected.registrationId,
+        homeIdentity: expected.homeIdentity,
+        sessionGeneration: cfg.composition.expectedSessionGeneration,
+      });
+      if (readiness && !readiness.ok) blockers.push(readiness.code);
     } catch (err) {
-      blockers.push(err?.code ?? "pool_unavailable");
-      poolSummary = built.poolClient.summary();
+      blockers.push(safeBlockerCode(err, "pool_unavailable"));
+      poolSummary = built.poolClient.summary?.() ?? null;
     }
+  } else if (liveChecks && cfg.composition?.launcher) {
+    blockers.push("pool_unavailable");
   }
 
   let journal = null;
   let journalAnchor = null;
   if (cfg.composition) {
     const checked = checkJournalReadOnly({
-      cfg, configPath, journalPackage: overrides.journalPackage,
+      cfg, configPath,
+      journalPackage: overrides.journalPackage,
+      inspector: built.inspector,
+      platform: built.platform ?? platform,
+      aclPolicy: built.aclPolicy,
     });
     if (checked.ok) {
       journal = checked.summary;
@@ -285,44 +236,69 @@ export async function runPreflight({
         registration: built.registration,
         nodeId: cfg.composition.nodeId,
         provenance: response?.provenance,
+        providerThreadRefHash: response?.providerThreadRefHash,
       });
       if (!compared.ok) blockers.push(compared.code);
-      else outstanding = { ...outstanding, routeEpoch: compared.routeEpoch };
+      else {
+        outstanding = {
+          ...outstanding,
+          routeEpoch: compared.routeEpoch,
+          threadHashMode: compared.threadHashMode,
+        };
+      }
     } catch (err) {
       outstanding = { called: true, requestHash: hashOfJson(body) };
-      blockers.push(err?.code ?? "outstanding_check_unavailable");
+      blockers.push(safeBlockerCode(err, "outstanding_check_unavailable"));
     }
   }
 
-  const evidence = buildEvidence({
+  const evidenceParts = {
     timestampMs: now(),
     configHash: built.configHash,
     binding: built.registration
       ? registrationEvidenceSummary(built.registration) : null,
     helper: built.helperSummary
-      ? { ...built.helperSummary, envProvenance: native?.envProvenance ?? "unknown" }
+      ? {
+          ...built.helperSummary,
+          envProvenance: native?.envProvenance ?? "unknown",
+          rollout: native?.rollout ?? null,
+        }
       : null,
     pool: poolSummary,
     journal,
     mailbox,
     outstanding,
-    blockers,
-  });
-  assertEvidenceRedacted(evidence, built.secretValues);
-  if (evidencePath) {
+  };
+  let evidence = buildEvidence({ ...evidenceParts, blockers });
+  try {
+    assertEvidenceRedacted(evidence, built.secretValues);
+  } catch {
+    // Redaction failure: the tainted evidence is neither written
+    // nor returned; only a minimal safe blocker record leaves.
+    const safe = buildEvidence({
+      timestampMs: evidence.timestampMs,
+      configHash: null, binding: null, helper: null, pool: null,
+      journal: null, mailbox: null,
+      outstanding: { called: outstanding.called === true },
+      blockers: [...evidence.blockers, "evidence_redaction_failed"],
+    });
+    return { exitCode: 2, evidence: safe };
+  }
+  if (evidencePath && !blockers.includes("evidence_path_unsafe")) {
     try {
-      writeFileSync(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`,
-        { mode: 0o600 });
+      writeEvidenceAtomic({
+        evidencePath,
+        contents: `${JSON.stringify(evidence, null, 2)}\n`,
+        cfg, configPath, platform,
+        durabilityBinding: built.durabilityBinding,
+        aclPolicy: built.aclPolicy,
+      });
     } catch {
-      const withBlocker = buildEvidence({
-        timestampMs: evidence.timestampMs,
-        configHash: evidence.configHash,
-        binding: evidence.binding, helper: evidence.helper,
-        pool: evidence.pool, journal: evidence.journal,
-        mailbox: evidence.mailbox, outstanding: evidence.outstanding,
+      evidence = buildEvidence({
+        ...evidenceParts,
         blockers: [...evidence.blockers, "evidence_unwritable"],
       });
-      return { exitCode: 2, evidence: withBlocker };
+      return { exitCode: 2, evidence };
     }
   }
   return { exitCode: evidence.preFenceReady ? 0 : 2, evidence };

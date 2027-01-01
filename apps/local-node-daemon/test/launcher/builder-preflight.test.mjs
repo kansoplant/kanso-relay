@@ -15,7 +15,7 @@ import { runPreflight } from "../../src/launcher/preflight.mjs";
 import { assertEvidenceRedacted } from "../../src/launcher/evidence.mjs";
 import {
   ENV, FakeClock, FakeNativeTransport, IDS, MockRelay, fakeFetch,
-  setupLauncher,
+  setupLauncher, simulatedDurabilityOverrides,
 } from "./fixtures.mjs";
 
 function harness(t, {
@@ -28,6 +28,7 @@ function harness(t, {
   const { fetchImpl, calls } = fakeFetch({ relay, poolBody, clock });
   const transports = [];
   const overrides = {
+    ...simulatedDurabilityOverrides(setup.durability),
     nativeTransportFactory: (opts) => {
       const transport = new FakeNativeTransport(opts, transportScript);
       transports.push(transport);

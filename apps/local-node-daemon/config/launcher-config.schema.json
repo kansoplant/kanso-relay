@@ -87,9 +87,15 @@
       "properties": {
         "abiVersion": {
           "minimum": 1,
-          "type": "integer"
+          "type": "integer",
+          "description": "KANSO helper facade protocol version (kanso-native-helper/1), not an upstream ABI. Config alone qualifies nothing: the builder must observe a matching describe from the hash-pinned helper."
         },
         "codexHome": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "codexExecutable": {
+          "description": "Absolute path of the Codex executable the helper proxies through. No default; never resolved via PATH.",
           "minLength": 1,
           "type": "string"
         },
@@ -137,6 +143,7 @@
         "abiVersion",
         "qualified",
         "codexHome",
+        "codexExecutable",
         "rolloutPath",
         "pid",
         "expectedProcess"

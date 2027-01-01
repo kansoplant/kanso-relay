@@ -6,13 +6,67 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (Local Node Daemon launcher preflight hardening, PR #131 review)
+
+- Evidence output can no longer destroy validated state: the
+  destination is canonicalized and checked against protected
+  runtime paths (config/journal/anchor/state/registration/
+  helper/rollout/credential files) before the disclosed
+  outstanding-check write, link/hardlink aliases are refused,
+  and the write is atomic via a protected tmp file + rename.
+- Pool readiness is one predicate across observe/check/fencing:
+  known-zero quota holds at the final gate, quota and snapshot
+  timestamps are freshness/future-skew checked, expired/held
+  leases refuse, the wire carries authoritative
+  `sessionGeneration` (never echoed from the request), and
+  recheck without lease pins is unknown.
+- Native preflight checks all live facts (loaded thread,
+  model/policy, exact process, observed env map, complete idle
+  rollout incl. approval/hidden-waiting) collect-all, and
+  `helper.codexHome` must agree with `localConfig.homeRealPath`.
+- Windows journal preflight uses the builder's native handle
+  inspector + ACL policy (also wired into runtime journal open);
+  launcher tests use simulated Windows inspector/durability
+  fixtures and are Windows-portable.
+- Direct upstream reuse implemented (finding 7, ADR-0047
+  superseding ADR-0045): the Rust helper links the pinned
+  `agent-relay-node` crate by git rev with
+  `default-features=false` through one allowlisted facade module
+  (reimplementation modules deleted, denied module paths
+  source-scanned); the Relaycast Rust client SDK is a
+  build-graph dependency only, never instantiated. Send carries
+  the final-gate deadline (`permit_expired` before connecting),
+  receipt requires upstream turn-id agreement with the
+  trailer/hash chain, and model/policy stay null (upstream
+  `read_one` exposes neither). Helper is uncompiled here (no
+  Rust toolchain, no `Cargo.lock`); Windows qualification builds
+  it and records lockfile/`cargo tree`/licence inventory.
+- Helper qualification is observed, not asserted (finding 11):
+  digest match first (unpinned bytes never executed), then a
+  bounded 5s `describe` handshake compared field-by-field
+  (facade protocol/ABI, pin, native linkage, Relaycast
+  build-dependency vs client instantiation, ops, platform)
+  holding with `helper_describe_unavailable` /
+  `helper_capability_mismatch` / `helper_abi_unsupported`
+  before any server write. Config gains required absolute
+  `helper.codexExecutable`; `abiVersion` is the KANSO facade
+  protocol and qualifies nothing alone.
+- Registration cache is strict-parsed as runtime does and the
+  server thread hash is enforced (hash-bound or explicit
+  null-by-design); dead-letter count must be zero and fence
+  facts are validated; CLI emits the bounded blocker list
+  through the real logger with stable 0/2/3 exits, normalized
+  error codes and redaction failure contained to a minimal
+  safe evidence record.
+
 ### Added (Local Node Daemon production launcher + preflight)
 
 - Production launcher reusing the AgentWorkforce-proven local
   delivery seam under a thin KANSO wrapper (reuse map:
-  `apps/local-node-daemon/docs/launcher-reuse-map.md`; no upstream
-  code vendored/linked, no BUSL code copied, Relaycast excluded
-  architecturally, attribution in the daemon NOTICE). KANSO keeps
+  `apps/local-node-daemon/docs/launcher-reuse-map.md`; direct
+  `agent-relay-node` linkage per ADR-0047, no BUSL code copied,
+  Relaycast client SDK build dependency only, attribution in
+  the daemon NOTICE). KANSO keeps
   server/queue/identity/audit/admission/journal/ACK.
 - Versioned launcher config schema (`composition.launcher`,
   `schemaVersion: 1`, JSON Schema contract in

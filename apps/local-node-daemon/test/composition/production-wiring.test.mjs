@@ -61,7 +61,7 @@ function setup(t, { config = {}, registration = {} } = {}) {
   fs.chmodSync(root, 0o700);
   fs.mkdirSync(path.join(root, "state"), { mode: 0o700 });
   fs.writeFileSync(path.join(root, "registration.json"),
-    JSON.stringify(registrationFixture(registration)));
+    JSON.stringify(registrationFixture(registration)), { mode: 0o600 });
   const configPath = path.join(root, "config.json");
   const writeConfig = (over = {}) => fs.writeFileSync(configPath,
     JSON.stringify({

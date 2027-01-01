@@ -20,8 +20,15 @@
 // property set identical to LAUNCHER_SCHEMA_KEYS below.
 
 export const LAUNCHER_SCHEMA_VERSION = 1;
-/** Helper JSON-envelope ABI this launcher pins; bump = spec change. */
+/**
+ * Helper facade protocol version this launcher speaks. This is
+ * KANSO's own JSON-envelope ABI (protocol "kanso-native-helper/1"),
+ * not an upstream ABI: upstream exposes none. The config value
+ * alone qualifies nothing — the builder observes the selected
+ * helper's `describe` and only an observed match qualifies.
+ */
 export const HELPER_ABI_VERSION = 1;
+export const HELPER_PROTOCOL = "kanso-native-helper/1";
 
 export const LAUNCHER_SCHEMA_KEYS = Object.freeze({
   launcher: Object.freeze([
@@ -33,7 +40,7 @@ export const LAUNCHER_SCHEMA_KEYS = Object.freeze({
   ]),
   helper: Object.freeze([
     "path", "sha256", "abiVersion", "qualified", "codexHome",
-    "rolloutPath", "pid", "expectedProcess",
+    "codexExecutable", "rolloutPath", "pid", "expectedProcess",
   ]),
   expectedProcess: Object.freeze(["startTime", "executable"]),
   pool: Object.freeze([
@@ -138,6 +145,10 @@ function validateHelper(raw) {
     abiVersion: raw.abiVersion,
     qualified: raw.qualified,
     codexHome: absolutePath(raw, "codexHome"),
+    // Absolute path of the Codex executable the helper proxies
+    // through. No default ("codex" on PATH is never assumed):
+    // a missing/relative value is a config error, fail-closed.
+    codexExecutable: absolutePath(raw, "codexExecutable"),
     rolloutPath: absolutePath(raw, "rolloutPath"),
     pid: raw.pid,
     expectedProcess: Object.freeze({

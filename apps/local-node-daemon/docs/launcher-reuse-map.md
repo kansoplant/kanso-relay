@@ -12,38 +12,45 @@ This document is the reuse map required by the launcher plan v3:
 every seam, what is reused (pinned revision + licence), what is a
 KANSO thin wrapper, what is KANSO-only, and why.
 
-## Honesty note: what is and is not reused in this PR
+## Direct reuse: what is linked, what is not
 
-No AgentWorkforce code is vendored, depended on, linked or shipped
-by this PR, and no BUSL-1.1 code is copied. The pinned upstream
-crate (`AgentWorkforce/relay` at
+The native helper directly links the pinned upstream crate
+`agent-relay-node` (`AgentWorkforce/relay` at
 `6c500d5f3b5f1407c476ad84a647087d1840c73a`,
-`default-features=false`) pulls Relaycast into its build graph even
-with default features off. Relaycast at the reviewed revision
-`a7433eb2` is Apache-2.0 (the Relaycast Rust SDK files are declared
-Apache-2.0 at that pin), so excluding it is an
-architectural/provenance boundary, not a licence bar: KANSO Relay
-owns queue, admission, claim, journal and ACK, and no second
-message server/queue may enter the daemon artifact (ADR-0045, see
-`../NOTICE`).
+`crates/relay-node`, Apache-2.0, `default-features=false` so the
+upstream binaries are excluded) as a Cargo git dependency in an
+isolated workspace. No vendoring, no BUSL-1.1 code. Only the
+allowlisted public symbols (`src/codex-b/contract.mjs`
+`SEAM_ALLOWLIST`, all under `agent_relay_node::relay::`) are
+named, in exactly one module
+(`native/kanso-native-helper/src/upstream.rs`); a source-scan
+test forbids the denied module paths in helper source.
 
-What is reused is the proven behaviour and protocol shape of the
-allowlisted seam (`src/codex-b/contract.mjs` `SEAM_ALLOWLIST`),
-reimplemented dependency-free in `native/kanso-native-helper`
-against the public Codex app-server protocol and Win32, under a
-thin KANSO wrapper. If a future qualification can vendor the
-Apache-2.0 upstream parts without the Relaycast build graph, the
-direct native transport slots in behind the same
-`HelperNativeTransport` port and this map plus `../NOTICE` must be
-updated in that change. Until then, claiming direct code reuse
-would be false, and preflight fails closed wherever native
-observation is unavailable (for example `env_provenance_unknown`).
+The Relaycast dependency in the upstream build graph (rev
+`a7433eb24ab42d1106bf6a52edb956051a370cc5`) is the
+`packages/sdk-rust` client SDK: Apache-2.0, library-only, not a
+server and not a queue. KANSO names no Relaycast types and
+instantiates no client; helper `describe` reports
+`relaycastBuildDependency: true` and
+`relaycastClientInstantiated: false` — never a bare
+`relaycast: false`. KANSO Relay remains the sole queue,
+admission, claim, journal and ACK authority (ADR-0047,
+superseding ADR-0045; attribution in `../NOTICE`).
+
+Honesty limits that remain: the helper is uncompiled on the
+authoring machine (no Rust toolchain), there is no `Cargo.lock`
+yet, and no binary is qualified. Windows qualification builds
+it, generates the lockfile, records `cargo tree` plus the
+licence inventory and the exact binary digest. Upstream
+`read_one` exposes no model/policy, so readThread reports null
+and preflight blocks `model_not_allowed` until upstream exposes
+them — a stated blocker, not a waived check.
 
 ## Reuse map
 
 | Seam | Reused / wrapper / KANSO-only | Pin + licence | Reason |
 | --- | --- | --- | --- |
-| Existing-session delivery: `loaded_threads`, `read_one`, `send_if_loaded` with `Hide::Never`, rollout `recorded/idle/hidden_waiting/approval_pending`, exact process/thread/home verify | Behaviour reused; KANSO reimplementation in `kanso-native-helper`, thin wrapper `src/codex-seam/helper-transport.mjs` | `AgentWorkforce/relay` `6c500d5f3b5f1407c476ad84a647087d1840c73a`, Apache-2.0 parts; Relaycast Rust SDK `a7433eb2` Apache-2.0, excluded architecturally | Proven local delivery path; crate build graph pulls Relaycast (second queue/server) which KANSO must not ship. Denylisted upstream capabilities (serve, core, cloudClient, relaycastClient, plugins, telemetry, fleet, steer, queueSend, autoAcceptApproval) are never instantiated. |
+| Existing-session delivery: proxy connect, `loaded_threads`/`try_loaded_threads`, `read_one`, `send_if_loaded` with `Hide::Never`, rollout summary `load`/`turn_for`, process/session verify | **Direct reuse**: linked `agent-relay-node` via `native/kanso-native-helper/src/upstream.rs`, thin KANSO facade (deadline, trailer/hash-chain receipt, describe) + JS wrapper `src/codex-seam/helper-transport.mjs` | `AgentWorkforce/relay` `6c500d5f3b5f1407c476ad84a647087d1840c73a`, Apache-2.0, `default-features=false`; Relaycast client SDK `a7433eb2` Apache-2.0 build dependency only, never instantiated | Proven local delivery path, reused not reinvented. Denylisted upstream capabilities (serve, core, cloudClient, relaycastClient, plugins, telemetry, fleet, steer, send_to_spawned/send_spawned, queueSend, autoAcceptApproval) are never named or instantiated. |
 | Launcher shape: config schema, dependency builder, composition wiring | KANSO thin wrapper (`src/launcher/`) | — | Upstream launcher/serve shape is denylisted (it owns its own queue); KANSO config must pin registration/binding/helper hash and fail closed. Only the shape (one builder, config-driven wiring) is followed. |
 | Preflight / dry-run + evidence | KANSO-only | — | Capability-limited observation with KANSO blocker codes and hash-only evidence has no upstream equivalent; upstream has no KANSO fence/outstanding semantics. |
 | Windows durability: LockFileEx single-writer, ACL inspection, anchor publication | KANSO-only helper primitives (`src/durability/`, helper `windows*.rs`) | — | No allowlisted upstream seam covers Win32 durability for the KANSO journal; custom helper justified here. |
@@ -51,11 +58,12 @@ observation is unavailable (for example `env_provenance_unknown`).
 | Registration cache, credential references (env name / DPAPI file) | KANSO-only | — | Server record is source of truth; successor binding needs separate Owner approval, no inheritance. |
 | Server, queue, identity, audit, admission, journal, claim, ACK | KANSO-only authority | — | The whole point of the boundary: AgentWorkforce never becomes a second authority. |
 
-Attribution for the Apache-2.0 behaviour reference is retained in
-`../NOTICE`. Before the helper artifact is distributed or run
-outside qualification, that NOTICE must carry the full Apache-2.0
-licence text and dependency inventory (currently zero Cargo
-dependencies).
+Attribution for the linked Apache-2.0 crate and the Relaycast
+client-SDK build dependency is retained in `../NOTICE`. Before
+the helper artifact is distributed or run outside qualification,
+that NOTICE must carry the full Apache-2.0 licence text and the
+generated dependency/licence inventory (Cargo.lock + cargo tree
+from Windows qualification).
 
 ## Launcher contract summary
 
@@ -78,9 +86,18 @@ dependencies).
   after every other check passes, only when the approval flag
   names it, with request/response hashes in evidence. Otherwise
   blocker `outstanding_check_write_not_approved`.
-- Native readiness comes from observed target process/session
-  facts, not config-declared values. `envProvenance=unknown` is
-  blocker `env_provenance_unknown` with no waiver.
+- Native readiness comes from observed facts, not config
+  declarations: helper digest match first (unpinned bytes are
+  never executed), then a bounded 5s `describe` observation
+  compared field-by-field (`helper_describe_unavailable` /
+  `helper_capability_mismatch` / `helper_abi_unsupported` hold
+  before any server write; config `abiVersion` is the KANSO
+  facade protocol and qualifies nothing alone), then observed
+  process/session facts. `helper.codexExecutable` is a required
+  absolute path with no default. `envProvenance=unknown` is
+  blocker `env_provenance_unknown` with no waiver, and
+  model/policy stay null (upstream `read_one` exposes neither),
+  blocking `model_not_allowed` honestly.
 - A retired predecessor binding (tk11) with an unapproved
   successor (tk5) reports `binding_changed`; fixtures only, no
   credential/registration inheritance, no silent rebind.

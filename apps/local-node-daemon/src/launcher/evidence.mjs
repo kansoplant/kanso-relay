@@ -61,6 +61,21 @@ const FORBIDDEN_PATTERNS = [
   /REPLACE_[A-Z0-9_]+/,
 ];
 
+const SAFE_CODE = /^[a-z][a-z0-9_]{0,63}$/;
+
+/**
+ * Normalize an arbitrary thrown value to a bounded reason code.
+ * Raw error.code values from fs/native/HTTP layers can carry
+ * paths or other unsafe text; only the closed snake_case shape
+ * may enter evidence or logs, everything else is the caller's
+ * stable fallback.
+ */
+export function safeBlockerCode(err, fallback) {
+  const code = err?.code;
+  return typeof code === "string" && SAFE_CODE.test(code)
+    ? code : fallback;
+}
+
 /**
  * Redaction guard run before evidence is written or logged:
  * the serialized evidence must contain none of the resolved

@@ -1,7 +1,14 @@
 // Launcher test fixtures: simulated config/helper/registration on
-// a temp disk, a fake native transport factory, and a fake Pool
-// observe wire response. No live endpoint, token or binding.
-import { createHash } from "node:crypto";
+// a temp disk, a fake native transport, a fake Pool observe wire
+// response, and a SIMULATED Windows durability binding + handle
+// inspector so the whole launcher suite is Windows-portable: no
+// bare Journal.open (which needs the native binding on win32 and
+// fails native_unavailable there), no POSIX-only assumptions.
+// The journal is provisioned by hand from the package's own
+// record/anchor primitives under the simulated inspector. No
+// live endpoint, token or binding; simulated facts prove wiring
+// and policy logic only, never Windows durability.
+import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,12 +17,18 @@ import {
   IDS, LOCAL_CONFIG, expectedBindingFixture, registrationFixture,
 } from "../composition/harness.mjs";
 import { FakeClock, MockRelay } from "../composition/mock-relay.mjs";
+import {
+  expectedHelperDescribe,
+} from "../../src/launcher/helper-describe.mjs";
 
 export { IDS, LOCAL_CONFIG, FakeClock, MockRelay };
 
 const require = createRequire(import.meta.url);
-export const { Journal } = require(
-  "../../../../packages/local-daemon/dist/journal.js");
+const dist = (name) =>
+  require(`../../../../packages/local-daemon/dist/${name}.js`);
+export const { Journal } = dist("journal");
+const { sealRecord, encodeFrame, GENESIS_HASH } = dist("journal-record");
+const { writeContinuityAnchor } = dist("continuity-anchor");
 
 export const ENV = Object.freeze({
   KANSO_RELAY_AGENT_TOKEN: "agent-token",
@@ -23,8 +36,152 @@ export const ENV = Object.freeze({
   KANSO_POOL_TOKEN: "pool-token-fixture",
 });
 
+export const SIM_OWNER_SID = "S-1-5-21-1000-1000-1000-1001";
+export const SIM_ACL_POLICY = Object.freeze({
+  ownerSid: SIM_OWNER_SID, allowSystem: false,
+});
+
 export const sha256DigestOf = (data) =>
   `sha256:${createHash("sha256").update(data).digest("hex")}`;
+
+/**
+ * Simulated Windows handle inspector: real lstat facts dressed
+ * with a protected owner-only DACL, so guardPath's Windows ACL
+ * policy runs identically on Linux and Windows. `script` can
+ * poison facts per path substring (reparse, broad ACL, ADS...).
+ */
+export function simulatedWindowsInspector(script = null) {
+  return {
+    inspect(targetPath) {
+      let st;
+      try {
+        st = fs.lstatSync(targetPath);
+      } catch {
+        return {
+          exists: false, kind: "missing", isReparse: false,
+          reparseTag: 0, hardLinkCount: 0, identity: "", acl: null,
+          mode: null, alternateDataStreams: [], finalPath: null,
+        };
+      }
+      const facts = {
+        exists: true,
+        kind: st.isFile() ? "file" : st.isDirectory() ? "directory" : "other",
+        isReparse: st.isSymbolicLink(),
+        reparseTag: 0,
+        hardLinkCount: st.nlink,
+        identity: `${st.dev}:${st.ino}`,
+        acl: {
+          protectedDacl: true,
+          ownerSid: SIM_OWNER_SID,
+          aces: [{ sid: SIM_OWNER_SID, type: "allow", rights: "full" }],
+        },
+        mode: null,
+        alternateDataStreams: [],
+        finalPath: fs.realpathSync(targetPath),
+      };
+      return script ? script(targetPath, facts) : facts;
+    },
+  };
+}
+
+/**
+ * Simulated Windows durability binding over the real filesystem:
+ * same DurabilityBinding surface the builder/preflight consume
+ * (inspectPath, lock, append, anchor publication, protected
+ * creation), with the simulated inspector above. Records calls
+ * so tests can prove preflight takes no lock/write port.
+ */
+export class SimulatedWindowsDurability {
+  constructor({ inspector = simulatedWindowsInspector() } = {}) {
+    this.platform = "windows";
+    this.inspector = inspector;
+    this.calls = [];
+  }
+  capabilities() {
+    return {
+      platform: "windows", nativeAvailable: true,
+      handleBasedInspector: true, osReleasedSingleWriterLock: true,
+      appendFlush: true, anchorPublication: true,
+      atomicProtectedCreation: true, processKillRecovery: true,
+      powerLossDurability: "not_claimed",
+      namespacePersistence: "unqualified",
+      guaranteeScope: "simulated fixture only",
+    };
+  }
+  inspectPath(targetPath, expected) {
+    this.calls.push(`inspectPath:${expected}`);
+    const facts = this.inspector.inspect(targetPath);
+    const fail = (code) => {
+      const e = new Error(code); e.code = code; throw e;
+    };
+    if (!facts.exists) fail("path_missing");
+    if (facts.isReparse) fail("reparse_point");
+    if (facts.kind !== expected) fail("path_kind_mismatch");
+    if (expected === "file" && facts.hardLinkCount !== 1) {
+      fail("hardlink_count");
+    }
+    if (facts.alternateDataStreams.length > 0) {
+      fail("alternate_data_stream");
+    }
+    if (!facts.acl?.protectedDacl ||
+        facts.acl.ownerSid !== SIM_OWNER_SID) fail("acl_not_protected");
+    return facts;
+  }
+  acquireSingleWriterLock(lockPath) {
+    this.calls.push("acquireSingleWriterLock");
+    const fd = fs.openSync(lockPath, "wx", 0o600);
+    return {
+      mechanism: "lockfileex",
+      release: () => { fs.closeSync(fd); fs.unlinkSync(lockPath); },
+    };
+  }
+  openAppend(segmentPath) {
+    this.calls.push("openAppend");
+    this.inspectPath(segmentPath, "file");
+    const fd = fs.openSync(segmentPath, "a");
+    return {
+      appendAndFlush: (bytes) => { fs.writeSync(fd, bytes); fs.fsyncSync(fd); },
+      close: () => fs.closeSync(fd),
+    };
+  }
+  publishAnchor(anchorPath, bytes, expectedParentIdentity) {
+    this.calls.push("publishAnchor");
+    const parent = path.dirname(anchorPath);
+    if (this.inspectPath(parent, "directory").identity !==
+        expectedParentIdentity) {
+      const e = new Error("anchor parent identity changed");
+      e.code = "journal_continuity_anchor_invalid";
+      throw e;
+    }
+    const tmp = path.join(
+      parent, `.continuity-anchor-${randomBytes(8).toString("hex")}.tmp`);
+    fs.writeFileSync(tmp, bytes, { mode: 0o600 });
+    fs.renameSync(tmp, anchorPath);
+    return { state: "published_verified", namespacePersistenceClaimed: false };
+  }
+  provisionProtectedPath(targetPath, kind) {
+    this.calls.push(`provisionProtectedPath:${kind}`);
+    if (kind === "directory") fs.mkdirSync(targetPath, { mode: 0o700 });
+    else fs.writeFileSync(targetPath, "", { flag: "wx", mode: 0o600 });
+    return this.inspectPath(targetPath, kind);
+  }
+}
+
+/**
+ * Builder overrides: simulated Windows durability plus a
+ * SIMULATED helper describe observation (the fixture helper
+ * file is text bytes, never executed). Tests exercising the
+ * real describe spawn/hang override `describeHelper` themselves.
+ */
+export function simulatedDurabilityOverrides(durability) {
+  return {
+    platform: "win32",
+    durabilityBindingFactory: () => ({
+      binding: durability, inspector: durability.inspector,
+    }),
+    describeHelper: () => expectedHelperDescribe("win32"),
+  };
+}
 
 /** Fake native transport: observed facts are scriptable per test. */
 export class FakeNativeTransport {
@@ -35,22 +192,23 @@ export class FakeNativeTransport {
     this.calls = [];
   }
   describe() {
-    return {
-      repository: "AgentWorkforce/relay",
-      revision: "6c500d5f3b5f1407c476ad84a647087d1840c73a",
-      features: "default-features=false",
-      nativeLinked: false,
-    };
+    // Simulated observed describe (fixture only, not a helper).
+    return this.opts.observedDescribe ??
+      expectedHelperDescribe("win32");
   }
   async loadedThreads() {
     this.calls.push("loadedThreads");
-    return { homeIdentity: "vol1:file42", threadIds: this.script.threadIds ?? ["thread-1"] };
+    if (this.script.loadedError) throw this.script.loadedError;
+    return {
+      homeIdentity: this.script.loadedHomeIdentity ?? "vol1:file42",
+      threadIds: this.script.threadIds ?? ["thread-1"],
+    };
   }
   async readThread() {
     this.calls.push("readThread");
     return {
-      threadId: "thread-1",
-      homeIdentity: "vol1:file42",
+      threadId: this.script.threadId ?? "thread-1",
+      homeIdentity: this.script.threadHomeIdentity ?? "vol1:file42",
       workspaceCwd: this.script.workspaceCwd ?? LOCAL_CONFIG.workspaceCwd,
       model: this.script.model ?? LOCAL_CONFIG.model,
       policy: this.script.policy ?? { ...LOCAL_CONFIG.policy },
@@ -58,15 +216,48 @@ export class FakeNativeTransport {
   }
   async verifyProcess() {
     this.calls.push("verifyProcess");
+    const envProvenance = this.script.envProvenance ?? "verified";
     return {
-      ok: true, homeIdentity: "vol1:file42", pid: 4242,
-      startTime: "2027-01-01T00:00:00Z", executable: "codex.exe",
+      ok: this.script.processOk ?? true,
+      homeIdentity: this.script.processHomeIdentity ?? "vol1:file42",
+      pid: this.script.pid ?? this.opts.pid,
+      startTime: this.script.startTime ??
+        this.opts.expectedProcess.startTime,
+      executable: this.script.executable ??
+        this.opts.expectedProcess.executable,
       identity: null,
-      envProvenance: this.script.envProvenance ?? "verified",
-      envObserved: null,
+      envProvenance,
+      // A verified claim carries the exact observed env map for
+      // the configured home; script can null/poison it to prove
+      // preflight refuses a bare "verified" string.
+      envObserved: "envObserved" in this.script
+        ? this.script.envObserved
+        : envProvenance === "verified"
+          ? {
+              CODEX_HOME: this.opts.codexHome,
+              CODEX_SQLITE_HOME: this.opts.codexHome,
+            }
+          : null,
     };
   }
-  async rolloutState() { throw new Error("not used in preflight"); }
+  async rolloutState() {
+    this.calls.push("rolloutState");
+    if (this.script.rolloutError) throw this.script.rolloutError;
+    return {
+      readable: true,
+      eventComplete: true,
+      idle: true,
+      hiddenWaiting: false,
+      approvalPending: false,
+      rolloutId: "rollout:thread-1",
+      threadId: "thread-1",
+      homeIdentity: "vol1:file42",
+      offset: 100,
+      sequence: 7,
+      tailHash: sha256DigestOf("rollout-tail"),
+      ...(this.script.rollout ?? {}),
+    };
+  }
   async sendIfLoaded() { throw new Error("preflight must never send"); }
   async observeReceipt() { throw new Error("not used in preflight"); }
 }
@@ -79,6 +270,7 @@ export function poolObservation(overrides = {}, clock = null) {
     registrationId: IDS.registrationId,
     recipientId: IDS.recipientId,
     registrationGeneration: 3,
+    sessionGeneration: 7,
     homeIdentity: "vol1:file42",
     homeRef: "codex-home-a",
     lease: {
@@ -92,10 +284,39 @@ export function poolObservation(overrides = {}, clock = null) {
 }
 
 /**
+ * Provision a genesis journal + anchor by hand under the
+ * simulated Windows inspector (portable; no writer lock, no
+ * native binding). Returns the journalId.
+ */
+export function provisionSimulatedJournal({ root, durability }) {
+  const journalDir = path.join(root, "state", "journal");
+  const anchorPath = path.join(root, "state", "journal.anchor.json");
+  fs.mkdirSync(journalDir, { recursive: true, mode: 0o700 });
+  const journalId = randomBytes(16).toString("hex");
+  const record = sealRecord({
+    v: 1, seq: 1, tsMs: 0, registrationId: IDS.registrationId,
+    commandId: null, transition: "journal_initialized", binding: null,
+    detail: { journalId }, prevHash: GENESIS_HASH,
+  });
+  fs.writeFileSync(
+    path.join(journalDir, "journal-000001.seg"),
+    encodeFrame(record), { mode: 0o600 });
+  const guard = { platform: "windows", aclPolicy: SIM_ACL_POLICY };
+  const parentIdentity = durability.inspector
+    .inspect(path.dirname(anchorPath)).identity;
+  writeContinuityAnchor(anchorPath, {
+    v: 1, journalId, registrationId: IDS.registrationId,
+    lastSeq: record.seq, lastHash: record.hash,
+  }, durability.inspector, guard, parentIdentity, durability);
+  return journalId;
+}
+
+/**
  * Temp-root setup: helper file with pinned hash, registration
- * cache, provisioned journal (test-only provisioning), config
- * file with a launcher object. `mutate` edits the raw config
- * object before it is written.
+ * cache, simulated-Windows journal, config file with a launcher
+ * object. `mutate` edits the raw config before it is written.
+ * The returned durability instance is the one tests inject via
+ * simulatedDurabilityOverrides.
  */
 export function setupLauncher(t, { mutate = null, registration = {}, provisionJournal = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "kanso-launcher-"));
@@ -105,16 +326,10 @@ export function setupLauncher(t, { mutate = null, registration = {}, provisionJo
   fs.writeFileSync(helperPath, "simulated helper bytes v1");
   const helperSha256 = sha256DigestOf(fs.readFileSync(helperPath));
   fs.writeFileSync(path.join(root, "registration.json"),
-    JSON.stringify(registrationFixture(registration)));
-  if (provisionJournal) {
-    const journal = Journal.open({
-      dir: path.join(root, "state", "journal"),
-      registrationId: IDS.registrationId,
-      continuityAnchorPath: path.join(root, "state", "journal.anchor.json"),
-      provisionNewJournal: true,
-    });
-    journal.close();
-  }
+    JSON.stringify(registrationFixture(registration)), { mode: 0o600 });
+  const durability = new SimulatedWindowsDurability();
+  if (provisionJournal) provisionSimulatedJournal({ root, durability });
+  const codexHome = path.join(root, "home", ".codex-2");
   const rawConfig = {
     version: 1, enabled: true, mode: "single_route",
     baseUrl: "https://relay.example",
@@ -130,10 +345,11 @@ export function setupLauncher(t, { mutate = null, registration = {}, provisionJo
       providerSessionRef: "provider-session-1",
       expectedSessionGeneration: 7,
       provisionNewJournal: false,
-      localConfig: LOCAL_CONFIG,
+      localConfig: { ...LOCAL_CONFIG, homeRealPath: codexHome },
       expectedBinding: expectedBindingFixture(),
       pool: { kind: "external" },
       native: { kind: "helper" },
+      durability: { aclOwnerSid: SIM_OWNER_SID, aclAllowSystem: false },
       launcher: {
         schemaVersion: 1,
         binding: { status: "approved" },
@@ -142,7 +358,8 @@ export function setupLauncher(t, { mutate = null, registration = {}, provisionJo
           sha256: helperSha256,
           abiVersion: 1,
           qualified: true,
-          codexHome: path.join(root, "home", ".codex-2"),
+          codexHome,
+          codexExecutable: path.join(root, "codex.exe"),
           rolloutPath: path.join(root, "home", "rollout.jsonl"),
           pid: 4242,
           expectedProcess: {
@@ -159,7 +376,7 @@ export function setupLauncher(t, { mutate = null, registration = {}, provisionJo
           agentTokenRef: { kind: "env", name: "KANSO_RELAY_AGENT_TOKEN" },
           nodeTokenRef: { kind: "env", name: "KANSO_RELAY_NODE_TOKEN" },
         },
-        durability: { required: false },
+        durability: { required: true },
       },
     },
   };
@@ -167,7 +384,7 @@ export function setupLauncher(t, { mutate = null, registration = {}, provisionJo
   const configPath = path.join(root, "config.json");
   fs.writeFileSync(configPath, JSON.stringify(rawConfig));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  return { root, configPath, rawConfig, helperPath, helperSha256 };
+  return { root, configPath, rawConfig, helperPath, helperSha256, durability };
 }
 
 /**
@@ -181,7 +398,8 @@ export function fakeFetch({ relay, poolBody = null, poolStatus = 200, clock = nu
     const parsed = new URL(url);
     calls.push(`${options.method ?? "GET"} ${parsed.pathname}`);
     if (parsed.pathname === "/pool/observe") {
-      const body = poolBody ?? poolObservation({}, clock);
+      const body = typeof poolBody === "function"
+        ? poolBody() : poolBody ?? poolObservation({}, clock);
       return {
         ok: poolStatus >= 200 && poolStatus < 300,
         status: poolStatus,

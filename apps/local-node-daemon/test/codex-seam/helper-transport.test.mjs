@@ -9,13 +9,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { HelperNativeTransport } from "../../src/codex-seam/helper-transport.mjs";
+import {
+  HelperNativeTransport, sendTimeoutMs,
+} from "../../src/codex-seam/helper-transport.mjs";
+import {
+  expectedHelperDescribe,
+} from "../../src/launcher/helper-describe.mjs";
 import { assertNativeTransport } from "../../src/codex-seam/native-transport.mjs";
 
 const digest = (data) =>
   `sha256:${createHash("sha256").update(data).digest("hex")}`;
 
-function setup({ qualified = false, responses = {}, helperBytes = "helper-v1" } = {}) {
+function setup({
+  qualified = false, responses = {}, helperBytes = "helper-v1",
+  observedDescribe = null, now = null,
+} = {}) {
   const dir = mkdtempSync(join(tmpdir(), "kanso-helper-"));
   const helperPath = join(dir, "kanso-native-helper");
   writeFileSync(helperPath, helperBytes);
@@ -25,6 +33,7 @@ function setup({ qualified = false, responses = {}, helperBytes = "helper-v1" } 
   const transport = new HelperNativeTransport({
     helperPath,
     codexHome,
+    codexExecutable: join(dir, "codex.exe"),
     workspaceCwd: dir,
     rolloutPath,
     homeIdentity: "home-hash-2",
@@ -32,6 +41,8 @@ function setup({ qualified = false, responses = {}, helperBytes = "helper-v1" } 
     expectedProcess: { startTime: "01dc0000", executable: "codex.exe" },
     qualified,
     helperSha256: qualified ? digest(helperBytes) : null,
+    observedDescribe,
+    ...(now ? { now } : {}),
     testInjection: true,
     run: (request, env) => {
       calls.push({ request, env });
@@ -53,14 +64,16 @@ const sendArgs = (dir, codexHome) => ({
   payloadDigest: digest("hello"),
   env: { CODEX_HOME: codexHome, CODEX_SQLITE_HOME: codexHome },
   cwd: dir,
+  validUntilMs: Date.now() + 60_000,
 });
 
 test("unqualified: every op refuses with zero runner calls", async () => {
   const { transport, calls, dir, codexHome } = setup();
   assert.equal(transport.available, false);
   assert.equal(assertNativeTransport(transport), transport);
-  assert.equal(transport.describe().nativeLinked, false);
-  assert.equal(transport.describe().relaycast, false);
+  // No builder-observed describe: claims nothing but unavailable.
+  assert.deepEqual(transport.describe(),
+    { code: "native_unavailable" });
   await assert.rejects(
     transport.loadedThreads({ homeIdentity: "home-hash-2" }),
     /native_unavailable/,
@@ -75,15 +88,17 @@ test("unqualified: every op refuses with zero runner calls", async () => {
 test("qualified requires recorded hash; injection must be explicit", () => {
   assert.throws(
     () => new HelperNativeTransport({
-      helperPath: "/h", codexHome: "/c", workspaceCwd: "/w",
-      rolloutPath: "/r", homeIdentity: "home", qualified: true,
+      helperPath: "/h", codexHome: "/c", codexExecutable: "/x",
+      workspaceCwd: "/w", rolloutPath: "/r", homeIdentity: "home",
+      qualified: true,
     }),
     /helperSha256/,
   );
   assert.throws(
     () => new HelperNativeTransport({
-      helperPath: "/h", codexHome: "/c", workspaceCwd: "/w",
-      rolloutPath: "/r", homeIdentity: "home", run: () => ({}),
+      helperPath: "/h", codexHome: "/c", codexExecutable: "/x",
+      workspaceCwd: "/w", rolloutPath: "/r", homeIdentity: "home",
+      run: () => ({}),
     }),
     /testInjection/,
   );
@@ -103,7 +118,8 @@ test("wrong/missing/replaced helper binary never runs", async () => {
   const dir = mkdtempSync(join(tmpdir(), "kanso-helper-"));
   const missing = new HelperNativeTransport({
     helperPath: join(dir, "nope"),
-    codexHome: dir, workspaceCwd: dir, rolloutPath: join(dir, "r"),
+    codexHome: dir, codexExecutable: join(dir, "codex.exe"),
+    workspaceCwd: dir, rolloutPath: join(dir, "r"),
     homeIdentity: "home-hash-2", qualified: true,
     helperSha256: digest("anything"),
   });
@@ -117,11 +133,14 @@ test("wrong/missing/replaced helper binary never runs", async () => {
 test("sendIfLoaded: exact trailer, scrubbed env both homes", async () => {
   const { transport, calls, dir, codexHome } = setup({
     qualified: true,
-    responses: { sendIfLoaded: { turn: { id: "turn-1" } } },
+    responses: { sendIfLoaded: { submitted: true } },
   });
   const sent = await transport.sendIfLoaded(sendArgs(dir, codexHome));
   assert.equal(sent.submitted, true);
   assert.equal(calls[0].request.hide, "Never");
+  assert.equal(calls[0].request.messageId, "corr-1");
+  assert.ok(calls[0].request.validUntilMs > Date.now());
+  assert.ok(calls[0].request.codexExecutable.endsWith("codex.exe"));
   assert.match(
     calls[0].request.text,
     /\[kanso-command:cmd-1 correlation:corr-1 digest:sha256:[0-9a-f]{64} thread:thread-1 home:home-hash-2\]$/,
@@ -263,6 +282,7 @@ test("observeReceipt maps observed chain, verifies payload digest", async () => 
     responses: {
       observeReceipt: {
         sessionId: "thread-1", payloadText: "hello", chain,
+        upstreamTurnId: "turn-1",
       },
     },
   });
@@ -274,6 +294,7 @@ test("observeReceipt maps observed chain, verifies payload digest", async () => 
   assert.equal(receipt.sequence, 3);
   assert.equal(receipt.offset, 220);
   assert.equal(receipt.chain, chain);
+  assert.equal(receipt.upstreamTurnId, "turn-1");
   assert.equal(calls[0].request.afterOffset, 100);
   assert.equal(calls[0].request.beforeTailHash, before.tailHash);
 
@@ -282,6 +303,7 @@ test("observeReceipt maps observed chain, verifies payload digest", async () => 
     responses: {
       observeReceipt: {
         sessionId: "thread-1", payloadText: "other", chain,
+        upstreamTurnId: "turn-1",
       },
     },
   });
@@ -301,4 +323,111 @@ test("observeReceipt maps observed chain, verifies payload digest", async () => 
     }),
     /receipt_unreadable/,
   );
+});
+
+test("describe returns cached observed capability only", () => {
+  const observed = expectedHelperDescribe("win32");
+  const { transport } = setup({ qualified: true, observedDescribe: observed });
+  assert.equal(transport.describe().nativeLinked, true);
+  assert.equal(transport.describe().relaycastBuildDependency, true);
+  assert.equal(transport.describe().relaycastClientInstantiated, false);
+  assert.equal(transport.describe().protocol, "kanso-native-helper/1");
+  assert.equal(assertNativeTransport(transport), transport);
+});
+
+test("send deadline: timeout halves, floor refuses before spawn", async () => {
+  assert.equal(sendTimeoutMs(1_000_000, 0), 20_000);
+  assert.equal(sendTimeoutMs(10_000, 0), 5_000);
+  assert.equal(sendTimeoutMs(1_999, 0), null);
+  assert.equal(sendTimeoutMs(2_000, 0), 1_000);
+  assert.equal(sendTimeoutMs(null, 0), null);
+  const now = 1_000_000;
+  for (const validUntilMs of [now - 1, now + 1_500, null]) {
+    const { transport, calls, dir, codexHome } = setup({
+      qualified: true, now: () => now,
+      responses: { sendIfLoaded: { submitted: true } },
+    });
+    await assert.rejects(
+      transport.sendIfLoaded(
+        { ...sendArgs(dir, codexHome), validUntilMs }),
+      (err) => err.code === "permit_expired" &&
+        err.provenNotSubmitted === true,
+    );
+    assert.equal(calls.length, 0);
+  }
+});
+
+test("send outcome mapping: false/refused proven, unknown ambiguous", async () => {
+  const notLoaded = setup({
+    qualified: true,
+    responses: { sendIfLoaded: { submitted: false } },
+  });
+  await assert.rejects(
+    notLoaded.transport.sendIfLoaded(
+      sendArgs(notLoaded.dir, notLoaded.codexHome)),
+    (err) => err.code === "thread_not_loaded" &&
+      err.provenNotSubmitted === true,
+  );
+  const weird = setup({
+    qualified: true,
+    responses: { sendIfLoaded: { turn: { id: "x" } } },
+  });
+  await assert.rejects(
+    weird.transport.sendIfLoaded(sendArgs(weird.dir, weird.codexHome)),
+    (err) => err.code === "submit_ambiguous" &&
+      err.provenNotSubmitted === false,
+  );
+});
+
+test("readThread model/policy stay null (upstream exposes none)", async () => {
+  const { transport } = setup({
+    qualified: true,
+    responses: {
+      readThread: {
+        thread: {
+          id: "thread-1", cwd: "/ws",
+          model: "model-a", policy: { sandbox: "readOnly" },
+        },
+      },
+    },
+  });
+  const thread = await transport.readThread({
+    homeIdentity: "home-hash-2", threadId: "thread-1",
+  });
+  assert.equal(thread.workspaceCwd, "/ws");
+  assert.equal(thread.model, null);
+  assert.equal(thread.policy, null);
+});
+
+test("observeReceipt requires upstream turn agreement", async () => {
+  const before = {
+    rolloutId: "rollout:thread-1", threadId: "thread-1",
+    homeIdentity: "home-hash-2", offset: 100, sequence: 2,
+    tailHash: digest("before"),
+  };
+  const chain = [{
+    eventId: digest("event"), sequence: 3, startOffset: 100,
+    endOffset: 220, prevHash: before.tailHash,
+    eventHash: digest("event-hash"), eventComplete: true,
+  }];
+  for (const upstreamTurnId of [undefined, "", null]) {
+    const { transport } = setup({
+      qualified: true,
+      responses: {
+        observeReceipt: {
+          sessionId: "thread-1", payloadText: "hello", chain,
+          upstreamTurnId,
+        },
+      },
+    });
+    await assert.rejects(
+      transport.observeReceipt({
+        threadId: "thread-1", homeIdentity: "home-hash-2",
+        commandId: "cmd-1", correlationId: "corr-1",
+        payloadDigest: digest("hello"), beforeRollout: before,
+      }),
+      (err) => err.code === "receipt_mismatch" &&
+        err.provenNotSubmitted === false,
+    );
+  }
 });
