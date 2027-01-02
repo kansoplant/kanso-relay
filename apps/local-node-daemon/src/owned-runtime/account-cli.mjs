@@ -31,6 +31,7 @@ import {
   assertAccountRegistrable, canonicalizeAccountHome,
 } from "./account-identity.mjs";
 import { quotaGate } from "./quota-probe.mjs";
+import { plantOwnershipFence, ownershipFenceIntact } from "./protected-create.mjs";
 
 function fail(code) {
   const e = new Error(code); e.code = code; throw e;
@@ -124,32 +125,6 @@ export function createAccountCli({
     fail("cli_store_unavailable");
   }
   const pathApi = platform === "win32" ? path.win32 : path.posix;
-  const fenceOf = (home) =>
-    pathApi.join(home, ".kanso-exclusive-owner");
-  function plantFence(home) {
-    const token = randomUUID();
-    const fd = fs.openSync(fenceOf(home), "wx", 0o600);
-    try { fs.writeSync(fd, token); fs.fsyncSync(fd); }
-    finally { fs.closeSync(fd); }
-    const stat = fs.lstatSync(home);
-    const ownership = { token,
-      identity: `${stat.dev}:${stat.ino}` };
-    if (!fenceIntact(home, ownership)) {
-      fail("protected_path_replaced");
-    }
-    return ownership;
-  }
-  function fenceIntact(home, ownership) {
-    if (!ownership?.token) return false;
-    try {
-      const stat = fs.lstatSync(home);
-      return stat.isDirectory() && !stat.isSymbolicLink() &&
-        `${stat.dev}:${stat.ino}` === ownership.identity &&
-        fs.readFileSync(fenceOf(home), "utf8").trim() ===
-          ownership.token;
-    } catch { return false; }
-  }
-
   async function groupAdd(flags) {
     const label = need(flags, "label");
     const binding = need(flags, "binding");
@@ -205,8 +180,7 @@ export function createAccountCli({
         pathApi.join(group.stateRoot, "accounts"));
       const created = guard.createExclusiveDir(home);
       createdIdentity = created?.identity ?? null;
-      ownership = { identity: createdIdentity,
-        token: created?.ownershipToken ?? null };
+      ownership = { identity: createdIdentity, token: created?.ownershipToken ?? null };
       // Ownership continuity: the pathname must still name
       // the fenced object we created before anything is
       // registered against it; a swapped-in home refuses
@@ -222,7 +196,7 @@ export function createAccountCli({
         if (err?.code !== "EEXIST") throw err;
       }
       mkdirImpl(home);
-      ownership = plantFence(home);
+      ownership = plantOwnershipFence(home);
       createdIdentity = ownership.identity;
     }
     let account;
@@ -252,8 +226,8 @@ export function createAccountCli({
           // Fence + identity, non-recursive only: a home
           // swapped in after creation is preserved whole.
           guard.removeExclusiveDir(home, ownership);
-        } else if (fenceIntact(home, ownership)) {
-          fs.unlinkSync(fenceOf(home));
+        } else if (ownershipFenceIntact(home, ownership)) {
+          fs.unlinkSync(pathApi.join(home, ".kanso-exclusive-owner"));
           fs.rmdirSync(home);
         }
       } catch { /* preserved; reported via err */ }
@@ -265,8 +239,8 @@ export function createAccountCli({
     try {
       if (guard?.releaseExclusiveDir) {
         guard.releaseExclusiveDir(home, ownership);
-      } else if (fenceIntact(home, ownership)) {
-        fs.unlinkSync(fenceOf(home));
+      } else if (ownershipFenceIntact(home, ownership)) {
+        fs.unlinkSync(pathApi.join(home, ".kanso-exclusive-owner"));
       }
     } catch { /* fence left for reconciliation */ }
     return { account: redactAccount(group, account, now()),

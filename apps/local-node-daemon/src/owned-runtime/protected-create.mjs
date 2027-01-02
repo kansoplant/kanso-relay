@@ -281,3 +281,29 @@ export function createProtectedCreation({
     releaseExclusiveDir,
     createExclusiveFile, tightenPosixTree };
 }
+
+/** POSIX fallback fence for callers without a guard. */
+export function plantOwnershipFence(home) {
+  const token = randomUUID();
+  const fence = join(home, ".kanso-exclusive-owner");
+  const fd = fs.openSync(fence, "wx", 0o600);
+  try { fs.writeSync(fd, token); fs.fsyncSync(fd); }
+  finally { fs.closeSync(fd); }
+  const stat = fs.lstatSync(home);
+  const ownership = { token,
+    identity: `${stat.dev}:${stat.ino}` };
+  if (!ownershipFenceIntact(home, ownership)) {
+    fail("protected_path_replaced");
+  }
+  return ownership;
+}
+export function ownershipFenceIntact(home, ownership) {
+  if (!ownership?.token) return false;
+  try {
+    const stat = fs.lstatSync(home);
+    return stat.isDirectory() && !stat.isSymbolicLink() &&
+      `${stat.dev}:${stat.ino}` === ownership.identity &&
+      fs.readFileSync(join(home, ".kanso-exclusive-owner"),
+        "utf8").trim() === ownership.token;
+  } catch { return false; }
+}
