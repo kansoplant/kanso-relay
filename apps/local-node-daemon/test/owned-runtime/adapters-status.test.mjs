@@ -70,7 +70,9 @@ test("registrar revokes bounded grant in finally, even on failure", async (t) =>
   });
   await assert.rejects(() => registrar({
     launchId: "launch-1", threadId: "thread-1",
-    providerThreadRefHash: null, requested: { agentId: RECIPIENT },
+    providerThreadRefHash: null,
+    requested: { agentId: RECIPIENT,
+      accountHomeIdentity: "acct-home-selected" },
   }), /registration_conflict/);
   assert.deepEqual(revoked, ["g1"]);
 });

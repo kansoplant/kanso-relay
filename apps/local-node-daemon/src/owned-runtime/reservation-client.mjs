@@ -14,6 +14,9 @@
 // so a lost grant response replays to the same reservation.
 import { refreshGroupQuota, refreshQuotaSnapshot }
   from "./quota-observation.mjs";
+import {
+  resolveAccountHomeFacts, sameHomeFacts,
+} from "./account-home-facts.mjs";
 
 const fail = (code) => { const e = new Error(code); e.code = code; throw e; };
 
@@ -21,6 +24,8 @@ export function createReservationClient({
   registry, binding, probe = null, tracker = null,
   now = () => Date.now(), claimable = false,
   heartbeatTtlMs = 120_000, renewAfterSeconds = 60,
+  declaredHomeFacts = null, refreshAuthority = null,
+  platform = process.platform,
 }) {
   let current = null; // {group, account, reservation}
 
@@ -34,7 +39,8 @@ export function createReservationClient({
     accountId: current.account.accountId,
     groupId: current.group.groupId,
     epoch: current.reservation.epoch,
-    home: current.account.home,
+    home: current.homeFacts?.codexHome ?? current.account.home,
+    homeFacts: current.homeFacts ?? null,
     expiresAtMs: now() + heartbeatTtlMs,
     renewAfterSeconds,
     profileStatus: snapshot?.status ?? "unknown",
@@ -55,6 +61,27 @@ export function createReservationClient({
     return snapshot;
   }
 
+  function refreshOrFail() {
+    const verdict = refreshAuthority?.();
+    if (verdict?.code) fail(verdict.code);
+    return verdict ?? null;
+  }
+
+  // Re-resolve the selected account's canonical/native
+  // home facts; a replaced home or drifted binding fails
+  // closed instead of registering borrowed identity.
+  function verifyHomeFacts() {
+    if (!current?.homeFacts) return;
+    const fresh = resolveAccountHomeFacts({
+      group: current.group, account: current.account,
+      declared: declaredHomeFacts, platform,
+      providerIdentityHash:
+        current.homeFacts.providerIdentityHash });
+    if (!sameHomeFacts(fresh, current.homeFacts)) {
+      fail("account_home_identity_changed");
+    }
+  }
+
   return Object.freeze({
     get claimable() { return claimable === true && probe !== null; },
     get current() { return current; },
@@ -70,6 +97,7 @@ export function createReservationClient({
         return grantOf(current.snapshot);
       }
       if (current) fail("account_reserved");
+      refreshOrFail();
       const group = registry.groupForBinding(binding);
       if (!group) fail("account_group_unknown");
       const snapshots = await refreshGroupQuota(
@@ -77,10 +105,33 @@ export function createReservationClient({
       const reserved = registry.reserve(
         { binding, launchId, snapshots });
       if (!reserved.ok) fail(reserved.code);
+      // Resolve/verify selected home facts before the
+      // grant is handed out (P1-6); failure releases the
+      // no-child reservation and refuses pre-spawn.
+      let homeFacts;
+      try {
+        homeFacts = resolveAccountHomeFacts({
+          group: reserved.group, account: reserved.account,
+          declared: declaredHomeFacts, platform,
+          providerIdentityHash:
+            reserved.snapshot?.providerIdentityHash ?? null });
+        const registered = registry.providerIdentityHash(
+          reserved.group.groupId, reserved.account.accountId);
+        if (registered && homeFacts.providerIdentityHash &&
+            registered !== homeFacts.providerIdentityHash) {
+          fail("provider_identity_mismatch");
+        }
+      } catch (err) {
+        registry.release({
+          reservationId: reserved.reservation.reservationId,
+          epoch: reserved.reservation.epoch,
+          exitProof: { childCreated: false } });
+        throw err;
+      }
       current = { group: reserved.group,
         account: reserved.account,
         reservation: reserved.reservation,
-        snapshot: reserved.snapshot };
+        snapshot: reserved.snapshot, homeFacts };
       tracker?.observe(reserved.snapshot, {
         reservationId: reserved.reservation.reservationId });
       return grantOf(reserved.snapshot);
@@ -90,6 +141,7 @@ export function createReservationClient({
       if (!current || leaseId !== current.reservation.reservationId) {
         fail("reservation_fencing");
       }
+      refreshOrFail(); verifyHomeFacts();
       const marked = registry.markActivated({
         reservationId: leaseId,
         epoch: current.reservation.epoch });
@@ -104,6 +156,10 @@ export function createReservationClient({
       if (!current || leaseId !== current.reservation.reservationId) {
         fail("reservation_fencing");
       }
+      // Heartbeat consumes the current validated config
+      // revision first (P1-5): a CLI disable fences here
+      // even if no claim gate runs.
+      refreshOrFail(); verifyHomeFacts();
       const beat = registry.heartbeat({
         reservationId: leaseId,
         epoch: current.reservation.epoch });
@@ -161,6 +217,77 @@ export function createReservationClient({
         reservationId: leaseId, reason: outcome });
       tracker?.clear();
       fail(result.code);
+    },
+
+    /**
+     * Delivery uncertainty -> durable binding barrier
+     * BEFORE any release/close (P1-2). The reservation
+     * stays held here; verified exit later releases only
+     * process ownership, the attempt stays unresolved.
+     */
+    markDeliveryUnresolved({ leaseId, attemptId, reason,
+      turnId = null } = {}) {
+      if (!current ||
+          leaseId !== current.reservation.reservationId) {
+        return { ok: false, code: "reservation_fencing" };
+      }
+      if (!attemptId) {
+        return { ok: false, code: "delivery_attempt_unknown" };
+      }
+      const result = registry.markUnresolved({
+        reservationId: leaseId, attemptId,
+        reason: reason ?? "delivery_in_doubt" });
+      current.reservation = result.reservation ??
+        current.reservation;
+      tracker?.clear();
+      return { ok: true, barrier: registry.barrierFor(binding),
+        turnId };
+    },
+
+    barrierStatus() { return registry.barrierFor(binding); },
+    settledAttempt(attemptId) {
+      return registry.settledAttempt(binding, attemptId);
+    },
+    settleBarrier(args = {}) {
+      const result = registry.settleBarrier(binding, args);
+      if (result.ok && current &&
+          !registry.reservationById(
+            current.reservation.reservationId)) {
+        current = null; tracker?.clear();
+      }
+      return result;
+    },
+    approveHandoff(args = {}) {
+      return registry.approveHandoff(binding, args);
+    },
+
+    /**
+     * Claim/final-frame authority recheck (P1-5): consume
+     * current config revision, then enabled/quarantined/
+     * barrier/home-facts verdict for this reservation.
+     */
+    authorityBlocker() {
+      const verdict = refreshAuthority?.();
+      if (verdict?.code) return verdict.code;
+      if (!current) {
+        return registry.barrierBlocker(binding);
+      }
+      try { verifyHomeFacts(); } catch (err) {
+        return err?.code ?? "account_home_identity_changed";
+      }
+      const facts = registry.accountAuthorityFacts(
+        current.reservation.reservationId);
+      if (!facts) return "reservation_unknown";
+      if (!facts.groupEnabled) return "account_group_disabled";
+      if (!facts.accountEnabled) return "account_disabled";
+      if (facts.status === "quarantined") {
+        return "account_quarantined";
+      }
+      if (facts.status === "disabled") return "account_disabled";
+      if (facts.reservationState === "unresolved") {
+        return "reservation_unresolved";
+      }
+      return facts.barrierBlocker;
     },
 
     /** Recovery inspection: registry facts, admits no quota. */

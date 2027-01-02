@@ -56,12 +56,32 @@ export function makeLeaseClient(clock, overrides = {}) {
       if (overrides.acquireFails) throw new Error("registry_down");
       const accountId = overrides.accountId ??
         args.accountId ?? "acct-1";
+      const home = overrides.home ??
+        (accountId === "acct-2"
+          ? "/sim/codex-home-2" : "/sim/codex-home");
+      const homeFacts = "homeFacts" in overrides
+        ? overrides.homeFacts
+        : accountId === "acct-2"
+          ? { accountId, groupId: args.groupId ?? "grp-1",
+              codexHome: home, canonicalHome: home,
+              canonicalHomeKey: home,
+              nativeHomeIdentity: "1:2002",
+              homeIdentity: "1:2002",
+              accountHomeIdentity: "acct-home-2",
+              homeRef: "home-b", homeBareName: ".codex-2",
+              providerIdentityHash: null, rolloutPath: null }
+          : { accountId, groupId: args.groupId ?? "grp-1",
+              codexHome: home, canonicalHome: home,
+              canonicalHomeKey: home,
+              nativeHomeIdentity: "1:1001",
+              homeIdentity: "home-hash-1",
+              accountHomeIdentity: "acct-home-1",
+              homeRef: "home-a", homeBareName: ".codex-1",
+              providerIdentityHash: null, rolloutPath: null };
       return { ok: true, leaseId: "lease-1", token: "sim-token",
         accountId, groupId: args.groupId ?? "grp-1",
         epoch: overrides.epoch ?? 3,
-        home: overrides.home ??
-          (accountId === "acct-2"
-            ? "/sim/codex-home-2" : "/sim/codex-home"),
+        home, homeFacts,
         expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60,
         quotaRemainingPercent: 80 };
     },

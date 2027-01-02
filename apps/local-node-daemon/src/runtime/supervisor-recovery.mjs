@@ -19,6 +19,8 @@ export function markPriorUnresolved(deps, prior) {
       "prior_launch_unreconciled",
     child: prior.child ?? null,
     lease: prior.lease ?? prior.settlement?.lease ?? null,
+    deliveryBlock: prior.deliveryBlock ??
+      prior.settlement?.deliveryBlock ?? null,
     unresolvedAcquire:
       prior.settlement?.unresolvedAcquire ?? null,
     rejectedLease: prior.settlement?.rejectedLease ?? null,
@@ -69,6 +71,78 @@ export async function attemptRejectedLeaseSettlement(deps, prior) {
 }
 
 /**
+ * Delivery disposition for a prior launch through the
+ * lease client's barrier authority (P1-2): canonical
+ * receipt settlement, approved/claimed conditional
+ * handoff, or settled tombstone — exact attempt only.
+ * Returns disposition object or null when still pending.
+ */
+export function priorDeliveryDisposition(deps, prior,
+  evidence = {}) {
+  const block = prior.deliveryBlock ??
+    prior.settlement?.deliveryBlock ?? null;
+  if (!block) return null;
+  const client = deps.leaseClient;
+  const exact = { attemptId: block.attemptId,
+    launchId: block.launchId, accountId: block.accountId,
+    epoch: block.epoch };
+  if (evidence.deliveryReceipt &&
+      typeof client?.settleBarrier === "function") {
+    const settled = client.settleBarrier({ ...exact,
+      receipt: evidence.deliveryReceipt,
+      exitProof: evidence.exitProof ??
+        (evidence.childExited === true
+          ? { verified: true } : null) });
+    if (settled?.ok) {
+      return { kind: "reconciled", ...exact,
+        receiptId: evidence.deliveryReceipt.receiptId };
+    }
+    return null;
+  }
+  if (evidence.handoffApproval &&
+      typeof client?.approveHandoff === "function") {
+    if (!client.approveHandoff(evidence.handoffApproval)?.ok) {
+      return null;
+    }
+  }
+  const barrier = client?.barrierStatus?.() ?? null;
+  if (barrier && ["handoff_approved", "handoff_claimed"]
+      .includes(barrier.state) &&
+      barrier.handoff?.attempts?.some((a) =>
+        a.attemptId === block.attemptId &&
+        a.launchId === block.launchId &&
+        a.accountId === block.accountId &&
+        a.epoch === block.epoch)) {
+    return { kind: "handoff_quarantined", ...exact,
+      toAccountId: barrier.handoff.toAccountId,
+      toEpoch: barrier.handoff.toEpoch,
+      approvalId: barrier.handoff.approvalId ?? null };
+  }
+  const tombstone = client?.settledAttempt?.(block.attemptId);
+  if (tombstone && tombstone.launchId === block.launchId &&
+      tombstone.accountId === block.accountId &&
+      tombstone.epoch === block.epoch) {
+    return { kind: "reconciled", ...exact,
+      receiptId: tombstone.receiptId };
+  }
+  return null;
+}
+
+function settlePriorRecord(deps, unresolved, disposition,
+  reason) {
+  const terminal = intendedTerminalFor(unresolved);
+  deps.registry.saveLaunch(transitionRecord(unresolved,
+    terminal, { settlement: { unresolved: false,
+      reconciled: true, intendedTerminal: terminal,
+      unresolvedAcquire: null, rejectedLease: null,
+      deliveryBlock: unresolved.deliveryBlock ??
+        unresolved.settlement?.deliveryBlock ?? null,
+      deliveryDisposition: disposition ?? null,
+      reason } }, deps.now()), deps.now());
+  return terminal;
+}
+
+/**
  * Startup recovery under the lifetime lock, before mint/
  * acquire: blocking priors that are only a rejected
  * reservation get one bounded settlement attempt;
@@ -79,6 +153,20 @@ export async function recoverRejectedPriors(deps) {
   const settled = [];
   for (const prior of deps.registry.listLaunches()) {
     if (!isBlockingPriorRecord(prior)) continue;
+    // Approved handoff / settled tombstone over the exact
+    // delivery attempt reconciles the prior record so the
+    // replacement launch may mint (and claim the handoff
+    // at reservation); anything else stays blocking.
+    const disposition = priorDeliveryDisposition(deps, prior);
+    if (disposition) {
+      const unresolved = markPriorUnresolved(deps, prior);
+      settlePriorRecord(deps, unresolved, disposition,
+        disposition.kind === "handoff_quarantined"
+          ? "delivery_handoff_quarantined"
+          : "delivery_reconciled");
+      settled.push(prior.launchId);
+      continue;
+    }
     if (!prior.settlement?.rejectedLease &&
         !prior.settlement?.unresolvedAcquire) continue;
     const unresolved = markPriorUnresolved(deps, prior);
@@ -117,9 +205,12 @@ export async function recoverSupervisor(deps, state,
     if (!isBlockingPriorRecord(prior)) continue;
     const unresolved = markPriorUnresolved(deps, prior);
     let settled = false;
+    let disposition = priorDeliveryDisposition(deps, unresolved);
     if (reconcile) {
       try {
         const verdict = await reconcile(structuredClone(unresolved));
+        disposition ??= priorDeliveryDisposition(
+          deps, unresolved, verdict ?? {});
         settled = verdict?.childExited === true &&
           verdict?.leaseSettled === true &&
           (!unresolved.settlement?.unresolvedAcquire ||
@@ -129,17 +220,22 @@ export async function recoverSupervisor(deps, state,
             verdict?.leaseSettled === true);
       } catch { settled = false; }
     }
-    if (!settled && !unresolved.child) {
+    // Delivery uncertainty needs its own exact disposition;
+    // childExited+leaseSettled evidence alone never settles
+    // it (P1-2).
+    const hasDelivery = Boolean(unresolved.deliveryBlock ??
+      unresolved.settlement?.deliveryBlock);
+    if (hasDelivery && !disposition) settled = false;
+    // Barrier disposition already verified exit/process
+    // release (handoff) or exit+receipt (settlement).
+    if (disposition) settled = true;
+    if (!settled && !unresolved.child && !hasDelivery) {
       settled = await attemptRejectedLeaseSettlement(
         deps, unresolved);
     }
     if (settled) {
-      const terminal = intendedTerminalFor(unresolved);
-      deps.registry.saveLaunch(transitionRecord(unresolved,
-        terminal, { settlement: { unresolved: false,
-          reconciled: true, intendedTerminal: terminal,
-          unresolvedAcquire: null, rejectedLease: null,
-          reason: "recovered" } }, deps.now()), deps.now());
+      settlePriorRecord(deps, unresolved, disposition,
+        "recovered");
       reconciled.push(prior.launchId);
     } else {
       blocking.push(prior.launchId);

@@ -204,9 +204,11 @@ export function createAccountCli({
       const found = findAccount(draft, accountId);
       if (!found) fail("account_not_found");
       const { group, account } = found;
-      if (account.status === "quarantined" && enabled) {
-        // Quarantine clears only by Owner re-confirmation of
-        // identity, never by a plain enable.
+      if (enabled && (account.status === "quarantined" ||
+          account.unresolved)) {
+        // Quarantine/unresolved clears only by settlement or
+        // Owner re-confirmation, never by a plain enable.
+        // Disable stays allowed: it fences a live session.
         fail("account_quarantined");
       }
       account.enabled = enabled;
@@ -223,6 +225,29 @@ export function createAccountCli({
     const purge = flags.purge === true;
     if (purge && !allowPurge) fail("purge_not_confirmed");
     let removed = null;
+    let archivedHome = null;
+    // Archive/purge runs as afterPublish: the real store
+    // executes it while the config+group locks are held, so
+    // no reservation can start on the home mid-remove. A
+    // store without that boundary falls back to after-commit.
+    const finishRemove = () => {
+      const { group, account } = removed;
+      if (purge) {
+        rmImpl(account.home);
+        return;
+      }
+      // Default: archive, never hard-delete (§3).
+      const archiveDir = pathApi.join(group.stateRoot, "archive");
+      try {
+        mkdirImpl(archiveDir);
+      } catch (err) {
+        if (err?.code !== "EEXIST") throw err;
+      }
+      archivedHome = pathApi.join(archiveDir,
+        `${accountId}-${now()}`);
+      renameImpl(account.home, archivedHome);
+    };
+    let finished = false;
     await store.commit((draft) => {
       const found = findAccount(draft, accountId);
       if (!found) fail("account_not_found");
@@ -234,22 +259,9 @@ export function createAccountCli({
         .filter((a) => a.accountId !== accountId);
       removed = { group: structuredClone(group),
         account: structuredClone(account) };
-    });
-    const { group, account } = removed;
-    if (purge) {
-      rmImpl(account.home);
-      return { removed: accountId, purged: true };
-    }
-    // Default: archive, never hard-delete (§3).
-    const archiveDir = pathApi.join(group.stateRoot, "archive");
-    try {
-      mkdirImpl(archiveDir);
-    } catch (err) {
-      if (err?.code !== "EEXIST") throw err;
-    }
-    const archivedHome = pathApi.join(archiveDir,
-      `${accountId}-${now()}`);
-    renameImpl(account.home, archivedHome);
+    }, { afterPublish: () => { finished = true; finishRemove(); } });
+    if (!finished) finishRemove();
+    if (purge) return { removed: accountId, purged: true };
     return { removed: accountId, archivedHome };
   }
 

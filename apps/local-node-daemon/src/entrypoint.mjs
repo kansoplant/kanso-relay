@@ -226,6 +226,7 @@ export async function main(argv, {
       cfg, env, fetchImpl, log, identity, command,
       approveOutstandingCheckWrite: parsed.approveOutstandingCheckWrite,
       signal, sleepImpl, deps: effectiveOwnedDeps, loadConfig: load,
+      configPath,
     });
   }
   let lock;

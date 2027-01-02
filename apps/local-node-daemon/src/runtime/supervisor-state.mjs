@@ -33,6 +33,8 @@ export function releaseLock(state) {
 
 /** Where an unresolved launch settles once ownership is proven. */
 export function intendedTerminalFor(record) {
+  if (record.state === S.CLOSED) return S.CLOSED;
+  if (record.state === S.FAILED) return S.FAILED;
   return record.settlement?.intendedTerminal ??
     ([S.ACTIVE, S.REGISTERED, S.RETIRING].includes(record.state)
       ? S.CLOSED : S.FAILED);

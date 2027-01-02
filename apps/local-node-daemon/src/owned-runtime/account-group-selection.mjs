@@ -1,0 +1,126 @@
+// Selection over account-group registry state (plan v0.7
+// §4/§9.2): the binding's group only, barrier first, and
+// identity-conflicted accounts never eligible — even if a
+// duplicate canonical home / provider identity was written
+// before the registry boundary enforced uniqueness. Pure
+// over the caller's state snapshot (fresh read or locked
+// transaction); persistence and locks live in the registry.
+import {
+  canonicalPathKey, groupForBinding, selectAccount,
+} from "./account-groups.mjs";
+import { normalizeBarrier } from "./account-group-barrier.mjs";
+import {
+  canonicalHomeKey, identityConflictFor,
+} from "./account-identity.mjs";
+
+/** Canonical-home key + inode for one declared account. */
+export function accountHomeKey(account, platform) {
+  const key = canonicalPathKey(account.home, { platform });
+  return { canonicalHomeKey: canonicalHomeKey(key.path, platform),
+    inodeKey: key.inodeKey };
+}
+
+/**
+ * Every identity claim on this machine: declared accounts
+ * plus orphan registry records (removed from config but not
+ * yet cleared), hash from the record or its quota snapshot.
+ * Identity is the non-secret provider hash; homes are
+ * canonical paths. No auth material is read.
+ */
+export function identityEntries(groups, states, platform) {
+  const entries = [];
+  for (const group of groups) {
+    const state = states.get(group.groupId);
+    const declared = new Set();
+    for (const account of group.accounts) {
+      declared.add(account.accountId);
+      const record = state.accounts[account.accountId] ?? {};
+      entries.push({ accountId: account.accountId,
+        groupId: group.groupId,
+        ...accountHomeKey(account, platform),
+        providerIdentityHash: record.providerIdentityHash ??
+          record.quotaSnapshot?.providerIdentityHash ?? null });
+    }
+    for (const [accountId, record] of
+      Object.entries(state.accounts)) {
+      if (declared.has(accountId)) continue;
+      entries.push({ accountId, groupId: group.groupId,
+        canonicalHomeKey: record.canonicalHomeKey ?? null,
+        inodeKey: null,
+        providerIdentityHash: record.providerIdentityHash ??
+          record.quotaSnapshot?.providerIdentityHash ?? null });
+    }
+  }
+  return entries;
+}
+
+/**
+ * Select one account for `binding` from `states`
+ * (Map groupId -> registry state). A supplied snapshot
+ * whose observed identity conflicts with another account's
+ * claim also fences its account out of selection.
+ */
+export function selectFromStates({ groups, states, binding,
+  snapshots = null, launchId = null, nowMs, platform }) {
+  const group = groupForBinding(groups, binding);
+  if (!group) return { ok: false, code: "account_group_unknown" };
+  const state = states.get(group.groupId);
+  // Barrier first (P1-2): an unresolved barrier blocks
+  // every account; an approved handoff constrains
+  // selection to its exact replacement account/epoch and
+  // launch (a generic unnamed claim never passes).
+  let onlyAccountId = null;
+  for (const g of groups) {
+    const barrier = normalizeBarrier(
+      states.get(g.groupId), binding);
+    if (!barrier) continue;
+    const h = barrier.handoff;
+    if (g.groupId === group.groupId &&
+        barrier.state === "handoff_approved" && h &&
+        (h.toLaunchId === null || launchId === h.toLaunchId) &&
+        (state.epochByAccount[h.toAccountId] ?? 0) + 1 ===
+          h.toEpoch) {
+      onlyAccountId = h.toAccountId;
+      continue;
+    }
+    return { ok: false, code: "reconciliation_barrier" };
+  }
+  const entries = identityEntries(groups, states, platform);
+  const accountStates = new Map(Object.entries(state.accounts));
+  let conflictCode = null;
+  for (const account of group.accounts) {
+    const entry = entries.find((e) =>
+      e.accountId === account.accountId &&
+      e.groupId === group.groupId);
+    const supplied = snapshots?.get(account.accountId);
+    const candidate = supplied?.providerIdentityHash
+      ? { ...entry,
+          providerIdentityHash: supplied.providerIdentityHash }
+      : entry;
+    // A supplied snapshot observing a different login than
+    // the registered identity fences the account out too.
+    const conflict = supplied?.providerIdentityHash &&
+        entry.providerIdentityHash &&
+        supplied.providerIdentityHash !== entry.providerIdentityHash
+      ? "provider_identity_mismatch"
+      : identityConflictFor(candidate, entries);
+    if (conflict) {
+      conflictCode ??= conflict;
+      accountStates.set(account.accountId,
+        { ...accountStates.get(account.accountId),
+          status: "quarantined" });
+    }
+  }
+  const snaps = snapshots ?? new Map(Object.entries(state.accounts)
+    .map(([id, r]) => [id, r.quotaSnapshot]));
+  const result = selectAccount({ group, nowMs, onlyAccountId,
+    states: accountStates, snapshots: snaps,
+    reservations: new Map(Object.entries(state.reservations)) });
+  if (!result.ok && conflictCode &&
+      result.code === "account_quarantined") {
+    return { ok: false, code: conflictCode };
+  }
+  return result.ok
+    ? { ...result, snapshot: structuredClone(result.snapshot) }
+    : result;
+}

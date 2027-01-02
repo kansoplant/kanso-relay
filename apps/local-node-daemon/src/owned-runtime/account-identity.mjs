@@ -261,3 +261,49 @@ export function assertAccountRegistrable(candidate, existing) {
   }
   return candidate;
 }
+
+/**
+ * First isolation conflict between one candidate entry and
+ * existing entries (all groups), or null. Entries:
+ * { accountId, groupId, canonicalHomeKey|null, inodeKey|null,
+ *   providerIdentityHash|null }. The candidate's own entry
+ * (same accountId AND groupId) is not a conflict; the same
+ * accountId in another group is duplicate_membership, a
+ * shared canonical home (path key or inode) is
+ * duplicate_home, a shared observed provider identity is
+ * duplicate_provider_identity. Missing keys prove nothing
+ * and never conflict by themselves.
+ */
+export function identityConflictFor(candidate, existing) {
+  if (!isPlain(candidate)) return "malformed_entry";
+  let membership = false;
+  let home = false;
+  let identity = false;
+  for (const entry of Array.isArray(existing) ? existing : []) {
+    if (!isPlain(entry)) continue;
+    if (entry.accountId === candidate.accountId &&
+        entry.groupId === candidate.groupId) continue;
+    if (entry.accountId === candidate.accountId) {
+      membership = true;
+    }
+    if ((typeof candidate.canonicalHomeKey === "string" &&
+          candidate.canonicalHomeKey !== "" &&
+          entry.canonicalHomeKey ===
+            candidate.canonicalHomeKey) ||
+        (typeof candidate.inodeKey === "string" &&
+          candidate.inodeKey !== "" &&
+          entry.inodeKey === candidate.inodeKey)) {
+      home = true;
+    }
+    if (typeof candidate.providerIdentityHash === "string" &&
+        candidate.providerIdentityHash !== "" &&
+        entry.providerIdentityHash ===
+          candidate.providerIdentityHash) {
+      identity = true;
+    }
+  }
+  if (home) return "duplicate_home";
+  if (identity) return "duplicate_provider_identity";
+  if (membership) return "duplicate_membership";
+  return null;
+}

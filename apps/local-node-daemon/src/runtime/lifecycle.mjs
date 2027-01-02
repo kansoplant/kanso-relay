@@ -52,7 +52,9 @@ export const LIFECYCLE_TRANSITIONS = Object.freeze({
   // Self-transition persists repeated settlement attempts.
   [S.UNRESOLVED]: Object.freeze(
     [S.UNRESOLVED, S.RETIRING, S.CLOSED, S.FAILED]),
-  [S.CLOSED]: Object.freeze([]),
+  // A closed record carrying unresolved delivery
+  // uncertainty reopens into unresolved, never settled.
+  [S.CLOSED]: Object.freeze([S.UNRESOLVED]),
   // Legacy failed records whose settlement was never proven are
   // reopened into unresolved by recovery, never treated closed.
   [S.FAILED]: Object.freeze([S.UNRESOLVED]),
@@ -72,9 +74,31 @@ export const isClaimableState = (state) => state === S.ACTIVE;
  * blocking and
  * recovery reopens it into `unresolved` (FAILED -> UNRESOLVED).
  */
+/**
+ * Delivery uncertainty disposition: a deliveryBlock is
+ * settled only by exact canonical reconciliation or an
+ * approved conditional handoff naming that attempt (§9.1).
+ * Child exit / reservation release alone never settles it,
+ * so CLOSED/FAILED + unresolved deliveryBlock still blocks
+ * every successor.
+ */
+export const deliveryDispositionOf = (record) => {
+  const block = record?.deliveryBlock;
+  if (!block) return null;
+  const disposition = record.settlement?.deliveryDisposition;
+  if (!disposition ||
+      disposition.attemptId !== block.attemptId ||
+      !["reconciled", "handoff_quarantined"]
+        .includes(disposition.kind)) {
+    return null;
+  }
+  return disposition;
+};
+
 export const isSettledTerminalRecord = (record) => !!record &&
   !record.settlement?.unresolvedAcquire &&
   !record.settlement?.rejectedLease &&
+  (!record.deliveryBlock || deliveryDispositionOf(record)) &&
   (record.state === S.CLOSED ||
     (record.state === S.FAILED &&
       record.settlement?.unresolved === false));

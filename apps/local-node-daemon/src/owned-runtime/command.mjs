@@ -48,13 +48,22 @@ export async function runOwnedCommand({
   cfg, env, fetchImpl, log, identity, command,
   approveOutstandingCheckWrite = false,
   signal, sleepImpl, deps = {}, loadConfig = null,
+  configPath = null,
 }) {
   const sleep = sleepImpl ?? defaultSleep;
   const createRuntime = deps.createRuntime ?? createOwnedRuntime;
-  const runtime = createRuntime({ cfg, env, fetchImpl, deps });
+  const runtime = createRuntime({ cfg, env, fetchImpl,
+    deps: { ...deps, loadConfig, configPath } });
   let pinned;
+  let pinnedWithoutGroups;
+  const fingerprintWithoutGroups = (value) => {
+    const clone = structuredClone(value);
+    if (clone.ownedRuntime) delete clone.ownedRuntime.accountGroups;
+    return runtimeFingerprint(clone);
+  };
   try {
     pinned = runtimeFingerprint(cfg);
+    pinnedWithoutGroups = fingerprintWithoutGroups(cfg);
   } catch (err) {
     const code = safeBlockerCode(err, "runtime_fingerprint_invalid");
     log({ event: "daemon_exit", state: "held", code,
@@ -95,6 +104,16 @@ export async function runOwnedCommand({
         code: safeBlockerCode(err, "runtime_fingerprint_invalid") };
     }
     if (fingerprint === pinned) return { action: "proceed", cfg: current };
+    // Account-groups-only revision (CLI disable/enable):
+    // proceed so the runtime consumes it at the ownership
+    // boundary and fences/retires (P1-5), instead of only
+    // holding identity_changed between iterations.
+    try {
+      if (fingerprintWithoutGroups(current) ===
+          pinnedWithoutGroups) {
+        return { action: "proceed", cfg: current };
+      }
+    } catch { /* fall through to identity_changed */ }
     if (ownCommitFingerprint && fingerprint === ownCommitFingerprint) {
       // The daemon's own final-config commit during staging,
       // consumed through the manifest: re-pin once, then any

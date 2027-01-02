@@ -33,10 +33,34 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   verified-exit proof, default quota probe wired with
   qualified=false (production claimable still locked),
   group/account CLI at the entrypoint over config v2.
+  Probe ownership: an unverified probe child keeps its
+  home lock with a durable unresolved receipt and the
+  account quarantines until that exact child's exit is
+  verified; a fresh exact-binding quota verdict (null
+  blocker) passes authority, unknown still refuses.
+  Concurrency boundary: registry mutations and CLI commits
+  are durable-lock read-modify-publish transactions at the
+  latest revision (duplicate canonical home / provider
+  identity refused atomically, parallel commits/reservations
+  never overwrite each other), and load reconciles only
+  proven-dead reservation owners.
   Composition journal field names (poolLeaseRef et al.) are
   retained as a persisted-shape migration decision. ADR:
   `docs/adr/0053-daemon-account-groups-no-pool.md`. Plan:
   `docs/plans/local-node-account-groups-no-pool-v0.7.md`.
+  Slice C fixes: delivery uncertainty is connected to the
+  durable binding barrier before release/close (child exit
+  releases process ownership only; replacement claimable
+  only after exact canonical reconciliation or conditional
+  handoff, §9.1); CLI disable revisions are consumed by the
+  running runtime at claim/final-frame/heartbeat/approval
+  gates with fence+retire (bounded post-spawn residual:
+  next-gate detection, forwarded frames not recalled); the
+  selected account's canonical/native home identity and
+  account-home/reference facts are resolved before
+  registration and carried through acknowledgment,
+  registration, cache, final config and gates — home B is
+  never paired with identity A.
   In progress on `feat/account-groups-no-pool`; not merged,
   deployed, provisioned or cut over by this entry, and the
   legacy route stays main.

@@ -26,7 +26,9 @@ export const DEFINITIVE_ACQUIRE_CODES = new Set([
   "account_quarantined", "account_login_required",
   "account_exhausted", "quota_unknown", "quota_stale",
   "quota_exhausted", "auth_required",
-  "reconciliation_barrier",
+  "reconciliation_barrier", "account_home_identity_unresolved",
+  "account_home_identity_mismatch", "operator_disabled",
+  "account_group_authority_changed",
 ]);
 
 /** Background reconciliation cadence for ambiguous acquires. */
@@ -101,6 +103,24 @@ export function grantProblem(grant, { expectedLeaseId = null,
       groupId !== expectedGroupId) return "group_mismatch";
   if (expectedEpoch !== null && epoch !== null &&
       epoch !== expectedEpoch) return "epoch_mismatch";
+  // Selected home facts, when present, must name exactly
+  // this grant's account/group/home (P1-6); absent facts
+  // are refused by the supervisor on rotation.
+  const facts = grant.homeFacts ?? null;
+  if (facts !== null) {
+    if (!facts || typeof facts !== "object" ||
+        facts.accountId !== accountId ||
+        facts.groupId !== groupId ||
+        facts.codexHome !== home ||
+        !isNonEmptyString(facts.homeIdentity) ||
+        !isNonEmptyString(facts.accountHomeIdentity) ||
+        !isNonEmptyString(facts.homeRef) ||
+        !isNonEmptyString(facts.homeBareName) ||
+        !isNonEmptyString(facts.canonicalHomeKey) ||
+        !isNonEmptyString(facts.nativeHomeIdentity)) {
+      return "account_home_identity_mismatch";
+    }
+  }
   if (!Number.isFinite(grant.expiresAtMs) ||
       grant.expiresAtMs <= nowMs ||
       !Number.isFinite(grant.renewAfterSeconds) ||

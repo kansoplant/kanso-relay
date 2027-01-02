@@ -1,41 +1,36 @@
 // Reservation ownership (plan v0.7 §4/§9.4) over the local
 // account-group registry: acquire (registry selects inside
-// the binding's group; epoch is the durable registry epoch,
-// never a constant) -> activate -> renew (heartbeat) ->
-// LOCAL quiesce -> release after quiescence + verified
-// exit, proof forwarded. An invalid grant is settled by
-// releasing that exact reservation or retained unhealthy
-// with a rejected receipt (no token), never launched.
-// Ambiguous acquire: bounded replay (idempotent per
-// launchId), then background reconciliation. Token
-// memory-only; `lease` is the supervisor port name.
+// the binding's group; durable epoch) -> activate -> renew
+// (heartbeat) -> local quiesce -> release after verified
+// exit, proof forwarded. Invalid grants settle by exact
+// release or retain unhealthy with a rejected receipt,
+// never launch. Ambiguous acquire: bounded idempotent
+// replay, then background reconciliation. Token memory-
+// only; `lease` is the supervisor port name. Client grant
+// names the selected account/group/home/homeFacts/epoch.
 import { randomUUID } from "node:crypto";
 import { RuntimeCode, fail, isNonEmptyString } from "./errors.mjs";
 import {
   DEFINITIVE_ACQUIRE_CODES, RECONCILE_DELAYS_MS, grantProblem,
   quotaClaimBlocker, settleReceipt,
 } from "./lease-acquire.mjs";
-
-// Client contract (reservation-client.mjs; tests simulate):
-// acquire({agentId,accountId,groupId,launchId,homeIdentity,
-// requestId}) -> {ok,leaseId,token,accountId,groupId,epoch,
-// home,expiresAtMs,renewAfterSeconds,...}; the request
-// accountId is the declared current account, the grant
-// names the account actually selected. activate/renew/
-// release take {leaseId,token,accountId,epoch,...};
-// release also takes exitProof.
+import {
+  approveDeliveryHandoff, buildLeaseSnapshot,
+  leaseAuthorityBlocker, markDeliveryUnresolved,
+  rejectedReceipt, settleDelivery,
+} from "./lease-barrier.mjs";
 export class LeaseOwnership {
   #client; #now; #setTimer; #clearTimer; #onFailure; #uuid;
   #timer = null; #token = null; #childKey = null;
   #quiescent = false; #quiesceReceipt = null;
   #binding = null; #activation = null;
   #accountId = null; #groupId = null; #home = null;
+  #homeFacts = null;
   #renewInFlight = null; #releasing = false;
   #unresolved = null; // ambiguous acquire, no receipt yet
   #rejected = null; // rejected receipt, release unproven
   lease = null; // redacted view, no token
   healthy = false; failureCode = null;
-
   constructor({ client, now = () => Date.now(),
     setTimer = setTimeout, clearTimer = clearTimeout,
     onFailure = () => {}, uuid = randomUUID }) {
@@ -53,6 +48,8 @@ export class LeaseOwnership {
   get accountId() { return this.#accountId; }
   get groupId() { return this.#groupId; }
   get home() { return this.#home; }
+  get homeFacts() { return this.#homeFacts; }
+
   get epoch() { return this.lease?.epoch ?? null; }
   get unresolvedAcquire() {
     return this.#unresolved ? { ...this.#unresolved } : null; }
@@ -69,22 +66,16 @@ export class LeaseOwnership {
     this.healthy = false; this.failureCode = reason;
   }
   #markRejected(grant, reason, requestId = null) {
-    if (!isNonEmptyString(grant?.leaseId)) return;
-    const str = (v) => typeof v === "string" ? v : null;
-    this.#rejected = { leaseId: grant.leaseId,
-      accountId: str(grant.accountId), groupId: str(grant.groupId),
-      epoch: Number.isSafeInteger(grant.epoch) ? grant.epoch : null,
-      reason, requestId, sinceMs: this.#now(),
-      expiresAtMs: Number.isFinite(grant.expiresAtMs)
-        ? grant.expiresAtMs : null };
+    this.#rejected = rejectedReceipt(
+      grant, reason, requestId, this.#now()) ?? this.#rejected;
   }
-
   #retain(grant, binding) {
     this.#token = isNonEmptyString(grant.token) ? grant.token : null;
     this.#binding = binding;
     this.#accountId = grant.accountId ?? null;
     this.#groupId = grant.groupId ?? null;
     this.#home = grant.home ?? null;
+    this.#homeFacts = grant.homeFacts ?? null;
     const renewAfterSeconds = Number.isFinite(grant.renewAfterSeconds)
       && grant.renewAfterSeconds > 0 ? grant.renewAfterSeconds : 60;
     this.lease = { leaseId: grant.leaseId,
@@ -136,7 +127,6 @@ export class LeaseOwnership {
       RECONCILE_DELAYS_MS[0]);
     timer?.unref?.();
   }
-
   async acquire({ agentId, accountId, groupId = null,
     launchId, homeIdentity = null }) {
     if (this.lease || this.#unresolved) {
@@ -188,6 +178,7 @@ export class LeaseOwnership {
     this.#token = grant.token; this.#binding = binding;
     this.#accountId = grant.accountId; this.#groupId = grant.groupId;
     this.#home = grant.home;
+    this.#homeFacts = grant.homeFacts ?? null;
     this.lease = { leaseId: grant.leaseId, epoch: grant.epoch,
       expiresAtMs: grant.expiresAtMs,
       renewAfterSeconds: grant.renewAfterSeconds, renewals: 0 };
@@ -223,7 +214,6 @@ export class LeaseOwnership {
       registrationGeneration };
     return this.snapshot();
   }
-
   #schedule() {
     this.#stopTimer();
     if (!this.lease || this.#releasing) return;
@@ -237,7 +227,6 @@ export class LeaseOwnership {
     if (this.#timer !== null) this.#clearTimer(this.#timer);
     this.#timer = null;
   }
-
   #failRenewal(code) {
     const first = this.healthy;
     this.healthy = false;
@@ -247,7 +236,6 @@ export class LeaseOwnership {
     if (first) this.#onFailure(code);
     return { ok: false, code };
   }
-
   renewOnce() {
     if (!this.lease) return Promise.resolve(
       { ok: false, code: RuntimeCode.LEASE_RENEW_FAILED });
@@ -283,7 +271,6 @@ export class LeaseOwnership {
     })();
     return this.#renewInFlight;
   }
-
   attachChild(childKey) { // one child per reservation, ever
     if (!this.lease || !this.healthy || !isNonEmptyString(childKey) ||
         (this.#childKey !== null && this.#childKey !== childKey)) {
@@ -310,6 +297,17 @@ export class LeaseOwnership {
     return { ok: true, recorded: true };
   }
 
+  markDeliveryUnresolved(args = {}) {
+    return markDeliveryUnresolved(
+      this.#client, this.lease?.leaseId, args); }
+  deliveryBarrier() {
+    return this.#client.barrierStatus?.() ?? null; }
+  settledDeliveryAttempt(attemptId) {
+    return this.#client.settledAttempt?.(attemptId) ?? null; }
+  settleDelivery(args = {}) {
+    return settleDelivery(this.#client, args); }
+  approveDeliveryHandoff(args = {}) {
+    return approveDeliveryHandoff(this.#client, args); }
   markQuiescent() { this.#quiescent = true; }
   // Local quiesce: claims stop; in-flight renewal settles.
   async quiesce({ outcome = "closed" } = {}) {
@@ -325,8 +323,19 @@ export class LeaseOwnership {
     this.#quiesceReceipt = `local-quiesce:${this.lease.leaseId}`;
     return { ok: true, receipt: this.#quiesceReceipt, local: true };
   }
-
+  authorityBlocker() {
+    return leaseAuthorityBlocker(this.#client, {
+      leaseId: this.lease?.leaseId ?? null,
+      accountId: this.#accountId, epoch: this.epoch,
+      launchId: this.#binding?.launchId ?? null }); }
   claimBlocker(quota = {}) { // fresh bound quota required
+    // Authority recheck (disable/quarantine/barrier/home
+    // drift) at claim + final frame, before quota.
+    const authority = leaseAuthorityBlocker(this.#client, {
+      leaseId: this.lease?.leaseId ?? null,
+      accountId: this.#accountId, epoch: this.epoch,
+      launchId: this.#binding?.launchId ?? null });
+    if (authority) return authority;
     if (!this.lease || !this.healthy) return "lease_unhealthy";
     if (!this.#activation) return "lease_not_activated";
     if (this.#quiescent || this.#releasing) return "lease_quiescent";
@@ -372,26 +381,19 @@ export class LeaseOwnership {
     this.#stopTimer();
     this.lease = null; this.#token = null; this.#binding = null;
     this.#activation = null; this.#accountId = null;
-    this.#groupId = null; this.#home = null; this.#rejected = null;
+    this.#groupId = null; this.#home = null;
+    this.#homeFacts = null; this.#rejected = null;
     this.healthy = false;
     return { ok: true, leaseId };
   }
-
-  /** Redacted status view: token is never exposed. */
   snapshot() {
-    if (!this.lease) return null;
-    return { leaseId: this.lease.leaseId,
-      reservationId: this.lease.leaseId, epoch: this.lease.epoch,
-      epochSource: "reservation", accountId: this.#accountId,
-      groupId: this.#groupId, home: this.#home,
-      expiresAtMs: this.lease.expiresAtMs,
-      renewAfterSeconds: this.lease.renewAfterSeconds,
-      renewals: this.lease.renewals,
+    return buildLeaseSnapshot({ lease: this.lease,
+      accountId: this.#accountId, groupId: this.#groupId,
+      home: this.#home, homeFacts: this.#homeFacts,
       healthy: this.healthy, failureCode: this.failureCode,
       activated: this.activated, quiescent: this.#quiescent,
       childAttached: this.#childKey !== null,
       unresolvedAcquire: this.unresolvedAcquire,
-      rejectedLease: this.rejectedLease,
-    };
+      rejectedLease: this.rejectedLease });
   }
 }

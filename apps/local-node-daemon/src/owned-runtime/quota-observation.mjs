@@ -90,7 +90,17 @@ export async function refreshQuotaSnapshot({
   }
   const recorded = registry.recordQuotaSnapshot(
     group.groupId, snapshot);
-  return { ok: recorded.ok, code: recorded.code, snapshot };
+  // Identity refusal (duplicate/mismatch/home) admits no
+  // snapshot into selection, even as a blocker hint.
+  const identityRefused = recorded.code ===
+      "duplicate_provider_identity" ||
+    recorded.code === "duplicate_home" ||
+    recorded.code === "duplicate_membership" ||
+    recorded.code === "provider_identity_mismatch" ||
+    recorded.code === "account_home_mismatch" ||
+    recorded.code === "account_quarantined";
+  return { ok: recorded.ok, code: recorded.code,
+    snapshot: identityRefused ? null : snapshot };
 }
 
 /**

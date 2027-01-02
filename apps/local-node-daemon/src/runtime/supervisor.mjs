@@ -40,6 +40,9 @@ import {
 } from "./supervisor-delivery.mjs";
 import { retireSupervisor, settleFailed }
   from "./supervisor-settlement.mjs";
+import {
+  leaseRecordFacts, resolveEffectiveRequested,
+} from "./supervisor-acquire.mjs";
 
 export class RuntimeSupervisor {
   #deps;
@@ -47,6 +50,7 @@ export class RuntimeSupervisor {
     record: null, child: null, connection: null, lease: null,
     broker: null, lock: null, claimsStopped: true,
     anchorAlive: false, inFlightTurnId: null, settling: false,
+    inFlightAttemptId: null, deliveryBlock: null,
     loadedThreadIds: new Set(), queue: null, events: [],
     effectiveRequested: null,
   };
@@ -74,6 +78,8 @@ export class RuntimeSupervisor {
   }
 
   get record() { return this.#state.record; }
+  get effectiveRequested() {
+    return this.#state.effectiveRequested; }
   get broker() { return this.#state.broker; }
   get queue() { return this.#state.queue; }
   get events() { return this.#state.events; }
@@ -156,47 +162,17 @@ export class RuntimeSupervisor {
       launchId: st.record.launchId,
       homeIdentity: requested.homeIdentity,
     });
-    // Bind the selected account to its declared home before
-    // spawn (plan v0.7 §2/§4): the accountGroups entry for
-    // the exact reserved accountId in the exact group, home
-    // identical to the grant home. Without a declaration
-    // only the declared current account at its declared
-    // home may launch. No mapping: refuse pre-spawn;
-    // settleFailed releases the reservation on the no-child
-    // proof or persists it rejected/unresolved. Another
-    // account's home is never substituted.
-    const group = (requested.accountGroups ?? [])
-      .find((g) => g.groupId === lease.groupId) ?? null;
-    const declared = group?.accounts
-      .find((a) => a.accountId === lease.accountId) ?? null;
-    const entry = declared && declared.home === lease.home
-      ? declared
-      : (!requested.accountGroups &&
-          lease.accountId === requested.accountId &&
-          lease.home === requested.codexHome
-        ? { accountId: lease.accountId, home: lease.home }
-        : null);
-    if (!entry) {
-      st.lease.markRejected("account_home_unmapped");
-      fail("account_home_unmapped", lease.accountId ?? "unknown");
+    let resolved;
+    try {
+      resolved = resolveEffectiveRequested(requested, lease);
+    } catch (err) {
+      st.lease.markRejected(err?.code ?? "account_home_unmapped");
+      throw err;
     }
-    const { accountGroups, ...requestedFacts } = requested;
-    void accountGroups;
-    const effective = Object.freeze({ ...requestedFacts,
-      accountId: lease.accountId, groupId: lease.groupId,
-      codexHome: entry.home });
+    const { entry, facts, effective } = resolved;
     st.effectiveRequested = effective;
-    // Record the account the registry actually selected and
-    // the home it resolved to, with the durable epoch.
-    this.#advance(S.ACCOUNT_RESERVED, { lease: {
-      leaseId: lease.leaseId, reservationId: lease.leaseId,
-      epoch: lease.epoch, accountId: lease.accountId,
-      groupId: lease.groupId,
-      homeIdentity: requested.homeIdentity,
-      accountHomeIdentity: requested.accountHomeIdentity ?? null,
-      homeRef: requested.homeRef ?? null,
-      homeBareName: requested.homeBareName ?? null,
-      codexHome: entry.home, activated: false } });
+    this.#advance(S.ACCOUNT_RESERVED, {
+      lease: leaseRecordFacts(lease, entry, facts, effective) });
     return effective;
   }
 
@@ -275,6 +251,7 @@ export class RuntimeSupervisor {
       setTimer: this.#deps.setTimer,
       clearTimer: this.#deps.clearTimer,
       authorizer: this.#deps.approvalAuthorizer,
+      decisionGate: () => st.lease?.authorityBlocker() ?? null,
     });
     conn.onServerRequest?.(
       (req) => st.broker.handleServerRequest(req));
@@ -349,7 +326,7 @@ export class RuntimeSupervisor {
     if ((st.inFlightTurnId || (dropped?.dropped ?? 0) > 0) &&
         st.record) {
       persistDeliveryBlock(this.#deps, st, "anchor_lost",
-        st.inFlightTurnId);
+        st.inFlightTurnId, st.inFlightAttemptId);
     }
     this.#deps.journal.append({ type: "anchor_lost",
       launchId: st.record?.launchId ?? null,
@@ -365,6 +342,20 @@ export class RuntimeSupervisor {
 
   deliver(input = {}) {
     return deliverMessage(this.#deps, this.#state, input);
+  }
+
+  /** Fence on authority loss: stop claims + approvals now,
+   * then ordered retirement (P1-5). */
+  fence(code = "authority_lost") {
+    const st = this.#state;
+    st.claimsStopped = true;
+    st.broker?.invalidateAll(code);
+    this.#deps.journal.append({ type: "authority_fenced",
+      launchId: st.record?.launchId ?? null, code });
+    if (st.record && !st.settling) {
+      return this.retire(code);
+    }
+    return Promise.resolve({ ok: true, fenced: true, code });
   }
 
   /** Ordered retirement; unresolved settlement retries here. */

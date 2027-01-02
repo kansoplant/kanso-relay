@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 import { resolveCredentialRef } from "../launcher/credential-ref.mjs";
 import { createQualifiedHelperReader }
   from "./helper-bridge.mjs";
@@ -73,7 +74,13 @@ export function createBoundedGrantRegistrar({
     try { token = resolve(grant.credentialRef); }
     catch { fail("registration_grant_unavailable"); }
     if (!isNonEmptyString(token)) fail("registration_grant_unavailable");
+    // Selected account identity only (P1-6): no fallback
+    // to the declared account's identity on rotation.
+    const accountHomeIdentity = requested?.accountHomeIdentity;
     try {
+      if (!isNonEmptyString(accountHomeIdentity)) {
+        fail("account_home_identity_unresolved");
+      }
       const receipt = await httpJson(
         fetchImpl, `${cfg.baseUrl}/delivery-registrations`, {
           token,
@@ -87,8 +94,7 @@ export function createBoundedGrantRegistrar({
             // the providerThreadRef the server hashes.
             providerSessionRef: threadId,
             providerThreadRef: threadId,
-            accountHomeIdentity: requested?.accountHomeIdentity ??
-              owned.accountHomeIdentity,
+            accountHomeIdentity,
             launchId,
           },
         });
@@ -100,7 +106,12 @@ export function createBoundedGrantRegistrar({
           (receipt.providerThreadRefHash != null &&
             providerThreadRefHash != null &&
             receipt.providerThreadRefHash !== providerThreadRefHash) ||
-          requested?.agentId !== cfg.recipientAgentId) {
+          requested?.agentId !== cfg.recipientAgentId ||
+          (receipt.accountHomeIdentity != null &&
+            receipt.accountHomeIdentity !== accountHomeIdentity) ||
+          (receipt.accountHomeIdentityHash != null &&
+            receipt.accountHomeIdentityHash !== createHash("sha256")
+              .update(accountHomeIdentity, "utf8").digest("hex"))) {
         fail("registration_receipt_mismatch");
       }
       return receipt;

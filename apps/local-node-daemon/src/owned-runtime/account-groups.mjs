@@ -18,6 +18,7 @@
 // or raw login identity is stored. Freshness cap 600s, future
 // skew cap 5s; unknown/stale/exhausted/malformed refuse.
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import { resolve, sep } from "node:path";
 
 export const QUOTA_MAX_AGE_MS = 600_000;
@@ -263,13 +264,15 @@ export function quotaValidUntilMs(rawSnapshot) {
  */
 export function selectAccount({
   group, states = new Map(), reservations = new Map(),
-  snapshots = new Map(), nowMs,
+  snapshots = new Map(), nowMs, onlyAccountId = null,
 }) {
   if (!group) return { ok: false, code: "account_group_unknown" };
   if (!group.enabled) return { ok: false, code: "account_group_disabled" };
   const blockers = [];
   const eligible = [];
   for (const account of group.accounts) {
+    if (onlyAccountId !== null &&
+        account.accountId !== onlyAccountId) continue;
     if (!account.enabled) { blockers.push("account_disabled"); continue; }
     const state = states.get(account.accountId);
     const status = state?.status ?? "login_required";
@@ -304,4 +307,33 @@ export function selectAccount({
     a.account.accountId.localeCompare(b.account.accountId));
   const { account, snapshot } = eligible[0];
   return { ok: true, group, account, snapshot };
+}
+
+/**
+ * Content revision of the validated account-group
+ * declaration (plus the binding's declared home facts):
+ * the running daemon consumes a CLI commit by comparing
+ * this digest, so an enabled=false commit is a new
+ * revision it must fence on, never a frozen snapshot.
+ */
+export function accountGroupsRevision(groups, declared = null) {
+  const canonical = {
+    declared: declared ? {
+      accountId: declared.accountId ?? null,
+      homeIdentity: declared.homeIdentity ?? null,
+      accountHomeIdentity: declared.accountHomeIdentity ?? null,
+      homeRef: declared.homeRef ?? null,
+      homeBareName: declared.homeBareName ?? null,
+      codexHome: declared.codexHome ?? null,
+    } : null,
+    groups: (groups ?? []).map((g) => ({
+      groupId: g.groupId, binding: g.binding,
+      stateRoot: g.stateRoot, enabled: g.enabled !== false,
+      accounts: (g.accounts ?? []).map((a) => ({
+        accountId: a.accountId, home: a.home,
+        enabled: a.enabled !== false })),
+    })),
+  };
+  return createHash("sha256")
+    .update(JSON.stringify(canonical), "utf8").digest("hex");
 }

@@ -17,21 +17,13 @@ import { RuntimeRegistry, RuntimeSupervisor }
   from "../runtime/index.mjs";
 import { createDefaultChildAdapter }
   from "../runtime/child-adapter.mjs";
-import { finalizeBinding, readCommittedConfig }
-  from "../provision/finalize.mjs";
 import { SETUP_MANIFEST_NAME, isSetupManifest }
   from "../provision/setup-spec.mjs";
-import { OUTSTANDING_WRITE_NOT_APPROVED }
-  from "../provision/preflight-outcome.mjs";
-import { createProductionComposition }
-  from "../composition/production.mjs";
-import { RelayClient } from "../relay/client.mjs";
-import { validateRelayConfig } from "../relay/config.mjs";
 import { pathGuardFromDeps } from "./path-guard.mjs";
 import { requestedFromOwnedConfig } from "./config.mjs";
 import {
   createBoundedGrantRegistrar, createDefaultRolloutReader,
-  createHumanDecisionAdapter, createJournalInitializer,
+  createHumanDecisionAdapter,
   createLifecycleJournal,
 } from "./adapters.mjs";
 import { createProviderConnectionFactory }
@@ -46,9 +38,11 @@ import { createReservationClient }
 import { createQuotaTracker } from "./quota-observation.mjs";
 import { createDefaultQuotaProbe }
   from "./default-quota-probe.mjs";
-import { buildFinalConfig, buildRegistrationCache }
-  from "./final-config.mjs";
 import { createCloseHandler } from "./settlement-close.mjs";
+import { createOwnedFinalizer } from "./wiring-finalizer.mjs";
+import { createAccountConfigRefresher }
+  from "./account-config-refresh.mjs";
+import { loadConfigFile } from "./entrypoint-config.mjs";
 
 const fail = (code) => { const e = new Error(code); e.code = code; throw e; };
 
@@ -76,6 +70,12 @@ export function createOwnedRuntime({
     groups: owned.accountGroups, now,
     publishFile: (path, body) => guard.publishFile(path, body),
     ensureDir: (dir) => guard.ensureProtectedDir(dir),
+    createExclusiveFile: (p, b) => guard.createExclusiveFile(p, b),
+    // Canonical reconciliation / handoff verifiers are
+    // injected authority; absent = fail closed (P1-2).
+    verifyReconciliationReceipt:
+      deps.verifyReconciliationReceipt ?? null,
+    verifyHandoffApproval: deps.verifyHandoffApproval ?? null,
   });
   const bindingGroup = accountRegistry.groupForBinding(
     cfg.recipientAgentId);
@@ -96,9 +96,37 @@ export function createOwnedRuntime({
     typeof quotaProbe === "function" &&
     quotaProbe.qualified === true;
   const quotaTracker = createQuotaTracker({ now });
+  // Operator-config consumption (P1-5): CLI disable is a
+  // validated revision consumed at claim/final-frame/
+  // heartbeat gates; authority loss fences + retires
+  // (deferred past the calling gate/broker decision).
+  const configRefresher = createAccountConfigRefresher({
+    initialCfg: cfg,
+    loadCurrent: deps.loadConfig ??
+      (deps.configPath
+        ? () => loadConfigFile(deps.configPath, env, deps)
+        : null),
+    registry: accountRegistry,
+    getCurrentReservation: () => leaseClient?.current ?? null,
+    onAuthorityLost: (code) => {
+      queueMicrotask(() => {
+        state.supervisor?.fence(code).catch(() => {});
+      });
+    },
+    now,
+  });
   leaseClient = createReservationClient({
     registry: accountRegistry, binding: cfg.recipientAgentId,
     probe: quotaProbe, tracker: quotaTracker, now, claimable,
+    declaredHomeFacts: {
+      accountId: owned.accountId, codexHome: owned.codexHome,
+      homeIdentity: owned.homeIdentity,
+      accountHomeIdentity: owned.accountHomeIdentity,
+      homeRef: owned.homeRef, homeBareName: owned.homeBareName,
+      rolloutPath: owned.helper?.rolloutPath ?? null,
+    },
+    refreshAuthority: () => configRefresher.refresh(),
+    platform: deps.platform ?? process.platform,
   });
   // Quota port: stamped reservation-bound observation.
   const quotaProvider = () => {
@@ -122,6 +150,7 @@ export function createOwnedRuntime({
     now,
     gate: () => {
       if (!state.finalized) return { ok: false };
+      if (configRefresher.refresh().code) return { ok: false };
       if (state.supervisor?.claimBlocker() !== null) return { ok: false };
       guard.tightenPosixTree(registryDir);
       const verdict = guard.registryClaimable({
@@ -146,6 +175,7 @@ export function createOwnedRuntime({
     getBinding: () => state.binding,
     registry: accountRegistry, tracker: quotaTracker,
     binding: cfg.recipientAgentId, claimable, now,
+    refreshAuthority: () => configRefresher.refresh(),
   });
 
   function verifySetup() {
@@ -166,129 +196,11 @@ export function createOwnedRuntime({
       "protected_path_unavailable");
   }
 
-  async function preflight({ approveOutstandingCheckWrite }) {
-    const blockers = [];
-    if (!guard.claimable) blockers.push(guard.unavailableCode);
-    guard.tightenPosixTree(registryDir);
-    const consumption = guard.assertRegistryConsumption({
-      registryDir, registry: state.registry,
-    });
-    if (!consumption.ok) blockers.push(consumption.code);
-    const loaded = state.connection
-      ? await state.connection.loadedThreads().catch(() => [])
-      : [];
-    if (!loaded.includes(state.binding.threadId)) {
-      blockers.push("thread_not_loaded");
-    }
-    if (blockers.length > 0) {
-      return { evidence: { blockers, preFenceReady: false,
-        outstanding: { called: false } } };
-    }
-    if (!approveOutstandingCheckWrite) {
-      // Read-only ending: outstanding-check write withheld.
-      return { evidence: {
-        blockers: [OUTSTANDING_WRITE_NOT_APPROVED],
-        preFenceReady: false, outstanding: { called: false },
-      } };
-    }
-    // Consume committed config via the manifest pointer.
-    const committed = readCommittedConfig(owned.stateRoot, { guard });
-    const finalCfg = validateRelayConfig(
-      JSON.parse(committed.files["config.json"]), env);
-    state.finalConfig = finalCfg;
-    const client = new RelayClient(finalCfg, {
-      env, ...(fetchImpl ? { fetchImpl } : {}),
-    });
-    const outstanding = client.outstandingCheck.bind(client);
-    client.outstandingCheck = async (body) => {
-      state.outstandingCalls += 1;
-      return outstanding(body);
-    };
-    state.client = client;
-    state.composition = createProductionComposition({
-      cfg: finalCfg, client,
-      configPath: join(owned.stateRoot, "config", "manifest.json"),
-      dependencies: {
-        nativeTransport: transport,
-        reservationAuthority,
-        durabilityBinding: guard.durability ?? undefined,
-        inspector: guard.inspector ?? undefined,
-        durabilityGuard: guard.windows && guard.aclPolicy
-          ? { platform: "windows", aclPolicy: guard.aclPolicy }
-          : undefined,
-        now,
-        setTimer: deps.setTimer, clearTimer: deps.clearTimer,
-      },
-    });
-    const readiness = await state.composition.readiness();
-    if (!readiness.ready) {
-      return { evidence: {
-        blockers: [readiness.code], preFenceReady: false,
-        outstanding: { called: state.outstandingCalls > 0 },
-      } };
-    }
-    return { evidence: {
-      blockers: [], preFenceReady: true,
-      outstanding: { called: state.outstandingCalls > 0 },
-    } };
-  }
-
-  async function beforeActive({ registration, threadId }) {
-    // Home facts from the reserved account only.
-    const reserved = leaseClient.current;
-    const home = {
-      homeIdentity: owned.homeIdentity,
-      accountHomeIdentity: owned.accountHomeIdentity,
-      homeRef: owned.homeRef,
-      homeBareName: owned.homeBareName,
-      codexHome: reserved?.account?.home ?? owned.codexHome,
-    };
-    state.binding = {
-      active: true,
-      threadId,
-      homeIdentity: home.homeIdentity,
-      workspaceCwd: owned.cwd,
-      model: owned.model,
-      registrationId: registration.registrationId,
-      registrationGeneration: registration.registrationGeneration,
-      sessionGeneration: registration.sessionGeneration,
-      recipientId: cfg.recipientAgentId,
-      homeRef: home.homeRef,
-      accountId: reserved?.account?.accountId ?? owned.accountId,
-      groupId: reserved?.group?.groupId ?? null,
-    };
-    const current = readCommittedConfig(owned.stateRoot, { guard });
-    const revision = (current?.revision ?? 0) + 1;
-    const approve = state.approveOutstandingCheckWrite === true;
-    const result = await finalizeBinding({
-      stateRoot: owned.stateRoot,
-      registrationId: registration.registrationId,
-      receipt: registration,
-      registrationCache: buildRegistrationCache(
-        { cfg, receipt: registration, threadId, home }),
-      finalConfig: buildFinalConfig(
-        { cfg, receipt: registration, threadId, revision,
-          home }),
-      revision,
-      journalInitializer: deps.journalInitializer ??
-        createJournalInitializer({ guard, now }),
-      runPreflight: () => preflight(
-        { approveOutstandingCheckWrite: approve }),
-      approveOutstandingCheckWrite: approve,
-      guard, now,
-    });
-    state.finalizedResult = result;
-    if (!result.claimable) {
-      state.composition?.close();
-      state.composition = null;
-      return { activate: false,
-        code: result.preflight.expectedReadOnly
-          ? OUTSTANDING_WRITE_NOT_APPROVED
-          : result.preflight.blockers[0] ?? "owned_preflight_blocked" };
-    }
-    state.finalized = true;
-    return { activate: true };
-  }
+  const { beforeActive } = createOwnedFinalizer({
+    cfg, owned, env, fetchImpl, deps, state, guard,
+    registryDir, now, getLeaseClient: () => leaseClient,
+    transport, reservationAuthority,
+  });
 
   async function stage({ approveOutstandingCheckWrite = false } = {}) {
     if (state.staged) fail("owned_runtime_already_staged");
@@ -313,6 +225,8 @@ export function createOwnedRuntime({
     if (!consumption.ok) fail(consumption.code);
     // Claimable lock: no mint/reservation/spawn pre-qualification.
     if (!claimable) fail("account_group_claimable_locked");
+    const refreshed = configRefresher.refresh();
+    if (refreshed.code) fail(refreshed.code);
     // Lifetime lock inside launch(); unproven priors block.
     try {
       const lifecycleJournal = createLifecycleJournal(
@@ -358,6 +272,10 @@ export function createOwnedRuntime({
     if (!state.staged || !state.finalized || !state.composition) {
       return { state: "held", code: "owned_runtime_not_active" };
     }
+    const refreshed = configRefresher.refresh();
+    if (refreshed.code) {
+      return { state: "held", code: refreshed.code };
+    }
     const blocker = state.supervisor.claimBlocker();
     if (blocker) return { state: "held", code: blocker };
     guard.tightenPosixTree(registryDir);
@@ -394,6 +312,7 @@ export function createOwnedRuntime({
         state.supervisor?.status()?.claimable === true,
       quotaProbeQualified: quotaProbe?.qualified === true,
       accountGroups: accountRegistry.status(),
+      accountConfig: configRefresher.status(),
     }),
   });
 }

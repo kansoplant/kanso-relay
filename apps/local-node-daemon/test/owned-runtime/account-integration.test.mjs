@@ -223,3 +223,133 @@ test("default probe: lock held refuses, child exit verified", async (t) => {
   assert.equal(fs.existsSync(
     path.join(lockDir, "acct-a.lock")), false);
 });
+
+// Synthetic NDJSON app-server child for the real default
+// probe factory; verifyExit verdict is caller-controlled.
+async function ndjsonProbeChild(pid, verifyExit) {
+  const { PassThrough } = await import("node:stream");
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  stdin.on("data", (chunk) => {
+    for (const line of String(chunk).split("\n")) {
+      if (!line.trim()) continue;
+      const frame = JSON.parse(line);
+      if (!frame.id) continue;
+      const result = frame.method === "initialize"
+        ? { userAgent: "codex/1.2.3" }
+        : frame.method === "account/read"
+          ? { account: { type: "chatgpt",
+              email: "sim@example.com" },
+              requiresOpenaiAuth: true }
+          : { rateLimits: {
+              primary: { usedPercent: 20,
+                windowDurationMins: 300, resetsAt: null },
+              secondary: { usedPercent: 10,
+                windowDurationMins: 10_080, resetsAt: null } } };
+      stdout.write(`${JSON.stringify(
+        { jsonrpc: "2.0", id: frame.id, result })}\n`);
+    }
+  });
+  return { pid, creationIdentity: `probe-sim-${pid}`,
+    suspended: true, jobAssigned: true, stdin, stdout,
+    async resume() {},
+    async terminateTree() {},
+    verifyExit };
+}
+
+test("default probe: unverified exit keeps lock + receipt", async (t) => {
+  const fx = fixture(t);
+  const cfg = validateRelayConfig(fx.raw, env);
+  const registry = new AccountGroupRegistry(
+    { groups: cfg.ownedRuntime.accountGroups });
+  registry.load();
+  let spawns = 0;
+  let exitVerified = false;
+  const childAdapter = { async createSuspended() {
+    spawns += 1;
+    return ndjsonProbeChild(4300 + spawns,
+      async () => exitVerified);
+  } };
+  const probe = createDefaultQuotaProbe({
+    registry, owned: cfg.ownedRuntime, env, childAdapter });
+  const lockPath = path.join(
+    fx.groupRoot, "reservations", "acct-a.lock");
+  const receiptPath = path.join(fx.groupRoot, "reservations",
+    "acct-a.probe-unresolved.json");
+
+  await assert.rejects(probe({ accountId: "acct-a" }),
+    /probe_child_exit_unverified/);
+  assert.equal(spawns, 1);
+  // Lock retained + durable receipt naming the exact child
+  // + account quarantined in the registry.
+  assert.equal(fs.existsSync(lockPath), true);
+  const receipt = JSON.parse(fs.readFileSync(receiptPath, "utf8"));
+  assert.equal(receipt.state, "unresolved");
+  assert.equal(receipt.reason, "probe_child_exit_unverified");
+  assert.equal(receipt.accountId, "acct-a");
+  assert.equal(receipt.childCreated, true);
+  assert.deepEqual(receipt.child,
+    { pid: 4301, creationIdentity: "probe-sim-4301" });
+  assert.equal(registry.status()[0].accounts[0].status,
+    "quarantined");
+  // No second probe spawns over the unresolved child —
+  // neither through this factory nor a fresh one reading
+  // the durable receipt — and no session can reserve.
+  await assert.rejects(probe({ accountId: "acct-a" }),
+    /probe_child_exit_unverified/);
+  const probe2 = createDefaultQuotaProbe({
+    registry, owned: cfg.ownedRuntime, env, childAdapter });
+  await assert.rejects(probe2({ accountId: "acct-a" }),
+    /probe_child_exit_unverified/);
+  assert.equal(spawns, 1);
+  assert.equal(registry.reserve(
+    { binding: RECIPIENT, launchId: "launch-x" }).ok, false);
+  assert.equal(spawns, 1);
+
+  // Once that exact child's exit verifies, receipt + lock
+  // clear and a fresh probe may spawn again.
+  exitVerified = true;
+  const snapshot = await probe({ accountId: "acct-a" });
+  assert.equal(snapshot.status, "available");
+  assert.equal(spawns, 2);
+  assert.equal(fs.existsSync(lockPath), false);
+  assert.equal(fs.existsSync(receiptPath), false);
+});
+
+test("default probe: ambiguous creation retains ownership", async (t) => {
+  const fx = fixture(t);
+  const cfg = validateRelayConfig(fx.raw, env);
+  const registry = new AccountGroupRegistry(
+    { groups: cfg.ownedRuntime.accountGroups });
+  registry.load();
+  let spawns = 0;
+  const probe = createDefaultQuotaProbe({
+    registry, owned: cfg.ownedRuntime, env,
+    childAdapter: { async createSuspended() {
+      spawns += 1;
+      // No handle, no no-child proof: a child may exist.
+      throw Object.assign(new Error("native_spawn_failed"),
+        { code: "native_spawn_failed" });
+    } },
+  });
+  const lockPath = path.join(
+    fx.groupRoot, "reservations", "acct-a.lock");
+  const receiptPath = path.join(fx.groupRoot, "reservations",
+    "acct-a.probe-unresolved.json");
+  await assert.rejects(probe({ accountId: "acct-a" }),
+    /native_spawn_failed/);
+  assert.equal(spawns, 1);
+  assert.equal(fs.existsSync(lockPath), true);
+  const receipt = JSON.parse(fs.readFileSync(receiptPath, "utf8"));
+  assert.equal(receipt.state, "unresolved");
+  assert.equal(receipt.reason, "probe_child_creation_ambiguous");
+  assert.equal(receipt.childCreated, "unknown");
+  assert.equal(receipt.child, null);
+  assert.equal(registry.status()[0].accounts[0].status,
+    "quarantined");
+  await assert.rejects(probe({ accountId: "acct-a" }),
+    /probe_child_exit_unverified/);
+  assert.equal(registry.reserve(
+    { binding: RECIPIENT, launchId: "launch-y" }).ok, false);
+  assert.equal(spawns, 1);
+});

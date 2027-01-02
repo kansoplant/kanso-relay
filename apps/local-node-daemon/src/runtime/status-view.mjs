@@ -17,6 +17,18 @@ export function buildStatusView({ record, lease, broker, claimBlocker }) {
       policy: r.requested.policy,
       accountId: r.requested.accountId,
       homeIdentity: r.requested.homeIdentity },
+    // Selected account facts actually launched (rotation
+    // may differ from the declared requested account).
+    selected: r.lease ? {
+      accountId: r.lease.accountId, groupId: r.lease.groupId,
+      epoch: r.lease.epoch, codexHome: r.lease.codexHome,
+      homeIdentity: r.lease.homeIdentity,
+      accountHomeIdentity: r.lease.accountHomeIdentity,
+      homeRef: r.lease.homeRef,
+      homeBareName: r.lease.homeBareName,
+      canonicalHomeKey: r.lease.canonicalHomeKey ?? null,
+      nativeHomeIdentity: r.lease.nativeHomeIdentity ?? null,
+    } : null,
     accepted: r.accepted ? {
       providerThreadRefHash: r.accepted.providerThreadRefHash,
       proofType: r.accepted.proof.type,

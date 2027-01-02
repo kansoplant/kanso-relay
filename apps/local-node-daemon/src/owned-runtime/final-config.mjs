@@ -51,7 +51,16 @@ export function buildFinalConfig({ cfg, receipt, threadId, revision, home = null
     nodeTokenEnv: cfg.nodeTokenEnv,
     timeoutMs: cfg.timeoutMs,
     stateDir: owned.stateRoot,
-    ownedRuntime: cfg.ownedRuntime,
+    // Embedded owned runtime carries the SELECTED
+    // account's facts (P1-6), never home B + identity A.
+    ownedRuntime: Object.freeze({ ...owned,
+      accountId: resolved.accountId ?? owned.accountId,
+      codexHome: resolved.codexHome,
+      homeIdentity: resolved.homeIdentity,
+      accountHomeIdentity: resolved.accountHomeIdentity,
+      homeRef: resolved.homeRef,
+      homeBareName: resolved.homeBareName,
+    }),
     composition: Object.freeze({
       version: 1,
       journalDir: join(bindingDir, "journal"),

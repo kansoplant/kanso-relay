@@ -15,6 +15,10 @@ import { validateCredentialRef } from "../launcher/config-schema.mjs";
 import {
   canonicalPathKey, validateAccountGroups,
 } from "./account-groups.mjs";
+import { resolveAccountHomeFacts }
+  from "./account-home-facts.mjs";
+import { canonicalizeAccountHome }
+  from "./account-identity.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ABSOLUTE_PATH = /^(\/|[A-Za-z]:[\\/]|\\\\)/;
@@ -257,6 +261,38 @@ export function requestedFromOwnedConfig(cfg, account = null) {
     g.accounts.some(
       (a) => a.accountId === (account?.accountId ??
         owned.accountId))) ?? null;
+  const canonicalHome = (home) => {
+    try {
+      return canonicalizeAccountHome(home).canonicalHome;
+    } catch { return home; }
+  };
+  // A selected non-declared account resolves its OWN home
+  // facts (P1-6); the declared account's identities are
+  // never returned for another account/home.
+  let facts = {
+    accountHomeIdentity: owned.accountHomeIdentity,
+    homeRef: owned.homeRef, homeBareName: owned.homeBareName,
+    homeIdentity: owned.homeIdentity,
+    codexHome: canonicalHome(owned.codexHome),
+  };
+  if (account && account.accountId !== owned.accountId) {
+    const declared = {
+      accountId: owned.accountId, codexHome: owned.codexHome,
+      homeIdentity: owned.homeIdentity,
+      accountHomeIdentity: owned.accountHomeIdentity,
+      homeRef: owned.homeRef, homeBareName: owned.homeBareName,
+      rolloutPath: owned.helper?.rolloutPath ?? null,
+    };
+    const resolved = resolveAccountHomeFacts({
+      group, account, declared });
+    facts = {
+      accountHomeIdentity: resolved.accountHomeIdentity,
+      homeRef: resolved.homeRef,
+      homeBareName: resolved.homeBareName,
+      homeIdentity: resolved.homeIdentity,
+      codexHome: resolved.codexHome,
+    };
+  }
   return Object.freeze({
     agentId: cfg.recipientAgentId,
     accountId: account?.accountId ?? owned.accountId,
@@ -264,12 +300,10 @@ export function requestedFromOwnedConfig(cfg, account = null) {
     accountGroups: group ? Object.freeze([Object.freeze({
       groupId: group.groupId, binding: group.binding,
       accounts: Object.freeze(group.accounts.map((a) =>
-        Object.freeze({ accountId: a.accountId, home: a.home }))),
+        Object.freeze({ accountId: a.accountId,
+          home: canonicalHome(a.home) }))),
     })]) : undefined,
-    accountHomeIdentity: owned.accountHomeIdentity,
-    homeRef: owned.homeRef, homeBareName: owned.homeBareName,
-    homeIdentity: owned.homeIdentity,
-    codexHome: account?.home ?? owned.codexHome,
+    ...facts,
     cwd: owned.cwd,
     executable: owned.executable,
     model: owned.model,

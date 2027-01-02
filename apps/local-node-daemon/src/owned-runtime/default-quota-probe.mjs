@@ -11,6 +11,14 @@
 // the active session is probed over the supervisor-owned
 // connection instead, never a second app-server.
 //
+// Exit is proven before the lock ever drops: an unverified
+// probe child (or ambiguous creation with no handle) keeps
+// the lock, writes a durable unresolved/quarantine receipt
+// naming the exact child, and quarantines the account, so
+// no second probe or session can own the home until that
+// exact child's exit is verified. A surviving lock/receipt
+// also quarantines on registry load after a crash.
+//
 // `qualified` is hard false: the exact wire shape at the
 // pinned provider still needs Windows qualification
 // (§9.3), so production claimable stays locked and this
@@ -20,6 +28,7 @@
 // quota_unknown snapshot or a coded throw the caller
 // clears to unknown.
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import {
   assertSuspendedInJob, buildSpawnSpec,
@@ -33,6 +42,7 @@ import { createAppServerProbeConnection }
   from "./probe-connection.mjs";
 import { assertProviderVersionPin }
   from "./provider-policy.mjs";
+import { currentOwner } from "./account-state-lock.mjs";
 
 const fail = (code) => { const e = new Error(code); e.code = code; throw e; };
 
@@ -71,7 +81,7 @@ export function createDefaultQuotaProbe({
     try {
       fs.writeFileSync(fd, `${JSON.stringify({
         probe: true, accountId: account.accountId,
-        groupId: group.groupId, pid: process.pid,
+        groupId: group.groupId, owner: currentOwner(null),
         atMs: now() })}\n`);
       fs.fsyncSync(fd);
     } finally { fs.closeSync(fd); }
@@ -83,28 +93,133 @@ export function createDefaultQuotaProbe({
     };
   }
 
+  // Unresolved probe ownership retained by this factory:
+  // key -> {child, release, quarantined}. The lock file and
+  // receipt on disk are the durable half; the child handle
+  // here is the only way to prove that exact child's exit.
+  const unresolved = new Map();
+  const unresolvedKey = (group, account) =>
+    `${group.groupId}\0${account.accountId}`;
+  const receiptPath = (group, account) => join(
+    group.stateRoot, "reservations",
+    `${account.accountId}.probe-unresolved.json`);
+
+  function writeUnresolvedReceipt(group, account, reason, child) {
+    const dir = join(group.stateRoot, "reservations");
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const body = `${JSON.stringify({
+      version: 1, state: "unresolved", probe: true,
+      accountId: account.accountId, groupId: group.groupId,
+      reason, childCreated: child ? true : "unknown",
+      child: child ? {
+        pid: child.pid ?? null,
+        creationIdentity: child.creationIdentity ?? null,
+      } : null,
+      pid: process.pid, atMs: now(),
+    }, null, 2)}\n`;
+    const tmp = `${receiptPath(group, account)}` +
+      `.tmp-${process.pid}-${randomUUID()}`;
+    fs.writeFileSync(tmp, body, { mode: 0o600 });
+    const fd = fs.openSync(tmp, "r");
+    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, receiptPath(group, account));
+    try { // directory fsync is best-effort (Windows)
+      const dfd = fs.openSync(dir, "r");
+      try { fs.fsyncSync(dfd); } finally { fs.closeSync(dfd); }
+    } catch { /* receipt + lock still durable */ }
+  }
+
+  // Keep the home lock, persist the receipt, quarantine the
+  // account: no second probe/session owns this home until
+  // the exact child's exit is verified (settleUnresolved).
+  function retainUnresolved(group, account, reason, child, release) {
+    try {
+      writeUnresolvedReceipt(group, account, reason, child);
+    } catch { /* lock alone still blocks; load quarantines */ }
+    let quarantined = false;
+    try {
+      if (typeof registry.setAccountStatus === "function") {
+        registry.setAccountStatus(
+          group.groupId, account.accountId, "quarantined");
+        quarantined = true;
+      }
+    } catch { /* receipt + lock still block */ }
+    unresolved.set(unresolvedKey(group, account),
+      { child, release, quarantined });
+  }
+
+  async function verifyChildExit(child) {
+    try { await child.terminateTree?.(); } catch { /* verify */ }
+    return typeof child.verifyExit === "function" &&
+      await child.verifyExit().catch(() => false) === true;
+  }
+
+  // Before any spawn: a retained entry (or a receipt left by
+  // another process/factory) refuses until the exact child
+  // is proven exited; only then receipt, lock and quarantine
+  // clear, in that order.
+  async function settleUnresolved(group, account) {
+    const key = unresolvedKey(group, account);
+    const entry = unresolved.get(key);
+    if (!entry) {
+      if (fs.existsSync(receiptPath(group, account))) {
+        fail("probe_child_exit_unverified");
+      }
+      return;
+    }
+    if (!entry.child ||
+        !await verifyChildExit(entry.child)) {
+      fail("probe_child_exit_unverified");
+    }
+    try {
+      fs.unlinkSync(receiptPath(group, account));
+    } catch (err) {
+      if (err?.code !== "ENOENT") {
+        fail("probe_child_exit_unverified");
+      }
+    }
+    entry.release();
+    unresolved.delete(key);
+    if (entry.quarantined) {
+      try {
+        registry.setAccountStatus(
+          group.groupId, account.accountId, "login_required");
+      } catch { /* stays quarantined; re-probe still runs */ }
+    }
+  }
+
   async function probeViaChild(group, account, identity) {
+    await settleUnresolved(group, account);
     // Lock before spawn: the home has exactly one owner
     // from the first byte the probe child could write.
     const release = acquireHomeLock(group, account);
     if (!release) fail("quota_unknown"); // home_busy
-    let lockHeld = true;
-    const releaseOnce = () => {
-      if (lockHeld) { lockHeld = false; release(); }
-    };
-    const spec = buildSpawnSpec({
-      requested: { executable: owned.executable,
-        cwd: owned.cwd, codexHome: account.home },
-      args: ["app-server"], sourceEnv: env });
     let child = null;
     let connection = null;
+    let spawnAttempted = false;
+    let provenNotCreated = false;
     try {
+      const spec = buildSpawnSpec({
+        requested: { executable: owned.executable,
+          cwd: owned.cwd, codexHome: account.home },
+        args: ["app-server"], sourceEnv: env });
+      spawnAttempted = true;
+      let raw;
       try {
-        child = await childAdapter.createSuspended(spec);
+        raw = await childAdapter.createSuspended(spec);
       } catch (err) {
-        if (err?.child) child = err.child;
+        if (err?.child && typeof err.child === "object") {
+          child = err.child;
+        } else if (err?.childCreated === false ||
+            err?.code === "child_adapter_unavailable") {
+          // Adapter proved no child was created (e.g. no
+          // qualified artifact pinned): lock may drop.
+          provenNotCreated = true;
+        }
         throw err;
       }
+      // Retain any created handle before validating it.
+      if (raw && typeof raw === "object") child = raw;
       assertSuspendedInJob(child);
       connection = createAppServerProbeConnection({
         child, now, assertVersionPin: assertProviderVersionPin,
@@ -118,13 +233,21 @@ export function createDefaultQuotaProbe({
     } finally {
       try { connection?.close(); } catch { /* closed */ }
       if (child) {
-        try { await child.terminateTree?.(); } catch { /* verify */ }
-        const exited = typeof child.verifyExit === "function" &&
-          await child.verifyExit().catch(() => false) === true;
-        releaseOnce();
-        if (!exited) fail("probe_child_exit_unverified");
+        if (await verifyChildExit(child)) {
+          release();
+        } else {
+          retainUnresolved(group, account,
+            "probe_child_exit_unverified", child, release);
+          fail("probe_child_exit_unverified");
+        }
+      } else if (spawnAttempted && !provenNotCreated) {
+        // Creation ambiguous: a child may exist with no
+        // handle to verify, so ownership is retained and
+        // the original creation error propagates.
+        retainUnresolved(group, account,
+          "probe_child_creation_ambiguous", null, release);
       } else {
-        releaseOnce();
+        release();
       }
     }
   }

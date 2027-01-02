@@ -14,6 +14,14 @@ import {
   advanceRecord, bindingKey, intendedTerminalFor, releaseLock,
   saveMetadata,
 } from "./supervisor-state.mjs";
+import { persistDeliveryBlock }
+  from "./supervisor-delivery.mjs";
+import {
+  deliveryBlockOf, deliveryDisposition, ensureDeliveryBarrier,
+} from "./supervisor-delivery-barrier.mjs";
+export {
+  deliveryBlockOf, deliveryDisposition, ensureDeliveryBarrier,
+};
 
 async function terminateAndVerify(state) {
   if (!state.child) return true;
@@ -79,15 +87,20 @@ function settlementPatch(deps, state, reason, intended, attempts) {
       creationIdentity: state.child.creationIdentity ?? null,
     } : null),
     lease: leaseFactsOf(state),
+    deliveryBlock: deliveryBlockOf(state),
+    processOwnershipReleased:
+      state.record.settlement?.processOwnershipReleased === true,
+    reservationReleased:
+      state.record.settlement?.reservationReleased === true,
     attempts,
     sinceMs: state.record.settlement?.sinceMs ?? deps.now() };
 }
 
 export function markUnresolved(deps, state, reason, intended,
-  code) {
+  code, extra = {}) {
   const attempts = (state.record.settlement?.attempts ?? 0) + 1;
-  const settlement = settlementPatch(
-    deps, state, reason, intended, attempts);
+  const settlement = { ...settlementPatch(
+    deps, state, reason, intended, attempts), ...extra };
   if (state.record.state === S.UNRESOLVED) {
     saveMetadata(deps, state, { settlement });
   } else {
@@ -108,6 +121,8 @@ async function retrySettlement(deps, state, reason, evidence) {
       settlementPatch(deps, state, reason, intended,
         state.record.settlement?.attempts ?? 0) });
   }
+  // Delivery barrier before any release/close (P1-2).
+  const barrierReady = ensureDeliveryBarrier(deps, state);
   // Child: live handle if we have one, else external evidence.
   let exited;
   if (state.child) exited = await terminateAndVerify(state);
@@ -123,7 +138,10 @@ async function retrySettlement(deps, state, reason, evidence) {
   // so; a restart has no reconciliation running, so the
   // persisted requestId alone never proves "no lease".
   let released = { ok: true };
-  if (state.lease?.lease) {
+  if (deliveryBlockOf(state) && state.lease?.lease &&
+      !barrierReady) {
+    released = { ok: false, code: "delivery_barrier_unavailable" };
+  } else if (state.lease?.lease) {
     released = await quiesceAndRelease(state, reason,
       exitProofFor(state, Boolean(state.child || state.record.child)));
   } else if (unresolvedAcquireOf(state) &&
@@ -135,18 +153,37 @@ async function retrySettlement(deps, state, reason, evidence) {
       evidence.rejectedLeaseSettled !== true) {
     released = { ok: false, code: "lease_rejected_unresolved" };
   } else if (state.record.lease) {
-    released = evidence.leaseSettled === true
+    // A durable reservationReleased from the first retire
+    // is itself the release proof; retrying settlement for
+    // the delivery disposition must not demand it again.
+    released = evidence.leaseSettled === true ||
+        state.record.settlement?.reservationReleased === true
       ? { ok: true }
       : { ok: false, code: RuntimeCode.LEASE_RELEASE_REFUSED };
   }
   if (!released.ok) {
     return markUnresolved(deps, state, reason, intended,
-      released.code);
+      released.code, { processOwnershipReleased: exited,
+        reservationReleased: false });
+  }
+  // Exit + release settle process ownership only: an
+  // unresolved delivery attempt keeps the record
+  // unresolved until canonical reconciliation/handoff.
+  const disposition = deliveryDisposition(deps, state, evidence,
+    exitProofFor(state, Boolean(state.child || state.record.child)));
+  if (disposition?.kind === "pending") {
+    return markUnresolved(deps, state, reason, intended,
+      disposition.code, { processOwnershipReleased: true,
+        reservationReleased: true });
   }
   try { state.connection?.close(); } catch { /* already closed */ }
   advanceRecord(deps, state, intended,
     { settlement: { unresolved: false, reason,
-      unresolvedAcquire: null, rejectedLease: null } });
+      unresolvedAcquire: null, rejectedLease: null,
+      deliveryBlock: deliveryBlockOf(state),
+      deliveryDisposition: disposition,
+      processOwnershipReleased: true,
+      reservationReleased: true } });
   deps.journal.append({ type: intended,
     launchId: state.record.launchId, reason });
   releaseLock(state);
@@ -159,8 +196,13 @@ export async function settleFailed(deps, state, err) {
   state.claimsStopped = true;
   state.broker?.invalidateAll("launch_failed");
   const exited = await terminateAndVerify(state);
+  // Delivery barrier before any release/close (P1-2).
+  const barrierReady = ensureDeliveryBarrier(deps, state);
   let released = { ok: true };
-  if (state.lease?.lease) {
+  if (deliveryBlockOf(state) && state.lease?.lease &&
+      !barrierReady) {
+    released = { ok: false, code: "delivery_barrier_unavailable" };
+  } else if (state.lease?.lease) {
     // Reservation held while exit is unverified: no
     // successor may overlap a possibly-live child.
     released = exited
@@ -181,6 +223,19 @@ export async function settleFailed(deps, state, err) {
       launchId: state.record.launchId, code, leaseReleased: false,
       state: result.state });
     return;
+  }
+  if (exited && released.ok && deliveryBlockOf(state)) {
+    const disposition = deliveryDisposition(deps, state, {},
+      exitProofFor(state, Boolean(state.child)));
+    if (disposition?.kind === "pending") {
+      const result = markUnresolved(deps, state, code, S.FAILED,
+        disposition.code, { processOwnershipReleased: true,
+          reservationReleased: true });
+      deps.journal.append({ type: "failed_unresolved",
+        launchId: state.record.launchId, code,
+        leaseReleased: true, state: result.state });
+      return;
+    }
   }
   if (exited && released.ok) {
     advanceRecord(deps, state, S.FAILED, { failureCode: code,
@@ -215,7 +270,8 @@ export async function retireSupervisor(deps, state, reason,
       return { ok: true, alreadyClosed: true };
     }
     if (state.record.state === S.UNRESOLVED ||
-        state.record.state === S.FAILED) {
+        state.record.state === S.FAILED ||
+        state.record.state === S.CLOSED) {
       return await retrySettlement(deps, state, reason, evidence);
     }
     if (![S.ACTIVE, S.REGISTERED, S.RETIRING]
@@ -235,7 +291,15 @@ export async function retireSupervisor(deps, state, reason,
       : "drain_in_flight");
     if (state.inFlightTurnId) {
       state.queue.blockBinding(bindingKey(state));
+      // Retiring mid-turn is delivery uncertainty: raise
+      // the durable barrier before terminate/release.
+      if (!deliveryBlockOf(state)) {
+        persistDeliveryBlock(deps, state,
+          "retirement_in_flight", state.inFlightTurnId,
+          state.inFlightAttemptId);
+      }
     }
+    const barrierReady = ensureDeliveryBarrier(deps, state);
     step("close_thread");
     try {
       await state.connection?.closeThread(
@@ -250,16 +314,34 @@ export async function retireSupervisor(deps, state, reason,
     }
     step("quiesce_lease");
     step("release_lease");
+    if (deliveryBlockOf(state) && state.lease?.lease &&
+        !barrierReady) {
+      return markUnresolved(deps, state, reason, S.CLOSED,
+        "delivery_barrier_unavailable",
+        { processOwnershipReleased: true,
+          reservationReleased: false });
+    }
     const released = await quiesceAndRelease(state, reason,
       exitProofFor(state, Boolean(state.child)));
     if (!released.ok) {
       return markUnresolved(deps, state, reason, S.CLOSED,
         released.code);
     }
+    const disposition = deliveryDisposition(deps, state, evidence,
+      exitProofFor(state, Boolean(state.child)));
+    if (disposition?.kind === "pending") {
+      return markUnresolved(deps, state, reason, S.CLOSED,
+        disposition.code, { processOwnershipReleased: true,
+          reservationReleased: true });
+    }
     try { state.connection?.close(); } catch { /* already closed */ }
     advanceRecord(deps, state, S.CLOSED,
       { settlement: { unresolved: false, reason,
-        unresolvedAcquire: null, rejectedLease: null } });
+        unresolvedAcquire: null, rejectedLease: null,
+        deliveryBlock: deliveryBlockOf(state),
+        deliveryDisposition: disposition,
+        processOwnershipReleased: true,
+        reservationReleased: true } });
     deps.journal.append({ type: "closed",
       launchId: state.record.launchId, reason });
     releaseLock(state);

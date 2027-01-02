@@ -1,6 +1,6 @@
 // Slice A account-groups simulation (plan v0.7 §7/§9):
 // two-group isolation, no spillover on exhaustion, local
-// reservation + crash recovery, disable mid-session,
+// reservation + live-owner load, disable mid-session,
 // reconciliation barrier, config v2 / v1 refusal, and the
 // claimable=false lock until Slice B's qualified probe.
 import { test } from "node:test";
@@ -24,7 +24,7 @@ import { validateOwnedRuntimeConfig }
 
 const NOW = 1_800_000_000_000;
 
-function fixture(t) {
+function fixture(t, registryOpts = {}) {
   const dir = fs.mkdtempSync(join(tmpdir(), "acct-groups-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const mk = (groupId, binding, accounts) => {
@@ -43,7 +43,7 @@ function fixture(t) {
   ]);
   let now = NOW;
   const registry = new AccountGroupRegistry(
-    { groups, now: () => now }).load();
+    { groups, now: () => now, ...registryOpts }).load();
   return { dir, groups, registry,
     setNow: (v) => { now = v; }, now: () => now };
 }
@@ -147,32 +147,81 @@ test("reservation exclusive, epoch heartbeat, release after exit", (t) => {
   assert.equal(released.ok, true);
 });
 
+test("second load never reconciles a live owner's reservation", (t) => {
+  const fx = fixture(t);
+  ready(fx, "group-a", "acct-a1", 60);
+  const reserved = fx.registry.reserve(
+    { binding: "binding-a", launchId: "launch-1" });
+  assert.equal(reserved.ok, true);
+  // A second reader over the same state: the owner process
+  // is alive, so load must not quarantine or barrier it.
+  // Proven-dead-owner crash recovery is covered with a real
+  // child process in account-concurrency.test.mjs.
+  const reader = new AccountGroupRegistry(
+    { groups: fx.groups, now: () => NOW }).load();
+  const account = reader.status()[0].accounts.find(
+    (a) => a.accountId === reserved.account.accountId);
+  assert.equal(account.status, "ready");
+  assert.equal(account.reserved, true);
+  assert.equal(reader.barrierBlocker("binding-a"), null);
+  // The reserved account is fenced, the owner still works.
+  assert.equal(reader.heartbeat({
+    reservationId: reserved.reservation.reservationId, epoch: 1,
+  }).code, "reservation_fencing");
+  assert.equal(fx.registry.heartbeat({
+    reservationId: reserved.reservation.reservationId, epoch: 1,
+  }).ok, true);
+});
+
 test("crash recovery quarantines and barriers, never adopts", (t) => {
   const fx = fixture(t);
   ready(fx, "group-a", "acct-a1", 60);
   const reserved = fx.registry.reserve(
     { binding: "binding-a", launchId: "launch-1" });
   assert.equal(reserved.ok, true);
-  // Simulate crash: a fresh registry over the same state.
+  // Simulate crash under the exact-owner contract (P1-4):
+  // the recorded owner process is proven dead, so the
+  // recovering load quarantines + barriers (P1-2) instead
+  // of adopting the reservation.
+  const accountId = reserved.account.accountId;
+  const deadOwner = { ownerId: "gone", pid: 999_999,
+    processStart: "1" };
+  const statePath = join(fx.dir, "group-a",
+    "account-group-registry.json");
+  const persisted = JSON.parse(fs.readFileSync(statePath, "utf8"));
+  persisted.reservations[accountId].owner = deadOwner;
+  fs.writeFileSync(statePath, `${JSON.stringify(persisted)}\n`);
+  const lockPath = join(fx.dir, "group-a", "reservations",
+    `${accountId}.lock`);
+  const lock = JSON.parse(fs.readFileSync(lockPath, "utf8"));
+  lock.owner = deadOwner;
+  fs.writeFileSync(lockPath, `${JSON.stringify(lock)}\n`);
   const recovered = new AccountGroupRegistry(
     { groups: fx.groups, now: () => NOW }).load();
   const status = recovered.status()[0];
   const account = status.accounts.find(
-    (a) => a.accountId === reserved.account.accountId);
+    (a) => a.accountId === accountId);
   assert.equal(account.status, "quarantined");
   assert.equal(account.reserved, true);
   assert.equal(recovered.barrierBlocker("binding-a"),
     "reconciliation_barrier");
   assert.equal(recovered.selectForBinding("binding-a").ok, false);
-  // Settlement with matching receipt clears the barrier.
+  // Bare receipt / omitted attempt never settles (P1-2).
+  assert.equal(recovered.settleBarrier("binding-a", {
+    launchId: "launch-1", receipt: "ack-receipt-1" }).ok, false);
+  // Process-only crash attempt settles on exact identity +
+  // verified exit proof; no canonical receipt invented.
   const settled = recovered.settleBarrier("binding-a", {
-    launchId: "launch-1", receipt: "ack-receipt-1" });
+    attemptId: "process:launch-1", launchId: "launch-1",
+    accountId, epoch: 1,
+    exitProof: { verified: true } });
   assert.equal(settled.ok, true);
   assert.equal(recovered.barrierBlocker("binding-a"), null);
 });
 
 test("handoff: old attempt quarantined, only named launch claims", (t) => {
-  const fx = fixture(t);
+  const fx = fixture(t, {
+    verifyHandoffApproval: () => true });
   ready(fx, "group-a", "acct-a1", 60);
   ready(fx, "group-a", "acct-a2", 60);
   const reserved = fx.registry.reserve(
@@ -184,15 +233,34 @@ test("handoff: old attempt quarantined, only named launch claims", (t) => {
     "reconciliation_barrier");
   const other = reserved.account.accountId === "acct-a1"
     ? "acct-a2" : "acct-a1";
-  const handoff = fx.registry.approveHandoff("binding-a", {
+  // Handoff while process ownership held refuses (P1-2).
+  const exact = { attemptId: "attempt-1", launchId: "launch-1",
+    accountId: reserved.account.accountId, epoch: 1 };
+  const approval = { kind: "conditional_handoff",
+    approvalId: "approval-1", binding: "binding-a", ...exact,
     toAccountId: other, toLaunchId: "launch-2", toEpoch: 1,
+    approvedBy: "hanah" };
+  const handoffArgs = { ...exact, toAccountId: other,
+    toLaunchId: "launch-2", toEpoch: 1,
     reason: "attempt in-doubt, new work only",
-    approvedBy: "hanah" });
+    approvedBy: "hanah", approval };
+  assert.equal(fx.registry.approveHandoff(
+    "binding-a", handoffArgs).ok, false);
+  // Verified exit releases process ownership only; the
+  // delivery attempt stays barrier-unresolved.
+  const released = fx.registry.release({
+    reservationId: reserved.reservation.reservationId, epoch: 1,
+    exitProof: { verified: true } });
+  assert.equal(released.ok, true);
+  assert.equal(fx.registry.barrierBlocker("binding-a"),
+    "reconciliation_barrier");
+  const handoff = fx.registry.approveHandoff(
+    "binding-a", handoffArgs);
   assert.equal(handoff.ok, true);
   assert.equal(handoff.barrier.handoff.oldAttemptDisposition,
     "quarantined_not_replayed");
   assert.equal(fx.registry.barrierBlocker("binding-a",
-    { accountId: other, launchId: "launch-2" }), null);
+    { accountId: other, launchId: "launch-2", epoch: 1 }), null);
   assert.equal(fx.registry.barrierBlocker("binding-a",
     { accountId: reserved.account.accountId,
       launchId: "launch-1" }), "reconciliation_barrier");
@@ -316,6 +384,83 @@ test("qualified probe seam reserves in-group with fresh quota", async (t) => {
   assert.equal(renewed.ok, true);
   const released = await client.release({ leaseId: grant.leaseId });
   assert.equal(released.ok, true);
+});
+
+test("authority: fresh exact-binding quota passes all gates", async (t) => {
+  const fx = fixture(t);
+  let now = NOW;
+  const tracker = createQuotaTracker({ now: () => now });
+  const probe = async (account) => snapshot(account.accountId, 55);
+  probe.qualified = true;
+  const client = createReservationClient({
+    registry: fx.registry, binding: "binding-a", probe,
+    tracker, now: () => now, claimable: true });
+  const grant = await client.acquire({ launchId: "launch-1" });
+  // Real tracker, fresh quota bound to exactly this
+  // account + reservation: blockerFor returns null.
+  assert.equal(tracker.blockerFor({
+    accountId: grant.accountId, reservationId: grant.leaseId }),
+  null);
+  const binding = { active: true, registrationId: "reg-1",
+    registrationGeneration: 1, sessionGeneration: 1,
+    recipientId: "binding-a", homeRef: "home-a",
+    homeIdentity: "home-id-a" };
+  const authorityWith = (over = {}) => new AccountGroupAuthority({
+    getSupervisor: () => ({ status: () => ({ lease: {
+      leaseId: grant.leaseId, healthy: true,
+      expiresAtMs: NOW + 3_600_000 } }) }),
+    getBinding: () => binding, registry: fx.registry,
+    tracker, binding: "binding-a", claimable: true,
+    now: () => now, ...over });
+  const authority = authorityWith();
+  const readyArgs = { registrationId: "reg-1",
+    homeIdentity: "home-id-a" };
+  const leaseArgs = { leaseId: grant.leaseId, epoch: grant.epoch,
+    homeIdentity: "home-id-a", registrationId: "reg-1" };
+  const checkArgs = { registrationId: "reg-1",
+    registrationGeneration: 1, sessionGeneration: 1,
+    recipientId: "binding-a", homeRef: "home-a",
+    expectedPoolLeaseRef: grant.leaseId,
+    expectedFencingEpoch: grant.epoch,
+    expectedOwnership: "owned", expectedLeaseScope: "session" };
+  assert.deepEqual(authority.readiness(readyArgs),
+    { ok: true, homeIdentity: "home-id-a" });
+  const finalGate = authority.checkLease(leaseArgs);
+  assert.equal(finalGate.ok, true);
+  assert.ok(finalGate.validUntilMs > NOW);
+  const checked = await authority.check(checkArgs);
+  assert.equal(checked.kind, "ok");
+  assert.equal(checked.poolLeaseRef, grant.leaseId);
+  assert.equal(checked.fencingEpoch, grant.epoch);
+  assert.equal(authority.snapshot()[0].claimable, true);
+  // Another reservation's snapshot is not evidence here.
+  tracker.observe(snapshot(grant.accountId, 55),
+    { reservationId: "other-reservation" });
+  assert.equal(authority.readiness(readyArgs).code,
+    "quota_unknown");
+  // Exhausted exact-binding quota refuses at the final gate.
+  tracker.observe(snapshot(grant.accountId, 0,
+    { status: "quota_exhausted" }),
+  { reservationId: grant.leaseId });
+  assert.equal(authority.checkLease(leaseArgs).code,
+    "quota_exhausted");
+  // Fresh again passes; past the 600s cap it is stale.
+  tracker.observe(snapshot(grant.accountId, 55),
+    { reservationId: grant.leaseId });
+  assert.equal(authority.readiness(readyArgs).ok, true);
+  now = NOW + 600_001;
+  assert.equal(authority.readiness(readyArgs).code, "quota_stale");
+  assert.equal((await authority.check(checkArgs)).reasonCode,
+    "quota_stale");
+  // Absent tracker is unknown, never a pass; the
+  // qualification lock still wins over everything.
+  assert.equal(authorityWith({ tracker: null })
+    .readiness(readyArgs).code, "quota_unknown");
+  const locked = authorityWith({ claimable: false });
+  assert.equal(locked.readiness(readyArgs).code,
+    "account_group_claimable_locked");
+  assert.equal(locked.checkLease(leaseArgs).code,
+    "account_group_claimable_locked");
 });
 
 function ownedBase(fx) {

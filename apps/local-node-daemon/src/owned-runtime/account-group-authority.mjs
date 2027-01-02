@@ -16,11 +16,11 @@
 // refuse at claim time and at the final gate alike.
 export class AccountGroupAuthority {
   #getSupervisor; #getBinding; #registry; #tracker; #now;
-  #claimable; #binding;
+  #claimable; #binding; #refreshAuthority;
 
   constructor({ getSupervisor, getBinding, registry,
     tracker = null, binding = null, claimable = false,
-    now = () => Date.now() }) {
+    now = () => Date.now(), refreshAuthority = null }) {
     this.#getSupervisor = getSupervisor;
     this.#getBinding = getBinding;
     this.#registry = registry;
@@ -28,6 +28,7 @@ export class AccountGroupAuthority {
     this.#binding = binding;
     this.#claimable = claimable === true;
     this.#now = now;
+    this.#refreshAuthority = refreshAuthority;
   }
 
   get claimable() { return this.#claimable; }
@@ -43,6 +44,14 @@ export class AccountGroupAuthority {
   }
 
   #blocker({ leaseId = null, epoch = null } = {}) {
+    // Consume the current validated config revision at
+    // the ownership boundary first (P1-5): a CLI disable
+    // lands here before claim and final frame alike.
+    const refreshed = this.#refreshAuthority?.();
+    if (refreshed?.code) {
+      return { ok: false, outcome: "refused",
+        code: refreshed.code };
+    }
     if (!this.#claimable) {
       return { ok: false, outcome: "refused",
         code: "account_group_claimable_locked" };
@@ -57,6 +66,20 @@ export class AccountGroupAuthority {
     if (reservation.state === "unresolved") {
       return { ok: false, outcome: "refused",
         code: "reservation_unresolved" };
+    }
+    const facts = this.#registry.accountAuthorityFacts(
+      lease.leaseId);
+    if (!facts?.groupEnabled) {
+      return { ok: false, outcome: "refused",
+        code: "account_group_disabled" };
+    }
+    if (!facts.accountEnabled || facts.status === "disabled") {
+      return { ok: false, outcome: "refused",
+        code: "account_disabled" };
+    }
+    if (facts.status === "quarantined") {
+      return { ok: false, outcome: "refused",
+        code: "account_quarantined" };
     }
     if (!lease.healthy) {
       return { ok: false, outcome: "refused",
@@ -78,16 +101,25 @@ export class AccountGroupAuthority {
     const barrier = this.#registry.barrierBlocker(
       this.#binding ?? binding.recipientId, {
         accountId: reservation.accountId,
-        launchId: reservation.launchId });
+        launchId: reservation.launchId,
+        epoch: reservation.epoch });
     if (barrier) {
       return { ok: false, outcome: "refused", code: barrier };
     }
-    const quotaCode = this.#tracker?.blockerFor({
-      accountId: reservation.accountId,
-      reservationId: reservation.reservationId }) ??
-      "quota_unknown";
-    if (quotaCode) {
-      return { ok: false, outcome: "waiting", code: quotaCode };
+    // Absent tracker/method is unknown; a real tracker
+    // returning null is the positive verdict (fresh quota
+    // bound to exactly this account + reservation) and must
+    // pass. Any other non-string verdict fails closed.
+    const quotaCode =
+      typeof this.#tracker?.blockerFor === "function"
+        ? this.#tracker.blockerFor({
+          accountId: reservation.accountId,
+          reservationId: reservation.reservationId })
+        : "quota_unknown";
+    if (quotaCode !== null) {
+      return { ok: false, outcome: "waiting",
+        code: typeof quotaCode === "string" && quotaCode
+          ? quotaCode : "quota_unknown" };
     }
     return null;
   }

@@ -259,8 +259,22 @@ test("connection: request deadline is finite and enforced", async () => {
   const init = conn.initialize();
   stdout.emit("data", `${JSON.stringify({ id: 1, result: {} })}\n`);
   await init;
-  await assert.rejects(
-    conn.request("account/read", {}, { deadlineMs: 20 }),
-    /probe_deadline_exceeded/);
-  conn.close();
+  // The fake transport holds no event-loop handle and the
+  // connection's deadline timer is unref'd (production: the
+  // real child's stdio keeps the loop alive), so the fixture
+  // must keep the loop alive itself or the test is cancelled
+  // before the bounded timeout can fire.
+  const keepAlive = setInterval(() => {}, 1_000);
+  try {
+    const started = Date.now();
+    await assert.rejects(
+      conn.request("account/read", {}, { deadlineMs: 20 }),
+      /probe_deadline_exceeded/);
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed >= 15, `deadline fired early: ${elapsed}ms`);
+    assert.ok(elapsed < 1_000, `deadline not bounded: ${elapsed}ms`);
+  } finally {
+    clearInterval(keepAlive);
+    conn.close();
+  }
 });
