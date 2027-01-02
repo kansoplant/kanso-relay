@@ -186,6 +186,8 @@ export function buildSetupManifest({
       sha256Pinned: spec.helper.sha256,
       ...(spec.helper.qualified === true
         ? { qualified: true } : {}),
+      ...(spec.helper.namespaceQualified === true
+        ? { namespaceQualified: true } : {}),
     }),
     protection: protection ?? null,
     steps: Object.freeze({ ...steps }),

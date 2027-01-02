@@ -108,7 +108,7 @@ const line = (a) =>
   (a.quotaBlocker ? ` blocker=${a.quotaBlocker}` : "");
 
 export function createAccountCli({
-  store, now = () => Date.now(),
+  store, guard = null, now = () => Date.now(),
   mintId = (prefix) => `${prefix}-${randomUUID()}`,
   platform = process.platform,
   mkdirImpl = (p) => fs.mkdirSync(p,
@@ -162,12 +162,22 @@ export function createAccountCli({
     // Fresh private home, created exclusively: an existing
     // directory is never adopted (it may belong to Pool or
     // another group — one home, one owner, §3).
-    try {
-      mkdirImpl(pathApi.join(group.stateRoot, "accounts"));
-    } catch (err) {
-      if (err?.code !== "EEXIST") throw err;
+    if (guard?.ensureProtectedDir) {
+      // Windows claimable path: protected creation only; a
+      // plain mkdir would leave an unprotected home behind
+      // even when the guarded publish later refuses.
+      guard.ensureProtectedDir(
+        pathApi.join(group.stateRoot, "accounts"));
+      if (fs.existsSync(home)) fail("account_home_exists");
+      guard.ensureProtectedDir(home);
+    } else {
+      try {
+        mkdirImpl(pathApi.join(group.stateRoot, "accounts"));
+      } catch (err) {
+        if (err?.code !== "EEXIST") throw err;
+      }
+      mkdirImpl(home);
     }
-    mkdirImpl(home);
     let account;
     try {
       const { canonicalHomeKey } = canonicalize(home);
