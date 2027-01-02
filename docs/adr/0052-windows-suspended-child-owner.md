@@ -42,12 +42,26 @@ The production artifact is built from two in-repo sources:
   `CREATE_UNICODE_ENVIRONMENT`, absolute application name,
   quoted command line, the spec's scrubbed environment block
   and cwd, inheriting exactly the three stdio handles
-  (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`). It assigns the process
-  to the job and verifies `IsProcessInJob` before reporting
-  the creation receipt; any failure terminates the
-  still-suspended child. `creationIdentity` is the
-  `GetProcessTimes` FILETIME stamp in the existing
-  `verifyProcess` 16-hex format.
+  (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`). Job membership is
+  atomic with creation: the startup attributes also carry
+  `PROC_THREAD_ATTRIBUTE_JOB_LIST` (Windows 10+ baseline;
+  unsupported baselines refuse before any process exists),
+  so there is no assign-after-create window in which helper
+  death could leave a suspended child outside the
+  kill-on-close job with no receipt. `IsProcessInJob` is
+  verified before reporting the creation receipt; any
+  failure after creation terminates the still-suspended
+  tree through the job it already belongs to.
+  `creationIdentity` is the `GetProcessTimes` FILETIME stamp
+  in the existing `verifyProcess` 16-hex format.
+
+The helper spawn grant is narrow and explicit: the entry
+builds the helper environment from OS-start keys only
+(`SystemRoot`, `windir`, `SystemDrive`, `TEMP`, `TMP`) and
+the host pins cwd to the artifact root, defaulting env to
+empty — daemon credentials, auth overrides and daemon cwd
+never inherit into the helper. The child's scrubbed env
+crosses only inside the `childSpawn` request.
 
 Control and stdio cross the helper pipes as NDJSON envelopes
 (`in`/`out`/`err` base64 data, `resume`/`terminate`/
@@ -57,7 +71,17 @@ is `ResumeThread` exactly once. `terminateTree` is
 `ActiveProcesses == 0` — leader exit alone never proves
 descendants are gone. Helper stdin EOF (daemon death included)
 terminates the job; helper death closes the job handle, which
-kills the tree. There is no adoption path.
+kills the tree. There is no adoption path. The first ack
+`exited=true` is recorded as immutable exit proof for that
+child/job instance before the helper is released, so a
+settlement retry after a transient quiesce/release failure
+reuses the proof instead of demanding a new one from a dead
+helper; helper death before such an ack proves nothing and
+no proof is synthesised. A `write()` returning false is
+backpressure after queue acceptance, never "not sent":
+control stays pending until ack, write-callback error,
+helper exit or deadline, outstanding control is bounded
+before queueing, and queued frames are never blindly resent.
 
 The facade `describe` op list gains `childSpawn`; the JS
 expected-describe list changes in the same commit, so an older

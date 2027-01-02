@@ -14,6 +14,17 @@ import { clearTimeout, setTimeout } from "node:timers";
 
 const RECEIPT_TIMEOUT_MS = 10_000;
 const CONTROL_TIMEOUT_MS = 10_000;
+// Outstanding control is bounded: a wedged helper pipe must
+// refuse new control before queueing, never grow without limit.
+const MAX_PENDING_CONTROL = 32;
+// OS-start variables the helper process itself may see. The
+// daemon environment (Relay/Pool/admin tokens, auth overrides)
+// never rides into the helper; the child's scrubbed env crosses
+// separately inside the childSpawn request. Anything not named
+// here is absent, however the daemon was started.
+const HELPER_ENV_KEYS = [
+  "SystemRoot", "windir", "SystemDrive", "TEMP", "TMP",
+];
 
 export function describe() {
   return {
@@ -49,6 +60,21 @@ function pickNativeExe(nativeArtifacts) {
   throw fail("child_adapter_unavailable", "native_exe_not_pinned");
 }
 
+// Narrow helper grant, built explicitly per spawn: only the
+// OS-start keys above, copied by name. The host pins cwd to
+// the artifact root; neither daemon env nor daemon cwd is
+// inherited (child-artifact-format.mjs defaults fail closed).
+function helperEnv() {
+  const env = {};
+  for (const key of HELPER_ENV_KEYS) {
+    const value = process.env[key];
+    if (typeof value === "string" && value.length > 0) {
+      env[key] = value;
+    }
+  }
+  return env;
+}
+
 export function createChildAdapter({ platform, nativeArtifacts, host }) {
   if (platform !== "win32") {
     throw fail("child_adapter_unavailable",
@@ -59,6 +85,7 @@ export function createChildAdapter({ platform, nativeArtifacts, host }) {
     async createSuspended(spec) {
       const helper = await host.spawnPinnedNative(exePath, [], {
         stdio: ["pipe", "pipe", "pipe"],
+        env: helperEnv(),
       });
       return startChild(helper, spec);
     },
@@ -73,8 +100,16 @@ function startChild(helper, spec) {
   let nextId = 1;
   let leaderExited = false;
   let helperExited = false;
+  let stdinClosed = false;
   let resumed = false;
   let receiptSettled = false;
+  // Immutable tree-exit proof for THIS child/job instance,
+  // recorded on the first ack exited=true and returned on
+  // every later verifyExit (settlement retry after a transient
+  // quiesce/release failure must not lose proven exit when the
+  // helper is already released). Never synthesised: helper
+  // death before such an ack leaves this null.
+  let exitProof = null;
   const pending = new Map();
   let resolveReceipt;
   let rejectReceipt;
@@ -90,9 +125,34 @@ function startChild(helper, spec) {
     }
   }, RECEIPT_TIMEOUT_MS);
 
-  const send = (frame) => {
-    if (helperExited || !helper.stdin.writable) return false;
-    return helper.stdin.write(`${JSON.stringify(frame)}\n`);
+  // Queue one frame on the helper pipe. Returns true when the
+  // chunk was accepted into the stream queue — including when
+  // write() returns false, which in Node is backpressure AFTER
+  // acceptance, never "not sent". Returns false only when the
+  // frame provably never queued (pipe already closed/destroyed
+  // or write threw synchronously). A queued frame is never
+  // resent: its outcome arrives as ack, write-callback error,
+  // helper exit, or the caller's deadline. `onFlushed(err)`
+  // fires once the chunk leaves the queue (err on failure).
+  const send = (frame, onFlushed) => {
+    if (helperExited || stdinClosed ||
+        !helper.stdin.writable) {
+      return false;
+    }
+    let flushed = false;
+    const done = (err) => {
+      if (flushed) return;
+      flushed = true;
+      if (err) stdinClosed = true;
+      onFlushed?.(err ?? null);
+    };
+    try {
+      helper.stdin.write(`${JSON.stringify(frame)}\n`, done);
+    } catch {
+      stdinClosed = true;
+      return false;
+    }
+    return true;
   };
 
   const settlePending = (err) => {
@@ -169,11 +229,18 @@ function startChild(helper, spec) {
     helperExited = true;
     settlePending(fail("child_control_unavailable", "helper_error"));
   });
-  helper.stdin.on("error", () => {});
+  helper.stdin.on("error", () => { stdinClosed = true; });
 
   const control = (kind) => new Promise((resolve, reject) => {
     if (helperExited) {
       reject(fail("child_control_unavailable", "helper_exited"));
+      return;
+    }
+    if (pending.size >= MAX_PENDING_CONTROL) {
+      // Refused BEFORE queueing: the caller knows this control
+      // was not sent and may retry; nothing runs late.
+      reject(fail("child_control_unavailable",
+        "control_backpressure"));
       return;
     }
     const id = nextId++;
@@ -182,7 +249,19 @@ function startChild(helper, spec) {
       reject(fail("child_control_unavailable", `${kind}_timeout`));
     }, CONTROL_TIMEOUT_MS);
     pending.set(id, { resolve, reject, timer });
-    if (!send({ k: kind, id })) {
+    const queued = send({ k: kind, id }, (err) => {
+      if (!err) return;
+      // The queued chunk failed to flush: the pipe is broken
+      // and no ack can arrive for this id. Settle it now
+      // instead of waiting out the deadline; never resend.
+      const entry = pending.get(id);
+      if (!entry) return;
+      pending.delete(id);
+      clearTimeout(entry.timer);
+      entry.reject(fail("child_control_unavailable",
+        "helper_stdin_closed"));
+    });
+    if (!queued) {
       pending.delete(id);
       clearTimeout(timer);
       reject(fail("child_control_unavailable", "helper_stdin_closed"));
@@ -196,17 +275,44 @@ function startChild(helper, spec) {
     cwd: spec.cwd,
     env: { ...spec.env },
   };
-  helper.stdin.write(`${JSON.stringify(request)}\n`);
+  if (!send(request, (err) => {
+    if (err && !receiptSettled) {
+      receiptSettled = true;
+      clearTimeout(receiptTimer);
+      rejectReceipt(fail("child_adapter_unavailable",
+        "helper_stdin_closed"));
+    }
+  })) {
+    receiptSettled = true;
+    clearTimeout(receiptTimer);
+    rejectReceipt(fail("child_adapter_unavailable",
+      "helper_stdin_closed"));
+  }
 
   return receipt.then((created) => {
     const stdin = new Writable({
+      // The write callback fires only once the frame flushed
+      // to the helper pipe, so stream backpressure bounds
+      // outstanding child-stdin data to one chunk in flight
+      // (plus the bounded control queue) instead of buffering
+      // without limit behind a full pipe.
       write(chunk, _encoding, callback) {
-        send({ k: "in", data: Buffer.from(chunk).toString("base64") });
-        callback();
+        const queued = send(
+          { k: "in", data: Buffer.from(chunk).toString("base64") },
+          (err) => callback(err
+            ? fail("child_control_unavailable", "helper_stdin_closed")
+            : null));
+        if (!queued) {
+          callback(fail("child_control_unavailable",
+            "helper_stdin_closed"));
+        }
       },
       final(callback) {
-        send({ k: "stdinEnd" });
-        callback();
+        const queued = send({ k: "stdinEnd" },
+          (err) => callback(err
+            ? fail("child_control_unavailable", "helper_stdin_closed")
+            : null));
+        if (!queued) callback(null);
       },
     });
     stdin.on("error", () => {});
@@ -228,6 +334,7 @@ function startChild(helper, spec) {
         resumed = true;
       },
       async terminateTree() {
+        if (exitProof) return;
         if (helperExited) return;
         try { await control("terminate"); }
         catch (err) {
@@ -236,12 +343,20 @@ function startChild(helper, spec) {
         }
       },
       async verifyExit() {
+        if (exitProof) return true;
         if (helperExited) return false;
         let frame;
         try { frame = await control("verifyExit"); }
         catch { return false; }
         if (frame.exited === true) {
-          // Tree proven gone: release the helper (EOF ends it).
+          // Record the proof BEFORE releasing the helper, so
+          // settlement retries keep it after helper exit.
+          exitProof = Object.freeze({
+            pid: created.pid,
+            creationIdentity: created.creationIdentity,
+            exited: true,
+          });
+          leaderExited = true;
           try { helper.stdin.end(); } catch { /* already closed */ }
           return true;
         }

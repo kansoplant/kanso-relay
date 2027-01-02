@@ -18,7 +18,13 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   both sides of the handshake. Nothing is qualified yet: the
   artifact still needs the real-Windows qualification matrix
   before any config pin may set `qualified: true`, and the
-  daemon still does not claim.
+  daemon still does not claim. Review round: job membership
+  is atomic with creation (`PROC_THREAD_ATTRIBUTE_JOB_LIST`,
+  no assign-after-create window), the helper spawn grant is
+  a narrow OS-start env with cwd pinned to the artifact root
+  (daemon env/cwd never inherit), proven tree exit is kept
+  as immutable evidence for settlement retries, and pipe
+  backpressure no longer reads as a closed helper stdin.
 
 ### Added (Windows production bootstrap)
 

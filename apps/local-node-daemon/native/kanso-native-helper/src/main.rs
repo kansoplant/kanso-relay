@@ -8,6 +8,7 @@
 //! No Relaycast client is instantiated, no telemetry.
 
 mod base64;
+mod child_creation;
 mod child_owner;
 mod json;
 mod primitives;
@@ -20,6 +21,8 @@ mod windows;
 mod windows_anchor;
 #[cfg(windows)]
 mod windows_child;
+#[cfg(windows)]
+mod windows_child_ffi;
 mod windows_inspect;
 mod windows_lock;
 
