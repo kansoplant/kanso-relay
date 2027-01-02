@@ -1,7 +1,7 @@
 // Redacted supervisor status view for provision/status/CLI
 // consumers (plan v0.5 §2/§4): requested facts labelled
 // requested, accepted identity as thread hash + proof type
-// only, lease without token, approvals without raw params.
+// only, reservation without token, approvals without raw params.
 export function buildStatusView({ record, lease, broker, claimBlocker }) {
   if (!record) return { launched: false, claimable: false };
   const r = record;
@@ -17,6 +17,18 @@ export function buildStatusView({ record, lease, broker, claimBlocker }) {
       policy: r.requested.policy,
       accountId: r.requested.accountId,
       homeIdentity: r.requested.homeIdentity },
+    // Selected account facts actually launched (rotation
+    // may differ from the declared requested account).
+    selected: r.lease ? {
+      accountId: r.lease.accountId, groupId: r.lease.groupId,
+      epoch: r.lease.epoch, codexHome: r.lease.codexHome,
+      homeIdentity: r.lease.homeIdentity,
+      accountHomeIdentity: r.lease.accountHomeIdentity,
+      homeRef: r.lease.homeRef,
+      homeBareName: r.lease.homeBareName,
+      canonicalHomeKey: r.lease.canonicalHomeKey ?? null,
+      nativeHomeIdentity: r.lease.nativeHomeIdentity ?? null,
+    } : null,
     accepted: r.accepted ? {
       providerThreadRefHash: r.accepted.providerThreadRefHash,
       proofType: r.accepted.proof.type,

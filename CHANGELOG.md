@@ -6,6 +6,93 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (daemon account groups, no Pool — in progress)
+
+- Owner direction 2027-01-02, plan v0.7 Codex APPROVED: the
+  local-node daemon drops the Pool dependency (endpoint,
+  credential, lease, Pool-issued homes/quota) and manages its
+  own account groups isolated per project/Relay — adding an
+  account to one group does not affect another group, and
+  selection never borrows across groups. A durable local
+  reservation (epoch + heartbeat, released only after verified
+  child exit) replaces the Pool lease; isolation keys are the
+  canonical home path plus observed provider identity, and an
+  unsettled/in-doubt attempt never moves to a replacement
+  account. Quota is probed by the daemon itself (read-only
+  `account/rateLimits/read`, 600s freshness cap, fail-closed)
+  because AgentWorkforce's open core has no usage-based account
+  selection and Pool no longer provides it; proven
+  AgentWorkforce parts are reused as-is. Slice A (config v2,
+  registry/selection/reservation, Pool adapter removed) keeps
+  claimability hard-locked `claimable=false` until Slice B
+  (quota probe, account CLI, canonical identity) passes Windows
+  qualification; shadow, when approved, is observation only —
+  no claim, no submit, no ACK. Supervisor integration:
+  reservation grant (accountId/groupId/epoch/home, no tkN),
+  child-created mark before resume, release only on
+  verified-exit proof, default quota probe wired with
+  qualified=false (production claimable still locked),
+  group/account CLI at the entrypoint over config v2.
+  Probe ownership: an unverified probe child keeps its
+  home lock with a durable unresolved receipt and the
+  account quarantines until that exact child's exit is
+  verified; a fresh exact-binding quota verdict (null
+  blocker) passes authority, unknown still refuses.
+  Concurrency boundary: registry mutations and CLI commits
+  are durable-lock read-modify-publish transactions at the
+  latest revision (duplicate canonical home / provider
+  identity refused atomically, parallel commits/reservations
+  never overwrite each other), and load reconciles only
+  proven-dead reservation owners.
+  Composition journal field names (poolLeaseRef et al.) are
+  retained as a persisted-shape migration decision. ADR:
+  `docs/adr/0053-daemon-account-groups-no-pool.md`. Plan:
+  `docs/plans/local-node-account-groups-no-pool-v0.7.md`.
+  Slice C fixes: delivery uncertainty is connected to the
+  durable binding barrier before release/close (child exit
+  releases process ownership only; replacement claimable
+  only after exact canonical reconciliation or conditional
+  handoff, §9.1); CLI disable revisions are consumed by the
+  running runtime at claim/final-frame/heartbeat/approval
+  gates with fence+retire (bounded post-spawn residual:
+  next-gate detection, forwarded frames not recalled); the
+  selected account's canonical/native home identity and
+  account-home/reference facts are resolved before
+  registration and carried through acknowledgment,
+  registration, cache, final config and gates — home B is
+  never paired with identity A.
+  Round-3 review fixes: canonical-home/provider-identity
+  uniqueness and recipient-binding ownership are machine-scoped
+  per OS user through a durable catalog derived from the user
+  profile (never from config/stateRoot), so disjoint configs
+  cannot register the same provider identity and two accounts
+  cannot both reserve/ready one binding (`binding_reserved`);
+  catalog ownership is the whole tuple (canonical stateRoot +
+  binding + account/group + fixed home/provider), so a copied
+  config under a different/nested stateRoot or changed binding
+  refuses `duplicate_home`/`duplicate_provider_identity`/
+  `duplicate_membership` at record/select/reserve/readiness
+  while the exact owner refreshes;
+  production composition in-doubt outcomes raise the durable
+  binding barrier before release/close, handoff approval scope
+  is an exact bijection, ambiguous probe-child creation keeps
+  its lock/quarantine, and an unreadable lock owner is never
+  displaced by age alone. Round-4 fix (P1-R3-1): delivery
+  ownership is a durable machine-catalog hold separate from
+  process ownership — verified child exit deletes only the
+  process claim, an in-doubt binding stays unreservable by
+  disjoint configs until exact canonical settlement (an exact
+  same-registry handoff may supersede the hold for its named
+  replacement), and catalog pruning by reservation absence,
+  owner death or grace never erases the hold. Round-5 fix
+  (P2-R4-1): barrier-to-hold backfill reads the latest group
+  state and raises the hold inside the group mutation lock,
+  serializing with canonical settlement, so a stale loader
+  snapshot cannot resurrect a settled attempt's hold.
+  In progress on `feat/account-groups-no-pool`; not merged,
+  deployed, provisioned or cut over by this entry, and the
+  legacy route stays main.
+
 ### Added (Windows suspended-child owner)
 
 - Production child-adapter artifact sources now exist: the

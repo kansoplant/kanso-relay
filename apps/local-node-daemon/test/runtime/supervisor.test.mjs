@@ -33,10 +33,16 @@ test("launch: durable order to active, generations verbatim, claimable", async (
   assert.equal(JSON.stringify(h.child.spec.env)
     .includes("must-not-ride"), false);
   assert.equal(h.leaseClient.calls[0][0], "acquire");
+  // Reservation child-created mark recorded before resume,
+  // epoch from the registry grant, never a constant.
+  assert.ok(h.leaseClient.calls
+    .some(([k, a]) => k === "markChildCreated" && a.epoch === 3));
+  assert.equal(status.lease.epoch, 3);
+  assert.equal(status.lease.accountId, "acct-1");
   assert.equal(h.registry.isClaimable(status.launchId), true);
   // History is the full ordered path.
   assert.deepEqual(h.supervisor.record.history.map((x) => x.state),
-    ["spawn_intent", "lease_acquired", "child_created",
+    ["spawn_intent", "account_reserved", "child_created",
      "thread_acknowledged", "registered", "active"]);
 });
 
@@ -147,6 +153,9 @@ test("retire order: stop claims, close thread, terminate, verify, release lease"
      "release_lease"]);
   assert.equal(h.supervisor.record.state, "closed");
   assert.equal(h.leaseClient.calls.at(-1)[0], "release");
+  // Release carries the verified-exit proof to the registry.
+  assert.deepEqual(h.leaseClient.calls.at(-1)[1].exitProof,
+    { verified: true });
 });
 
 test("unverified exit lands unresolved and holds lease (no successor overlap)", async () => {

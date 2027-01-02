@@ -1,44 +1,36 @@
-// Lease ownership (plan v0.5 §5; PR #133 findings 1/5/6,
-// slice A) over the real Pool API (ADR-0021): acquire (Pool
-// chooses strict tkN/launcher pair; daemon binding never sent
-// or echoed) -> activate -> renew (sent identity must match)
-// -> LOCAL quiesce (no Pool endpoint) -> release after
-// quiescence + verified exit. Receipt first: an invalid/
-// mismatched/exhausted grant is settled by releasing that
-// exact lease or retained unhealthy with a durable rejected
-// receipt (no token), never discarded, never launched. Lost
-// acquire response: bounded same-requestId replay, then
-// background reconciliation; a materialized lease is
-// released, not launched. Token memory-only; epoch is a
-// daemon-local fencing generation (Pool issues none).
+// Reservation ownership (plan v0.7 §4/§9.4) over the local
+// account-group registry: acquire (registry selects inside
+// the binding's group; durable epoch) -> activate -> renew
+// (heartbeat) -> local quiesce -> release after verified
+// exit, proof forwarded. Invalid grants settle by exact
+// release or retain unhealthy with a rejected receipt,
+// never launch. Ambiguous acquire: bounded idempotent
+// replay, then background reconciliation. Token memory-
+// only; `lease` is the supervisor port name. Client grant
+// names the selected account/group/home/homeFacts/epoch.
 import { randomUUID } from "node:crypto";
 import { RuntimeCode, fail, isNonEmptyString } from "./errors.mjs";
 import {
   DEFINITIVE_ACQUIRE_CODES, RECONCILE_DELAYS_MS, grantProblem,
   quotaClaimBlocker, settleReceipt,
 } from "./lease-acquire.mjs";
-
-const LOCAL_EPOCH = 1;
-
-// Client contract (pool-lease-client.mjs; tests simulate):
-// acquire({agentId,accountId,launchId,profileId,homeIdentity,
-// requestId})->{ok,leaseId,token,profile,launcherProfile,
-// expiresAtMs,renewAfterSeconds,...}; activate/renew/release
-// take {leaseId,token,profile,...}. profileId is the expected
-// profile or null (Pool chooses); a differing profile, a
-// malformed pair or an exhausted/auth grant never launches.
+import {
+  approveDeliveryHandoff, buildLeaseSnapshot,
+  leaseAuthorityBlocker, markDeliveryUnresolved,
+  rejectedReceipt, settleDelivery,
+} from "./lease-barrier.mjs";
 export class LeaseOwnership {
   #client; #now; #setTimer; #clearTimer; #onFailure; #uuid;
   #timer = null; #token = null; #childKey = null;
   #quiescent = false; #quiesceReceipt = null;
   #binding = null; #activation = null;
-  #profile = null; #launcherProfile = null;
+  #accountId = null; #groupId = null; #home = null;
+  #homeFacts = null;
   #renewInFlight = null; #releasing = false;
   #unresolved = null; // ambiguous acquire, no receipt yet
   #rejected = null; // rejected receipt, release unproven
   lease = null; // redacted view, no token
   healthy = false; failureCode = null;
-
   constructor({ client, now = () => Date.now(),
     setTimer = setTimeout, clearTimer = clearTimeout,
     onFailure = () => {}, uuid = randomUUID }) {
@@ -53,48 +45,44 @@ export class LeaseOwnership {
 
   get activated() { return this.#activation !== null; }
   get quiescent() { return this.#quiescent; }
-  get profile() { return this.#profile; }
+  get accountId() { return this.#accountId; }
+  get groupId() { return this.#groupId; }
+  get home() { return this.#home; }
+  get homeFacts() { return this.#homeFacts; }
+
+  get epoch() { return this.lease?.epoch ?? null; }
   get unresolvedAcquire() {
-    return this.#unresolved ? { ...this.#unresolved } : null;
-  }
+    return this.#unresolved ? { ...this.#unresolved } : null; }
   // Rejected receipt (no token) for durable settlement.
   get rejectedLease() {
-    return this.#rejected ? { ...this.#rejected } : null;
-  }
-  /** Refuse a held lease pre-spawn (e.g. no home mapping). */
+    return this.#rejected ? { ...this.#rejected } : null; }
+  /** Refuse a held reservation pre-spawn (e.g. unmapped home). */
   markRejected(reason) {
     if (!this.lease) return;
     this.#markRejected({ leaseId: this.lease.leaseId,
-      profile: this.#profile,
-      launcherProfile: this.#launcherProfile,
+      accountId: this.#accountId, groupId: this.#groupId,
+      epoch: this.lease.epoch,
       expiresAtMs: this.lease.expiresAtMs }, reason);
     this.healthy = false; this.failureCode = reason;
   }
   #markRejected(grant, reason, requestId = null) {
-    if (!isNonEmptyString(grant?.leaseId)) return;
-    this.#rejected = { leaseId: grant.leaseId,
-      profile: typeof grant.profile === "string"
-        ? grant.profile : null,
-      launcherProfile: grant.launcherProfile ?? null,
-      reason, requestId, sinceMs: this.#now(),
-      expiresAtMs: Number.isFinite(grant.expiresAtMs)
-        ? grant.expiresAtMs : null };
+    this.#rejected = rejectedReceipt(
+      grant, reason, requestId, this.#now()) ?? this.#rejected;
   }
-
   #retain(grant, binding) {
     this.#token = isNonEmptyString(grant.token) ? grant.token : null;
     this.#binding = binding;
-    this.#profile = grant.profile ?? null;
-    this.#launcherProfile = grant.launcherProfile ?? null;
-    const renewAfterSeconds =
-      Number.isFinite(grant.renewAfterSeconds) &&
-      grant.renewAfterSeconds > 0 ? grant.renewAfterSeconds : 60;
-    this.lease = {
-      leaseId: grant.leaseId, epoch: LOCAL_EPOCH,
+    this.#accountId = grant.accountId ?? null;
+    this.#groupId = grant.groupId ?? null;
+    this.#home = grant.home ?? null;
+    this.#homeFacts = grant.homeFacts ?? null;
+    const renewAfterSeconds = Number.isFinite(grant.renewAfterSeconds)
+      && grant.renewAfterSeconds > 0 ? grant.renewAfterSeconds : 60;
+    this.lease = { leaseId: grant.leaseId,
+      epoch: Number.isSafeInteger(grant.epoch) ? grant.epoch : null,
       expiresAtMs: Number.isFinite(grant.expiresAtMs)
         ? grant.expiresAtMs : this.#now(),
-      renewAfterSeconds, renewals: 0,
-    };
+      renewAfterSeconds, renewals: 0 };
     this.healthy = false;
     this.failureCode = RuntimeCode.LEASE_ACQUIRE_FAILED;
     // Renewal keeps it settleable; never claimable.
@@ -135,22 +123,21 @@ export class LeaseOwnership {
         const t = this.#setTimer(() => void step(), delay);
         t?.unref?.(); }
     };
-    const timer = this.#setTimer(
-      () => void step(), RECONCILE_DELAYS_MS[0]);
+    const timer = this.#setTimer(() => void step(),
+      RECONCILE_DELAYS_MS[0]);
     timer?.unref?.();
   }
-
-  async acquire({ agentId, accountId, launchId,
-    profileId = null, homeIdentity = null }) {
+  async acquire({ agentId, accountId, groupId = null,
+    launchId, homeIdentity = null }) {
     if (this.lease || this.#unresolved) {
       fail(RuntimeCode.LEASE_ACQUIRE_FAILED, "held"); }
-    const binding = { agentId, accountId, launchId,
-      profileId, homeIdentity };
+    const binding = { agentId, accountId, groupId, launchId,
+      homeIdentity };
     const requestId = this.#uuid();
     let grant = null; let lastCode = null;
-    // Initial attempt + bounded same-requestId replays: a
-    // lost response replays to the original lease instead of
-    // minting a second one or discarding the first.
+    // Bounded same-requestId replays: a lost response
+    // replays to the original reservation (idempotent per
+    // launchId), never a second one.
     for (let attempt = 0; attempt < 3 && !grant; attempt += 1) {
       try {
         grant = await this.#client.acquire({ ...binding, requestId });
@@ -160,8 +147,7 @@ export class LeaseOwnership {
           fail(RuntimeCode.LEASE_ACQUIRE_FAILED, lastCode);
         }
       }
-      // Incomplete receipt may still be a real lease: replay
-      // for a complete one before declaring ambiguity.
+      // Incomplete receipt may still be real: replay first.
       if (grant && attempt < 2 &&
           (!isNonEmptyString(grant.leaseId) ||
            !isNonEmptyString(grant.token))) {
@@ -174,11 +160,11 @@ export class LeaseOwnership {
       fail(RuntimeCode.LEASE_ACQUIRE_FAILED, "ambiguous_ownership");
     }
     const problem = grantProblem(grant, {
-      expectedProfile: profileId ?? null, requireToken: true,
-      requireProfilePair: true, nowMs: this.#now() });
+      expectedGroupId: groupId ?? null, requireToken: true,
+      requireReservation: true, nowMs: this.#now() });
     if (problem) {
-      // Settle this exact lease or retain it unhealthy; the
-      // mismatched/invalid profile is never launched.
+      // Settle this exact reservation or retain it
+      // unhealthy; the invalid grant is never launched.
       const settled = await settleReceipt(
         this.#client, grant, "launch_failed", this.#uuid);
       if (!settled) this.#markRejected(grant, problem, requestId);
@@ -190,19 +176,19 @@ export class LeaseOwnership {
       fail(RuntimeCode.LEASE_ACQUIRE_FAILED, problem);
     }
     this.#token = grant.token; this.#binding = binding;
-    this.#profile = grant.profile;
-    this.#launcherProfile = grant.launcherProfile ?? null;
-    this.lease = {
-      leaseId: grant.leaseId, epoch: LOCAL_EPOCH,
+    this.#accountId = grant.accountId; this.#groupId = grant.groupId;
+    this.#home = grant.home;
+    this.#homeFacts = grant.homeFacts ?? null;
+    this.lease = { leaseId: grant.leaseId, epoch: grant.epoch,
       expiresAtMs: grant.expiresAtMs,
-      renewAfterSeconds: grant.renewAfterSeconds, renewals: 0,
-    };
+      renewAfterSeconds: grant.renewAfterSeconds, renewals: 0 };
     this.healthy = true;
     this.#schedule();
     return this.snapshot();
   }
 
-  // Activate: Pool receives only a bounded terminalRef.
+  // Activate against the exact registration; identity must
+  // match the grant.
   async activate({ registrationId, sessionGeneration,
     registrationGeneration }) {
     if (!this.lease || this.#activation || !this.healthy) {
@@ -212,58 +198,47 @@ export class LeaseOwnership {
     try {
       res = await this.#client.activate({
         leaseId: this.lease.leaseId, token: this.#token,
-        profile: this.#profile, launchId: this.#binding.launchId,
+        accountId: this.#accountId, groupId: this.#groupId,
+        epoch: this.lease.epoch, launchId: this.#binding.launchId,
         registrationId, sessionGeneration, registrationGeneration });
-    } catch {
-      fail(RuntimeCode.LEASE_ACTIVATION_FAILED);
-    }
+    } catch { fail(RuntimeCode.LEASE_ACTIVATION_FAILED); }
     if (res?.ok !== true ||
-        (res.leaseId != null &&
-          res.leaseId !== this.lease.leaseId) ||
-        (res.profile != null && res.profile !== this.#profile) ||
-        res.profileStatus === "quota_exhausted" ||
-        res.profileStatus === "auth_required") {
+        (res.leaseId != null && res.leaseId !== this.lease.leaseId) ||
+        (res.accountId != null && res.accountId !== this.#accountId) ||
+        (res.epoch != null && res.epoch !== this.lease.epoch) ||
+        ["quota_exhausted", "exhausted", "auth_required",
+          "login_required"].includes(res.profileStatus)) {
       fail(RuntimeCode.LEASE_ACTIVATION_FAILED, "receipt");
     }
     this.#activation = { registrationId, sessionGeneration,
       registrationGeneration };
     return this.snapshot();
   }
-
   #schedule() {
     this.#stopTimer();
     if (!this.lease || this.#releasing) return;
-    const delay = this.lease.renewAfterSeconds * 1000;
     this.#timer = this.#setTimer(() => {
-      this.#timer = null;
-      void this.renewOnce();
-    }, delay);
+      this.#timer = null; void this.renewOnce();
+    }, this.lease.renewAfterSeconds * 1000);
     this.#timer?.unref?.();
   }
 
   #stopTimer() {
-    if (this.#timer !== null) {
-      this.#clearTimer(this.#timer);
-      this.#timer = null;
-    }
+    if (this.#timer !== null) this.#clearTimer(this.#timer);
+    this.#timer = null;
   }
-
   #failRenewal(code) {
     const first = this.healthy;
     this.healthy = false;
     this.failureCode = code;
-    // Claims stop now; renewal retries while ownership is
-    // unresolved, only a corroborated renewal restores health.
+    // Claims stop now; only a corroborated renewal restores.
     this.#schedule();
     if (first) this.#onFailure(code);
     return { ok: false, code };
   }
-
   renewOnce() {
-    if (!this.lease) {
-      return Promise.resolve(
-        { ok: false, code: RuntimeCode.LEASE_RENEW_FAILED });
-    }
+    if (!this.lease) return Promise.resolve(
+      { ok: false, code: RuntimeCode.LEASE_RENEW_FAILED });
     if (this.#releasing) {
       // Release owns the wire; renewal resumes if it is refused.
       return Promise.resolve({ ok: false, deferred: true,
@@ -275,43 +250,65 @@ export class LeaseOwnership {
       try {
         grant = await this.#client.renew({
           leaseId: this.lease.leaseId, token: this.#token,
-          profile: this.#profile });
+          accountId: this.#accountId, epoch: this.lease.epoch });
         const problem = grantProblem(grant, {
           expectedLeaseId: this.lease.leaseId,
-          expectedProfile: this.#profile, nowMs: this.#now() });
+          expectedAccountId: this.#accountId,
+          expectedGroupId: this.#groupId,
+          expectedEpoch: this.lease.epoch, nowMs: this.#now() });
         if (problem) fail(RuntimeCode.LEASE_RENEW_FAILED, problem);
       } catch {
         return this.#failRenewal(RuntimeCode.LEASE_RENEW_FAILED);
-      } finally {
-        this.#renewInFlight = null;
-      }
+      } finally { this.#renewInFlight = null; }
       this.lease.expiresAtMs = grant.expiresAtMs;
       this.lease.renewAfterSeconds = grant.renewAfterSeconds;
       this.lease.renewals += 1;
       if (this.#activation) {
-        this.healthy = true;
-        this.failureCode = null;
-      }
+        this.healthy = true; this.failureCode = null; }
       this.#schedule();
       return { ok: true, expiresAtMs: grant.expiresAtMs,
         renewals: this.lease.renewals };
     })();
     return this.#renewInFlight;
   }
-
-  /** Exactly one child per exclusive lease, ever. */
-  attachChild(childKey) {
-    if (!this.lease || !this.healthy || !isNonEmptyString(childKey)) {
-      fail(RuntimeCode.LEASE_SECOND_CHILD);
-    }
-    if (this.#childKey !== null && this.#childKey !== childKey) {
-      fail(RuntimeCode.LEASE_SECOND_CHILD);
-    }
+  attachChild(childKey) { // one child per reservation, ever
+    if (!this.lease || !this.healthy || !isNonEmptyString(childKey) ||
+        (this.#childKey !== null && this.#childKey !== childKey)) {
+      fail(RuntimeCode.LEASE_SECOND_CHILD); }
     this.#childKey = childKey;
   }
 
-  markQuiescent() { this.#quiescent = true; }
+  // Record child creation in the durable reservation
+  // before resume: release then requires verified exit
+  // proof. A client that cannot record it refuses launch.
+  markChildCreated() {
+    if (!this.lease || this.#childKey === null) {
+      fail(RuntimeCode.LEASE_SECOND_CHILD, "child_unattached");
+    }
+    if (typeof this.#client.markChildCreated !== "function") {
+      return { ok: true, recorded: false }; }
+    const marked = this.#client.markChildCreated({
+      leaseId: this.lease.leaseId, accountId: this.#accountId,
+      epoch: this.lease.epoch });
+    if (marked?.ok !== true) {
+      fail(RuntimeCode.LEASE_ACQUIRE_FAILED,
+        marked?.code ?? "child_created_unrecorded");
+    }
+    return { ok: true, recorded: true };
+  }
 
+  markDeliveryUnresolved(args = {}) {
+    return markDeliveryUnresolved(
+      this.#client, this.lease?.leaseId, args); }
+  deliveryBarrier() {
+    return this.#client.barrierStatus?.() ?? null; }
+  settledDeliveryAttempt(attemptId) {
+    return this.#client.settledAttempt?.(attemptId) ?? null; }
+  settleDelivery(args = {}) {
+    return settleDelivery(this.#client, args); }
+  approveDeliveryHandoff(args = {}) {
+    return approveDeliveryHandoff(this.#client, args); }
+  markQuiescent() { this.#quiescent = true; }
   // Local quiesce: claims stop; in-flight renewal settles.
   async quiesce({ outcome = "closed" } = {}) {
     void outcome;
@@ -326,9 +323,19 @@ export class LeaseOwnership {
     this.#quiesceReceipt = `local-quiesce:${this.lease.leaseId}`;
     return { ok: true, receipt: this.#quiesceReceipt, local: true };
   }
-
-  // Claim gate: fresh bound quota observation required.
-  claimBlocker(quota = {}) {
+  authorityBlocker() {
+    return leaseAuthorityBlocker(this.#client, {
+      leaseId: this.lease?.leaseId ?? null,
+      accountId: this.#accountId, epoch: this.epoch,
+      launchId: this.#binding?.launchId ?? null }); }
+  claimBlocker(quota = {}) { // fresh bound quota required
+    // Authority recheck (disable/quarantine/barrier/home
+    // drift) at claim + final frame, before quota.
+    const authority = leaseAuthorityBlocker(this.#client, {
+      leaseId: this.lease?.leaseId ?? null,
+      accountId: this.#accountId, epoch: this.epoch,
+      launchId: this.#binding?.launchId ?? null });
+    if (authority) return authority;
     if (!this.lease || !this.healthy) return "lease_unhealthy";
     if (!this.#activation) return "lease_not_activated";
     if (this.#quiescent || this.#releasing) return "lease_quiescent";
@@ -336,14 +343,18 @@ export class LeaseOwnership {
       return "lease_expired"; }
     return quotaClaimBlocker({ ...quota,
       expectedLeaseId: quota.quotaLeaseId != null ||
-        quota.quotaProfile != null ? this.lease.leaseId : null,
-      expectedProfile: quota.quotaLeaseId != null ||
-        quota.quotaProfile != null ? this.#profile : null,
+        quota.quotaAccountId != null ? this.lease.leaseId : null,
+      expectedAccountId: quota.quotaLeaseId != null ||
+        quota.quotaAccountId != null ? this.#accountId : null,
     }, this.#now());
   }
 
-  // Release after quiescence + verified exit only.
-  async release({ childExited, outcome = "closed" } = {}) {
+  // Release after quiescence + verified exit only; the
+  // exit proof ({verified:true} / {childCreated:false})
+  // rides to the registry. No explicit proof: the
+  // attached-child fact decides.
+  async release({ childExited, outcome = "closed",
+    exitProof = null } = {}) {
     if (!this.lease) return { ok: true, alreadyReleased: true };
     if (!this.#quiescent || childExited !== true) {
       fail(RuntimeCode.LEASE_RELEASE_UNSAFE);
@@ -356,7 +367,10 @@ export class LeaseOwnership {
     try {
       res = await this.#client.release(
         { leaseId, token: this.#token, outcome,
-          profile: this.#profile, requestId: this.#uuid() });
+          accountId: this.#accountId, epoch: this.lease.epoch,
+          exitProof: exitProof ?? (this.#childKey !== null
+            ? { verified: true } : { childCreated: false }),
+          requestId: this.#uuid() });
     } catch { res = null; }
     this.#releasing = false;
     if (res?.ok !== true || res.leaseId !== leaseId) {
@@ -365,33 +379,21 @@ export class LeaseOwnership {
         code: RuntimeCode.LEASE_RELEASE_REFUSED };
     }
     this.#stopTimer();
-    this.lease = null;
-    this.#token = null;
-    this.#binding = null;
-    this.#activation = null;
-    this.#profile = null;
-    this.#launcherProfile = null;
-    this.#rejected = null;
+    this.lease = null; this.#token = null; this.#binding = null;
+    this.#activation = null; this.#accountId = null;
+    this.#groupId = null; this.#home = null;
+    this.#homeFacts = null; this.#rejected = null;
     this.healthy = false;
     return { ok: true, leaseId };
   }
-
-  /** Redacted status view: token is never exposed. */
   snapshot() {
-    if (!this.lease) return null;
-    return {
-      leaseId: this.lease.leaseId, epoch: this.lease.epoch,
-      epochSource: "local",
-      profile: this.#profile,
-      launcherProfile: this.#launcherProfile,
-      expiresAtMs: this.lease.expiresAtMs,
-      renewAfterSeconds: this.lease.renewAfterSeconds,
-      renewals: this.lease.renewals,
+    return buildLeaseSnapshot({ lease: this.lease,
+      accountId: this.#accountId, groupId: this.#groupId,
+      home: this.#home, homeFacts: this.#homeFacts,
       healthy: this.healthy, failureCode: this.failureCode,
       activated: this.activated, quiescent: this.#quiescent,
       childAttached: this.#childKey !== null,
       unresolvedAcquire: this.unresolvedAcquire,
-      rejectedLease: this.rejectedLease,
-    };
+      rejectedLease: this.rejectedLease });
   }
 }

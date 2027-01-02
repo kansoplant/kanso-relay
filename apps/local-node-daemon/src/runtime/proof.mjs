@@ -37,7 +37,14 @@ export function buildOwnedLaunchAck({
     requested: {
       model: requested?.model ?? null,
       policy: requested?.policy ?? null,
+      accountId: requested?.accountId ?? null,
+      groupId: requested?.groupId ?? null,
       homeIdentity: requested?.homeIdentity ?? null,
+      accountHomeIdentity:
+        requested?.accountHomeIdentity ?? null,
+      homeRef: requested?.homeRef ?? null,
+      homeBareName: requested?.homeBareName ?? null,
+      codexHome: requested?.codexHome ?? null,
     },
     effectiveSettings: "not_observed",
     acknowledgedAtMs: nowMs,

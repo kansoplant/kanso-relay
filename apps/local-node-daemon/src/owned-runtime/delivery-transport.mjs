@@ -32,6 +32,7 @@ export class OwnedDeliveryTransport {
   #getConnection; #getBinding; #rolloutReader; #gate;
   #now; #onTurnStarted; #onTurnSettled;
   #onSubmissionStarted; #onSubmissionAborted;
+  #onSubmissionAmbiguous;
   #seenCommandIds = new Set();
   #inFlight = false;
 
@@ -47,7 +48,8 @@ export class OwnedDeliveryTransport {
     gate = () => ({ ok: true }), now = () => Date.now(),
     onTurnStarted = () => {}, onTurnSettled = () => {},
     onSubmissionStarted = () => {},
-    onSubmissionAborted = () => {} }) {
+    onSubmissionAborted = () => {},
+    onSubmissionAmbiguous = () => {} }) {
     this.#getConnection = getConnection;
     this.#getBinding = getBinding;
     this.#rolloutReader = rolloutReader;
@@ -56,6 +58,7 @@ export class OwnedDeliveryTransport {
     this.#onTurnStarted = onTurnStarted;
     this.#onSubmissionStarted = onSubmissionStarted;
     this.#onSubmissionAborted = onSubmissionAborted;
+    this.#onSubmissionAmbiguous = onSubmissionAmbiguous;
     this.#onTurnSettled = onTurnSettled;
   }
 
@@ -182,9 +185,18 @@ export class OwnedDeliveryTransport {
     this.#seenCommandIds.add(args.commandId);
     // Broker submission window opens with the connection's
     // approval buffer; both close on the exact turn or abort.
-    this.#onSubmissionStarted();
+    // The exact composition commandId rides every callback
+    // so the wiring can bind this attempt to the durable
+    // account-group barrier (P1-R2-2), including while the
+    // submission is still in flight before any turnId.
+    this.#onSubmissionStarted({ commandId: args.commandId });
     connection.beginSubmission?.();
     let turnId = null;
+    // proven | ambiguous | submitted: only a proven outcome
+    // may clear the attempt; forwarded/ambiguous is
+    // reported to the wiring before this call settles.
+    let outcome = "proven";
+    let ambiguousCode = null;
     try {
       const started = await connection.turnStart({
         threadId: binding.threadId,
@@ -205,36 +217,70 @@ export class OwnedDeliveryTransport {
           this.#seenCommandIds.delete(args.commandId);
           throw proven(started.code ?? "proven_not_submitted");
         }
-        throw new SeamError(started.code ?? Code.SUBMIT_AMBIGUOUS,
+        outcome = "ambiguous";
+        ambiguousCode = started.code ?? Code.SUBMIT_AMBIGUOUS;
+        throw new SeamError(ambiguousCode,
           { provenNotSubmitted: false });
       }
       turnId = started?.turnId;
       if (!isNonEmptyString(turnId)) {
-        throw new SeamError(Code.SUBMIT_AMBIGUOUS,
+        outcome = "ambiguous";
+        ambiguousCode = Code.SUBMIT_AMBIGUOUS;
+        throw new SeamError(ambiguousCode,
           { provenNotSubmitted: false });
       }
       // Broker learns the exact turn before buffered approval
       // requests flush onto it.
-      this.#onTurnStarted(turnId);
+      this.#onTurnStarted(turnId, { commandId: args.commandId });
       connection.releaseApprovalBuffer?.(turnId);
       // Service the turn to completion on the same connection;
       // grant expiry during servicing does not abort it.
       const done = await connection.waitTurnCompleted(turnId);
+      outcome = "submitted";
       return { submitted: true, turnId, status: done?.status ?? "unknown" };
     } catch (err) {
-      if (err instanceof SeamError) throw err;
+      if (err instanceof SeamError) {
+        if (err.provenNotSubmitted === false) {
+          outcome = "ambiguous";
+          ambiguousCode = err.code ?? Code.SUBMIT_AMBIGUOUS;
+        }
+        throw err;
+      }
       if (err?.frameForwarded === false) {
         this.#seenCommandIds.delete(args.commandId);
         throw proven(err.code ?? "proven_not_submitted");
       }
       // Forwarded but unconfirmed: in_doubt, never resubmit.
-      throw new SeamError(err?.code ?? Code.SUBMIT_AMBIGUOUS,
+      outcome = "ambiguous";
+      ambiguousCode = err?.code ?? Code.SUBMIT_AMBIGUOUS;
+      throw new SeamError(ambiguousCode,
         { provenNotSubmitted: false });
     } finally {
       this.#inFlight = false;
       connection.endSubmission?.(turnId);
-      if (turnId) this.#onTurnSettled(turnId);
-      else this.#onSubmissionAborted("turn_not_started");
+      if (outcome === "ambiguous") {
+        // Barrier binding happens in the wiring before the
+        // composition settles this attempt; a callback
+        // failure must not reclassify the outcome (the
+        // wiring retries at runOnce/settlement).
+        try {
+          this.#onSubmissionAmbiguous({
+            commandId: args.commandId,
+            code: ambiguousCode ?? Code.SUBMIT_AMBIGUOUS,
+            turnId });
+        } catch { /* outcome stays ambiguous */ }
+      }
+      if (turnId) {
+        this.#onTurnSettled(turnId,
+          { commandId: args.commandId, outcome });
+      } else {
+        this.#onSubmissionAborted(
+          outcome === "ambiguous"
+            ? ambiguousCode ?? Code.SUBMIT_AMBIGUOUS
+            : "turn_not_started",
+          { commandId: args.commandId, outcome,
+            provenNotSubmitted: outcome === "proven" });
+      }
     }
   }
 }

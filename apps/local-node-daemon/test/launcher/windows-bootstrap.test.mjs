@@ -56,7 +56,8 @@ function setup(t) {
     qualified: true,
     rolloutPath: join(dir, "rollout.jsonl"),
   };
-  const codexHome = join(dir, ".codex-2");
+  const groupRoot = join(dir, "group-a");
+  const codexHome = join(groupRoot, "accounts", "acct-sim");
   const stateRoot = join(dir, "state");
   const setupSpec = {
     schemaVersion: 1, kind: "local_node_daemon_setup_spec",
@@ -74,8 +75,12 @@ function setup(t) {
     baseUrl: "https://relay.example.test",
     recipientAgentId: RECIPIENT,
     ownedRuntime: {
-      version: 1, stateRoot, nodeId: NODE,
-      accountId: "acct-sim", profileId: "tk2",
+      version: 2, stateRoot, nodeId: NODE,
+      accountId: "acct-sim",
+      accountGroups: [{ groupId: "group-a", binding: RECIPIENT,
+        stateRoot: groupRoot, enabled: true,
+        accounts: [{ accountId: "acct-sim", label: "sim",
+          home: codexHome, enabled: true }] }],
       homeIdentity: "vol1:file42",
       accountHomeIdentity: "acct-home-a",
       homeRef: "codex-home-a", workspaceRef: "side-project",
@@ -240,8 +245,8 @@ test("entrypoint owned: empty deps reach wiring through resolved guard", async (
       "--approve-outstanding-check-write"],
     { ...base, log: (f) => lines.push(f) });
   // Bootstrap + setup guard passed; staging then holds on the
-  // unconfigured Pool, never on the Windows boundary, and the
-  // registry dir was created through protected-create.
+  // Slice A claimable lock, never on the Windows boundary,
+  // and the registry dir was created through protected-create.
   assert.equal(code, 1);
   const held = lines.find((l) => l.state === "held");
   assert.ok(held, JSON.stringify(lines));

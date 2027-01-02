@@ -47,7 +47,7 @@ const validRequestId = (id) =>
  */
 export class ApprovalBroker {
   #connection; #journal; #now; #setTimer; #clearTimer;
-  #ttlMs; #idFactory; #onStatus; #authorizer;
+  #ttlMs; #idFactory; #onStatus; #authorizer; #decisionGate;
   #pending = new Map(); // reference -> held request
   #buffered = []; // requests seen during turn/start submission
   #seenRequestIds = new Set();
@@ -60,13 +60,17 @@ export class ApprovalBroker {
     now = () => Date.now(), setTimer = setTimeout,
     clearTimer = clearTimeout, ttlMs = APPROVAL_TTL_MS,
     idFactory = () => randomUUID(), onStatus = () => {},
-    authorizer = null }) {
+    authorizer = null, decisionGate = null }) {
     this.#connection = connection;
     this.#journal = journal;
     this.#now = now; this.#setTimer = setTimer;
     this.#clearTimer = clearTimer; this.#ttlMs = ttlMs;
     this.#idFactory = idFactory; this.#onStatus = onStatus;
     this.#authorizer = authorizer;
+    // Ownership-boundary gate (disable/quarantine/barrier)
+    // rechecked when an approval arrives and again before
+    // any decision frame is written (P1-5).
+    this.#decisionGate = decisionGate;
     this.launchId = launchId; this.threadId = threadId;
   }
 
@@ -188,6 +192,8 @@ export class ApprovalBroker {
     }
     const valid = validateApprovalParams(method, params);
     if (!valid.ok) return this.#refuse(request, valid.code);
+    const gate = this.#gateBlocker();
+    if (gate) return this.#refuse(request, gate);
     const entry = { request, reqTurn, receivedAtMs: this.#now() };
     if (this.#submitting && !this.#activeTurnId) {
       if (this.#buffered.length >= MAX_BUFFERED) {
@@ -269,6 +275,14 @@ export class ApprovalBroker {
     this.#onStatus({ type: "approval_expired", reference });
   }
 
+  #gateBlocker() {
+    if (!this.#decisionGate) return null;
+    try {
+      const code = this.#decisionGate();
+      return typeof code === "string" && code ? code : null;
+    } catch { return "approval_authority_unavailable"; }
+  }
+
   #authorized(input, held) {
     if (this.#authorizer) {
       try {
@@ -310,6 +324,13 @@ export class ApprovalBroker {
         return { ok: false, code: "decision_binding_mismatch",
           wrote: false };
       }
+    }
+    const gate = this.#gateBlocker();
+    if (gate) {
+      // Authority lost while held: decline + invalidate
+      // every reference, never write the accept frame.
+      this.invalidateAll(gate);
+      return { ok: false, code: gate, wrote: true };
     }
     if (!this.#authorized(input, held)) {
       return { ok: false, code: "decision_unauthenticated",

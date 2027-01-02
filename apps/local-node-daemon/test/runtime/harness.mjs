@@ -1,6 +1,7 @@
-// Simulated supervisor harness: fake Pool lease client, fake
-// suspended-in-Job child, fake anchor connection, fake
-// registrar. No real account, home, credential or process.
+// Simulated supervisor harness: fake local reservation
+// client, fake suspended-in-Job child, fake anchor
+// connection, fake registrar. No real account, home,
+// credential or process; no Pool profile anywhere.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,11 +11,10 @@ import { registryOptionsForHost }
   from "../fixtures/windows-protector.mjs";
 
 export const requested = (overrides = {}) => ({
-  agentId: "agent-1", accountId: "acct-1", profileId: "tk1",
-  profileHomes: { tk1: { accountId: "acct-1",
-    homeIdentity: "home-hash-1",
-    accountHomeIdentity: "acct-home-1", homeRef: "home-a",
-    homeBareName: ".codex-1", codexHome: "/sim/codex-home" } },
+  agentId: "agent-1", accountId: "acct-1", groupId: "grp-1",
+  accountGroups: [{ groupId: "grp-1", binding: "agent-1",
+    accounts: [{ accountId: "acct-1", home: "/sim/codex-home" },
+      { accountId: "acct-2", home: "/sim/codex-home-2" }] }],
   accountHomeIdentity: "acct-home-1", homeRef: "home-a",
   homeBareName: ".codex-1",
   homeIdentity: "home-hash-1", codexHome: "/sim/codex-home",
@@ -45,25 +45,50 @@ export function makeClock(start = 1_000_000) {
 
 export function makeLeaseClient(clock, overrides = {}) {
   const calls = [];
-  // Simulated Pool facts only: Pool chooses the profile, no
-  // binding/epoch echo (real wire shape, pool-lease-client).
+  // Simulated reservation facts: registry selects the
+  // account, epoch is the durable registry epoch (3 here,
+  // never a local constant), home is that account's home.
   return {
     calls,
     async acquire(args) {
       calls.push(["acquire", args]);
       if (overrides.onAcquire) return overrides.onAcquire(args);
-      if (overrides.acquireFails) throw new Error("pool_down");
+      if (overrides.acquireFails) throw new Error("registry_down");
+      const accountId = overrides.accountId ??
+        args.accountId ?? "acct-1";
+      const home = overrides.home ??
+        (accountId === "acct-2"
+          ? "/sim/codex-home-2" : "/sim/codex-home");
+      const homeFacts = "homeFacts" in overrides
+        ? overrides.homeFacts
+        : accountId === "acct-2"
+          ? { accountId, groupId: args.groupId ?? "grp-1",
+              codexHome: home, canonicalHome: home,
+              canonicalHomeKey: home,
+              nativeHomeIdentity: "1:2002",
+              homeIdentity: "1:2002",
+              accountHomeIdentity: "acct-home-2",
+              homeRef: "home-b", homeBareName: ".codex-2",
+              providerIdentityHash: null, rolloutPath: null }
+          : { accountId, groupId: args.groupId ?? "grp-1",
+              codexHome: home, canonicalHome: home,
+              canonicalHomeKey: home,
+              nativeHomeIdentity: "1:1001",
+              homeIdentity: "home-hash-1",
+              accountHomeIdentity: "acct-home-1",
+              homeRef: "home-a", homeBareName: ".codex-1",
+              providerIdentityHash: null, rolloutPath: null };
       return { ok: true, leaseId: "lease-1", token: "sim-token",
-        profile: args.profileId ?? "tk1",
-        launcherProfile: Number(
-          (args.profileId ?? "tk1").slice(2)),
+        accountId, groupId: args.groupId ?? "grp-1",
+        epoch: overrides.epoch ?? 3,
+        home, homeFacts,
         expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60,
         quotaRemainingPercent: 80 };
     },
     async activate(args) {
       calls.push(["activate", args]);
       if (overrides.onActivate) return overrides.onActivate(args);
-      if (overrides.activateFails) throw new Error("pool_down");
+      if (overrides.activateFails) throw new Error("registry_down");
       return { ok: true, leaseId: args.leaseId };
     },
     async renew(args) {
@@ -71,16 +96,30 @@ export function makeLeaseClient(clock, overrides = {}) {
       if (overrides.onRenew) return overrides.onRenew(args);
       if (overrides.renewFails) throw new Error("lease_revoked");
       return { ok: true, leaseId: args.leaseId,
-        profile: args.profile ?? null,
+        accountId: args.accountId ?? null,
+        groupId: "grp-1", epoch: args.epoch ?? 3,
         expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60,
         quotaRemainingPercent: 80 };
     },
     async quiesce(args) {
       calls.push(["quiesce", args]);
       if (overrides.onQuiesce) return overrides.onQuiesce(args);
-      if (overrides.quiesceFails) throw new Error("pool_down");
+      if (overrides.quiesceFails) throw new Error("registry_down");
       return { ok: true, quiesced: true, local: true,
         leaseId: args.leaseId };
+    },
+    markChildCreated(args) {
+      calls.push(["markChildCreated", args]);
+      if (overrides.onMarkChildCreated) {
+        return overrides.onMarkChildCreated(args);
+      }
+      return { ok: true };
+    },
+    async profile(accountId) {
+      calls.push(["profile", accountId]);
+      return { ok: true, accountId, status: "ready",
+        reserved: overrides.profileReserved === true,
+        quotaObservationValid: false };
     },
     async release(args) {
       calls.push(["release", args]);
@@ -186,11 +225,11 @@ export function makeSupervisor(overrides = {}) {
     journal, now: clock.now, setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
     sourceEnv: { PATH: "/usr/bin", SECRET_X: "must-not-ride" },
-    // Stamped, lease-bound observation (slice A): a bare
+    // Stamped, reservation-bound observation: a bare
     // percent is unknown at the claim gate.
     quotaProvider: overrides.quotaProvider ?? (() => ({
       status: "available", percent: 80, leaseId: "lease-1",
-      profile: "tk1", observedAtMs: clock.now(),
+      accountId: "acct-1", observedAtMs: clock.now(),
       validUntilMs: clock.now() + 90_000 })),
     approvalAuthorizer: overrides.approvalAuthorizer ?? null,
   });

@@ -23,7 +23,7 @@ import {
 
 const digest = "a".repeat(64);
 const requested = () => validateRequested({
-  agentId: "agent-1", accountId: "acct", profileId: "tk1",
+  agentId: "agent-1", accountId: "acct", groupId: "grp-1",
   homeIdentity: "vol1:file1", codexHome: "/homes/.codex",
   cwd: "/ws", executable: "/sim/codex", model: "model-a",
   policy: "workspace-write",

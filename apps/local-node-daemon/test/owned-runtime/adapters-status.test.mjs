@@ -34,10 +34,16 @@ function ownedCfg(t, { durability = null } = {}) {
     version: 1, enabled: true, mode: "single_route",
     baseUrl: "https://relay.example", recipientAgentId: RECIPIENT,
     ownedRuntime: {
-      version: 1, stateRoot, nodeId: NODE, accountId: "acct",
+      version: 2, stateRoot, nodeId: NODE, accountId: "acct",
+      accountGroups: [{ groupId: "group-a", binding: RECIPIENT,
+        stateRoot: join(dir, "group-a"), enabled: true,
+        accounts: [{ accountId: "acct", label: "acct",
+          home: join(dir, "group-a", "accounts", "acct"),
+          enabled: true }] }],
       homeIdentity: "home-1", accountHomeIdentity: "acct-home",
       homeRef: "home-a", workspaceRef: "ws-a", homeBareName: ".codex-2",
-      codexHome: "/local/homes/.codex-2", cwd: "/local/ws",
+      codexHome: join(dir, "group-a", "accounts", "acct"),
+      cwd: "/local/ws",
       executable: "/sim/codex", model: "model-a",
       allowedModels: ["model-a"], policy: SIM_POLICY,
       providerVersionPin: "pin-1",
@@ -64,7 +70,9 @@ test("registrar revokes bounded grant in finally, even on failure", async (t) =>
   });
   await assert.rejects(() => registrar({
     launchId: "launch-1", threadId: "thread-1",
-    providerThreadRefHash: null, requested: { agentId: RECIPIENT },
+    providerThreadRefHash: null,
+    requested: { agentId: RECIPIENT,
+      accountHomeIdentity: "acct-home-selected" },
   }), /registration_conflict/);
   assert.deepEqual(revoked, ["g1"]);
 });

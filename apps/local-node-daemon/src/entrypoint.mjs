@@ -8,39 +8,25 @@
 //   node src/entrypoint.mjs status       --config <file>
 //   node src/entrypoint.mjs run-once     --config <file>
 //   node src/entrypoint.mjs run          --config <file>
+//   node src/entrypoint.mjs group add|list --config <file> ...
+//   node src/entrypoint.mjs account add|list|disable|enable|
+//        remove|status --config <file> ...  (redacted status)
 //
-// provision: machine setup only (plan v0.5 §7, provision/cli.mjs),
-// no session spawn, no runtime config/journal, exit 0/2/3. With an
-// ownedRuntime object, run/run-once stage setup -> owned launch ->
-// registration -> journal/config commit -> preflight -> active
-// (owned-runtime/command.mjs) over the retained connection; a
-// committed config manifest path is consumed via its pointer.
-// status: read-only scoped redacted delivery state (status/cli.mjs;
-// never GET /queue), exit 0/2/3. On Windows with no injected native
-// boundary, provision/owned/status resolve qualified inspector/
-// protected-create/durability deps from config helper+ACL pins
-// (launcher/windows-bootstrap.mjs), fail-closed; a manifest as
-// --config still needs that boundary injected or the operator
-// config's pins, never a peek at unverified committed bytes.
-// Preflight read-only ending logs state
-// read_only_outstanding_check_write_not_approved: expected, not
-// PASS; PASS requires the approved outstanding-check write.
-// preflight is capability-limited (no claim/submit/ACK/fence/CAS/
-// recovery port), writes only evidence JSON, exits 0/2/3; the
-// outstanding-check write happens at most once, only when
-// --approve-outstanding-check-write names it. With a
-// composition.launcher object, run/run-once build dependencies
-// through the same production builder preflight uses; injected
-// compositionDependencies remain the test seam.
-// Default disabled makes no network call. shadow observes health +
-// passive shadow-summary only (client allowlist enforces this).
-// single_route composes the handler through the production factory
-// (AC-03) from the versioned `composition` object: journal/state/
-// anchor/registration, exact Codex binding, external Pool and
-// native transport are explicit; missing/unqualified native or
-// Pool refuses before any claim. Config version:1; secrets are
-// env-var names only. Logs are metadata-only JSON lines: no
-// secret, payload, URL or filesystem path is ever printed.
+// provision: machine setup only, no spawn/journal, exit
+// 0/2/3. With ownedRuntime, run/run-once stage the owned
+// launch over the retained connection; a committed config
+// manifest is consumed via its pointer. group/account:
+// account-group CLI over config v2, redacted status.
+// status: read-only redacted delivery state, exit 0/2/3.
+// Windows native boundary resolves from config pins
+// (windows-bootstrap.mjs), fail-closed. Preflight is
+// capability-limited, writes only evidence JSON, exit
+// 0/2/3; its outstanding-check write needs the explicit
+// flag. Default disabled: no network. shadow: observation
+// only. single_route: production composition from the
+// versioned config; missing native/authority refuses
+// before claim. Secrets are env-var names only; logs are
+// metadata-only JSON lines.
 import { dirname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { RelayClient } from "./relay/client.mjs";
@@ -59,6 +45,8 @@ import { runProvisionCommand } from "./provision/cli.mjs";
 import { classifyPreflightOutcome } from "./provision/preflight-outcome.mjs";
 import { runStatusCommand } from "./status/cli.mjs";
 import { runOwnedCommand } from "./owned-runtime/command.mjs";
+import { runAccountCommand }
+  from "./owned-runtime/account-command.mjs";
 import {
   bootstrapOwnedDeps, bootstrapStatusDeps,
 } from "./launcher/windows-bootstrap.mjs";
@@ -89,6 +77,7 @@ export async function main(argv, {
   // result object those commands print; deps inject platform /
   // protector / journal reader in tests.
   writeOutput = (value) => process.stdout.write(`${JSON.stringify(value)}\n`),
+  writeText = (value) => process.stdout.write(value),
   provisionDeps,
   statusDeps,
   ownedDeps,
@@ -131,6 +120,11 @@ export async function main(argv, {
     registrationId: cfg.registrationId, recipientAgentId: cfg.recipientAgentId,
     gatekeeperRunId: cfg.gatekeeper?.runId ?? null,
   };
+  if (command === "group" || command === "account") {
+    return runAccountCommand({ cfg, configPath, env, log,
+      identity, command, accountArgv: parsed.accountArgv,
+      deps: effectiveOwnedDeps, writeText });
+  }
   if (command === "check-config") {
     // An enabled single_route config without the composition
     // boundary can never run; say so at check time, not first claim.
@@ -232,6 +226,7 @@ export async function main(argv, {
       cfg, env, fetchImpl, log, identity, command,
       approveOutstandingCheckWrite: parsed.approveOutstandingCheckWrite,
       signal, sleepImpl, deps: effectiveOwnedDeps, loadConfig: load,
+      configPath,
     });
   }
   let lock;

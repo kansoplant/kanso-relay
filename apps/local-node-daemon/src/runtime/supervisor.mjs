@@ -1,11 +1,12 @@
-// Supervisor core (plan v0.5 §2/§4/§5/§6): one serial owned
+// Supervisor core (plan v0.7 §2/§4/§5/§6): one serial owned
 // session per agent binding, one supervisor per registry.
 // Launch: lifetime lock -> reconcile prior launches -> mint
-// spawn_intent -> lease acquire -> suspended child in Job
-// (handle retained before validation) -> creation receipt ->
-// resume -> prove owned server -> one thread/start -> loaded
-// check -> registration -> lease activation against the exact
-// registration -> active/claimable. Recovery, delivery gate
+// spawn_intent -> account reservation -> suspended child in
+// Job (handle retained before validation) -> reservation
+// child-created mark + creation receipt -> resume -> prove
+// owned server -> one thread/start -> loaded check ->
+// registration -> reservation activation -> active. Recovery,
+// delivery gate
 // and settlement live in supervisor-{recovery,delivery,
 // settlement}.mjs over one shared state object.
 // Control connection contract: proveOwnedChild(child),
@@ -39,6 +40,9 @@ import {
 } from "./supervisor-delivery.mjs";
 import { retireSupervisor, settleFailed }
   from "./supervisor-settlement.mjs";
+import {
+  leaseRecordFacts, resolveEffectiveRequested,
+} from "./supervisor-acquire.mjs";
 
 export class RuntimeSupervisor {
   #deps;
@@ -46,6 +50,7 @@ export class RuntimeSupervisor {
     record: null, child: null, connection: null, lease: null,
     broker: null, lock: null, claimsStopped: true,
     anchorAlive: false, inFlightTurnId: null, settling: false,
+    inFlightAttemptId: null, deliveryBlock: null,
     loadedThreadIds: new Set(), queue: null, events: [],
     effectiveRequested: null,
   };
@@ -73,6 +78,8 @@ export class RuntimeSupervisor {
   }
 
   get record() { return this.#state.record; }
+  get effectiveRequested() {
+    return this.#state.effectiveRequested; }
   get broker() { return this.#state.broker; }
   get queue() { return this.#state.queue; }
   get events() { return this.#state.events; }
@@ -151,47 +158,21 @@ export class RuntimeSupervisor {
     });
     const lease = await st.lease.acquire({
       agentId: requested.agentId, accountId: requested.accountId,
+      groupId: requested.groupId ?? null,
       launchId: st.record.launchId,
-      profileId: requested.profileId ?? null,
       homeIdentity: requested.homeIdentity,
     });
-    // Bind the leased profile to its declared account/home
-    // before spawn (slice A finding 2): the profileHomes
-    // entry for the exact leased profile, or — only with an
-    // exact requested profileId — the single declared home.
-    // No mapping: refuse pre-spawn; settleFailed releases the
-    // lease or persists it rejected/unresolved. The default
-    // home is never used for a different profile.
-    const entry = requested.profileHomes?.[lease.profile] ??
-      (requested.profileId === lease.profile
-        ? { accountId: requested.accountId,
-            homeIdentity: requested.homeIdentity,
-            accountHomeIdentity: requested.accountHomeIdentity,
-            homeRef: requested.homeRef,
-            homeBareName: requested.homeBareName,
-            codexHome: requested.codexHome }
-        : null);
-    if (!entry) {
-      st.lease.markRejected("profile_home_unmapped");
-      fail("profile_home_unmapped", lease.profile ?? "unknown");
+    let resolved;
+    try {
+      resolved = resolveEffectiveRequested(requested, lease);
+    } catch (err) {
+      st.lease.markRejected(err?.code ?? "account_home_unmapped");
+      throw err;
     }
-    const effective = Object.freeze({ ...requested, ...entry,
-      profileId: lease.profile });
+    const { entry, facts, effective } = resolved;
     st.effectiveRequested = effective;
-    // Record the profile Pool actually chose and the home it
-    // resolved to, never the requested expectation alone.
-    this.#advance(S.LEASE_ACQUIRED, { lease: {
-      leaseId: lease.leaseId, epoch: lease.epoch,
-      profileId: lease.profile ?? null,
-      launcherProfile: lease.launcherProfile ?? null,
-      accountId: entry.accountId,
-      homeIdentity: entry.homeIdentity,
-      accountHomeIdentity: entry.accountHomeIdentity ?? null,
-      homeRef: entry.homeRef ?? null,
-      homeBareName: entry.homeBareName ?? null,
-      codexHome: entry.codexHome,
-      rolloutPath: entry.rolloutPath ?? null,
-      activated: false } });
+    this.#advance(S.ACCOUNT_RESERVED, {
+      lease: leaseRecordFacts(lease, entry, facts, effective) });
     return effective;
   }
 
@@ -216,7 +197,10 @@ export class RuntimeSupervisor {
     if (raw && typeof raw === "object") st.child = raw;
     const child = assertSuspendedInJob(raw);
     st.lease.attachChild(`${child.pid}:${child.creationIdentity}`);
-    // Creation receipt durable BEFORE resume.
+    // Durable reservation child-created mark, then the
+    // creation receipt, both BEFORE resume: from here the
+    // reservation releases only on verified exit proof.
+    st.lease.markChildCreated();
     this.#advance(S.CHILD_CREATED, { child: {
       pid: child.pid, creationIdentity: child.creationIdentity,
       jobAssigned: true } });
@@ -267,6 +251,7 @@ export class RuntimeSupervisor {
       setTimer: this.#deps.setTimer,
       clearTimer: this.#deps.clearTimer,
       authorizer: this.#deps.approvalAuthorizer,
+      decisionGate: () => st.lease?.authorityBlocker() ?? null,
     });
     conn.onServerRequest?.(
       (req) => st.broker.handleServerRequest(req));
@@ -341,7 +326,7 @@ export class RuntimeSupervisor {
     if ((st.inFlightTurnId || (dropped?.dropped ?? 0) > 0) &&
         st.record) {
       persistDeliveryBlock(this.#deps, st, "anchor_lost",
-        st.inFlightTurnId);
+        st.inFlightTurnId, st.inFlightAttemptId);
     }
     this.#deps.journal.append({ type: "anchor_lost",
       launchId: st.record?.launchId ?? null,
@@ -357,6 +342,20 @@ export class RuntimeSupervisor {
 
   deliver(input = {}) {
     return deliverMessage(this.#deps, this.#state, input);
+  }
+
+  /** Fence on authority loss: stop claims + approvals now,
+   * then ordered retirement (P1-5). */
+  fence(code = "authority_lost") {
+    const st = this.#state;
+    st.claimsStopped = true;
+    st.broker?.invalidateAll(code);
+    this.#deps.journal.append({ type: "authority_fenced",
+      launchId: st.record?.launchId ?? null, code });
+    if (st.record && !st.settling) {
+      return this.retire(code);
+    }
+    return Promise.resolve({ ok: true, fenced: true, code });
   }
 
   /** Ordered retirement; unresolved settlement retries here. */

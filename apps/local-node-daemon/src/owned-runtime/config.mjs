@@ -1,14 +1,24 @@
-// Owned-runtime config (plan v0.5 §7): the operator declaration
-// that lets `run`/`run-once` stage setup -> owned launch ->
-// registration -> journal/config commit -> preflight -> active
-// instead of the pre-bound single_route composition. It carries
-// no registration/thread (those do not exist before launch),
-// no secret value (credential references only, and the bounded
-// registration grant is a reference + expiry, never a cached
-// admin credential), and no qualification claim: helper/Pool/
-// durability facts are declarations the production factories
-// verify or refuse on. Unknown fields reject at every level.
+// Owned-runtime config v2 (plan v0.7 §6/§9.4): Pool and
+// profileHomes are gone; accounts live in isolated
+// `accountGroups` (groupId/binding/stateRoot/accounts[] with
+// accountId/label/home/enabled) and the daemon reserves them
+// locally. Config v1 (any Pool/profileHomes shape) is refused
+// with a migration code — there is no dual-mode selection.
+// It carries no registration/thread, no secret value
+// (credential references only; the bounded registration
+// grant is a reference + expiry, never a cached admin
+// credential) and no qualification claim. Unknown fields
+// reject at every level. The top-level home facts name the
+// binding's current account and must match exactly one
+// account in the binding's group.
 import { validateCredentialRef } from "../launcher/config-schema.mjs";
+import {
+  canonicalPathKey, validateAccountGroups,
+} from "./account-groups.mjs";
+import { resolveAccountHomeFacts }
+  from "./account-home-facts.mjs";
+import { canonicalizeAccountHome }
+  from "./account-identity.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ABSOLUTE_PATH = /^(\/|[A-Za-z]:[\\/]|\\\\)/;
@@ -17,7 +27,6 @@ const HOME_BARE_NAME = /^\.codex(?:-[A-Za-z0-9][A-Za-z0-9_-]*)?$/;
 const SID = /^S-1-\d+(-\d+)+$/;
 const SHA256_DIGEST = /^sha256:[0-9a-f]{64}$/;
 const PLACEHOLDER = /(^|[^A-Za-z0-9])REPLACE_[A-Z0-9_]+/;
-const POOL_PROFILE = /^tk[1-9][0-9]*$/;
 
 function fail(code) { const e = new TypeError(code); e.code = code; throw e; }
 const invalid = () => fail("owned_runtime_config_invalid");
@@ -90,26 +99,6 @@ function validateGrant(raw) {
   });
 }
 
-function validatePool(raw) {
-  if (raw === undefined || raw === null) return null;
-  exactKeys(raw, ["endpoint", "credentialRef", "timeoutMs"]);
-  let url;
-  try { url = new URL(raw.endpoint); } catch { invalid(); }
-  const local = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
-  if (url.protocol !== "https:" && !(local && url.protocol === "http:")) {
-    invalid();
-  }
-  if (url.username || url.password || url.search || url.hash) invalid();
-  const timeoutMs = raw.timeoutMs ?? 10000;
-  if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 ||
-      timeoutMs > 60000) invalid();
-  return Object.freeze({
-    endpoint: url.toString().replace(/\/$/, ""),
-    credentialRef: credentialRef(raw.credentialRef),
-    timeoutMs,
-  });
-}
-
 function validateHelper(raw) {
   if (raw === undefined || raw === null) return null;
   exactKeys(raw, ["path", "sha256", "qualified", "rolloutPath"]);
@@ -178,82 +167,49 @@ function validateDurability(raw) {
   });
 }
 
-/**
- * Profile -> account/home mapping (slice A finding 2): the
- * only homes a Pool-leased profile may launch in. Keys are
- * strict tkN; every entry names its own account/home facts;
- * no two profiles share a codexHome/homeIdentity/
- * accountHomeIdentity. Absent mapping is valid config only
- * with an exact profileId (single declared home); launch
- * fails closed pre-spawn for any unmapped leased profile.
- */
-function validateProfileHomes(raw) {
-  if (raw === undefined || raw === null) return null;
-  if (!isPlain(raw)) invalid();
-  const entries = Object.entries(raw);
-  if (entries.length === 0 || entries.length > 64) invalid();
-  const seen = { codexHome: new Set(), homeIdentity: new Set(),
-    accountHomeIdentity: new Set() };
-  const out = {};
-  for (const [profile, entry] of entries) {
-    if (!POOL_PROFILE.test(profile)) invalid();
-    exactKeys(entry, ["accountId", "homeIdentity",
-      "accountHomeIdentity", "homeRef", "homeBareName",
-      "codexHome", "rolloutPath"]);
-    for (const f of ["accountId", "homeIdentity",
-      "accountHomeIdentity"]) {
-      if (!isNonEmptyString(entry[f])) invalid();
-    }
-    if (!BARE_REF.test(entry.homeRef ?? "") ||
-        !HOME_BARE_NAME.test(entry.homeBareName ?? "")) invalid();
-    const codexHome = absolutePath(entry, "codexHome");
-    for (const [field, value] of [["codexHome", codexHome],
-        ["homeIdentity", entry.homeIdentity],
-        ["accountHomeIdentity", entry.accountHomeIdentity]]) {
-      if (seen[field].has(value)) invalid();
-      seen[field].add(value);
-    }
-    out[profile] = Object.freeze({
-      accountId: entry.accountId,
-      homeIdentity: entry.homeIdentity,
-      accountHomeIdentity: entry.accountHomeIdentity,
-      homeRef: entry.homeRef, homeBareName: entry.homeBareName,
-      codexHome,
-      ...(entry.rolloutPath !== undefined
-        ? { rolloutPath: absolutePath(entry, "rolloutPath") }
-        : {}),
-    });
-  }
-  return Object.freeze(out);
-}
-
 /** Validate the optional `ownedRuntime` object; null when absent. */
 export function validateOwnedRuntimeConfig(raw) {
   if (raw === undefined || raw === null) return null;
   rejectPlaceholders(raw);
+  // v1/Pool shapes refuse with migration guidance, before the
+  // unknown-field check, so the operator sees the one action:
+  // declare accountGroups (plan v0.7 §6), delete pool and
+  // profileHomes, bump ownedRuntime.version to 2.
+  if (raw.version === 1 || "pool" in raw ||
+      "profileHomes" in raw || "profileId" in raw) {
+    fail("owned_runtime_config_v1_pool_migration_required");
+  }
   exactKeys(raw, [
-    "version", "stateRoot", "nodeId", "accountId", "profileId",
+    "version", "stateRoot", "nodeId", "accountId",
     "homeIdentity", "accountHomeIdentity", "homeRef", "workspaceRef",
     "homeBareName", "codexHome", "cwd", "executable", "model",
     "allowedModels", "policy", "providerVersionPin",
-    "registrationGrant", "pool", "helper", "childAdapter",
-    "profileHomes",
-    "durability",
+    "registrationGrant", "accountGroups", "helper",
+    "childAdapter", "durability",
     "approveOutstandingCheckWrite",
   ]);
-  if (raw.version !== 1) fail("owned_runtime_config_version_unsupported");
+  if (raw.version !== 2) fail("owned_runtime_config_version_unsupported");
   if (!UUID.test(raw.nodeId ?? "")) invalid();
   for (const f of ["accountId", "homeIdentity", "accountHomeIdentity",
     "model", "providerVersionPin"]) {
     if (!isNonEmptyString(raw[f])) invalid();
   }
-  if (raw.profileId !== undefined && raw.profileId !== null &&
-      !POOL_PROFILE.test(raw.profileId)) {
+  const accountGroups = validateAccountGroups(raw.accountGroups);
+  // The binding's declared current account/home must be one
+  // declared group account, canonical-home identical; an
+  // undeclared or aliased home never launches.
+  const declared = accountGroups.flatMap((g) =>
+    g.accounts.map((a) => ({ group: g, account: a })))
+    .filter(({ account }) => account.accountId === raw.accountId);
+  if (declared.length !== 1) invalid();
+  const declaredHome = canonicalPathKey(declared[0].account.home);
+  const configHome = canonicalPathKey(
+    absolutePath(raw, "codexHome"));
+  if (declaredHome.path !== configHome.path &&
+      !(declaredHome.inodeKey &&
+        declaredHome.inodeKey === configHome.inodeKey)) {
     invalid();
   }
-  const profileHomes = validateProfileHomes(raw.profileHomes);
-  if (profileHomes && raw.profileId &&
-      !profileHomes[raw.profileId]) invalid();
   if (!BARE_REF.test(raw.homeRef ?? "") ||
       !BARE_REF.test(raw.workspaceRef ?? "")) invalid();
   if (!HOME_BARE_NAME.test(raw.homeBareName ?? "")) invalid();
@@ -264,11 +220,10 @@ export function validateOwnedRuntimeConfig(raw) {
   if (raw.approveOutstandingCheckWrite !== undefined &&
       typeof raw.approveOutstandingCheckWrite !== "boolean") invalid();
   return Object.freeze({
-    version: 1,
+    version: 2,
     stateRoot: absolutePath(raw, "stateRoot"),
     nodeId: raw.nodeId,
     accountId: raw.accountId,
-    profileId: raw.profileId ?? null,
     homeIdentity: raw.homeIdentity,
     accountHomeIdentity: raw.accountHomeIdentity,
     homeRef: raw.homeRef,
@@ -282,29 +237,73 @@ export function validateOwnedRuntimeConfig(raw) {
     policy: validatePolicy(raw.policy),
     providerVersionPin: raw.providerVersionPin,
     registrationGrant: validateGrant(raw.registrationGrant),
-    pool: validatePool(raw.pool),
+    accountGroups,
     helper: validateHelper(raw.helper),
     childAdapter: validateChildAdapter(raw.childAdapter),
     durability: validateDurability(raw.durability),
-    profileHomes,
     approveOutstandingCheckWrite:
       raw.approveOutstandingCheckWrite === true,
   });
 }
 
-/** Supervisor requested facts from validated owned config. */
-export function requestedFromOwnedConfig(cfg) {
+/**
+ * Supervisor requested facts from validated owned config.
+ * Carries the binding group's account declaration
+ * (accountId/home per account) so the supervisor resolves
+ * the reservation-selected account's home from exactly
+ * that group — other groups' homes never ride the launch
+ * record. `account` (a selected group account) overrides
+ * the declared current account/home.
+ */
+export function requestedFromOwnedConfig(cfg, account = null) {
   const owned = cfg.ownedRuntime;
-  return Object.freeze({
-    agentId: cfg.recipientAgentId,
-    accountId: owned.accountId,
-    ...(owned.profileId ? { profileId: owned.profileId } : {}),
-    ...(owned.profileHomes
-      ? { profileHomes: owned.profileHomes } : {}),
+  const group = owned.accountGroups.find((g) =>
+    g.accounts.some(
+      (a) => a.accountId === (account?.accountId ??
+        owned.accountId))) ?? null;
+  const canonicalHome = (home) => {
+    try {
+      return canonicalizeAccountHome(home).canonicalHome;
+    } catch { return home; }
+  };
+  // A selected non-declared account resolves its OWN home
+  // facts (P1-6); the declared account's identities are
+  // never returned for another account/home.
+  let facts = {
     accountHomeIdentity: owned.accountHomeIdentity,
     homeRef: owned.homeRef, homeBareName: owned.homeBareName,
     homeIdentity: owned.homeIdentity,
-    codexHome: owned.codexHome,
+    codexHome: canonicalHome(owned.codexHome),
+  };
+  if (account && account.accountId !== owned.accountId) {
+    const declared = {
+      accountId: owned.accountId, codexHome: owned.codexHome,
+      homeIdentity: owned.homeIdentity,
+      accountHomeIdentity: owned.accountHomeIdentity,
+      homeRef: owned.homeRef, homeBareName: owned.homeBareName,
+      rolloutPath: owned.helper?.rolloutPath ?? null,
+    };
+    const resolved = resolveAccountHomeFacts({
+      group, account, declared });
+    facts = {
+      accountHomeIdentity: resolved.accountHomeIdentity,
+      homeRef: resolved.homeRef,
+      homeBareName: resolved.homeBareName,
+      homeIdentity: resolved.homeIdentity,
+      codexHome: resolved.codexHome,
+    };
+  }
+  return Object.freeze({
+    agentId: cfg.recipientAgentId,
+    accountId: account?.accountId ?? owned.accountId,
+    groupId: group?.groupId ?? null,
+    accountGroups: group ? Object.freeze([Object.freeze({
+      groupId: group.groupId, binding: group.binding,
+      accounts: Object.freeze(group.accounts.map((a) =>
+        Object.freeze({ accountId: a.accountId,
+          home: canonicalHome(a.home) }))),
+    })]) : undefined,
+    ...facts,
     cwd: owned.cwd,
     executable: owned.executable,
     model: owned.model,

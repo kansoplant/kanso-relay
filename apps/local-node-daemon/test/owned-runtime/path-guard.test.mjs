@@ -250,12 +250,17 @@ test("windows protected creation: exclusive file + dir chain via boundary", (t) 
 
 test("integration: childAdapter artifact pin config is strict", () => {
   const base = {
-    version: 1, stateRoot: "/sim/state",
+    version: 2, stateRoot: "/sim/state",
     nodeId: "123e4567-e89b-42d3-a456-426614174000",
-    accountId: "acct", profileId: null,
+    accountId: "acct",
+    accountGroups: [{ groupId: "group-a", binding: "binding-a",
+      stateRoot: "/sim/group-a", enabled: true,
+      accounts: [{ accountId: "acct", label: "acct",
+        home: "/sim/group-a/accounts/acct", enabled: true }] }],
     homeIdentity: "home", accountHomeIdentity: "acct-home",
     homeRef: "home-a", workspaceRef: "ws-a",
-    homeBareName: ".codex-2", codexHome: "/sim/.codex-2",
+    homeBareName: ".codex-2",
+    codexHome: "/sim/group-a/accounts/acct",
     cwd: "/sim/work", executable: "/sim/codex",
     model: "model-a", allowedModels: ["model-a"],
     policy: { sandbox: "readOnly", approval: "on-request",
