@@ -9,7 +9,7 @@ use crate::{
     windows_inspect,
 };
 
-pub const OPS: [&str; 17] = [
+pub const OPS: [&str; 18] = [
     "describe",
     "loadedThreads",
     "readThread",
@@ -27,6 +27,7 @@ pub const OPS: [&str; 17] = [
     "readAnchor",
     "removeTmp",
     "verifyProcess",
+    "childSpawn",
 ];
 
 fn facts_json(facts: &PathFacts) -> Json {

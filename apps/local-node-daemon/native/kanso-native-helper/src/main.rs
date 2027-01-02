@@ -1,14 +1,15 @@
 //! kanso-native-helper: one JSON request on stdin, one JSON
-//! response on stdout, then exit — except `lockHold`, which
-//! stays alive holding the single-writer lock until stdin EOF
-//! or a `.release` inbox sibling. The daemon owns claim/
-//! admission/journal/ACK; this helper is a thin facade: Codex
-//! seam ops dispatch through `upstream` (direct agent-relay-node
-//! reuse, ADR-0047), rollout trailer/hash-chain and Windows
-//! durability stay KANSO-owned. No Relaycast client is
-//! instantiated, no telemetry, no plugins.
+//! response on stdout, then exit — except `lockHold` and
+//! `childSpawn`, which stay alive until stdin EOF. The daemon
+//! owns claim/admission/journal/ACK; this helper is a thin
+//! facade: Codex seam ops dispatch through `upstream` (direct
+//! agent-relay-node reuse, ADR-0047); rollout, Windows
+//! durability and the suspended-child owner stay KANSO-owned.
+//! No Relaycast client is instantiated, no telemetry.
 
 mod base64;
+mod child_creation;
+mod child_owner;
 mod json;
 mod primitives;
 mod process_facts;
@@ -18,6 +19,10 @@ mod sha256;
 mod upstream;
 mod windows;
 mod windows_anchor;
+#[cfg(windows)]
+mod windows_child;
+#[cfg(windows)]
+mod windows_child_ffi;
 mod windows_inspect;
 mod windows_lock;
 
@@ -60,6 +65,15 @@ fn main() {
             return;
         }
     };
+    if request.get("op").and_then(Json::as_str) == Some("childSpawn") {
+        // Long-lived like lockHold: stdin stays open as the
+        // control channel; EOF means the owner is gone and the
+        // child tree is terminated inside child_spawn.
+        drop(reader);
+        let code = child_owner::child_owner(&request,
+            BufReader::new(std::io::stdin()), std::io::stdout());
+        std::process::exit(code);
+    }
     if request.get("op").and_then(Json::as_str) == Some("lockHold") {
         let (Ok(path), Ok(ready_path)) =
             (field(&request, "path"), field(&request, "readyPath"))
@@ -75,7 +89,7 @@ fn main() {
         // through a fresh handle loses no protocol bytes; EOF
         // still arrives when the parent dies.
         drop(reader);
-        let mut stdout = std::io::stdout().lock();
+        let mut stdout = std::io::stdout();
         let code = windows_lock::lock_hold(
             &path,
             &ready_path,

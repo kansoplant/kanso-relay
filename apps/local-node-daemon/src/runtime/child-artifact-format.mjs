@@ -154,12 +154,19 @@ export function createPinnedNativeHost({ root, nativeFiles }) {
           nativeRefused("artifact_native_mismatch");
         }
       }
+      // The native grant never inherits the daemon process:
+      // cwd is pinned to the artifact root unless the entry
+      // names an absolute cwd, and env is exactly what the
+      // entry built (empty when it built nothing) — Node's
+      // process.env / process.cwd() defaults would otherwise
+      // carry daemon credentials and auth overrides into the
+      // helper. The entry narrows env to OS-start keys.
       return spawn(path.join(root, target.path), [...args], {
         shell: false,
         windowsHide: true,
         stdio,
-        ...(opts.cwd !== undefined ? { cwd: opts.cwd } : {}),
-        ...(opts.env !== undefined ? { env: { ...opts.env } } : {}),
+        cwd: opts.cwd ?? root,
+        env: { ...(opts.env ?? {}) },
       });
     },
   });
