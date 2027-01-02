@@ -39,7 +39,8 @@ export const LAUNCHER_SCHEMA_KEYS = Object.freeze({
     "status", "predecessorRegistrationId", "successorApproved",
   ]),
   helper: Object.freeze([
-    "path", "sha256", "abiVersion", "qualified", "codexHome",
+    "path", "sha256", "abiVersion", "qualified", "namespaceQualified",
+    "codexHome",
     "codexExecutable", "rolloutPath", "pid", "expectedProcess",
   ]),
   expectedProcess: Object.freeze(["startTime", "executable"]),
@@ -135,6 +136,13 @@ function validateHelper(raw) {
   if (!SHA256_DIGEST.test(raw.sha256 ?? "")) invalid();
   if (!Number.isInteger(raw.abiVersion) || raw.abiVersion < 1) invalid();
   if (typeof raw.qualified !== "boolean") invalid();
+  if (raw.namespaceQualified !== undefined &&
+      typeof raw.namespaceQualified !== "boolean") invalid();
+  // A namespace claim without a qualified helper is operator
+  // contradiction: fail closed instead of guessing.
+  if (raw.namespaceQualified === true && raw.qualified !== true) {
+    invalid();
+  }
   if (!Number.isInteger(raw.pid) || raw.pid < 1) invalid();
   exactKeys(raw.expectedProcess, LAUNCHER_SCHEMA_KEYS.expectedProcess);
   if (!isNonEmptyString(raw.expectedProcess.startTime) ||
@@ -144,6 +152,7 @@ function validateHelper(raw) {
     sha256: raw.sha256,
     abiVersion: raw.abiVersion,
     qualified: raw.qualified,
+    namespaceQualified: raw.namespaceQualified === true,
     codexHome: absolutePath(raw, "codexHome"),
     // Absolute path of the Codex executable the helper proxies
     // through. No default ("codex" on PATH is never assumed):

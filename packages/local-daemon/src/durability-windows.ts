@@ -65,8 +65,10 @@ export interface NativeWindowsPrimitives {
   /** FlushFileBuffers on the tmp anchor handle (file flush only). */
   flushAnchorTmp(tmpPath: string): void;
   /**
-   * MoveFileExW(MOVEFILE_REPLACE_EXISTING) with NO write-through
-   * flag. Once issued, an error means the outcome is unknown.
+   * MoveFileExW(MOVEFILE_REPLACE_EXISTING |
+   * MOVEFILE_WRITE_THROUGH) + FlushFileBuffers on the parent
+   * directory handle. Once issued, an error means the outcome
+   * is unknown.
    */
   moveReplace(tmpPath: string, finalPath: string): void;
   /** Read anchor bytes back through a guarded handle for verify. */
@@ -80,6 +82,12 @@ export class WindowsDurabilityBinding implements DurabilityBinding {
   constructor(
     private readonly native: NativeWindowsPrimitives | null = null,
     private readonly aclPolicy: AclPolicy | null = null,
+    // Gate 3 namespace qualification for the exact machine
+    // scope (Windows build + NTFS volume + storage), recorded
+    // by the operator pin only after qualification evidence
+    // passes. Default false: linked mechanics alone never
+    // claim namespace persistence.
+    private readonly namespaceQualified: boolean = false,
   ) {}
 
   capabilities(): DurabilityCapabilities {
@@ -93,11 +101,18 @@ export class WindowsDurabilityBinding implements DurabilityBinding {
       anchorPublication: linked,
       atomicProtectedCreation: linked,
       processKillRecovery: linked,
-      // Never upgraded by code alone: Gate 3 on real
-      // Windows/NTFS/storage is what qualifies this, if anything.
+      // Power-loss is never upgraded by code alone. Namespace
+      // persistence is claimed only when the write-through
+      // move + parent-directory flush mechanism has passed
+      // Gate 3 on this exact machine scope (operator pin).
       powerLossDurability: 'not_claimed',
-      namespacePersistence: 'unqualified',
-      guaranteeScope: linked
+      namespacePersistence: linked && this.namespaceQualified
+        ? 'qualified' : 'unqualified',
+      guaranteeScope: linked && this.namespaceQualified
+        ? 'Windows namespace persistence qualified at Gate 3 for ' +
+          'this machine scope (write-through move + parent flush); ' +
+          'power-loss durability still not claimed'
+        : linked
         ? 'Windows primitives linked but unqualified: process-kill ' +
           'recovery logic only; no power-loss or namespace claim'
         : 'no native Windows binding linked: fail-closed ' +
@@ -256,9 +271,10 @@ export class WindowsDurabilityBinding implements DurabilityBinding {
     }
     return {
       state: 'published_verified',
-      // MoveFileEx + file flush does not prove the directory entry
-      // survives power loss. Unqualified until Gate 3.
-      namespacePersistenceClaimed: false,
+      // Claimed only under the Gate 3 namespace pin; the
+      // write-through move + parent flush mechanism alone
+      // does not upgrade the claim.
+      namespacePersistenceClaimed: this.namespaceQualified,
     };
   }
 

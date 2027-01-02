@@ -103,7 +103,9 @@ pub fn primitive_error(e: PrimitiveError) -> Json {
         ("code", Json::string(&code)),
         ("detail", Json::string(&e.code)),
         ("errno", Json::Num(e.errno as f64)),
-        ("provenNotSubmitted", Json::Bool(true)),
+        // Post-mutation failures are unknown outcomes, never
+        // proof of non-submission.
+        ("provenNotSubmitted", Json::Bool(!e.is_unknown_outcome())),
     ])
 }
 

@@ -101,13 +101,20 @@ function validateGrant(raw) {
 
 function validateHelper(raw) {
   if (raw === undefined || raw === null) return null;
-  exactKeys(raw, ["path", "sha256", "qualified", "rolloutPath"]);
+  exactKeys(raw, ["path", "sha256", "qualified",
+    "namespaceQualified", "rolloutPath"]);
   if (!SHA256_DIGEST.test(raw.sha256 ?? "")) invalid();
   if (typeof raw.qualified !== "boolean") invalid();
+  if (raw.namespaceQualified !== undefined &&
+      typeof raw.namespaceQualified !== "boolean") invalid();
+  if (raw.namespaceQualified === true && raw.qualified !== true) {
+    invalid();
+  }
   return Object.freeze({
     path: absolutePath(raw, "path"),
     sha256: raw.sha256,
     qualified: raw.qualified,
+    namespaceQualified: raw.namespaceQualified === true,
     rolloutPath: absolutePath(raw, "rolloutPath"),
   });
 }

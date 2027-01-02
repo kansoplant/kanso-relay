@@ -29,10 +29,9 @@ pub(crate) const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
 pub(crate) const ERROR_FILE_NOT_FOUND: i64 = 2;
 pub(crate) const ERROR_PATH_NOT_FOUND: i64 = 3;
 
-const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
-const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
-const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-const FILE_ATTRIBUTE_TAG_INFO: u32 = 9;
+pub(crate) const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+pub(crate) const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+pub(crate) const FILE_ATTRIBUTE_TAG_INFO: u32 = 9;
 
 #[repr(C)]
 pub(crate) struct SecurityAttributes {
@@ -43,9 +42,9 @@ pub(crate) struct SecurityAttributes {
 
 #[repr(C)]
 #[derive(Default)]
-struct FileAttributeTagInfo {
-    file_attributes: u32,
-    reparse_tag: u32,
+pub(crate) struct FileAttributeTagInfo {
+    pub(crate) file_attributes: u32,
+    pub(crate) reparse_tag: u32,
 }
 
 #[link(name = "kernel32")]
@@ -76,15 +75,10 @@ extern "system" {
         overlapped: *mut core::ffi::c_void,
     ) -> i32;
     fn FlushFileBuffers(handle: Handle) -> i32;
-    fn SetFilePointerEx(
-        handle: Handle,
-        distance: i64,
-        new_pointer: *mut i64,
-        method: u32,
-    ) -> i32;
-    fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
-    fn DeleteFileW(name: *const u16) -> i32;
-    fn GetFileInformationByHandleEx(
+    fn SetFilePointerEx(handle: Handle, distance: i64, new_pointer: *mut i64, method: u32) -> i32;
+    pub(crate) fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
+    pub(crate) fn DeleteFileW(name: *const u16) -> i32;
+    pub(crate) fn GetFileInformationByHandleEx(
         handle: Handle,
         class: u32,
         info: *mut core::ffi::c_void,
@@ -215,30 +209,6 @@ pub(crate) fn flush_handle(handle: Handle) -> PrimitiveResult<()> {
     Ok(())
 }
 
-/// Refuse a reparse point or directory where a plain file is
-/// required, observed on the open handle itself.
-pub(crate) fn ensure_plain_file(handle: Handle) -> PrimitiveResult<()> {
-    let mut info = FileAttributeTagInfo::default();
-    let ok = unsafe {
-        GetFileInformationByHandleEx(
-            handle,
-            FILE_ATTRIBUTE_TAG_INFO,
-            &mut info as *mut _ as *mut core::ffi::c_void,
-            std::mem::size_of::<FileAttributeTagInfo>() as u32,
-        )
-    };
-    if ok == 0 {
-        return Err(last_error("GetFileInformationByHandleEx(FileAttributeTagInfo)"));
-    }
-    if info.file_attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.reparse_tag != 0 {
-        return Err(PrimitiveError::guard("reparse_point"));
-    }
-    if info.file_attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
-        return Err(PrimitiveError::guard("path_kind_mismatch"));
-    }
-    Ok(())
-}
-
 struct OwnedDescriptor(*mut core::ffi::c_void);
 impl Drop for OwnedDescriptor {
     fn drop(&mut self) {
@@ -248,10 +218,7 @@ impl Drop for OwnedDescriptor {
     }
 }
 
-fn protected_descriptor(
-    owner_sid: &str,
-    allow_system: bool,
-) -> PrimitiveResult<OwnedDescriptor> {
+fn protected_descriptor(owner_sid: &str, allow_system: bool) -> PrimitiveResult<OwnedDescriptor> {
     let sddl = protected_sddl(owner_sid, allow_system)?;
     let sddl_wide = wide(&sddl);
     let mut descriptor: *mut core::ffi::c_void = ptr::null_mut();
@@ -308,8 +275,12 @@ pub fn create_protected(
     allow_system: bool,
 ) -> PrimitiveResult<()> {
     if !directory {
-        create_protected_file(path, owner_sid, allow_system, 0)?;
-        return Ok(());
+        let handle = create_protected_file(path, owner_sid, allow_system, 0)?;
+        flush_handle(handle.0).map_err(|e| e.unknown_outcome())?;
+        drop(handle);
+        // The new name binding lives in the parent directory:
+        // flush it before reporting the creation durable.
+        return flush_parent_directory(path);
     }
     let descriptor = protected_descriptor(owner_sid, allow_system)?;
     let mut attrs = SecurityAttributes {
@@ -321,12 +292,15 @@ pub fn create_protected(
     if unsafe { CreateDirectoryW(name.as_ptr(), &mut attrs) } == 0 {
         return Err(last_error("CreateDirectoryW"));
     }
-    Ok(())
+    flush_parent_directory(path)
 }
 
 /// Guard + identity pin on the exact open handle, before any byte.
 fn guard_handle(
-    handle: Handle, path: &str, policy: &GuardPolicy, expected: &ExpectedIdentity,
+    handle: Handle,
+    path: &str,
+    policy: &GuardPolicy,
+    expected: &ExpectedIdentity,
 ) -> PrimitiveResult<()> {
     let facts = crate::windows_inspect::inspect_open_handle(handle, path)?;
     if let Some(reason) = evaluate_append_guard(&facts, policy) {
@@ -358,12 +332,16 @@ pub fn append_write_through(
     if unsafe { SetFilePointerEx(handle.0, 0, ptr::null_mut(), 2) } == 0 {
         return Err(last_error("SetFilePointerEx"));
     }
-    write_all(handle.0, bytes)?;
-    flush_handle(handle.0)
+    // Past the guard, a write/flush failure may already have
+    // durable bytes: unknown outcome, reconcile by reading.
+    write_all(handle.0, bytes).map_err(|e| e.unknown_outcome())?;
+    flush_handle(handle.0).map_err(|e| e.unknown_outcome())
 }
 
 pub fn flush_file(
-    path: &str, guard: &GuardPolicy, expected: &ExpectedIdentity,
+    path: &str,
+    guard: &GuardPolicy,
+    expected: &ExpectedIdentity,
 ) -> PrimitiveResult<()> {
     let handle = open(
         path,
@@ -376,25 +354,9 @@ pub fn flush_file(
     flush_handle(handle.0)
 }
 
-pub fn move_replace(tmp: &str, final_path: &str) -> PrimitiveResult<()> {
-    let from = wide(tmp);
-    let to = wide(final_path);
-    // No MOVEFILE_WRITE_THROUGH: unsupported for replace moves;
-    // namespace persistence stays unqualified (WINDOWS-DURABILITY.md).
-    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_REPLACE_EXISTING) } == 0 {
-        return Err(last_error("MoveFileExW"));
-    }
-    Ok(())
-}
-
-pub(crate) fn delete_file(path: &str) -> PrimitiveResult<()> {
-    let name = wide(path);
-    if unsafe { DeleteFileW(name.as_ptr()) } == 0 {
-        return Err(last_error("DeleteFileW"));
-    }
-    Ok(())
-}
-
-
 mod process;
 pub use process::verify_process;
+
+mod namespace;
+pub use namespace::move_replace;
+pub(crate) use namespace::{delete_file, ensure_plain_file, flush_parent_directory};

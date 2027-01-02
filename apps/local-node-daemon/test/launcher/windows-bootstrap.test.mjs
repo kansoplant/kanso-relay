@@ -122,6 +122,15 @@ test("resolver: qualified pin + digest + describe yields boundary", (t) => {
   assert.equal(ctx.calls.factory.length, 1);
   assert.equal(ctx.calls.factory[0].qualified, true);
   assert.equal(ctx.calls.factory[0].helperSha256, ctx.helper.sha256);
+  // No Gate 3 namespace pin: claim stays off by default.
+  assert.equal(ctx.calls.factory[0].namespaceQualified, false);
+  const pinned = resolveWindowsNativeDeps({
+    helper: { ...ctx.helper, namespaceQualified: true },
+    aclPolicy: ACL, codexHome: ctx.codexHome,
+    platform: "win32", env: {}, overrides: ctx.overrides,
+  });
+  assert.equal(pinned.ok, true, JSON.stringify(pinned.blockers));
+  assert.equal(ctx.calls.factory.at(-1).namespaceQualified, true);
   // Protected-create rides the resolved binding.
   const target = join(ctx.dir, "protected-dir");
   res.deps.durabilityBinding.provisionProtectedPath(
@@ -133,7 +142,7 @@ test("resolver: qualified pin + digest + describe yields boundary", (t) => {
   });
   assert.deepEqual(posix, { ok: true, blockers: [],
     deps: { platform: "linux" } });
-  assert.equal(ctx.calls.describe, 1);
+  assert.equal(ctx.calls.describe, 2);
 });
 
 test("resolver: every missing piece fails closed, unpinned never runs", (t) => {

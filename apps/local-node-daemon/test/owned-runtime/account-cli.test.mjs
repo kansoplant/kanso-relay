@@ -10,6 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { createAccountCli }
   from "../../src/owned-runtime/account-cli.mjs";
+import { createPathGuard }
+  from "../../src/owned-runtime/path-guard.mjs";
 
 function harness(t, over = {}) {
   const root = fs.mkdtempSync(
@@ -90,6 +92,120 @@ test("account add: existing home dir is never adopted", async (t) => {
     "--group", groupId, "--label", "Main"]);
   assert.equal(r.exitCode, 1);
   assert.equal(state().groups[0].accounts.length, 0);
+});
+
+test("account add: home appearing at creation boundary " +
+  "is refused and preserved (guard path)", async (t) => {
+  if (process.platform === "win32") return t.skip("POSIX guard");
+  const real = createPathGuard({});
+  // Race: another owner creates the home (with marker) at
+  // the exact creation boundary, before exclusive create.
+  const guard = { ...real,
+    createExclusiveDir: (p) => {
+      fs.mkdirSync(p, { mode: 0o700 });
+      fs.writeFileSync(path.join(p, "other-owner"), "x");
+      return real.createExclusiveDir(p);
+    } };
+  const { cli, root, state } = harness(t, { guard });
+  const stateRoot = path.join(root, "grp-a");
+  fs.mkdirSync(stateRoot, { mode: 0o700 });
+  await ok(cli, ["group", "add", "--label", "A",
+    "--binding", "relay-a", "--state-root", stateRoot]);
+  const groupId = state().groups[0].groupId;
+  const r = await cli.run(["account", "add",
+    "--group", groupId, "--label", "Main"]);
+  assert.equal(r.exitCode, 1);
+  assert.equal(r.stderr, "EEXIST");
+  assert.equal(state().groups[0].accounts.length, 0);
+  // Never adopted, never rolled back: marker survives.
+  const home = path.join(stateRoot, "accounts", "acct-2");
+  assert.equal(
+    fs.readFileSync(path.join(home, "other-owner"), "utf8"),
+    "x");
+});
+
+test("account add: failed registration rolls back only " +
+  "the home it created (guard path)", async (t) => {
+  if (process.platform === "win32") return t.skip("POSIX guard");
+  const guard = createPathGuard({});
+  const { cli, root, state } = harness(t, { guard,
+    canonicalize: () => {
+      const e = new Error("commit_refused");
+      e.code = "commit_refused"; throw e;
+    } });
+  const stateRoot = path.join(root, "grp-a");
+  fs.mkdirSync(stateRoot, { mode: 0o700 });
+  await ok(cli, ["group", "add", "--label", "A",
+    "--binding", "relay-a", "--state-root", stateRoot]);
+  const groupId = state().groups[0].groupId;
+  const r = await cli.run(["account", "add",
+    "--group", groupId, "--label", "Main"]);
+  assert.equal(r.exitCode, 1);
+  assert.equal(state().groups[0].accounts.length, 0);
+  assert.ok(!fs.existsSync(
+    path.join(stateRoot, "accounts", "acct-2")));
+});
+
+test("account add: home swapped after create is refused " +
+  "and preserved, never adopted (guard path)", async (t) => {
+  if (process.platform === "win32") return t.skip("POSIX guard");
+  const real = createPathGuard({});
+  // Schedule: A is created+fenced, then swapped for foreign
+  // B (non-empty marker) before registration verifies it.
+  const guard = { ...real,
+    createExclusiveDir: (p) => {
+      const created = real.createExclusiveDir(p);
+      fs.renameSync(p, `${p}-moved-a`);
+      fs.mkdirSync(p, { mode: 0o700 });
+      fs.writeFileSync(path.join(p, "foreign-marker"), "B");
+      return created;
+    } };
+  const { cli, root, state } = harness(t, { guard });
+  const stateRoot = path.join(root, "grp-a");
+  fs.mkdirSync(stateRoot, { mode: 0o700 });
+  await ok(cli, ["group", "add", "--label", "A",
+    "--binding", "relay-a", "--state-root", stateRoot]);
+  const groupId = state().groups[0].groupId;
+  const r = await cli.run(["account", "add",
+    "--group", groupId, "--label", "Main"]);
+  assert.equal(r.exitCode, 1);
+  assert.equal(r.stderr, "protected_path_replaced");
+  assert.equal(state().groups[0].accounts.length, 0);
+  const home = path.join(stateRoot, "accounts", "acct-2");
+  assert.equal(fs.readFileSync(
+    path.join(home, "foreign-marker"), "utf8"), "B");
+});
+
+test("account add: rollback after swap preserves foreign " +
+  "home, never recursive-deletes it (guard path)", async (t) => {
+  if (process.platform === "win32") return t.skip("POSIX guard");
+  const real = createPathGuard({});
+  // Schedule: registration fails; between creation and
+  // rollback the created home A is swapped for foreign B.
+  const guard = { ...real,
+    removeExclusiveDir: (p, ownership) => {
+      fs.renameSync(p, `${p}-moved-a`);
+      fs.mkdirSync(p, { mode: 0o700 });
+      fs.writeFileSync(path.join(p, "foreign-marker"), "B");
+      return real.removeExclusiveDir(p, ownership);
+    } };
+  const { cli, root, state } = harness(t, { guard,
+    canonicalize: () => {
+      const e = new Error("commit_refused");
+      e.code = "commit_refused"; throw e;
+    } });
+  const stateRoot = path.join(root, "grp-a");
+  fs.mkdirSync(stateRoot, { mode: 0o700 });
+  await ok(cli, ["group", "add", "--label", "A",
+    "--binding", "relay-a", "--state-root", stateRoot]);
+  const groupId = state().groups[0].groupId;
+  const r = await cli.run(["account", "add",
+    "--group", groupId, "--label", "Main"]);
+  assert.equal(r.exitCode, 1);
+  assert.equal(state().groups[0].accounts.length, 0);
+  const home = path.join(stateRoot, "accounts", "acct-2");
+  assert.equal(fs.readFileSync(
+    path.join(home, "foreign-marker"), "utf8"), "B");
 });
 
 test("disable/enable: status flips, quarantine cannot enable", async (t) => {

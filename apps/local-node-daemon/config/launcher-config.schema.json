@@ -128,6 +128,10 @@
         "qualified": {
           "type": "boolean"
         },
+        "namespaceQualified": {
+          "description": "Gate 3 namespace-persistence qualification for the exact machine scope (Windows build, NTFS volume, storage). Set true only after qualification evidence passes; absent/false keeps the daemon unclaimable on Windows.",
+          "type": "boolean"
+        },
         "rolloutPath": {
           "minLength": 1,
           "type": "string"

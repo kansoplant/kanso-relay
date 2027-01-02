@@ -12,6 +12,7 @@
 // refused, fsync before the claim is handed out.
 import fs from "node:fs";
 import { dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
 
 function fail(code) { const e = new Error(code); e.code = code; throw e; }
 
@@ -69,6 +70,127 @@ export function createProtectedCreation({
     }
     try { fs.chmodSync(path, 0o700); } catch { /* asserted next */ }
     return assertProtected(path, "directory");
+  }
+
+  /**
+   * Exclusively create one protected directory (account home):
+   * an existing path — including one that appears at the
+   * creation boundary — throws EEXIST and is never adopted,
+   * unlike ensureProtectedDir. Parent identity is pinned
+   * across the create; returns the verified directory facts
+   * (identity included) so the caller can limit any rollback
+   * to the exact object it created.
+   */
+  // Ownership fence for an exclusively created directory: a
+  // random-token file planted inside the created object
+  // before any pathname re-verification. Identity re-derived
+  // through the pathname is never trusted alone — if the
+  // directory is swapped for a foreign one during verify or
+  // rollback, the token will not match and the foreign
+  // directory is preserved untouched for reconciliation,
+  // never adopted and never recursively deleted.
+  const FENCE = ".kanso-exclusive-owner";
+  const fencePath = (path) => join(path, FENCE);
+  function plantFence(path, token) {
+    if (windows) {
+      createExclusiveFile(fencePath(path), token);
+      return;
+    }
+    const fd = fs.openSync(fencePath(path), "wx", 0o600);
+    try {
+      fs.writeSync(fd, token);
+      fs.fsyncSync(fd);
+    } finally { fs.closeSync(fd); }
+  }
+  function fenceMatches(path, token) {
+    if (!token) return false;
+    try {
+      return fs.readFileSync(fencePath(path), "utf8")
+        .trim() === token;
+    } catch { return false; }
+  }
+  /** True only if pathname still names the fenced object. */
+  function verifyExclusiveDir(path, ownership) {
+    if (!ownership?.token || !ownership?.identity) return false;
+    try {
+      const facts = assertProtected(path, "directory");
+      return facts?.identity === ownership.identity &&
+        fenceMatches(path, ownership.token);
+    } catch { return false; }
+  }
+  /**
+   * Roll back an exclusively created directory: only the
+   * exact fenced object, only non-recursively. A swapped or
+   * non-empty directory is preserved; returns whether the
+   * directory was removed.
+   */
+  function removeExclusiveDir(path, ownership) {
+    if (!verifyExclusiveDir(path, ownership)) return false;
+    try { fs.unlinkSync(fencePath(path)); }
+    catch { return false; }
+    try { fs.rmdirSync(path); return true; }
+    catch { return false; }
+  }
+  /** Drop the fence once ownership is durably registered. */
+  function releaseExclusiveDir(path, ownership) {
+    if (!verifyExclusiveDir(path, ownership)) return false;
+    try { fs.unlinkSync(fencePath(path)); return true; }
+    catch { return false; }
+  }
+
+  function createExclusiveDir(path) {
+    const parent = dirname(path);
+    const token = randomUUID();
+    if (!windows) {
+      assertProtected(parent, "directory");
+      fs.mkdirSync(path, { recursive: false, mode: 0o700 });
+      try {
+        plantFence(path, token);
+        const facts = assertProtected(path, "directory");
+        const ownership = { identity: facts?.identity, token };
+        if (!verifyExclusiveDir(path, ownership)) {
+          fail("protected_path_replaced");
+        }
+        return { ...facts, ownershipToken: token };
+      } catch (err) {
+        // Remove only if the fence proves this is still the
+        // object we created; a swapped-in directory (marker
+        // and all) is preserved for reconciliation.
+        try {
+          const facts = assertProtected(path, "directory");
+          removeExclusiveDir(path,
+            { identity: facts?.identity, token });
+        } catch { /* preserved */ }
+        throw err;
+      }
+    }
+    assertWindowsReady();
+    if (!canCreateProtected) {
+      fail("windows_protected_path_unavailable");
+    }
+    const parentFacts = assertProtected(parent, "directory");
+    createProtectedNative(path, "directory");
+    try {
+      plantFence(path, token);
+      const facts = assertProtected(path, "directory");
+      const parentNow = assertProtected(parent, "directory");
+      if (parentFacts?.identity && parentNow?.identity &&
+          parentNow.identity !== parentFacts.identity) {
+        fail("protected_path_replaced");
+      }
+      const ownership = { identity: facts?.identity, token };
+      if (!verifyExclusiveDir(path, ownership)) {
+        fail("protected_path_replaced");
+      }
+      return { ...facts, ownershipToken: token };
+    } catch (err) {
+      try {
+        const facts = assertProtected(path, "directory");
+        removeExclusiveDir(path,
+          { identity: facts?.identity, token });
+      } catch { /* preserved */ }
+      throw err;
+    }
   }
 
   /**
@@ -154,6 +276,34 @@ export function createProtectedCreation({
     walk(root);
   }
 
-  return { ensureProtectedDir, createExclusiveFile,
-    tightenPosixTree };
+  return { ensureProtectedDir, createExclusiveDir,
+    verifyExclusiveDir, removeExclusiveDir,
+    releaseExclusiveDir,
+    createExclusiveFile, tightenPosixTree };
+}
+
+/** POSIX fallback fence for callers without a guard. */
+export function plantOwnershipFence(home) {
+  const token = randomUUID();
+  const fence = join(home, ".kanso-exclusive-owner");
+  const fd = fs.openSync(fence, "wx", 0o600);
+  try { fs.writeSync(fd, token); fs.fsyncSync(fd); }
+  finally { fs.closeSync(fd); }
+  const stat = fs.lstatSync(home);
+  const ownership = { token,
+    identity: `${stat.dev}:${stat.ino}` };
+  if (!ownershipFenceIntact(home, ownership)) {
+    fail("protected_path_replaced");
+  }
+  return ownership;
+}
+export function ownershipFenceIntact(home, ownership) {
+  if (!ownership?.token) return false;
+  try {
+    const stat = fs.lstatSync(home);
+    return stat.isDirectory() && !stat.isSymbolicLink() &&
+      `${stat.dev}:${stat.ino}` === ownership.identity &&
+      fs.readFileSync(join(home, ".kanso-exclusive-owner"),
+        "utf8").trim() === ownership.token;
+  } catch { return false; }
 }

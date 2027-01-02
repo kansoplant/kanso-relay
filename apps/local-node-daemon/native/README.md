@@ -174,5 +174,8 @@ provenance observation, the frozen Windows guard/lock/ordering/
 crash matrix and the P4/P5 schema cases on real Windows/NTFS.
 Until Gate 3 passes, `HelperNativeTransport` stays
 `available: false`, power-loss durability is not claimed, and
-namespace persistence stays unqualified — `FlushFileBuffers`
-proves a file flush only.
+namespace persistence stays unqualified. The mechanism to
+qualify is write-through move + parent-directory
+`FlushFileBuffers` after every namespace change; the claim is
+recorded only via the `namespaceQualified` pin after Gate 3
+evidence on the exact machine scope.

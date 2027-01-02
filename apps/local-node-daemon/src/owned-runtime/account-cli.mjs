@@ -31,6 +31,7 @@ import {
   assertAccountRegistrable, canonicalizeAccountHome,
 } from "./account-identity.mjs";
 import { quotaGate } from "./quota-probe.mjs";
+import { plantOwnershipFence, ownershipFenceIntact } from "./protected-create.mjs";
 
 function fail(code) {
   const e = new Error(code); e.code = code; throw e;
@@ -108,7 +109,7 @@ const line = (a) =>
   (a.quotaBlocker ? ` blocker=${a.quotaBlocker}` : "");
 
 export function createAccountCli({
-  store, now = () => Date.now(),
+  store, guard = null, now = () => Date.now(),
   mintId = (prefix) => `${prefix}-${randomUUID()}`,
   platform = process.platform,
   mkdirImpl = (p) => fs.mkdirSync(p,
@@ -124,7 +125,6 @@ export function createAccountCli({
     fail("cli_store_unavailable");
   }
   const pathApi = platform === "win32" ? path.win32 : path.posix;
-
   async function groupAdd(flags) {
     const label = need(flags, "label");
     const binding = need(flags, "binding");
@@ -161,13 +161,44 @@ export function createAccountCli({
       accountId);
     // Fresh private home, created exclusively: an existing
     // directory is never adopted (it may belong to Pool or
-    // another group — one home, one owner, §3).
-    try {
-      mkdirImpl(pathApi.join(group.stateRoot, "accounts"));
-    } catch (err) {
-      if (err?.code !== "EEXIST") throw err;
+    // another group — one home, one owner, §3). The created
+    // directory's identity is retained so rollback below can
+    // remove only the exact object this call created.
+    let createdIdentity = null;
+    let ownership = null;
+    if (guard?.ensureProtectedDir) {
+      // Protected creation only; a plain mkdir would leave
+      // an unprotected home behind even when the guarded
+      // publish later refuses. Exclusive create refuses
+      // EEXIST — ensure/adopt would register (and on failed
+      // commit recursively remove) a directory that appeared
+      // at the creation boundary and was never ours.
+      if (typeof guard.createExclusiveDir !== "function") {
+        fail("protected_path_unavailable");
+      }
+      guard.ensureProtectedDir(
+        pathApi.join(group.stateRoot, "accounts"));
+      const created = guard.createExclusiveDir(home);
+      createdIdentity = created?.identity ?? null;
+      ownership = { identity: createdIdentity, token: created?.ownershipToken ?? null };
+      // Ownership continuity: the pathname must still name
+      // the fenced object we created before anything is
+      // registered against it; a swapped-in home refuses
+      // and is preserved, never adopted.
+      if (typeof guard.verifyExclusiveDir === "function" &&
+          !guard.verifyExclusiveDir(home, ownership)) {
+        fail("protected_path_replaced");
+      }
+    } else {
+      try {
+        mkdirImpl(pathApi.join(group.stateRoot, "accounts"));
+      } catch (err) {
+        if (err?.code !== "EEXIST") throw err;
+      }
+      mkdirImpl(home);
+      ownership = plantOwnershipFence(home);
+      createdIdentity = ownership.identity;
     }
-    mkdirImpl(home);
     let account;
     try {
       const { canonicalHomeKey } = canonicalize(home);
@@ -186,11 +217,32 @@ export function createAccountCli({
         target.accounts.push(structuredClone(account));
       });
     } catch (err) {
-      // Roll the just-created empty home back so a refused
-      // registration leaves no orphan owner claim behind.
-      try { rmImpl(home); } catch { /* reported via err */ }
+      // Roll the just-created home back so a refused
+      // registration leaves no orphan owner claim behind —
+      // but only the exact directory this call created,
+      // proven by identity; anything else is preserved.
+      try {
+        if (guard?.removeExclusiveDir) {
+          // Fence + identity, non-recursive only: a home
+          // swapped in after creation is preserved whole.
+          guard.removeExclusiveDir(home, ownership);
+        } else if (ownershipFenceIntact(home, ownership)) {
+          fs.unlinkSync(pathApi.join(home, ".kanso-exclusive-owner"));
+          fs.rmdirSync(home);
+        }
+      } catch { /* preserved; reported via err */ }
       throw err;
     }
+    // Registration is durable: drop the ownership fence so
+    // the home handed to login is clean. A fence that no
+    // longer verifies is left in place, never forced.
+    try {
+      if (guard?.releaseExclusiveDir) {
+        guard.releaseExclusiveDir(home, ownership);
+      } else if (ownershipFenceIntact(home, ownership)) {
+        fs.unlinkSync(pathApi.join(home, ".kanso-exclusive-owner"));
+      }
+    } catch { /* fence left for reconciliation */ }
     return { account: redactAccount(group, account, now()),
       home,
       login: `Owner: log in interactively with ` +

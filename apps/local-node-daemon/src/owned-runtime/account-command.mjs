@@ -8,6 +8,8 @@
 import { createAccountCli } from "./account-cli.mjs";
 import { createAccountCliStore } from "./account-cli-store.mjs";
 import { pathGuardFromDeps } from "./path-guard.mjs";
+import { bootstrapOwnedDeps }
+  from "../launcher/windows-bootstrap.mjs";
 
 export async function runAccountCommand({
   cfg, configPath, env, log, identity, command,
@@ -18,8 +20,14 @@ export async function runAccountCommand({
       code: "account_groups_config_missing", ...identity });
     return 1;
   }
-  const guard = deps.guard ?? pathGuardFromDeps({
-    deps,
+  // Windows: resolve the native boundary from config pins
+  // exactly like the owned run path, so the CLI guard can
+  // publish/create protected instead of failing closed after
+  // plain-fs side effects.
+  const boot = bootstrapOwnedDeps({ cfg, deps, env });
+  const effectiveDeps = boot.deps;
+  const guard = effectiveDeps.guard ?? pathGuardFromDeps({
+    deps: effectiveDeps,
     aclPolicy: cfg.ownedRuntime.durability
       ? { ownerSid: cfg.ownedRuntime.durability.aclOwnerSid,
           allowSystem: cfg.ownedRuntime.durability.aclAllowSystem }
@@ -27,6 +35,7 @@ export async function runAccountCommand({
   });
   const cli = createAccountCli({
     store: createAccountCliStore({ cfg, configPath, env, guard }),
+    guard,
     allowPurge: deps.allowAccountPurge === true,
   });
   const argv = command === "account" && accountArgv[1] === "status"

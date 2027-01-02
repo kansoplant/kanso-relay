@@ -133,6 +133,25 @@ test('mock native: good facts pass, but power-loss stays not_claimed', () => {
   assert.equal(caps.namespacePersistence, 'unqualified');
 });
 
+test('namespace claim only under Gate 3 pin with linked native', () => {
+  const mock = mockNative();
+  const qualified = new WindowsDurabilityBinding(
+    mock.native, policy, true);
+  assert.equal(
+    qualified.capabilities().namespacePersistence, 'qualified');
+  assert.equal(
+    qualified.capabilities().powerLossDurability, 'not_claimed');
+  const parentIdentity = qualified
+    .inspectPath(ANCHOR_DIR, 'directory').identity;
+  const result = qualified.publishAnchor(
+    ANCHOR, Buffer.from('{"lastSeq":8}'), parentIdentity);
+  assert.equal(result.namespacePersistenceClaimed, true);
+  // Pin without linked native claims nothing.
+  const unlinked = new WindowsDurabilityBinding(null, policy, true);
+  assert.equal(
+    unlinked.capabilities().namespacePersistence, 'unqualified');
+});
+
 test('mock native: ACL sai / reparse / hardlink / ADS all refuse', () => {
   const cases = [
     ['acl_broad_grant', goodFacts({
@@ -350,10 +369,13 @@ test('crash table covers every step and forbids fresh submit', () => {
   assert.match(plan, /GetFileInformationByHandleEx/);
   assert.ok(FORBIDDEN_DURABILITY_MECHANISMS
     .some((m) => m.includes('REPLACEFILE_WRITE_THROUGH')));
-  // The plan itself must not use the forbidden flag as a mechanism.
-  assert.ok(!WINDOWS_NATIVE_PLAN.some(
-    (s) => s.flags.includes('REPLACEFILE_WRITE_THROUGH') &&
-      !s.flags.includes('WITHOUT')));
+  // The plan's mechanism is the documented MoveFileExW
+  // write-through + parent flush; REPLACEFILE_WRITE_THROUGH
+  // appears only as the forbidden ReplaceFile flag.
+  assert.match(plan, /MOVEFILE_WRITE_THROUGH/);
+  assert.ok(FORBIDDEN_DURABILITY_MECHANISMS
+    .some((m) => m.includes('without') &&
+      m.includes('Gate 3')));
 });
 
 test('posix binding: real append/flush/anchor/lock on tmpdir', () => {
