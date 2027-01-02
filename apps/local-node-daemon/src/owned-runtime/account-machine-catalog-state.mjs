@@ -161,5 +161,3 @@ export function validateIdentityClaim(claim) {
     fail("account_machine_catalog_claim_invalid");
   }
 }
-
-

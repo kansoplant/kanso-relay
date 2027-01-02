@@ -35,7 +35,7 @@ import {
 import {
   accountAuthorityFacts, approveHandoff, barrierBlockerFor,
   barrierFor, settleBarrier, settledAttemptFor,
-  syncDeliveryHolds,
+  syncDeliveryHolds, syncGroupDeliveryHolds,
 } from "./account-group-reconciliation.mjs";
 import {
   buildGroupStatus, recordQuotaSnapshotTx,
@@ -144,12 +144,13 @@ export class AccountGroupRegistry {
             loadGroupState(group, this.#now());
           this.#states.set(group.groupId, state);
           if (dirty) this.#publish(group);
+          // Materialize delivery holds for barriers found
+          // on load (legacy/crash gap) while still holding
+          // the group lock, so backfill serializes with
+          // canonical settlement (P1-R3-1, P2-R4-1).
+          syncGroupDeliveryHolds(this.#ctx(), group, state);
         });
     }
-    // Materialize delivery holds for barriers found on
-    // load (legacy/crash gap): delivery ownership stands
-    // even when process ownership is gone (P1-R3-1).
-    syncDeliveryHolds(this.#ctx());
     this.#loaded = true;
     return this;
   }

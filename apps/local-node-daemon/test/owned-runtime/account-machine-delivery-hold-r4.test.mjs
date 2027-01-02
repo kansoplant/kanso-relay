@@ -11,24 +11,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { validateAccountGroups }
   from "../../src/owned-runtime/account-groups.mjs";
 import { AccountGroupRegistry }
   from "../../src/owned-runtime/account-group-registry.mjs";
-import { AccountGroupAuthority }
-  from "../../src/owned-runtime/account-group-authority.mjs";
 import { isolateMachineCatalog }
   from "../fixtures/machine-catalog-profile.mjs";
 
 const NOW = 1_800_000_000_000;
-const srcUrl = (rel) => pathToFileURL(fileURLToPath(
-  new URL(`../../src/${rel}`, import.meta.url))).href;
-
 // One temp dir acts as the OS user profile (HOME /
 // USERPROFILE) so the machine catalog lands inside it;
 // disjoint configs live in sibling temp state roots.
@@ -66,22 +59,6 @@ const snapshot = (accountId, hash, percent = 60) => ({
     { windowMinutes: 10080, remainingPercent: percent }],
 });
 
-function authorityFor(registry, binding, reservationId) {
-  return new AccountGroupAuthority({
-    getSupervisor: () => ({ status: () => ({ lease: {
-      leaseId: reservationId, healthy: true,
-      expiresAtMs: NOW + 3_600_000 } }) }),
-    getBinding: () => ({ active: true,
-      registrationId: "reg-1", registrationGeneration: 1,
-      sessionGeneration: 1, recipientId: binding,
-      homeRef: "home-1", homeIdentity: "home-id-1" }),
-    registry,
-    tracker: { blockerFor: () => null,
-      observation: () => ({ validUntilMs: NOW + 60_000 }) },
-    binding, claimable: true, now: () => NOW });
-}
-const readyArgs = { registrationId: "reg-1",
-  homeIdentity: "home-id-1" };
 
 
 // P1-R3-1: verified process exit must not delete delivery

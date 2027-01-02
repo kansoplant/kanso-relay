@@ -84,7 +84,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   disjoint configs until exact canonical settlement (an exact
   same-registry handoff may supersede the hold for its named
   replacement), and catalog pruning by reservation absence,
-  owner death or grace never erases the hold.
+  owner death or grace never erases the hold. Round-5 fix
+  (P2-R4-1): barrier-to-hold backfill reads the latest group
+  state and raises the hold inside the group mutation lock,
+  serializing with canonical settlement, so a stale loader
+  snapshot cannot resurrect a settled attempt's hold.
   In progress on `feat/account-groups-no-pool`; not merged,
   deployed, provisioned or cut over by this entry, and the
   legacy route stays main.

@@ -201,23 +201,38 @@ export function approveHandoff(ctx, binding, args = {}) {
   return { ok: false, code: "reconciliation_barrier_unknown" };
 }
 
-/** Raise the machine-catalog delivery hold from this
- * registry's current barrier state (one binding, or all
- * on load): materializes the hold for legacy barriers and
- * crashes between barrier publish and hold raise, so
+/** Raise the machine-catalog delivery hold from one
+ * group's barrier state. The caller must already hold
+ * that group's mutation lock with `state` read inside it
+ * (load does; syncDeliveryHolds transacts), so the
+ * barrier snapshot and the derived catalog publication
+ * serialize with canonical settlement under the same
+ * group-lock -> catalog-lock order: a pre-settlement
+ * snapshot can never resurrect a settled attempt's hold
+ * (P2-R4-1). Materializes the hold for legacy barriers
+ * and crashes between barrier publish and hold raise, so
  * verified process exit can never reopen a binding whose
  * delivery is still unresolved (P1-R3-1). */
+export function syncGroupDeliveryHolds(ctx, group, state,
+  binding = null) {
+  for (const name of Object.keys(state?.barriers ?? {})) {
+    if (binding !== null && name !== binding) continue;
+    const attempts = holdAttemptsFromBarrier(
+      normalizeBarrier(state, name), group);
+    if (attempts.length > 0) {
+      ctx.machineCatalog.raiseDeliveryHold(
+        { binding: name, attempts });
+    }
+  }
+}
+
+/** Backfill delivery holds (one binding, or all) from
+ * the latest published group state: each group is
+ * re-read inside its mutation lock before raising, never
+ * from a cached snapshot taken before a settlement. */
 export function syncDeliveryHolds(ctx, binding = null) {
   for (const group of ctx.groups()) {
-    const state = ctx.states.get(group.groupId);
-    for (const name of Object.keys(state?.barriers ?? {})) {
-      if (binding !== null && name !== binding) continue;
-      const attempts = holdAttemptsFromBarrier(
-        normalizeBarrier(state, name), group);
-      if (attempts.length > 0) {
-        ctx.machineCatalog.raiseDeliveryHold(
-          { binding: name, attempts });
-      }
-    }
+    ctx.transact([group], () => syncGroupDeliveryHolds(
+      ctx, group, ctx.states.get(group.groupId), binding));
   }
 }
