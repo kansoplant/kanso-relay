@@ -72,6 +72,49 @@ export function createProtectedCreation({
   }
 
   /**
+   * Exclusively create one protected directory (account home):
+   * an existing path — including one that appears at the
+   * creation boundary — throws EEXIST and is never adopted,
+   * unlike ensureProtectedDir. Parent identity is pinned
+   * across the create; returns the verified directory facts
+   * (identity included) so the caller can limit any rollback
+   * to the exact object it created.
+   */
+  function createExclusiveDir(path) {
+    const parent = dirname(path);
+    if (!windows) {
+      assertProtected(parent, "directory");
+      fs.mkdirSync(path, { recursive: false, mode: 0o700 });
+      try {
+        return assertProtected(path, "directory");
+      } catch (err) {
+        // Just created by us and still empty: remove exactly
+        // it; a non-empty dir (someone else's) is preserved.
+        try { fs.rmdirSync(path); } catch { /* preserved */ }
+        throw err;
+      }
+    }
+    assertWindowsReady();
+    if (!canCreateProtected) {
+      fail("windows_protected_path_unavailable");
+    }
+    const parentFacts = assertProtected(parent, "directory");
+    createProtectedNative(path, "directory");
+    try {
+      const facts = assertProtected(path, "directory");
+      const parentNow = assertProtected(parent, "directory");
+      if (parentFacts?.identity && parentNow?.identity &&
+          parentNow.identity !== parentFacts.identity) {
+        fail("protected_path_replaced");
+      }
+      return facts;
+    } catch (err) {
+      try { fs.rmdirSync(path); } catch { /* preserved */ }
+      throw err;
+    }
+  }
+
+  /**
    * Exclusively create one protected file with its initial
    * contents — the registry lock / recovery-slot claim. The
    * exclusive create is the atomic claim: an existing path
@@ -154,6 +197,6 @@ export function createProtectedCreation({
     walk(root);
   }
 
-  return { ensureProtectedDir, createExclusiveFile,
-    tightenPosixTree };
+  return { ensureProtectedDir, createExclusiveDir,
+    createExclusiveFile, tightenPosixTree };
 }

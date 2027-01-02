@@ -161,15 +161,24 @@ export function createAccountCli({
       accountId);
     // Fresh private home, created exclusively: an existing
     // directory is never adopted (it may belong to Pool or
-    // another group — one home, one owner, §3).
+    // another group — one home, one owner, §3). The created
+    // directory's identity is retained so rollback below can
+    // remove only the exact object this call created.
+    let createdIdentity = null;
     if (guard?.ensureProtectedDir) {
-      // Windows claimable path: protected creation only; a
-      // plain mkdir would leave an unprotected home behind
-      // even when the guarded publish later refuses.
+      // Protected creation only; a plain mkdir would leave
+      // an unprotected home behind even when the guarded
+      // publish later refuses. Exclusive create refuses
+      // EEXIST — ensure/adopt would register (and on failed
+      // commit recursively remove) a directory that appeared
+      // at the creation boundary and was never ours.
+      if (typeof guard.createExclusiveDir !== "function") {
+        fail("protected_path_unavailable");
+      }
       guard.ensureProtectedDir(
         pathApi.join(group.stateRoot, "accounts"));
-      if (fs.existsSync(home)) fail("account_home_exists");
-      guard.ensureProtectedDir(home);
+      createdIdentity =
+        guard.createExclusiveDir(home)?.identity ?? null;
     } else {
       try {
         mkdirImpl(pathApi.join(group.stateRoot, "accounts"));
@@ -177,6 +186,8 @@ export function createAccountCli({
         if (err?.code !== "EEXIST") throw err;
       }
       mkdirImpl(home);
+      const stat = fs.lstatSync(home);
+      createdIdentity = `${stat.dev}:${stat.ino}`;
     }
     let account;
     try {
@@ -196,9 +207,20 @@ export function createAccountCli({
         target.accounts.push(structuredClone(account));
       });
     } catch (err) {
-      // Roll the just-created empty home back so a refused
-      // registration leaves no orphan owner claim behind.
-      try { rmImpl(home); } catch { /* reported via err */ }
+      // Roll the just-created home back so a refused
+      // registration leaves no orphan owner claim behind —
+      // but only the exact directory this call created,
+      // proven by identity; anything else is preserved.
+      try {
+        const current = guard?.assertProtected
+          ? guard.assertProtected(home, "directory")?.identity
+          : (() => { const s = fs.lstatSync(home);
+              return s.isDirectory() && !s.isSymbolicLink()
+                ? `${s.dev}:${s.ino}` : null; })();
+        if (createdIdentity && current === createdIdentity) {
+          rmImpl(home);
+        }
+      } catch { /* preserved; reported via err */ }
       throw err;
     }
     return { account: redactAccount(group, account, now()),

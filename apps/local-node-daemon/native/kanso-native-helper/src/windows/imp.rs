@@ -4,9 +4,8 @@
 //! in `windows_inspect`, as the native plan specifies).
 
 use super::{
-    evaluate_append_guard, identity_matches, parent_directory,
-    protected_sddl, ExpectedIdentity, GuardPolicy, PrimitiveError,
-    PrimitiveResult,
+    evaluate_append_guard, identity_matches, protected_sddl, ExpectedIdentity, GuardPolicy,
+    PrimitiveError, PrimitiveResult,
 };
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
@@ -30,11 +29,9 @@ pub(crate) const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
 pub(crate) const ERROR_FILE_NOT_FOUND: i64 = 2;
 pub(crate) const ERROR_PATH_NOT_FOUND: i64 = 3;
 
-const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
-const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
-const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
-const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-const FILE_ATTRIBUTE_TAG_INFO: u32 = 9;
+pub(crate) const FILE_ATTRIBUTE_DIRECTORY: u32 = 0x10;
+pub(crate) const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+pub(crate) const FILE_ATTRIBUTE_TAG_INFO: u32 = 9;
 
 #[repr(C)]
 pub(crate) struct SecurityAttributes {
@@ -45,9 +42,9 @@ pub(crate) struct SecurityAttributes {
 
 #[repr(C)]
 #[derive(Default)]
-struct FileAttributeTagInfo {
-    file_attributes: u32,
-    reparse_tag: u32,
+pub(crate) struct FileAttributeTagInfo {
+    pub(crate) file_attributes: u32,
+    pub(crate) reparse_tag: u32,
 }
 
 #[link(name = "kernel32")]
@@ -78,15 +75,10 @@ extern "system" {
         overlapped: *mut core::ffi::c_void,
     ) -> i32;
     fn FlushFileBuffers(handle: Handle) -> i32;
-    fn SetFilePointerEx(
-        handle: Handle,
-        distance: i64,
-        new_pointer: *mut i64,
-        method: u32,
-    ) -> i32;
-    fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
-    fn DeleteFileW(name: *const u16) -> i32;
-    fn GetFileInformationByHandleEx(
+    fn SetFilePointerEx(handle: Handle, distance: i64, new_pointer: *mut i64, method: u32) -> i32;
+    pub(crate) fn MoveFileExW(existing: *const u16, new_name: *const u16, flags: u32) -> i32;
+    pub(crate) fn DeleteFileW(name: *const u16) -> i32;
+    pub(crate) fn GetFileInformationByHandleEx(
         handle: Handle,
         class: u32,
         info: *mut core::ffi::c_void,
@@ -217,81 +209,6 @@ pub(crate) fn flush_handle(handle: Handle) -> PrimitiveResult<()> {
     Ok(())
 }
 
-/// Flush the parent directory entry after a namespace change
-/// (create / replace / delete) so the new name binding is pushed
-/// to storage, not only the file's own bytes. The directory is
-/// opened without following reparse points and must prove it is
-/// a plain directory on the open handle before the flush. A
-/// failure here means the namespace change may not survive
-/// power loss: callers surface it, never report success.
-pub(crate) fn flush_parent_directory(path: &str) -> PrimitiveResult<()> {
-    // Only ever called after a namespace mutation succeeded:
-    // any failure here is an unknown outcome, not proof the
-    // mutation did not happen.
-    flush_parent_directory_inner(path)
-        .map_err(|e| e.unknown_outcome())
-}
-
-fn flush_parent_directory_inner(path: &str) -> PrimitiveResult<()> {
-    let parent = parent_directory(path).ok_or_else(|| {
-        PrimitiveError::guard("namespace_parent_unavailable")
-    })?;
-    let handle = open(
-        &parent,
-        GENERIC_WRITE | FILE_READ_ATTRIBUTES,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        OPEN_EXISTING,
-        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-    )?;
-    let mut info = FileAttributeTagInfo::default();
-    let ok = unsafe {
-        GetFileInformationByHandleEx(
-            handle.0,
-            FILE_ATTRIBUTE_TAG_INFO,
-            &mut info as *mut _ as *mut core::ffi::c_void,
-            std::mem::size_of::<FileAttributeTagInfo>() as u32,
-        )
-    };
-    if ok == 0 {
-        return Err(last_error(
-            "GetFileInformationByHandleEx(FileAttributeTagInfo)",
-        ));
-    }
-    if info.file_attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        || info.reparse_tag != 0
-    {
-        return Err(PrimitiveError::guard("reparse_point"));
-    }
-    if info.file_attributes & FILE_ATTRIBUTE_DIRECTORY == 0 {
-        return Err(PrimitiveError::guard("path_kind_mismatch"));
-    }
-    flush_handle(handle.0)
-}
-
-/// Refuse a reparse point or directory where a plain file is
-/// required, observed on the open handle itself.
-pub(crate) fn ensure_plain_file(handle: Handle) -> PrimitiveResult<()> {
-    let mut info = FileAttributeTagInfo::default();
-    let ok = unsafe {
-        GetFileInformationByHandleEx(
-            handle,
-            FILE_ATTRIBUTE_TAG_INFO,
-            &mut info as *mut _ as *mut core::ffi::c_void,
-            std::mem::size_of::<FileAttributeTagInfo>() as u32,
-        )
-    };
-    if ok == 0 {
-        return Err(last_error("GetFileInformationByHandleEx(FileAttributeTagInfo)"));
-    }
-    if info.file_attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0 || info.reparse_tag != 0 {
-        return Err(PrimitiveError::guard("reparse_point"));
-    }
-    if info.file_attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
-        return Err(PrimitiveError::guard("path_kind_mismatch"));
-    }
-    Ok(())
-}
-
 struct OwnedDescriptor(*mut core::ffi::c_void);
 impl Drop for OwnedDescriptor {
     fn drop(&mut self) {
@@ -301,10 +218,7 @@ impl Drop for OwnedDescriptor {
     }
 }
 
-fn protected_descriptor(
-    owner_sid: &str,
-    allow_system: bool,
-) -> PrimitiveResult<OwnedDescriptor> {
+fn protected_descriptor(owner_sid: &str, allow_system: bool) -> PrimitiveResult<OwnedDescriptor> {
     let sddl = protected_sddl(owner_sid, allow_system)?;
     let sddl_wide = wide(&sddl);
     let mut descriptor: *mut core::ffi::c_void = ptr::null_mut();
@@ -361,8 +275,7 @@ pub fn create_protected(
     allow_system: bool,
 ) -> PrimitiveResult<()> {
     if !directory {
-        let handle =
-            create_protected_file(path, owner_sid, allow_system, 0)?;
+        let handle = create_protected_file(path, owner_sid, allow_system, 0)?;
         flush_handle(handle.0).map_err(|e| e.unknown_outcome())?;
         drop(handle);
         // The new name binding lives in the parent directory:
@@ -384,7 +297,10 @@ pub fn create_protected(
 
 /// Guard + identity pin on the exact open handle, before any byte.
 fn guard_handle(
-    handle: Handle, path: &str, policy: &GuardPolicy, expected: &ExpectedIdentity,
+    handle: Handle,
+    path: &str,
+    policy: &GuardPolicy,
+    expected: &ExpectedIdentity,
 ) -> PrimitiveResult<()> {
     let facts = crate::windows_inspect::inspect_open_handle(handle, path)?;
     if let Some(reason) = evaluate_append_guard(&facts, policy) {
@@ -423,7 +339,9 @@ pub fn append_write_through(
 }
 
 pub fn flush_file(
-    path: &str, guard: &GuardPolicy, expected: &ExpectedIdentity,
+    path: &str,
+    guard: &GuardPolicy,
+    expected: &ExpectedIdentity,
 ) -> PrimitiveResult<()> {
     let handle = open(
         path,
@@ -436,47 +354,9 @@ pub fn flush_file(
     flush_handle(handle.0)
 }
 
-pub fn move_replace(tmp: &str, final_path: &str) -> PrimitiveResult<()> {
-    let from = wide(tmp);
-    let to = wide(final_path);
-    // MOVEFILE_WRITE_THROUGH: the move does not return until it
-    // is performed on disk. (REPLACEFILE_WRITE_THROUGH on the
-    // ReplaceFile API is the unsupported flag; MoveFileExW
-    // write-through is documented.) The parent directory is
-    // then flushed so the replaced name binding itself is
-    // pushed to storage. Either failure surfaces as an error:
-    // publication outcome is unknown and held by the caller,
-    // never reported as durable success.
-    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
-    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), flags) } == 0 {
-        // The move may or may not have landed; only
-        // re-inspection of tmp/final settles it.
-        return Err(last_error("MoveFileExW").unknown_outcome());
-    }
-    flush_parent_directory(final_path)?;
-    // Source name removal lives in the source parent; flush it
-    // too when it differs from the destination parent.
-    match (parent_directory(tmp), parent_directory(final_path)) {
-        (Some(src), Some(dst))
-            if !src.eq_ignore_ascii_case(&dst) =>
-        {
-            flush_parent_directory(tmp)
-        }
-        _ => Ok(()),
-    }
-}
-
-pub(crate) fn delete_file(path: &str) -> PrimitiveResult<()> {
-    let name = wide(path);
-    if unsafe { DeleteFileW(name.as_ptr()) } == 0 {
-        return Err(last_error("DeleteFileW"));
-    }
-    // A deletion is a namespace change too: flush the parent
-    // so a removed lock/tmp name cannot reappear after power
-    // loss and wedge recovery.
-    flush_parent_directory(path)
-}
-
-
 mod process;
 pub use process::verify_process;
+
+mod namespace;
+pub use namespace::move_replace;
+pub(crate) use namespace::{delete_file, ensure_plain_file, flush_parent_directory};

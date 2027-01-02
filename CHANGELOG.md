@@ -23,6 +23,11 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   receipt/home lock publish through the protected guard
   instead of plain rename/O_EXCL on Windows. Daemon remains
   `qualified=false`/`claimable=false`; legacy stays main.
+  Account-home creation through the guard is now exclusive
+  (`createExclusiveDir`, EEXIST refused, never adopted) with
+  rollback limited by identity to the directory actually
+  created; the native `windows`/`imp` modules are split
+  under the ES-21 400-line ceiling.
 
 ### Changed (daemon account groups, no Pool — in progress)
 
