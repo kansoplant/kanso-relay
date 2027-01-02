@@ -21,12 +21,15 @@ import { createQuotaTracker }
   from "../../src/owned-runtime/quota-observation.mjs";
 import { validateOwnedRuntimeConfig }
   from "../../src/owned-runtime/config.mjs";
+import { isolateMachineCatalog }
+  from "../fixtures/machine-catalog-profile.mjs";
 
 const NOW = 1_800_000_000_000;
 
 function fixture(t, registryOpts = {}) {
   const dir = fs.mkdtempSync(join(tmpdir(), "acct-groups-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  isolateMachineCatalog(t);
   const mk = (groupId, binding, accounts) => {
     const stateRoot = join(dir, groupId);
     for (const a of accounts) {

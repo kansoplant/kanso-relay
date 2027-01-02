@@ -16,6 +16,8 @@ import { AccountGroupRegistry }
   from "../../src/owned-runtime/account-group-registry.mjs";
 import { validateRelayConfig } from "../../src/relay/config.mjs";
 import { SIM_POLICY } from "./simulated-child.mjs";
+import { isolateMachineCatalog }
+  from "../fixtures/machine-catalog-profile.mjs";
 
 const RECIPIENT = "11111111-1111-4111-8111-111111111111";
 const NODE_ID = "22222222-2222-4222-8222-222222222222";
@@ -27,6 +29,7 @@ function fixture(t) {
     path.join(os.tmpdir(), "acct-integration-"));
   fs.chmodSync(dir, 0o700);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  isolateMachineCatalog(t);
   const groupRoot = path.join(dir, "group-a");
   const home = path.join(groupRoot, "accounts", "acct-a");
   fs.mkdirSync(home, { recursive: true });

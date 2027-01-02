@@ -1,40 +1,35 @@
 // Machine-scoped account ownership catalog (PR #136
-// P1-R2-4/P1-R2-5): the one durable boundary every config
-// on this machine/user shares, so disjoint configs (other
-// stateRoots, other groups) cannot each register the same
-// canonical home / provider identity, and cannot each
-// reserve the same recipient binding. The catalog root is
-// derived from the OS user profile only — never from
-// config, stateRoot or environment overrides a config
-// could point elsewhere — and no unrelated home/auth is
-// scanned: claims name only the account/group/stateRoot
-// that registered them, the canonical home key, the
-// redacted provider identity hash and, for a binding, the
-// exact reservation. Claimable/qualified are untouched.
-//
-// Stale claims self-expire only on teardown proof: an
-// identity/home claim is stale when its home is gone AND
-// its registry record is gone (explicit remove/archive,
-// deleted state); a binding claim is deleted on release/
-// settlement, and otherwise goes stale only when its
-// exact reservation is absent from the referenced
-// registry AND the claim cannot be a publish still in
-// flight (stateRoot torn down, owner proven dead, this
-// same owner's failed publish, or the publish grace
-// elapsed). An unresolved reservation therefore keeps
-// its binding until settlement or conditional handoff,
-// and a concurrent disjoint reserve cannot steal a
-// binding whose group publish has not landed yet.
+// P1-R2-4/P1-R2-5, P1-R3-1/P1-R3-2): one durable
+// boundary every config on this machine/user shares.
+// Ownership is the whole tuple — canonical stateRoot +
+// binding + account/group + fixed home/provider — never
+// labels alone. `bindings` is process ownership (deleted
+// on verified exit/exact settlement); `deliveryHolds` is
+// delivery ownership (removed only by exact canonical
+// settlement, superseded only by exact same-registry
+// handoff; pruning never erases it). Root derives from
+// OS profile only; no unrelated home/auth is scanned.
+// Claimable/qualified untouched.
 import fs from "node:fs";
-import { homedir } from "node:os";
-import path, { join } from "node:path";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { identityConflictFor }
   from "./account-identity.mjs";
-import { STATE_FILE } from "./account-group-state.mjs";
 import {
-  ownerLiveness, withStateLocks,
-} from "./account-state-lock.mjs";
+  bindingClaimOwnedBy, sameCanonicalStateRoot,
+  withCanonicalStateRoot,
+} from "./account-owner-tuple.mjs";
+import { withStateLocks }
+  from "./account-state-lock.mjs";
+import {
+  bindingClaimStale, identityClaimStale, machineCatalogRoot,
+  pruneStale, readCatalogFile, validateIdentityClaim,
+} from "./account-machine-catalog-state.mjs";
+export { machineCatalogRoot };
+import {
+  deliveryHoldBlocks, raiseDeliveryHoldIn,
+  settleDeliveryHoldIn,
+} from "./account-machine-delivery-hold.mjs";
 
 const fail = (code) => { const e = new Error(code); e.code = code; throw e; };
 const isPlain = (v) => v !== null && typeof v === "object" &&
@@ -42,154 +37,13 @@ const isPlain = (v) => v !== null && typeof v === "object" &&
 const isNonEmptyString = (v) =>
   typeof v === "string" && v !== "";
 const clone = (v) => structuredClone(v);
-// A binding claim precedes its group-state publish by
-// milliseconds; this grace only covers a stalled publish
-// before an absent reservation may be treated as stale.
-const BINDING_CLAIM_PUBLISH_GRACE_MS = 30_000;
-
-/**
- * The single catalog root for this OS user. Windows:
- * %USERPROFILE%\AppData\Local\KANSO Relay\...; macOS:
- * ~/Library/Application Support/KANSO Relay/...; other
- * POSIX: ~/.local/state/kanso-relay/... . Derived from
- * homedir() alone so every permitted config converges on
- * the same file; a missing/non-absolute profile fails
- * closed instead of inventing a per-config location.
- */
-export function machineCatalogRoot({
-  platform = process.platform, homeDir = homedir(),
-} = {}) {
-  const pathApi = platform === "win32" ? path.win32 : path.posix;
-  if (!isNonEmptyString(homeDir) ||
-      !pathApi.isAbsolute(homeDir)) {
-    fail("account_machine_catalog_unavailable");
-  }
-  const tail = ["local-node-daemon", "account-machine-catalog"];
-  if (platform === "win32") {
-    return pathApi.join(homeDir, "AppData", "Local",
-      "KANSO Relay", ...tail);
-  }
-  if (platform === "darwin") {
-    return pathApi.join(homeDir, "Library",
-      "Application Support", "KANSO Relay", ...tail);
-  }
-  return pathApi.join(homeDir, ".local", "state",
-    "kanso-relay", ...tail);
-}
-
-function emptyCatalog() {
-  return { version: 1, revision: 0,
-    identities: {}, homes: {}, bindings: {} };
-}
-
-function readCatalogFile(catalogPath) {
-  let parsed;
-  try {
-    parsed = JSON.parse(fs.readFileSync(catalogPath, "utf8"));
-  } catch (err) {
-    if (err?.code === "ENOENT") return emptyCatalog();
-    fail("account_machine_catalog_invalid");
-  }
-  if (!isPlain(parsed) || parsed.version !== 1 ||
-      !isPlain(parsed.identities) || !isPlain(parsed.homes) ||
-      !isPlain(parsed.bindings)) {
-    fail("account_machine_catalog_invalid");
-  }
-  return { ...emptyCatalog(), ...parsed };
-}
-
-// Referenced registry state, or null when it is gone.
-// A corrupt/unreadable registry proves nothing: callers
-// treat null-with-error as "claim stays live".
-function readReferencedState(stateRoot) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(
-      join(stateRoot, STATE_FILE), "utf8"));
-    return isPlain(parsed) ? { state: parsed } : { error: true };
-  } catch (err) {
-    return err?.code === "ENOENT" ? { missing: true }
-      : { error: true };
-  }
-}
-
-function identityClaimStale(claim) {
-  if (!isPlain(claim) ||
-      !isNonEmptyString(claim.canonicalHomeKey) ||
-      !isNonEmptyString(claim.stateRoot)) return false;
-  try {
-    fs.lstatSync(claim.canonicalHomeKey);
-    return false; // home still there: claim stands
-  } catch { /* home gone: need registry proof too */ }
-  const ref = readReferencedState(claim.stateRoot);
-  if (ref.missing) return true;
-  if (ref.error) return false;
-  const record = ref.state.accounts?.[claim.accountId];
-  if (!isPlain(record)) return true; // explicitly removed
-  const hash = claim.providerIdentityHash ?? null;
-  if (!hash) return false;
-  return record.providerIdentityHash !== hash &&
-    record.quotaSnapshot?.providerIdentityHash !== hash;
-}
-
-function bindingClaimStale(claim, { nowMs, ownerId }) {
-  if (!isPlain(claim) ||
-      !isNonEmptyString(claim.stateRoot) ||
-      !isNonEmptyString(claim.reservationId)) return false;
-  const ref = readReferencedState(claim.stateRoot);
-  if (ref.error) return false; // corrupt registry: no proof
-  if (ref.state && Object.values(ref.state.reservations ?? {})
-      .some((r) => r?.reservationId === claim.reservationId)) {
-    return false; // exact reservation still exists
-  }
-  // Reservation absent: stale only when this cannot be a
-  // publish in flight (see header). Same-owner absence is
-  // a failed publish or a release without cleanup — this
-  // thread cannot be mid-publish while checking.
-  try { fs.lstatSync(claim.stateRoot); }
-  catch { return true; } // stateRoot torn down entirely
-  if (ownerId && claim.owner?.ownerId === ownerId) return true;
-  if (ownerLiveness(claim.owner) === "dead") return true;
-  const claimedAtMs = claim.claimedAtMs;
-  return !Number.isFinite(claimedAtMs) ||
-    nowMs - claimedAtMs >= BINDING_CLAIM_PUBLISH_GRACE_MS;
-}
-
-function pruneStale(catalog, ctx) {
-  let dirty = false;
-  for (const [key, claim] of Object.entries(catalog.identities)) {
-    if (identityClaimStale(claim)) {
-      delete catalog.identities[key]; dirty = true;
-    }
-  }
-  for (const [key, claim] of Object.entries(catalog.homes)) {
-    if (identityClaimStale(claim)) {
-      delete catalog.homes[key]; dirty = true;
-    }
-  }
-  for (const [key, claim] of Object.entries(catalog.bindings)) {
-    if (bindingClaimStale(claim, ctx)) {
-      delete catalog.bindings[key]; dirty = true;
-    }
-  }
-  return dirty;
-}
-
-function validateIdentityClaim(claim) {
-  if (!isPlain(claim) ||
-      !isNonEmptyString(claim.accountId) ||
-      !isNonEmptyString(claim.groupId) ||
-      !isNonEmptyString(claim.stateRoot) ||
-      !isNonEmptyString(claim.canonicalHomeKey)) {
-    fail("account_machine_catalog_claim_invalid");
-  }
-}
-
 export class AccountMachineCatalog {
   #root; #ensureDir; #publishFile; #lockOpts; #now;
-  #ownerId;
+  #ownerId; #platform;
 
   constructor({ root, ensureDir, publishFile = null,
-    lockOpts, now = () => Date.now() }) {
+    lockOpts, now = () => Date.now(),
+    platform = process.platform }) {
     if (!isNonEmptyString(root)) {
       fail("account_machine_catalog_unavailable");
     }
@@ -198,8 +52,10 @@ export class AccountMachineCatalog {
     this.#publishFile = publishFile;
     this.#lockOpts = lockOpts;
     this.#now = now;
+    this.#platform = platform;
     this.#ownerId = lockOpts?.owner?.ownerId ?? null;
   }
+
 
   get root() { return this.#root; }
   get #catalogPath() { return join(this.#root, "catalog.json"); }
@@ -219,10 +75,8 @@ export class AccountMachineCatalog {
     fs.renameSync(tmp, this.#catalogPath);
   }
 
-  // Read-modify-publish under the catalog mutation lock.
-  // Lock order is always group locks -> catalog lock (the
-  // registry transacts groups first); no path takes a
-  // group lock while holding this one.
+  // Read-modify-publish under the catalog lock; lock order
+  // is always group locks -> catalog lock, never reverse.
   #transact(fn) {
     this.#ensureDir(this.#root);
     const lockPath = join(this.#root, "catalog.lock");
@@ -235,67 +89,73 @@ export class AccountMachineCatalog {
     });
   }
 
-  /**
-   * Live (non-stale) claims, read without creating or
-   * locking anything: atomic-rename publish means one
-   * read is one whole revision. Selection/authority use
-   * this; the claim transactions re-check under the lock.
-   */
+  // Live (non-stale) claims, lock-free: atomic-rename
+  // publish makes one read one whole revision. Selection
+  // uses this; claim transactions re-check under the lock.
   liveClaims() {
     const catalog = readCatalogFile(this.#catalogPath);
     const live = (claims, stale) => Object.values(claims)
       .filter((claim) => isPlain(claim) && !stale(claim))
-      .map(clone);
+      .map((claim) => clone(withCanonicalStateRoot(claim, this.#platform)));
     const bindings = {};
     for (const [binding, claim] of
       Object.entries(catalog.bindings)) {
       if (isPlain(claim) &&
           !bindingClaimStale(claim, this.#staleCtx())) {
-        bindings[binding] = clone(claim);
+        bindings[binding] =
+          clone(withCanonicalStateRoot(claim, this.#platform));
       }
+    }
+    const deliveryHolds = {};
+    for (const [binding, hold] of
+      Object.entries(catalog.deliveryHolds ?? {})) {
+      if (isPlain(hold)) deliveryHolds[binding] = clone(hold);
     }
     return { identities: live(catalog.identities,
         identityClaimStale),
       homes: live(catalog.homes, identityClaimStale),
-      bindings };
+      bindings, deliveryHolds };
   }
 
   #identityConflict(catalog, candidate) {
+    // Owner-tuple verdict (P1-R3-2): same labels under a
+    // different/nested root or changed binding conflict
+    // exactly like a foreign account; only the exact tuple
+    // refreshes. Stale claims were pruned in #transact.
     const existing = [
       ...Object.values(catalog.identities),
       ...Object.values(catalog.homes),
-    ].filter(isPlain);
-    // Same account/group in a disjoint config, a
-    // different home, but the SAME provider identity is
-    // still two homes for one identity:
-    // identityConflictFor skips the candidate's own
-    // account/group entry (fixed home within one config),
-    // so the catalog checks that case explicitly. A moved
-    // home whose old claim went stale was pruned above.
-    for (const claim of existing) {
-      if (candidate.providerIdentityHash &&
-          claim.providerIdentityHash ===
-            candidate.providerIdentityHash &&
-          claim.accountId === candidate.accountId &&
-          claim.groupId === candidate.groupId &&
-          claim.canonicalHomeKey !==
-            candidate.canonicalHomeKey) {
-        return "duplicate_provider_identity";
-      }
-    }
+    ].filter(isPlain)
+      .map((claim) => withCanonicalStateRoot(claim, this.#platform));
     return identityConflictFor(candidate, existing);
   }
 
   #storeIdentity(catalog, claim, markDirty) {
+    // Fixed provider/inode: a refresh that could not
+    // observe the identity never erases the exact owner's
+    // registered hash (identityConflictFor already refused
+    // a different observed hash for this tuple).
+    const prior = catalog.homes[claim.canonicalHomeKey];
+    const exactPrior = isPlain(prior) &&
+      prior.accountId === claim.accountId &&
+      prior.groupId === claim.groupId &&
+      (!isNonEmptyString(prior.binding) ||
+        prior.binding === claim.binding) &&
+      sameCanonicalStateRoot(
+        withCanonicalStateRoot(prior, this.#platform), claim);
     const stored = { ...claim,
-      providerIdentityHash: claim.providerIdentityHash ?? null,
-      inodeKey: claim.inodeKey ?? null,
+      providerIdentityHash: claim.providerIdentityHash ??
+        (exactPrior ? prior.providerIdentityHash ?? null
+          : null),
+      inodeKey: claim.inodeKey ??
+        (exactPrior ? prior.inodeKey ?? null : null),
       claimedAtMs: this.#now() };
     catalog.homes[claim.canonicalHomeKey] = stored;
     if (stored.providerIdentityHash) {
       catalog.identities[stored.providerIdentityHash] = stored;
     }
     markDirty();
+    return stored;
   }
 
   #staleCtx() {
@@ -303,14 +163,17 @@ export class AccountMachineCatalog {
   }
 
   /**
-   * Delete the binding claim matching one exact settled/
-   * released reservation (by reservationId, or by
-   * binding+launch+account+epoch for barrier settlement).
-   * A replacement claim from a handoff never matches the
-   * old attempt and is left standing.
+   * Delete the process claim matching one exact released
+   * reservation (by reservationId), or, for barrier
+   * settlement (attemptId given), the process claim
+   * matching binding+launch+account+epoch AND that exact
+   * attempt's delivery hold. A handoff replacement claim
+   * never matches the old attempt and is left standing;
+   * a clean release (no attemptId) never touches a hold.
    */
   releaseBindingClaim({ binding, reservationId = null,
-    launchId = null, accountId = null, epoch = null }) {
+    attemptId = null, launchId = null, accountId = null,
+    epoch = null }) {
     if (!isNonEmptyString(binding)) return { ok: false };
     return this.#transact((catalog, markDirty) => {
       const claim = catalog.bindings[binding];
@@ -324,65 +187,96 @@ export class AccountMachineCatalog {
         delete catalog.bindings[binding];
         markDirty();
       }
-      return { ok: matches };
+      const holdRemoved = attemptId !== null &&
+        settleDeliveryHoldIn(catalog, binding,
+          { attemptId, launchId, accountId, epoch });
+      if (holdRemoved) markDirty();
+      return { ok: matches || holdRemoved };
     });
   }
 
-  /**
-   * Claim canonical home + provider identity for one
-   * account, atomically against every other config's
-   * claims. Same account/group/home refreshes its own
-   * claim; any other owner refuses with the identity
-   * conflict code and writes nothing for the candidate.
-   */
-  claimIdentity(claim) {
-    validateIdentityClaim(claim);
+  /** Raise/refresh the durable delivery hold for exact
+   * unresolved attempts (account-machine-delivery-hold). */
+  raiseDeliveryHold({ binding, attempts }) {
     return this.#transact((catalog, markDirty) => {
-      const conflict = this.#identityConflict(catalog, claim);
-      if (conflict) return { ok: false, code: conflict };
-      this.#storeIdentity(catalog, claim, markDirty);
+      if (raiseDeliveryHoldIn(catalog, binding, attempts,
+          this.#now())) markDirty();
       return { ok: true };
     });
   }
 
-  /**
-   * Claim identity/home AND recipient-binding ownership
-   * for one exact reservation in a single transaction:
-   * a second live launch for the same binding refuses
-   * (binding_reserved) until the owner's reservation is
-   * released/settled (claim goes stale) or a conditional
-   * handoff approved in the same registry supersedes it
-   * (allowBindingSupersede, same stateRoot only — a
-   * foreign config's handoff never steals a binding).
-   */
+  // Claim home + identity atomically machine-wide; same
+  // account/group/home refreshes, any other owner refuses.
+  /** Claim home + provider identity atomically against
+   * every config: only the exact owner tuple refreshes;
+   * any other owner refuses duplicate_* (see header). */
+  claimIdentity(claim) {
+    validateIdentityClaim(claim);
+    const candidate = withCanonicalStateRoot(claim, this.#platform, true);
+    return this.#transact((catalog, markDirty) => {
+      const conflict =
+        this.#identityConflict(catalog, candidate);
+      if (conflict) return { ok: false, code: conflict };
+      this.#storeIdentity(catalog, candidate, markDirty);
+      return { ok: true };
+    });
+  }
+
+  /** Claim identity/home AND binding ownership for one
+   * exact reservation in one transaction: a second live
+   * launch refuses binding_reserved until release/
+   * settlement or same-root conditional handoff
+   * (allowBindingSupersede); a copied reservationId under
+   * a different tuple refuses too. */
   claimReservation(claim, { allowBindingSupersede = false } = {}) {
     validateIdentityClaim(claim);
-    if (!isNonEmptyString(claim.binding) ||
-        !isNonEmptyString(claim.reservationId) ||
+    if (!isNonEmptyString(claim.reservationId) ||
         !isNonEmptyString(claim.launchId)) {
       fail("account_machine_catalog_claim_invalid");
     }
+    const candidate = withCanonicalStateRoot(claim, this.#platform, true);
     return this.#transact((catalog, markDirty) => {
-      const conflict = this.#identityConflict(catalog, claim);
+      const conflict =
+        this.#identityConflict(catalog, candidate);
       if (conflict) return { ok: false, code: conflict };
-      const existing = catalog.bindings[claim.binding];
-      if (isPlain(existing) &&
-          existing.reservationId !== claim.reservationId &&
-          !(allowBindingSupersede &&
-            existing.stateRoot === claim.stateRoot)) {
+      const raw = catalog.bindings[candidate.binding];
+      const existing = isPlain(raw)
+        ? withCanonicalStateRoot(raw, this.#platform) : null;
+      if (existing && !bindingClaimOwnedBy(
+          existing, candidate, allowBindingSupersede)) {
         return { ok: false, code: "binding_reserved" };
       }
-      this.#storeIdentity(catalog, claim, markDirty);
-      catalog.bindings[claim.binding] = {
-        binding: claim.binding,
-        reservationId: claim.reservationId,
-        accountId: claim.accountId, groupId: claim.groupId,
-        stateRoot: claim.stateRoot, launchId: claim.launchId,
-        epoch: claim.epoch ?? null,
-        owner: claim.owner ?? null, claimedAtMs: this.#now(),
+      // Delivery hold: verified exit may have deleted the
+      // process claim above, but unresolved delivery still
+      // owns the binding machine-wide. Only an exact
+      // same-registry handoff reserve may supersede it.
+      if (deliveryHoldBlocks(
+          catalog.deliveryHolds?.[candidate.binding], {
+            allowSupersede: allowBindingSupersede,
+            stateRoot: candidate.stateRoot })) {
+        return { ok: false, code: "binding_reserved" };
+      }
+      const stored =
+        this.#storeIdentity(catalog, candidate, markDirty);
+      catalog.bindings[candidate.binding] = {
+        binding: candidate.binding,
+        reservationId: candidate.reservationId,
+        accountId: candidate.accountId,
+        groupId: candidate.groupId,
+        stateRoot: candidate.stateRoot,
+        canonicalStateRootKey:
+          candidate.canonicalStateRootKey,
+        stateRootInodeKey: candidate.stateRootInodeKey,
+        canonicalHomeKey: candidate.canonicalHomeKey,
+        providerIdentityHash: stored.providerIdentityHash,
+        launchId: candidate.launchId,
+        epoch: candidate.epoch ?? null,
+        owner: candidate.owner ?? null,
+        claimedAtMs: this.#now(),
       };
       markDirty();
       return { ok: true };
     });
   }
+
 }

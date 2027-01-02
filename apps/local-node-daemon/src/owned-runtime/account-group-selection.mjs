@@ -15,12 +15,23 @@ import { normalizeBarrier } from "./account-group-barrier.mjs";
 import {
   canonicalHomeKey, identityConflictFor,
 } from "./account-identity.mjs";
+import { deliveryHoldBlocks }
+  from "./account-machine-delivery-hold.mjs";
+import { canonicalStateRootKey }
+  from "./account-owner-tuple.mjs";
 
 /** Canonical-home key + inode for one declared account. */
 export function accountHomeKey(account, platform) {
   const key = canonicalPathKey(account.home, { platform });
   return { canonicalHomeKey: canonicalHomeKey(key.path, platform),
     inodeKey: key.inodeKey };
+}
+
+/** Canonical stateRoot (authority namespace) key + inode:
+ * nested/ancestor roots are different namespaces, symlink
+ * aliases of one root collapse to the same owner tuple. */
+export function groupStateRootKey(group, platform) {
+  return canonicalStateRootKey(group?.stateRoot, platform);
 }
 
 /**
@@ -35,11 +46,15 @@ export function identityEntries(groups, states, platform) {
   for (const group of groups) {
     const state = states.get(group.groupId);
     const declared = new Set();
+    // Owner tuple (P1-R3-2): every entry names its
+    // authority namespace + binding, not just labels.
+    const owner = { binding: group.binding,
+      ...groupStateRootKey(group, platform) };
     for (const account of group.accounts) {
       declared.add(account.accountId);
       const record = state.accounts[account.accountId] ?? {};
       entries.push({ accountId: account.accountId,
-        groupId: group.groupId,
+        groupId: group.groupId, ...owner,
         ...accountHomeKey(account, platform),
         providerIdentityHash: record.providerIdentityHash ??
           record.quotaSnapshot?.providerIdentityHash ?? null });
@@ -48,6 +63,7 @@ export function identityEntries(groups, states, platform) {
       Object.entries(state.accounts)) {
       if (declared.has(accountId)) continue;
       entries.push({ accountId, groupId: group.groupId,
+        ...owner,
         canonicalHomeKey: record.canonicalHomeKey ?? null,
         inodeKey: null,
         providerIdentityHash: record.providerIdentityHash ??
@@ -89,18 +105,25 @@ export function selectFromStates({ groups, states, binding,
     }
     return { ok: false, code: "reconciliation_barrier" };
   }
-  // Binding ownership (P1-R2-5): excluding only the
-  // reserved account let a second account launch for the
-  // same recipient. Any live reservation for this binding
-  // in this config, or a live machine-catalog binding
-  // claim from any config, refuses a second launch until
-  // the owner settles/releases. An approved handoff
-  // (onlyAccountId pinned above) is the one exception.
-  const bindingOwned = machineClaims?.bindings?.[binding] ||
+  // Binding ownership (P1-R2-5/P1-R3-1): any live
+  // reservation here, a live machine process claim, or a
+  // durable delivery hold from any config refuses a second
+  // launch — verified exit deleting the process claim does
+  // not reopen a binding whose delivery is unresolved. An
+  // approved handoff in this registry (onlyAccountId
+  // pinned, hold attempts all from this stateRoot) is the
+  // one exception; a foreign hold never passes here.
+  const holdBlocks = deliveryHoldBlocks(
+    machineClaims?.deliveryHolds?.[binding], {
+      allowSupersede: onlyAccountId !== null,
+      stateRoot: group.stateRoot });
+  const bindingOwned = holdBlocks ||
+    machineClaims?.bindings?.[binding] ||
     groups.some((g) => Object.values(
       states.get(g.groupId).reservations ?? {})
       .some((r) => r?.binding === binding));
-  if (bindingOwned && onlyAccountId === null) {
+  if (holdBlocks ||
+      (bindingOwned && onlyAccountId === null)) {
     return { ok: false, code: "binding_reserved" };
   }
   const entries = [
@@ -121,23 +144,14 @@ export function selectFromStates({ groups, states, binding,
       : entry;
     // A supplied snapshot observing a different login than
     // the registered identity fences the account out too.
-    // A machine claim for this same account/group in a
-    // different home (disjoint config) fences it out too:
-    // identityConflictFor skips the own account/group
-    // entry, whose home is fixed within one config only.
-    const foreignHome = candidate.providerIdentityHash && [
-      ...(machineClaims?.identities ?? []),
-      ...(machineClaims?.homes ?? []),
-    ].some((c) => c.providerIdentityHash ===
-        candidate.providerIdentityHash &&
-      c.accountId === account.accountId &&
-      c.groupId === group.groupId &&
-      c.canonicalHomeKey !== entry.canonicalHomeKey);
+    // Owner-tuple conflicts (P1-R3-2) cover the rest: a
+    // machine claim with the same account/group labels
+    // under a different/nested stateRoot or changed
+    // binding, or a moved home, is a foreign owner.
     const conflict = supplied?.providerIdentityHash &&
         entry.providerIdentityHash &&
         supplied.providerIdentityHash !== entry.providerIdentityHash
       ? "provider_identity_mismatch"
-      : foreignHome ? "duplicate_provider_identity"
       : identityConflictFor(candidate, entries);
     if (conflict) {
       conflictCode ??= conflict;

@@ -15,6 +15,8 @@ import { createReservationClient }
   from "../../src/owned-runtime/reservation-client.mjs";
 import { validateAccountGroups }
   from "../../src/owned-runtime/account-groups.mjs";
+import { isolateMachineCatalog }
+  from "../fixtures/machine-catalog-profile.mjs";
 import { makeSupervisor, makeConnection, makeClock, makeLeaseClient,
   requested as harnessRequested }
   from "../runtime/harness.mjs";
@@ -25,6 +27,7 @@ const BINDING = "agent-1";
 function barrierFixture(t, { percents = { "acct-1": 80, "acct-2": 70 } } = {}) {
   const dir = fs.mkdtempSync(join(tmpdir(), "slice-c-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  isolateMachineCatalog(t);
   const groupRoot = join(dir, "group");
   const homes = {};
   for (const id of ["acct-1", "acct-2"]) {
@@ -266,20 +269,16 @@ test("P1-2: canonical receipt settles exact attempt after exit", async (t) => {
 // ---- Stage fixture: declared acct-1, probe selects acct-2.
 import { createHash } from "node:crypto";
 import { main, loadConfigFile } from "../../src/entrypoint.mjs";
-import { createOwnedRuntime }
-  from "../../src/owned-runtime/wiring.mjs";
+import { createOwnedRuntime } from "../../src/owned-runtime/wiring.mjs";
 import { resolveAccountHomeFacts }
   from "../../src/owned-runtime/account-home-facts.mjs";
 import { validateRelayConfig } from "../../src/relay/config.mjs";
-import { MockRelay, FakeClock, IDS }
-  from "../composition/mock-relay.mjs";
-import { MockCodexSeam, makeRegistration }
-  from "../../src/codex-b/mock-seam.mjs";
+import { MockRelay, FakeClock, IDS } from "../composition/mock-relay.mjs";
+import { MockCodexSeam, makeRegistration } from "../../src/codex-b/mock-seam.mjs";
 import { makeSimulatedChild, SIM_POLICY }
   from "./simulated-child.mjs";
 import { UPSTREAM_PIN } from "../../src/codex-b/contract.mjs";
-import { entrypointDepsForHost }
-  from "../fixtures/windows-protector.mjs";
+import { entrypointDepsForHost } from "../fixtures/windows-protector.mjs";
 
 const sha = (data) =>
   `sha256:${createHash("sha256").update(data).digest("hex")}`;
@@ -291,6 +290,7 @@ async function stageFixture(t) {
   const dir = fs.mkdtempSync(join(tmpdir(), "slice-c-stage-"));
   fs.chmodSync(dir, 0o700);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  isolateMachineCatalog(t);
   const clock = new FakeClock();
   const relay = new MockRelay({ clock });
   relay.providerSessionRef = "thread-1";

@@ -1,31 +1,22 @@
 // Account-group registry + local reservation (plan v0.7
-// §2/§4/§9.1/§9.2/§9.4): replaces the Pool lease with a
-// durable per-group record; one account, at most one active
-// reservation (exclusive lock file + record naming account,
-// launch, epoch, heartbeat, exact owner). Release needs
-// verified child exit; unresolved quarantines + barriers
-// the binding (transitions in account-group-transitions).
+// §2/§4/§9.1/§9.2/§9.4): durable per-group record, one
+// active reservation per account; release needs verified
+// child exit, unresolved quarantines + barriers binding.
 //
 // Concurrency boundary (PR #136 P1-3/P1-4): every mutation
 // is a read-modify-publish transaction inside the durable
-// group mutation lock(s), re-reading the latest revision
-// inside the lock, so independent config readers can never
-// overwrite each other's reservations. Cross-group facts
-// transact over all groups in one sorted lock order; reads
-// re-read the latest revision; load reconciles only
-// proven-dead owners (account-group-state.mjs). Barrier
-// settlement/handoff (P1-2) and disable propagation
-// (P1-5) run inside the same transaction boundary;
-// canonical verifiers are injected, absent = fail closed.
+// group mutation lock(s) at the latest revision; load
+// reconciles only proven-dead owners. Barrier settlement/
+// handoff (P1-2) and disable propagation (P1-5) run inside
+// the same boundary; verifiers injected, absent = closed.
 //
-// Machine boundary (P1-R2-4/P1-R2-5): canonical-home /
-// provider-identity uniqueness and recipient-binding
-// ownership are claimed in the machine-scoped catalog
-// (account-machine-catalog.mjs, root derived from the OS
-// user profile, never from config/stateRoot), inside the
-// group transaction, so disjoint configs share one
-// ownership boundary. Reserve creation lives in
-// account-group-reserve.mjs (ES-21/ES-22).
+// Machine boundary (P1-R2-4/P1-R2-5/P1-R3-1): home/
+// identity uniqueness and binding ownership are claimed
+// in the machine catalog (root from the OS profile, never
+// config/stateRoot) inside the group transaction. Process
+// ownership and the durable delivery hold are separate
+// catalog records: verified exit deletes only the former.
+// Reserve creation: account-group-reserve.mjs (ES-21/22).
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { groupForBinding } from "./account-groups.mjs";
@@ -44,6 +35,7 @@ import {
 import {
   accountAuthorityFacts, approveHandoff, barrierBlockerFor,
   barrierFor, settleBarrier, settledAttemptFor,
+  syncDeliveryHolds,
 } from "./account-group-reconciliation.mjs";
 import {
   buildGroupStatus, recordQuotaSnapshotTx,
@@ -87,15 +79,13 @@ export class AccountGroupRegistry {
     this.#verifyHandoff = verifyHandoffApproval;
     this.#platform = platform;
     this.#owner = currentOwner(ownerId ?? randomUUID());
-    // One machine catalog for every config of this OS
-    // user; deliberately not a constructor/config option,
-    // so a disjoint config cannot point it elsewhere.
-    // Creation is lazy (first claim), construction and
-    // status reads write nothing outside the stateRoots.
+    // One machine catalog per OS user; not a config option,
+    // so no disjoint config can point it elsewhere. Lazy:
+    // construction/status write nothing outside stateRoots.
     this.#machineCatalog = new AccountMachineCatalog({
       root: machineCatalogRoot(),
       ensureDir: (dir) => this.#ensureDir(dir),
-      publishFile: this.#publishFile,
+      publishFile: this.#publishFile, platform: this.#platform,
       lockOpts: this.#lockOpts(), now: this.#now });
   }
 
@@ -121,9 +111,8 @@ export class AccountGroupRegistry {
     this.#dirty.add(group.groupId);
   }
 
-  // Read-modify-publish under the groups' mutation locks:
-  // re-read latest revision inside, publish dirty groups
-  // before releasing. Throws publish nothing.
+  // Read-modify-publish under the group mutation locks at
+  // the latest revision; a throw publishes nothing.
   #transact(groups, fn) {
     this.#ensureLoaded();
     for (const g of groups) this.#ensureDir(g.stateRoot);
@@ -144,9 +133,8 @@ export class AccountGroupRegistry {
     });
   }
 
-  // Load + reconcile proven-dead owners before any spawn.
-  // A live owner's reservation (another reader/daemon) is
-  // left exactly as found.
+  // Load + reconcile proven-dead owners only; a live
+  // owner's reservation is left exactly as found.
   load() {
     for (const group of this.#groups) {
       this.#ensureDir(group.stateRoot);
@@ -158,6 +146,10 @@ export class AccountGroupRegistry {
           if (dirty) this.#publish(group);
         });
     }
+    // Materialize delivery holds for barriers found on
+    // load (legacy/crash gap): delivery ownership stands
+    // even when process ownership is gone (P1-R3-1).
+    syncDeliveryHolds(this.#ctx());
     this.#loaded = true;
     return this;
   }
@@ -254,11 +246,8 @@ export class AccountGroupRegistry {
       machineClaims: this.#machineCatalog.liveClaims() });
   }
 
-  // Select + exclusively reserve (account-group-reserve):
-  // binding ownership is claimed in the machine catalog
-  // inside the all-group transaction, so a second live
-  // launch for one binding refuses (P1-R2-5) instead of
-  // taking a different account.
+  // Select + reserve atomically (account-group-reserve);
+  // a second live launch for one binding refuses.
   reserve({ binding, launchId, snapshots = null }) {
     if (!isNonEmptyString(launchId)) fail("launch_id_invalid");
     this.#ensureLoaded();
@@ -287,9 +276,7 @@ export class AccountGroupRegistry {
     return null;
   }
 
-  // Unified context for transitions / reconciliation /
-  // status: one transaction boundary, latest-revision
-  // reads, injected canonical verifiers (P1-2).
+  // Unified context for transitions/reconciliation/status.
   #ctx() {
     return { groups: () => this.#groups, states: this.#states,
       refresh: () => this.#refresh(),
@@ -348,17 +335,32 @@ export class AccountGroupRegistry {
     return this.#ownedTransition(args, markActivatedTx); }
   release(args) {
     const result = releaseTx(this.#ctx(), args);
-    // Verified-exit release deletes the machine binding
-    // claim with the reservation, reopening the binding
-    // at once; unresolved release keeps it standing.
-    if (result.ok && result.reservation?.binding) {
-      this.#machineCatalog.releaseBindingClaim({
-        binding: result.reservation.binding,
-        reservationId: args.reservationId });
+    const binding = result.reservation?.binding;
+    if (binding) {
+      // Hold first (P1-R3-1): an unresolved delivery
+      // barrier's hold must stand before verified exit
+      // deletes the process claim, or a disjoint config
+      // could reserve while delivery is in doubt. Clean
+      // release raises nothing, deletes the process claim,
+      // and never deletes another attempt's hold.
+      syncDeliveryHolds(this.#ctx(), binding);
+      if (result.ok) {
+        this.#machineCatalog.releaseBindingClaim({
+          binding, reservationId: args.reservationId });
+      }
     }
     return result;
   }
-  markUnresolved(args) { return markUnresolvedTx(this.#ctx(), args); }
+  markUnresolved(args) {
+    const result = markUnresolvedTx(this.#ctx(), args);
+    // in_doubt raises the durable machine delivery hold at
+    // once, separate from the reservation/process claim.
+    if (result.reservation?.binding) {
+      syncDeliveryHolds(this.#ctx(),
+        result.reservation.binding);
+    }
+    return result;
+  }
   barrierBlocker(binding, opts = {}) {
     return barrierBlockerFor(this.#ctx(), binding, opts);
   }
@@ -373,13 +375,14 @@ export class AccountGroupRegistry {
   settleBarrier(binding, args = {}) {
     const result = this.#transact(this.#groups,
       () => settleBarrier(this.#ctx(), binding, args));
-    // Settlement deletes the old attempt's machine binding
-    // claim (exact launch/account/epoch match only, so a
-    // handoff replacement claim is never removed).
+    // Exact settlement removes that attempt's delivery
+    // hold and, on exact launch/account/epoch match, its
+    // process claim; a handoff replacement claim and any
+    // other attempt's hold are left standing.
     if (result.ok) {
       this.#machineCatalog.releaseBindingClaim({ binding,
-        launchId: args.launchId, accountId: args.accountId,
-        epoch: args.epoch });
+        attemptId: args.attemptId, launchId: args.launchId,
+        accountId: args.accountId, epoch: args.epoch });
     }
     return result;
   }

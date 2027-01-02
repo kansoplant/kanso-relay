@@ -16,8 +16,13 @@
 import fs from "node:fs";
 import { join } from "node:path";
 import {
-  accountHomeKey, selectFromStates,
+  accountHomeKey, groupStateRootKey, selectFromStates,
 } from "./account-group-selection.mjs";
+import { identityConflictFor }
+  from "./account-identity.mjs";
+import {
+  bindingClaimOwnedBy, exactIdentityClaim,
+} from "./account-owner-tuple.mjs";
 import {
   claimBarrierHandoff, normalizeBarrier,
 } from "./account-group-barrier.mjs";
@@ -143,13 +148,16 @@ export function reserveTx(ctx, { binding, launchId,
 
 /**
  * Machine-ownership verdict for one reservation, or null
- * when this exact reservation owns its binding (and its
- * identity/home claim matches). A reservation written
- * before the catalog existed adopts the claim atomically
- * if free; a live foreign claim refuses, so duplicate
- * reservations from disjoint configs can never both
- * heartbeat/activate/pass readiness. Release and
- * unresolved settlement are never gated by this.
+ * when this exact reservation owns its binding under the
+ * exact owner tuple (canonical stateRoot + binding +
+ * account/group + home/provider, P1-R3-2). A reservation
+ * written before the catalog existed adopts the claim
+ * atomically if free; a live foreign claim — including
+ * the same labels/reservationId copied under a different
+ * or nested stateRoot or changed binding — refuses, so
+ * duplicate reservations can never both heartbeat/
+ * activate/pass readiness. Release and unresolved
+ * settlement are never gated by this.
  */
 export function machineOwnershipBlocker(ctx, reservationId) {
   const found = ctx.locate(reservationId);
@@ -164,34 +172,38 @@ export function machineOwnershipBlocker(ctx, reservationId) {
     const home = accountHomeKey(account, ctx.platform);
     const hash = record.providerIdentityHash ??
       record.quotaSnapshot?.providerIdentityHash ?? null;
-    const live = ctx.machineCatalog.liveClaims();
-    const bindingClaim = live.bindings[reservation.binding];
-    if (bindingClaim?.reservationId === reservationId) {
-      // Exact binding owner: still refuse if the
-      // identity/home claim has since been taken by a
-      // foreign account (pre-catalog reservation).
-      const foreign = (c) => c &&
-        (c.accountId !== reservation.accountId ||
-          c.groupId !== group.groupId ||
-          c.canonicalHomeKey !== home.canonicalHomeKey);
-      if (hash && foreign(live.identities.find(
-        (c) => c.providerIdentityHash === hash))) {
-        return "duplicate_provider_identity";
-      }
-      if (foreign(live.homes.find(
-        (c) => c.canonicalHomeKey === home.canonicalHomeKey))) {
-        return "duplicate_home";
-      }
-      return null; // exact owner: no write on hot path
+    // Reservation binding must be the group's declared
+    // binding: a copied reservation naming another
+    // recipient is not this authority's reservation.
+    if (reservation.binding !== group.binding) {
+      return "duplicate_membership";
     }
-    const claim = ctx.machineCatalog.claimReservation({
+    const candidate = {
       binding: reservation.binding, reservationId,
       launchId: reservation.launchId, epoch: reservation.epoch,
       accountId: reservation.accountId,
       groupId: group.groupId, stateRoot: group.stateRoot,
+      ...groupStateRootKey(group, ctx.platform),
       canonicalHomeKey: home.canonicalHomeKey,
       inodeKey: home.inodeKey, providerIdentityHash: hash,
-      owner: reservation.owner ?? ctx.owner });
+      owner: reservation.owner ?? ctx.owner };
+    const live = ctx.machineCatalog.liveClaims();
+    const conflict = identityConflictFor(candidate,
+      [...live.identities, ...live.homes]);
+    if (conflict) return conflict;
+    const bindingClaim = live.bindings[reservation.binding];
+    const identityOwned = live.homes.some(
+      (claim) => exactIdentityClaim(claim, candidate));
+    if (bindingClaim &&
+        bindingClaimOwnedBy(bindingClaim, candidate) &&
+        identityOwned) {
+      return null; // exact owner: no write on hot path
+    }
+    // Missing/legacy claim (pre-catalog reservation, or a
+    // claim without the tuple fields): adopt atomically;
+    // claimReservation re-checks the tuple under the
+    // catalog lock and refuses any foreign owner.
+    const claim = ctx.machineCatalog.claimReservation(candidate);
     return claim.ok ? null : claim.code;
   } catch (err) {
     return err?.code ?? "account_machine_catalog_invalid";

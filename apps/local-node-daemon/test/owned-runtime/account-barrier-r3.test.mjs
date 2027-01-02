@@ -34,6 +34,8 @@ import { makeConnection } from "../runtime/harness.mjs";
 import { UPSTREAM_PIN } from "../../src/codex-b/contract.mjs";
 import { entrypointDepsForHost }
   from "../fixtures/windows-protector.mjs";
+import { isolateMachineCatalog }
+  from "../fixtures/machine-catalog-profile.mjs";
 
 const sha = (data) =>
   `sha256:${createHash("sha256").update(data).digest("hex")}`;
@@ -46,6 +48,7 @@ async function stageFixture(t, { turnStart = null } = {}) {
   const dir = fs.mkdtempSync(join(tmpdir(), "barrier-r3-"));
   fs.chmodSync(dir, 0o700);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  isolateMachineCatalog(t);
   const clock = new FakeClock();
   const relay = new MockRelay({ clock });
   relay.providerSessionRef = "thread-1";

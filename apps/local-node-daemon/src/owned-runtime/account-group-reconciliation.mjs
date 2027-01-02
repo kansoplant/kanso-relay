@@ -24,6 +24,8 @@ import {
   approveHandoffIn, barrierBlockerIn, normalizeBarrier,
   removeBarrierAttempt, validateBarrierSettlement,
 } from "./account-group-barrier.mjs";
+import { holdAttemptsFromBarrier }
+  from "./account-machine-delivery-hold.mjs";
 
 export function barrierBlockerFor(ctx, binding, opts = {}) {
   ctx.refresh();
@@ -197,4 +199,25 @@ export function approveHandoff(ctx, binding, args = {}) {
     return result;
   }
   return { ok: false, code: "reconciliation_barrier_unknown" };
+}
+
+/** Raise the machine-catalog delivery hold from this
+ * registry's current barrier state (one binding, or all
+ * on load): materializes the hold for legacy barriers and
+ * crashes between barrier publish and hold raise, so
+ * verified process exit can never reopen a binding whose
+ * delivery is still unresolved (P1-R3-1). */
+export function syncDeliveryHolds(ctx, binding = null) {
+  for (const group of ctx.groups()) {
+    const state = ctx.states.get(group.groupId);
+    for (const name of Object.keys(state?.barriers ?? {})) {
+      if (binding !== null && name !== binding) continue;
+      const attempts = holdAttemptsFromBarrier(
+        normalizeBarrier(state, name), group);
+      if (attempts.length > 0) {
+        ctx.machineCatalog.raiseDeliveryHold(
+          { binding: name, attempts });
+      }
+    }
+  }
 }

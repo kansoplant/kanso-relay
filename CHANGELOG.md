@@ -67,11 +67,24 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   profile (never from config/stateRoot), so disjoint configs
   cannot register the same provider identity and two accounts
   cannot both reserve/ready one binding (`binding_reserved`);
+  catalog ownership is the whole tuple (canonical stateRoot +
+  binding + account/group + fixed home/provider), so a copied
+  config under a different/nested stateRoot or changed binding
+  refuses `duplicate_home`/`duplicate_provider_identity`/
+  `duplicate_membership` at record/select/reserve/readiness
+  while the exact owner refreshes;
   production composition in-doubt outcomes raise the durable
   binding barrier before release/close, handoff approval scope
   is an exact bijection, ambiguous probe-child creation keeps
   its lock/quarantine, and an unreadable lock owner is never
-  displaced by age alone.
+  displaced by age alone. Round-4 fix (P1-R3-1): delivery
+  ownership is a durable machine-catalog hold separate from
+  process ownership — verified child exit deletes only the
+  process claim, an in-doubt binding stays unreservable by
+  disjoint configs until exact canonical settlement (an exact
+  same-registry handoff may supersede the hold for its named
+  replacement), and catalog pruning by reservation absence,
+  owner death or grace never erases the hold.
   In progress on `feat/account-groups-no-pool`; not merged,
   deployed, provisioned or cut over by this entry, and the
   legacy route stays main.

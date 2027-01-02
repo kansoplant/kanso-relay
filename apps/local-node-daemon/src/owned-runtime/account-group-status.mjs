@@ -12,7 +12,7 @@ import {
   normalizeQuotaSnapshot, quotaSnapshotBlocker,
 } from "./account-groups.mjs";
 import {
-  accountHomeKey, identityEntries,
+  accountHomeKey, groupStateRootKey, identityEntries,
 } from "./account-group-selection.mjs";
 import {
   canonicalHomeKey, identityConflictFor,
@@ -130,6 +130,8 @@ export function recordQuotaSnapshotTx(ctx, group, rawSnapshot) {
     }
     const conflict = identityConflictFor(
       { accountId: account.accountId, groupId: group.groupId,
+        binding: group.binding,
+        ...groupStateRootKey(group, ctx.platform),
         ...home, providerIdentityHash: hash },
       identityEntries(ctx.groups(), ctx.states, ctx.platform));
     if (conflict) return quarantine(conflict);
@@ -143,7 +145,7 @@ export function recordQuotaSnapshotTx(ctx, group, rawSnapshot) {
     }
     const claim = ctx.machineCatalog.claimIdentity({
       accountId: account.accountId, groupId: group.groupId,
-      stateRoot: group.stateRoot,
+      binding: group.binding, stateRoot: group.stateRoot,
       canonicalHomeKey: home.canonicalHomeKey,
       inodeKey: home.inodeKey, providerIdentityHash: hash,
       owner: ctx.owner ?? null });

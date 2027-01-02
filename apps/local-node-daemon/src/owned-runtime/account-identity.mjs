@@ -262,17 +262,30 @@ export function assertAccountRegistrable(candidate, existing) {
   return candidate;
 }
 
+const present = (v) => typeof v === "string" && v !== "";
+const sameKey = (a, b, aInode, bInode) =>
+  present(a) && present(b) && (a === b ||
+    (present(aInode) && aInode === bInode));
+const diffKey = (a, b, aInode, bInode) =>
+  present(a) && present(b) && !sameKey(a, b, aInode, bInode);
+
 /**
  * First isolation conflict between one candidate entry and
- * existing entries (all groups), or null. Entries:
- * { accountId, groupId, canonicalHomeKey|null, inodeKey|null,
- *   providerIdentityHash|null }. The candidate's own entry
- * (same accountId AND groupId) is not a conflict; the same
- * accountId in another group is duplicate_membership, a
- * shared canonical home (path key or inode) is
- * duplicate_home, a shared observed provider identity is
- * duplicate_provider_identity. Missing keys prove nothing
- * and never conflict by themselves.
+ * existing entries (all groups/configs), or null. Entries:
+ * { accountId, groupId, binding?, canonicalStateRootKey?,
+ *   stateRootInodeKey?, canonicalHomeKey|null, inodeKey|null,
+ *   providerIdentityHash|null }. Ownership is the whole
+ * tuple (P1-R3-2): only the exact same account/group under
+ * the same canonical stateRoot (authority namespace) and
+ * binding, with the same fixed home/provider, is the
+ * candidate's own entry and refreshes freely. The same
+ * account/group labels under a different/nested stateRoot
+ * or a changed binding are a foreign owner: a shared
+ * canonical home is duplicate_home, a shared/changed
+ * provider identity duplicate_provider_identity, and any
+ * other second registration of the accountId (another
+ * group/root/binding, or a moved home) duplicate_membership.
+ * Missing keys prove nothing and never conflict alone.
  */
 export function identityConflictFor(candidate, existing) {
   if (!isPlain(candidate)) return "malformed_entry";
@@ -281,26 +294,42 @@ export function identityConflictFor(candidate, existing) {
   let identity = false;
   for (const entry of Array.isArray(existing) ? existing : []) {
     if (!isPlain(entry)) continue;
-    if (entry.accountId === candidate.accountId &&
-        entry.groupId === candidate.groupId) continue;
+    const sameLabels =
+      entry.accountId === candidate.accountId &&
+      entry.groupId === candidate.groupId;
+    const rootDiff = diffKey(candidate.canonicalStateRootKey,
+      entry.canonicalStateRootKey, candidate.stateRootInodeKey,
+      entry.stateRootInodeKey);
+    const bindingDiff = present(candidate.binding) &&
+      present(entry.binding) &&
+      candidate.binding !== entry.binding;
+    if (sameLabels && !rootDiff && !bindingDiff) {
+      // Same authority: home/provider are fixed. A moved
+      // home or changed login refuses, never rebinds; a
+      // null provider on either side proves nothing.
+      if (diffKey(candidate.canonicalHomeKey,
+          entry.canonicalHomeKey, candidate.inodeKey,
+          entry.inodeKey)) {
+        membership = true;
+        if (present(candidate.providerIdentityHash) &&
+            entry.providerIdentityHash ===
+              candidate.providerIdentityHash) identity = true;
+      }
+      if (present(candidate.providerIdentityHash) &&
+          present(entry.providerIdentityHash) &&
+          entry.providerIdentityHash !==
+            candidate.providerIdentityHash) identity = true;
+      continue;
+    }
     if (entry.accountId === candidate.accountId) {
       membership = true;
     }
-    if ((typeof candidate.canonicalHomeKey === "string" &&
-          candidate.canonicalHomeKey !== "" &&
-          entry.canonicalHomeKey ===
-            candidate.canonicalHomeKey) ||
-        (typeof candidate.inodeKey === "string" &&
-          candidate.inodeKey !== "" &&
-          entry.inodeKey === candidate.inodeKey)) {
-      home = true;
-    }
-    if (typeof candidate.providerIdentityHash === "string" &&
-        candidate.providerIdentityHash !== "" &&
+    if (sameKey(candidate.canonicalHomeKey,
+        entry.canonicalHomeKey, candidate.inodeKey,
+        entry.inodeKey)) home = true;
+    if (present(candidate.providerIdentityHash) &&
         entry.providerIdentityHash ===
-          candidate.providerIdentityHash) {
-      identity = true;
-    }
+          candidate.providerIdentityHash) identity = true;
   }
   if (home) return "duplicate_home";
   if (identity) return "duplicate_provider_identity";

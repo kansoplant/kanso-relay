@@ -22,6 +22,8 @@ import { AccountGroupRegistry }
   from "../../src/owned-runtime/account-group-registry.mjs";
 import { AccountGroupAuthority }
   from "../../src/owned-runtime/account-group-authority.mjs";
+import { isolateMachineCatalog }
+  from "../fixtures/machine-catalog-profile.mjs";
 
 const NOW = 1_800_000_000_000;
 const srcUrl = (rel) => pathToFileURL(fileURLToPath(
@@ -33,22 +35,11 @@ const srcUrl = (rel) => pathToFileURL(fileURLToPath(
 function fixture(t) {
   const dir = fs.mkdtempSync(join(tmpdir(), "acct-machine-"));
   fs.chmodSync(dir, 0o700);
-  const profile = join(dir, "profile");
-  fs.mkdirSync(profile, { mode: 0o700 });
-  const saved = { HOME: process.env.HOME,
-    USERPROFILE: process.env.USERPROFILE };
-  process.env.HOME = profile;
-  process.env.USERPROFILE = profile;
-  t.after(() => {
-    for (const [key, value] of Object.entries(saved)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const profile = isolateMachineCatalog(t);
   const suffix = randomUUID().slice(0, 8);
   const mkConfig = (name, binding, accountIds,
-    groupId = `group-${name}`) => {
+    groupId = `group-${name}`, registryOpts = {}) => {
     const stateRoot = join(dir, name);
     for (const a of accountIds) {
       fs.mkdirSync(join(stateRoot, "accounts", a),
@@ -62,7 +53,7 @@ function fixture(t) {
         home: join(stateRoot, "accounts", accountId) })),
     }]);
     const registry = new AccountGroupRegistry(
-      { groups, now: () => NOW }).load();
+      { groups, now: () => NOW, ...registryOpts }).load();
     return { groups, registry, stateRoot };
   };
   return { dir, profile, suffix, mkConfig };
@@ -350,4 +341,120 @@ test("binding claim publish-in-flight cannot be stolen", (t) => {
     { binding, launchId: "launch-after" });
   assert.equal(after.ok, true);
   assert.equal(after.account.accountId, "acct-p2");
+});
+
+test("P1-R3-2 same labels/home, nested roots refused", (t) => {
+  const fx = fixture(t);
+  const hash = `hash-shared-home-${fx.suffix}`;
+  const ownerBinding = `recipient-owner-${fx.suffix}`;
+  const copyBinding = `recipient-copy-${fx.suffix}`;
+  const home = join(fx.dir, "authority-a", "accounts",
+    "acct-shared");
+  // Same group/account/home in three configs whose
+  // stateRoots all contain the home: the owner root, an
+  // ancestor root with a changed binding, and a root
+  // nested inside the owner's root with the same binding.
+  const mkShared = (stateRoot, binding) => {
+    fs.mkdirSync(home, { recursive: true });
+    const groups = validateAccountGroups([{
+      groupId: "group-shared", label: "shared", binding,
+      stateRoot, enabled: true,
+      accounts: [{ accountId: "acct-shared",
+        label: "acct-shared", enabled: true, home }],
+    }]);
+    const registry = new AccountGroupRegistry(
+      { groups, now: () => NOW }).load();
+    return { registry, stateRoot };
+  };
+  const owner = mkShared(join(fx.dir, "authority-a"),
+    ownerBinding);
+  const outer = mkShared(fx.dir, copyBinding);
+  const inner = mkShared(
+    join(fx.dir, "authority-a", "accounts"), ownerBinding);
+  // Exact same owner tuple refreshes freely.
+  assert.equal(owner.registry.recordQuotaSnapshot(
+    "group-shared", snapshot("acct-shared", hash)).ok, true);
+  assert.equal(owner.registry.recordQuotaSnapshot(
+    "group-shared", snapshot("acct-shared", hash)).ok, true);
+  // Copied configs are foreign owners despite identical
+  // labels/home/provider: record, select and reserve all
+  // refuse duplicate_home, never a label-only refresh.
+  for (const copy of [outer, inner]) {
+    const dup = copy.registry.recordQuotaSnapshot(
+      "group-shared", snapshot("acct-shared", hash, 90));
+    assert.equal(dup.ok, false);
+    assert.equal(dup.code, "duplicate_home");
+    assert.equal(dup.status, "quarantined");
+  }
+  assert.equal(outer.registry.selectForBinding(
+    copyBinding).code, "duplicate_home");
+  assert.equal(outer.registry.reserve(
+    { binding: copyBinding, launchId: "launch-copy" }).code,
+  "duplicate_home");
+  assert.equal(inner.registry.reserve(
+    { binding: ownerBinding, launchId: "launch-inner" }).code,
+  "duplicate_home");
+  // The exact owner reserves, activates and readies.
+  const reserved = owner.registry.reserve(
+    { binding: ownerBinding, launchId: "launch-owner" });
+  assert.equal(reserved.ok, true);
+  assert.equal(owner.registry.markChildCreated({
+    reservationId: reserved.reservation.reservationId,
+    epoch: 1 }).ok, true);
+  assert.equal(owner.registry.markActivated({
+    reservationId: reserved.reservation.reservationId,
+    epoch: 1 }).ok, true);
+  assert.equal(authorityFor(owner.registry, ownerBinding,
+    reserved.reservation.reservationId)
+    .readiness(readyArgs).ok, true);
+  // Copied registry state (ready status + a reservation
+  // written outside the reserve boundary) still cannot
+  // activate or pass readiness alongside the owner, under
+  // either the nested root or the changed binding.
+  const injectCopy = (copy, binding, reservationId) => {
+    const statePath = join(copy.stateRoot,
+      "account-group-registry.json");
+    const persisted = JSON.parse(
+      fs.readFileSync(statePath, "utf8"));
+    persisted.accounts["acct-shared"].status = "ready";
+    delete persisted.accounts["acct-shared"].quarantineReason;
+    persisted.reservations["acct-shared"] = {
+      reservationId, accountId: "acct-shared",
+      groupId: "group-shared", launchId: "launch-copy",
+      binding, epoch: 1, owner: copy.registry.owner,
+      state: "reserved", childCreated: false,
+      activated: false, attemptId: null,
+      createdAtMs: NOW, heartbeatAtMs: NOW };
+    fs.writeFileSync(statePath, `${JSON.stringify(persisted)}\n`);
+  };
+  injectCopy(inner, ownerBinding, "reservation-copy-inner");
+  injectCopy(outer, copyBinding, "reservation-copy-outer");
+  assert.equal(inner.registry.markActivated({
+    reservationId: "reservation-copy-inner", epoch: 1 }).code,
+  "duplicate_home");
+  assert.equal(authorityFor(inner.registry, ownerBinding,
+    "reservation-copy-inner").readiness(readyArgs).code,
+  "duplicate_home");
+  assert.equal(authorityFor(outer.registry, copyBinding,
+    "reservation-copy-outer").readiness(readyArgs).code,
+  "duplicate_home");
+  // Foreign attempts never stole the claim: the exact
+  // owner still refreshes and readies, and the durable
+  // catalog tuple still names the owner's root/binding.
+  assert.equal(owner.registry.recordQuotaSnapshot(
+    "group-shared", snapshot("acct-shared", hash)).ok, true);
+  assert.equal(authorityFor(owner.registry, ownerBinding,
+    reserved.reservation.reservationId)
+    .readiness(readyArgs).ok, true);
+  const catalog = JSON.parse(fs.readFileSync(join(
+    owner.registry.machineCatalogRoot, "catalog.json"),
+  "utf8"));
+  assert.equal(catalog.identities[hash].stateRoot,
+    owner.stateRoot);
+  assert.equal(catalog.identities[hash].binding,
+    ownerBinding);
+  assert.equal(catalog.identities[hash]
+    .canonicalStateRootKey, fs.realpathSync(owner.stateRoot));
+  assert.equal(catalog.bindings[ownerBinding].reservationId,
+    reserved.reservation.reservationId);
 });

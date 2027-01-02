@@ -28,6 +28,8 @@ import {
 } from "../../src/owned-runtime/account-state-lock.mjs";
 import { validateRelayConfig } from "../../src/relay/config.mjs";
 import { SIM_POLICY } from "./simulated-child.mjs";
+import { isolateMachineCatalog }
+  from "../fixtures/machine-catalog-profile.mjs";
 
 const NOW = 1_800_000_000_000;
 const RECIPIENT = "11111111-1111-4111-8111-111111111111";
@@ -40,6 +42,7 @@ function fixture(t) {
   const dir = fs.mkdtempSync(join(tmpdir(), "acct-conc-"));
   fs.chmodSync(dir, 0o700);
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  isolateMachineCatalog(t);
   const mk = (groupId, binding, accounts) => {
     const stateRoot = join(dir, groupId);
     for (const a of accounts) {
