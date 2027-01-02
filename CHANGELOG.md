@@ -27,7 +27,12 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   (`createExclusiveDir`, EEXIST refused, never adopted) with
   rollback limited by identity to the directory actually
   created; the native `windows`/`imp` modules are split
-  under the ES-21 400-line ceiling.
+  under the ES-21 400-line ceiling. Ownership continuity
+  is fenced by a random-token file planted in the created
+  home before pathname verification: a home swapped in
+  during verify or rollback fails the fence, is never
+  adopted, and is preserved whole instead of being
+  recursively deleted.
 
 ### Changed (daemon account groups, no Pool — in progress)
 

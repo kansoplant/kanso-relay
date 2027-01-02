@@ -260,6 +260,8 @@ export function createPathGuard({
   }
 
   const { ensureProtectedDir, createExclusiveDir,
+    verifyExclusiveDir, removeExclusiveDir,
+    releaseExclusiveDir,
     createExclusiveFile,
     tightenPosixTree } =
     createProtectedCreation({
@@ -366,6 +368,8 @@ export function createPathGuard({
     inspector, aclPolicy, durability, canCreateProtected,
     assertProtected, assertTree, publishFile, appendFile,
     ensureProtectedDir, createExclusiveDir,
+    verifyExclusiveDir, removeExclusiveDir,
+    releaseExclusiveDir,
     createExclusiveFile,
     tightenPosixTree,
     assertRegistryConsumption, registryClaimable,

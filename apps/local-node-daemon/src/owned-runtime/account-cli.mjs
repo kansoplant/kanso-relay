@@ -124,6 +124,31 @@ export function createAccountCli({
     fail("cli_store_unavailable");
   }
   const pathApi = platform === "win32" ? path.win32 : path.posix;
+  const fenceOf = (home) =>
+    pathApi.join(home, ".kanso-exclusive-owner");
+  function plantFence(home) {
+    const token = randomUUID();
+    const fd = fs.openSync(fenceOf(home), "wx", 0o600);
+    try { fs.writeSync(fd, token); fs.fsyncSync(fd); }
+    finally { fs.closeSync(fd); }
+    const stat = fs.lstatSync(home);
+    const ownership = { token,
+      identity: `${stat.dev}:${stat.ino}` };
+    if (!fenceIntact(home, ownership)) {
+      fail("protected_path_replaced");
+    }
+    return ownership;
+  }
+  function fenceIntact(home, ownership) {
+    if (!ownership?.token) return false;
+    try {
+      const stat = fs.lstatSync(home);
+      return stat.isDirectory() && !stat.isSymbolicLink() &&
+        `${stat.dev}:${stat.ino}` === ownership.identity &&
+        fs.readFileSync(fenceOf(home), "utf8").trim() ===
+          ownership.token;
+    } catch { return false; }
+  }
 
   async function groupAdd(flags) {
     const label = need(flags, "label");
@@ -165,6 +190,7 @@ export function createAccountCli({
     // directory's identity is retained so rollback below can
     // remove only the exact object this call created.
     let createdIdentity = null;
+    let ownership = null;
     if (guard?.ensureProtectedDir) {
       // Protected creation only; a plain mkdir would leave
       // an unprotected home behind even when the guarded
@@ -177,8 +203,18 @@ export function createAccountCli({
       }
       guard.ensureProtectedDir(
         pathApi.join(group.stateRoot, "accounts"));
-      createdIdentity =
-        guard.createExclusiveDir(home)?.identity ?? null;
+      const created = guard.createExclusiveDir(home);
+      createdIdentity = created?.identity ?? null;
+      ownership = { identity: createdIdentity,
+        token: created?.ownershipToken ?? null };
+      // Ownership continuity: the pathname must still name
+      // the fenced object we created before anything is
+      // registered against it; a swapped-in home refuses
+      // and is preserved, never adopted.
+      if (typeof guard.verifyExclusiveDir === "function" &&
+          !guard.verifyExclusiveDir(home, ownership)) {
+        fail("protected_path_replaced");
+      }
     } else {
       try {
         mkdirImpl(pathApi.join(group.stateRoot, "accounts"));
@@ -186,8 +222,8 @@ export function createAccountCli({
         if (err?.code !== "EEXIST") throw err;
       }
       mkdirImpl(home);
-      const stat = fs.lstatSync(home);
-      createdIdentity = `${stat.dev}:${stat.ino}`;
+      ownership = plantFence(home);
+      createdIdentity = ownership.identity;
     }
     let account;
     try {
@@ -212,17 +248,27 @@ export function createAccountCli({
       // but only the exact directory this call created,
       // proven by identity; anything else is preserved.
       try {
-        const current = guard?.assertProtected
-          ? guard.assertProtected(home, "directory")?.identity
-          : (() => { const s = fs.lstatSync(home);
-              return s.isDirectory() && !s.isSymbolicLink()
-                ? `${s.dev}:${s.ino}` : null; })();
-        if (createdIdentity && current === createdIdentity) {
-          rmImpl(home);
+        if (guard?.removeExclusiveDir) {
+          // Fence + identity, non-recursive only: a home
+          // swapped in after creation is preserved whole.
+          guard.removeExclusiveDir(home, ownership);
+        } else if (fenceIntact(home, ownership)) {
+          fs.unlinkSync(fenceOf(home));
+          fs.rmdirSync(home);
         }
       } catch { /* preserved; reported via err */ }
       throw err;
     }
+    // Registration is durable: drop the ownership fence so
+    // the home handed to login is clean. A fence that no
+    // longer verifies is left in place, never forced.
+    try {
+      if (guard?.releaseExclusiveDir) {
+        guard.releaseExclusiveDir(home, ownership);
+      } else if (fenceIntact(home, ownership)) {
+        fs.unlinkSync(fenceOf(home));
+      }
+    } catch { /* fence left for reconciliation */ }
     return { account: redactAccount(group, account, now()),
       home,
       login: `Owner: log in interactively with ` +
