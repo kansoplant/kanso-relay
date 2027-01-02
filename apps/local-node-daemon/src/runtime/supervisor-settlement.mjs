@@ -287,16 +287,35 @@ export async function retireSupervisor(deps, state, reason,
     const step = (name) => state.events.push(name);
     step("stop_claims"); state.claimsStopped = true;
     state.broker?.invalidateAll("retired");
-    step(state.inFlightTurnId ? "fence_in_flight"
+    // In-flight delivery includes a composition submission
+    // still awaiting its turnId and a forwarded attempt not
+    // yet settled/ACKed (P1-R2-2): the wiring tags the exact
+    // commandId on the broker submission window, and only an
+    // acked/settled/proven outcome clears it. Checking the
+    // turnId alone let a replacement launch ACTIVE before
+    // the old submission resolved in_doubt.
+    const inFlightAttemptId = state.inFlightAttemptId ??
+      state.broker?.compositionCommandId ?? null;
+    const inFlightTurnId = state.inFlightTurnId ??
+      state.broker?.activeTurnId ?? null;
+    const submissionInFlight = Boolean(inFlightTurnId ||
+      inFlightAttemptId || state.broker?.submitting);
+    step(submissionInFlight ? "fence_in_flight"
       : "drain_in_flight");
-    if (state.inFlightTurnId) {
+    if (submissionInFlight) {
       state.queue.blockBinding(bindingKey(state));
-      // Retiring mid-turn is delivery uncertainty: raise
-      // the durable barrier before terminate/release.
-      if (!deliveryBlockOf(state)) {
+      // Retiring mid-submission is delivery uncertainty:
+      // raise the durable barrier before terminate/release,
+      // unless that exact attempt already settled by
+      // canonical receipt (never re-raise a settled attempt).
+      const settled = inFlightAttemptId
+        ? state.lease?.settledDeliveryAttempt?.(
+            inFlightAttemptId)
+        : null;
+      if (!deliveryBlockOf(state) && !settled) {
         persistDeliveryBlock(deps, state,
-          "retirement_in_flight", state.inFlightTurnId,
-          state.inFlightAttemptId);
+          "retirement_in_flight", inFlightTurnId,
+          inFlightAttemptId);
       }
     }
     const barrierReady = ensureDeliveryBarrier(deps, state);

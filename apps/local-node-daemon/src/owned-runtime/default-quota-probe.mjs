@@ -210,10 +210,16 @@ export function createDefaultQuotaProbe({
       } catch (err) {
         if (err?.child && typeof err.child === "object") {
           child = err.child;
-        } else if (err?.childCreated === false ||
-            err?.code === "child_adapter_unavailable") {
-          // Adapter proved no child was created (e.g. no
-          // qualified artifact pinned): lock may drop.
+        } else if (err?.childCreated === false) {
+          // Only explicit proven-not-created evidence may
+          // drop the lock. The bare code
+          // child_adapter_unavailable is NOT such proof:
+          // the real adapter reuses it for
+          // creation_receipt_timeout and
+          // helper_exited_before_receipt, where a child may
+          // exist with no receipt/exit proof. Those stay
+          // ambiguous and retain ownership below until
+          // exact exit/ownership reconciliation.
           provenNotCreated = true;
         }
         throw err;

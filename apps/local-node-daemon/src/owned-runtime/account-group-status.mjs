@@ -3,9 +3,11 @@
 // labels/states/quota/barrier attempts only — no homes, no
 // provider identity, no reservation tokens. Recording a
 // snapshot checks canonical home + provider identity
-// atomically across all groups (P1-3): duplicate
-// home/identity refuses and quarantines the candidate; a
-// changed login identity quarantines, never rebinds (§9.2).
+// atomically across all groups (P1-3) and claims both in
+// the machine catalog (P1-R2-4), so a disjoint config
+// registering the same home/identity refuses and
+// quarantines the candidate; a changed login identity
+// quarantines, never rebinds (§9.2).
 import {
   normalizeQuotaSnapshot, quotaSnapshotBlocker,
 } from "./account-groups.mjs";
@@ -131,6 +133,21 @@ export function recordQuotaSnapshotTx(ctx, group, rawSnapshot) {
         ...home, providerIdentityHash: hash },
       identityEntries(ctx.groups(), ctx.states, ctx.platform));
     if (conflict) return quarantine(conflict);
+    // Machine-scoped claim (P1-R2-4): identity uniqueness
+    // is not bounded by this config's groups. The catalog
+    // transaction serializes against every other config;
+    // a foreign owner quarantines this candidate instead
+    // of letting both configs select the same identity.
+    if (!ctx.machineCatalog) {
+      fail("account_machine_catalog_unavailable");
+    }
+    const claim = ctx.machineCatalog.claimIdentity({
+      accountId: account.accountId, groupId: group.groupId,
+      stateRoot: group.stateRoot,
+      canonicalHomeKey: home.canonicalHomeKey,
+      inodeKey: home.inodeKey, providerIdentityHash: hash,
+      owner: ctx.owner ?? null });
+    if (!claim.ok) return quarantine(claim.code);
     if (hash) record.providerIdentityHash = hash;
     record.canonicalHomeKey = home.canonicalHomeKey;
     record.quotaSnapshot = snapshot;

@@ -112,15 +112,16 @@ test("reservation exclusive, epoch heartbeat, release after exit", (t) => {
     { binding: "binding-a", launchId: "launch-1" });
   assert.equal(first.ok, true);
   assert.equal(first.reservation.epoch, 1);
-  // Same account cannot be reserved twice; the other serves.
+  // One live launch per binding: a second reserve for the
+  // same binding refuses even though another account is free.
   const second = fx.registry.reserve(
     { binding: "binding-a", launchId: "launch-2" });
-  assert.equal(second.ok, true);
-  assert.notEqual(second.account.accountId, first.account.accountId);
+  assert.equal(second.ok, false);
+  assert.equal(second.code, "binding_reserved");
   const third = fx.registry.reserve(
     { binding: "binding-a", launchId: "launch-3" });
   assert.equal(third.ok, false);
-  assert.equal(third.code, "account_reserved");
+  assert.equal(third.code, "binding_reserved");
   // Heartbeat fences on epoch.
   assert.equal(fx.registry.heartbeat({
     reservationId: first.reservation.reservationId, epoch: 99,
@@ -138,13 +139,11 @@ test("reservation exclusive, epoch heartbeat, release after exit", (t) => {
   assert.equal(refused.code, "reservation_unresolved");
   assert.equal(fx.registry.barrierBlocker("binding-a"),
     "reconciliation_barrier");
-  // Verified exit releases the second reservation cleanly.
-  fx.registry.markChildCreated({
-    reservationId: second.reservation.reservationId, epoch: 1 });
-  const released = fx.registry.release({
-    reservationId: second.reservation.reservationId, epoch: 1,
-    exitProof: { verified: true } });
-  assert.equal(released.ok, true);
+  // The refused second reserve created nothing: the other
+  // account stays unreserved behind the barrier.
+  const other = fx.registry.status()[0].accounts.find(
+    (a) => a.accountId !== first.account.accountId);
+  assert.equal(other.reserved, false);
 });
 
 test("second load never reconciles a live owner's reservation", (t) => {

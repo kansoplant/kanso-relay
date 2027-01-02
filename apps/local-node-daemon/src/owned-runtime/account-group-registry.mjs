@@ -10,16 +10,23 @@
 // is a read-modify-publish transaction inside the durable
 // group mutation lock(s), re-reading the latest revision
 // inside the lock, so independent config readers can never
-// overwrite each other's reservations or register a
-// duplicate canonical home / provider identity. Cross-group
-// facts transact over all groups in one sorted lock order;
-// reads re-read the latest revision; load reconciles only
+// overwrite each other's reservations. Cross-group facts
+// transact over all groups in one sorted lock order; reads
+// re-read the latest revision; load reconciles only
 // proven-dead owners (account-group-state.mjs). Barrier
 // settlement/handoff (P1-2) and disable propagation
 // (P1-5) run inside the same transaction boundary;
 // canonical verifiers are injected, absent = fail closed.
+//
+// Machine boundary (P1-R2-4/P1-R2-5): canonical-home /
+// provider-identity uniqueness and recipient-binding
+// ownership are claimed in the machine-scoped catalog
+// (account-machine-catalog.mjs, root derived from the OS
+// user profile, never from config/stateRoot), inside the
+// group transaction, so disjoint configs share one
+// ownership boundary. Reserve creation lives in
+// account-group-reserve.mjs (ES-21/ES-22).
 import fs from "node:fs";
-import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { groupForBinding } from "./account-groups.mjs";
 import {
@@ -29,8 +36,11 @@ import {
 import { selectFromStates }
   from "./account-group-selection.mjs";
 import {
-  claimBarrierHandoff, normalizeBarrier,
-} from "./account-group-barrier.mjs";
+  machineOwnershipBlocker, reserveTx,
+} from "./account-group-reserve.mjs";
+import {
+  AccountMachineCatalog, machineCatalogRoot,
+} from "./account-machine-catalog.mjs";
 import {
   accountAuthorityFacts, approveHandoff, barrierBlockerFor,
   barrierFor, settleBarrier, settledAttemptFor,
@@ -40,7 +50,7 @@ import {
 } from "./account-group-status.mjs";
 import {
   groupMutationLockPath, loadGroupState, persistGroupState,
-  readGroupState, reservationLockPath,
+  readGroupState,
 } from "./account-group-state.mjs";
 import {
   currentOwner, withStateLocks,
@@ -52,7 +62,7 @@ const clone = (v) => v == null ? v : structuredClone(v);
 export class AccountGroupRegistry {
   #groups; #now; #uuid; #publishFile; #ensureDir;
   #createExclusiveFile; #platform; #owner;
-  #verifyReceipt; #verifyHandoff;
+  #verifyReceipt; #verifyHandoff; #machineCatalog;
   #states = new Map(); // groupId -> registry state
   #loaded = false;
   #dirty = null; // Set<groupId> inside a transaction
@@ -77,10 +87,22 @@ export class AccountGroupRegistry {
     this.#verifyHandoff = verifyHandoffApproval;
     this.#platform = platform;
     this.#owner = currentOwner(ownerId ?? randomUUID());
+    // One machine catalog for every config of this OS
+    // user; deliberately not a constructor/config option,
+    // so a disjoint config cannot point it elsewhere.
+    // Creation is lazy (first claim), construction and
+    // status reads write nothing outside the stateRoots.
+    this.#machineCatalog = new AccountMachineCatalog({
+      root: machineCatalogRoot(),
+      ensureDir: (dir) => this.#ensureDir(dir),
+      publishFile: this.#publishFile,
+      lockOpts: this.#lockOpts(), now: this.#now });
   }
 
   get groups() { return this.#groups; }
   get owner() { return this.#owner; }
+  // Internal diagnostic only; never in status/logs.
+  get machineCatalogRoot() { return this.#machineCatalog.root; }
 
   #lockOpts() {
     return { owner: this.#owner,
@@ -228,90 +250,20 @@ export class AccountGroupRegistry {
     this.#refresh();
     return selectFromStates({ groups: this.#groups,
       states: this.#states, binding, snapshots, launchId,
-      nowMs: this.#now(), platform: this.#platform });
+      nowMs: this.#now(), platform: this.#platform,
+      machineClaims: this.#machineCatalog.liveClaims() });
   }
 
-  // Select + exclusively reserve, atomically: all-group
-  // transaction re-reads the latest revision, so two
-  // readers reserving the same binding get different
-  // accounts (or a refusal), never an overwrite. The
-  // per-account lock file is created O_EXCL before the
-  // registry record publishes; pre-existing refuses.
+  // Select + exclusively reserve (account-group-reserve):
+  // binding ownership is claimed in the machine catalog
+  // inside the all-group transaction, so a second live
+  // launch for one binding refuses (P1-R2-5) instead of
+  // taking a different account.
   reserve({ binding, launchId, snapshots = null }) {
     if (!isNonEmptyString(launchId)) fail("launch_id_invalid");
     this.#ensureLoaded();
-    let createdLock = null;
-    try {
-      return this.#transact(this.#groups, () => {
-        const selected = selectFromStates({ groups: this.#groups,
-          states: this.#states, binding, snapshots, launchId,
-          nowMs: this.#now(), platform: this.#platform });
-        if (!selected.ok) return selected;
-        const { group, account, snapshot } = selected;
-        const state = this.#states.get(group.groupId);
-        const epoch =
-          (state.epochByAccount[account.accountId] ?? 0) + 1;
-        const reservation = {
-          reservationId: this.#uuid(), accountId: account.accountId,
-          groupId: group.groupId, launchId, binding, epoch,
-          owner: this.#owner,
-          state: "reserved", childCreated: false, activated: false,
-          attemptId: null, createdAtMs: this.#now(),
-          heartbeatAtMs: this.#now(),
-        };
-        this.#ensureDir(join(group.stateRoot, "reservations"));
-        const lockPath =
-          reservationLockPath(group, account.accountId);
-        try {
-          if (this.#createExclusiveFile) {
-            this.#createExclusiveFile(lockPath,
-              `${JSON.stringify(reservation)}\n`);
-          } else {
-            const fd = fs.openSync(lockPath, "wx", 0o600);
-            try {
-              fs.writeFileSync(fd,
-                `${JSON.stringify(reservation)}\n`);
-              fs.fsyncSync(fd);
-            } finally { fs.closeSync(fd); }
-          }
-        } catch (err) {
-          if (err?.code === "EEXIST") {
-            return { ok: false, code: "account_reserved" };
-          }
-          throw err;
-        }
-        createdLock = { lockPath,
-          reservationId: reservation.reservationId };
-        // Handoff claim is atomic with the replacement
-        // reservation publish: exact launch/account/epoch
-        // only may proceed for new work (P1-2).
-        const barrier = normalizeBarrier(state, binding);
-        if (barrier?.state === "handoff_approved") {
-          const claimed = claimBarrierHandoff(state, binding,
-            { accountId: account.accountId, launchId, epoch },
-            this.#now());
-          if (!claimed.ok) {
-            this.#unlinkLockIf(lockPath,
-              reservation.reservationId);
-            createdLock = null;
-            return claimed;
-          }
-        }
-        state.epochByAccount[account.accountId] = epoch;
-        state.reservations[account.accountId] = reservation;
-        this.#accountState(state, account.accountId).lastUsedAtMs =
-          this.#now();
-        this.#markDirty(group);
-        return { ok: true, group, account, snapshot,
-          reservation: clone(reservation) };
-      });
-    } catch (err) {
-      // Publish failed after lock create: remove only our
-      // exact lock so no orphan owner claim remains.
-      if (createdLock) this.#unlinkLockIf(
-        createdLock.lockPath, createdLock.reservationId);
-      throw err;
-    }
+    return reserveTx(this.#ctx(),
+      { binding, launchId, snapshots });
   }
 
   #unlinkLockIf(lockPath, reservationId) {
@@ -344,6 +296,10 @@ export class AccountGroupRegistry {
       transact: (g, fn) => this.#transact(g, fn),
       markDirty: (g) => this.#markDirty(g),
       now: this.#now, ownerId: this.#owner.ownerId,
+      owner: this.#owner, uuid: this.#uuid,
+      ensureDir: (dir) => this.#ensureDir(dir),
+      createExclusiveFile: this.#createExclusiveFile,
+      machineCatalog: this.#machineCatalog,
       platform: this.#platform,
       locate: (id) => this.#locateReservation(id),
       findReservation: (id) => {
@@ -370,11 +326,38 @@ export class AccountGroupRegistry {
     return clone(
       this.#locateReservation(reservationId)?.reservation ?? null);
   }
-  heartbeat(args) { return heartbeatTx(this.#ctx(), args); }
+
+  /** Machine-ownership verdict (account-group-reserve). */
+  machineOwnershipBlocker(reservationId) {
+    return machineOwnershipBlocker(this.#ctx(), reservationId);
+  }
+
+  #ownedTransition(args, transition) {
+    const blocker =
+      this.machineOwnershipBlocker(args?.reservationId);
+    if (blocker && blocker !== "reservation_unknown") {
+      return { ok: false, code: blocker };
+    }
+    return transition(this.#ctx(), args);
+  }
+  heartbeat(args) {
+    return this.#ownedTransition(args, heartbeatTx); }
   markChildCreated(args) {
-    return markChildCreatedTx(this.#ctx(), args); }
-  markActivated(args) { return markActivatedTx(this.#ctx(), args); }
-  release(args) { return releaseTx(this.#ctx(), args); }
+    return this.#ownedTransition(args, markChildCreatedTx); }
+  markActivated(args) {
+    return this.#ownedTransition(args, markActivatedTx); }
+  release(args) {
+    const result = releaseTx(this.#ctx(), args);
+    // Verified-exit release deletes the machine binding
+    // claim with the reservation, reopening the binding
+    // at once; unresolved release keeps it standing.
+    if (result.ok && result.reservation?.binding) {
+      this.#machineCatalog.releaseBindingClaim({
+        binding: result.reservation.binding,
+        reservationId: args.reservationId });
+    }
+    return result;
+  }
   markUnresolved(args) { return markUnresolvedTx(this.#ctx(), args); }
   barrierBlocker(binding, opts = {}) {
     return barrierBlockerFor(this.#ctx(), binding, opts);
@@ -388,8 +371,17 @@ export class AccountGroupRegistry {
   // Settlement/handoff inside the all-group transaction:
   // publish only on a verified verdict (P1-2 + P1-4).
   settleBarrier(binding, args = {}) {
-    return this.#transact(this.#groups,
+    const result = this.#transact(this.#groups,
       () => settleBarrier(this.#ctx(), binding, args));
+    // Settlement deletes the old attempt's machine binding
+    // claim (exact launch/account/epoch match only, so a
+    // handoff replacement claim is never removed).
+    if (result.ok) {
+      this.#machineCatalog.releaseBindingClaim({ binding,
+        launchId: args.launchId, accountId: args.accountId,
+        epoch: args.epoch });
+    }
+    return result;
   }
   approveHandoff(binding, args = {}) {
     return this.#transact(this.#groups,

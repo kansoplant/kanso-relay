@@ -197,12 +197,17 @@ test("P1-4A two readers reserve same binding, no overwrite", (t) => {
   const second = reg2.reserve(
     { binding: RECIPIENT, launchId: "launch-2" });
   assert.equal(first.ok, true);
-  assert.equal(second.ok, true);
-  assert.notEqual(second.account.accountId, first.account.accountId);
-  // Both reservations survive in the durable state.
+  // One live launch per binding: the second reader refuses
+  // instead of reserving the other account for the same
+  // binding, and the first reservation is not overwritten.
+  assert.equal(second.ok, false);
+  assert.equal(second.code, "binding_reserved");
   const reservations = stateOf(fx, 0).reservations;
-  assert.deepEqual(Object.keys(reservations).sort(),
-    ["acct-a1", "acct-a2"]);
+  assert.deepEqual(Object.keys(reservations),
+    [first.account.accountId]);
+  assert.equal(
+    reservations[first.account.accountId].reservationId,
+    first.reservation.reservationId);
   assert.equal(reg2.reserve(
     { binding: RECIPIENT, launchId: "launch-3" }).ok, false);
   // Single-account group: second reader refuses, first intact.
@@ -237,7 +242,12 @@ test("P1-4C live owner untouched; dead owner reconciled", async (t) => {
   assert.equal(reg2.barrierBlocker("relay-b"), null);
 
   // Real crash: a child reserves acct-a2's group then dies.
+  // Its binding/account differ from the live fixture above:
+  // machine-scoped ownership (P1-R2-4/5) would otherwise
+  // refuse the child for the still-live first reservation.
   const fx2 = fixture(t);
+  const crashGroups = fx2.groups.map((g) =>
+    g.groupId === "group-a" ? { ...g, binding: "relay-crash" } : g);
   const script = `
     import { AccountGroupRegistry } from ${
       JSON.stringify(srcUrl("owned-runtime/account-group-registry.mjs"))};
@@ -245,38 +255,37 @@ test("P1-4C live owner untouched; dead owner reconciled", async (t) => {
     const registry = new AccountGroupRegistry(
       { groups, now: () => ${NOW} }).load();
     registry.recordQuotaSnapshot("group-a", {
-      accountId: "acct-a1", providerIdentityHash: "h-a1",
+      accountId: "acct-a2", providerIdentityHash: "h-a2",
       observedAtMs: ${NOW}, status: "available",
       remainingPercent: 60,
       windows: [{ windowMinutes: 300, remainingPercent: 60 }] });
     const r = registry.reserve(
-      { binding: ${JSON.stringify(RECIPIENT)},
-        launchId: "launch-crash" });
+      { binding: "relay-crash", launchId: "launch-crash" });
     console.log(JSON.stringify(
       { ok: r.ok, accountId: r.account?.accountId }));
   `;
   const child = await runChild(script,
-    { GROUPS_JSON: JSON.stringify(fx2.groups) });
+    { GROUPS_JSON: JSON.stringify(crashGroups) });
   assert.equal(child.code, 0, child.stderr);
   assert.equal(JSON.parse(child.stdout).ok, true);
   // Owner process is dead: load quarantines + barriers,
   // never adopts; settlement clears the barrier.
   const recovered = fx2.registry();
   const account = recovered.status()[0].accounts
-    .find((a) => a.accountId === "acct-a1");
+    .find((a) => a.accountId === "acct-a2");
   assert.equal(account.status, "quarantined");
   assert.equal(account.reserved, true);
-  assert.equal(recovered.barrierBlocker(RECIPIENT),
+  assert.equal(recovered.barrierBlocker("relay-crash"),
     "reconciliation_barrier");
   // Bare receipt never settles (P1-2); the process-only
   // crash attempt settles on exact identity + exit proof.
-  assert.equal(recovered.settleBarrier(RECIPIENT, {
+  assert.equal(recovered.settleBarrier("relay-crash", {
     launchId: "launch-crash", receipt: "ack-1" }).ok, false);
-  assert.equal(recovered.settleBarrier(RECIPIENT, {
+  assert.equal(recovered.settleBarrier("relay-crash", {
     attemptId: "process:launch-crash",
-    launchId: "launch-crash", accountId: "acct-a1", epoch: 1,
+    launchId: "launch-crash", accountId: "acct-a2", epoch: 1,
     exitProof: { verified: true } }).ok, true);
-  assert.equal(recovered.barrierBlocker(RECIPIENT), null);
+  assert.equal(recovered.barrierBlocker("relay-crash"), null);
 });
 
 test("P1-4C orphan probe lock: live fenced, dead reconciled", async (t) => {

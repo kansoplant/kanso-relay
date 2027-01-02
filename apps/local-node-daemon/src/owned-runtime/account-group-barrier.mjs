@@ -274,14 +274,27 @@ function attemptSetOf(args) {
   return null;
 }
 
-const sameAttemptSet = (barrier, named) =>
-  Array.isArray(named) &&
-  named.length === barrier.attempts.length &&
-  named.every((n) => exactAttempt(n) &&
-    barrier.attempts.some((a) =>
-      a.attemptId === n.attemptId &&
-      a.launchId === n.launchId &&
-      a.accountId === n.accountId && a.epoch === n.epoch));
+// Exact bijection over (attemptId, launchId, accountId,
+// epoch) tuples (P1-R2-3): duplicates, missing or extra
+// entries on either side reject, so an approval naming
+// [one, one] can never widen to cover attempt two.
+const attemptKey = (a) => [a.attemptId, a.launchId,
+  a.accountId, a.epoch].join("\u0000");
+
+function sameAttemptSet(barrier, named) {
+  if (!Array.isArray(named) ||
+      named.length !== barrier.attempts.length ||
+      !barrier.attempts.every(exactAttempt) ||
+      !named.every(exactAttempt)) {
+    return false;
+  }
+  const barrierKeys = barrier.attempts.map(attemptKey);
+  const namedKeys = named.map(attemptKey);
+  return new Set(barrierKeys).size === barrierKeys.length &&
+    new Set(namedKeys).size === namedKeys.length &&
+    namedKeys.every((k) => barrierKeys.includes(k)) &&
+    barrierKeys.every((k) => namedKeys.includes(k));
+}
 
 /**
  * Validate + apply an Owner/Hanah conditional handoff.

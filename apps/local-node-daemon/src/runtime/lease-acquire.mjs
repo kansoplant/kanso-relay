@@ -22,7 +22,9 @@ import { isNonEmptyString } from "./errors.mjs";
 export const DEFINITIVE_ACQUIRE_CODES = new Set([
   "account_group_claimable_locked", "account_group_unknown",
   "account_group_disabled", "no_eligible_account",
-  "account_reserved", "account_disabled",
+  "account_reserved", "binding_reserved", "duplicate_home",
+  "duplicate_membership", "duplicate_provider_identity",
+  "account_disabled",
   "account_quarantined", "account_login_required",
   "account_exhausted", "quota_unknown", "quota_stale",
   "quota_exhausted", "auth_required",

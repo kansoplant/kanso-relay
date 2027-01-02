@@ -214,6 +214,17 @@ and only the replacement verified.
   the plan, the changelog) are outside the ceilings and are
   reviewed for clarity instead.
 
+- Round-3 amendment: canonical-home/provider-identity
+  uniqueness and recipient-binding ownership are machine-scoped
+  per OS user, claimed in a durable catalog derived from the
+  user profile — never from config or stateRoot — so disjoint
+  configs on one machine cannot register the same provider
+  identity, and one binding has exactly one live launch owner
+  until verified release, settlement, or an approved
+  conditional handoff. The catalog records only hashed identity
+  and ownership facts; it never scans unrelated homes or auth
+  files, and it does not change `claimable`/`qualified`.
+
 ## Alternatives considered
 
 - Keep Pool as the daemon's account source: rejected by

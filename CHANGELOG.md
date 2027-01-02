@@ -61,6 +61,17 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
   registration and carried through acknowledgment,
   registration, cache, final config and gates — home B is
   never paired with identity A.
+  Round-3 review fixes: canonical-home/provider-identity
+  uniqueness and recipient-binding ownership are machine-scoped
+  per OS user through a durable catalog derived from the user
+  profile (never from config/stateRoot), so disjoint configs
+  cannot register the same provider identity and two accounts
+  cannot both reserve/ready one binding (`binding_reserved`);
+  production composition in-doubt outcomes raise the durable
+  binding barrier before release/close, handoff approval scope
+  is an exact bijection, ambiguous probe-child creation keeps
+  its lock/quarantine, and an unreadable lock owner is never
+  displaced by age alone.
   In progress on `feat/account-groups-no-pool`; not merged,
   deployed, provisioned or cut over by this entry, and the
   legacy route stays main.

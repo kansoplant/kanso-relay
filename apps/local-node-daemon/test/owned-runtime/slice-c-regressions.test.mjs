@@ -504,10 +504,24 @@ test("P1-6: selected acct-2 facts through finalization", async (t) => {
   assert.equal(cache.homeIdentityLocal, fx.facts2.homeIdentity);
   assert.equal(cache.accountHomeIdentity,
     fx.facts2.accountHomeIdentity);
-  const artifacts = JSON.stringify({ finalCfg, cache });
-  assert.equal(artifacts.includes(fx.declared.accountHomeIdentity),
+  // Exact values, never substring: selected identity may
+  // contain declared one as prefix (old+suffix must pass).
+  const exactValues = (v, out = []) => {
+    if (typeof v === "string") out.push(v);
+    else if (v && typeof v === "object")
+      Object.values(v).forEach((x) => exactValues(x, out));
+    return out;
+  };
+  const oldId = fx.declared.accountHomeIdentity;
+  assert.equal(exactValues({ id: `${oldId}-suffix` })
+    .includes(oldId), false);
+  const artifactValues = exactValues({ finalCfg, cache });
+  assert.equal(artifactValues.includes(oldId), false);
+  assert.equal(artifactValues.includes(fx.declared.homeRef),
     false);
-  assert.equal(artifacts.includes(fx.declared.homeRef), false);
+  assert.ok(artifactValues.includes(
+    fx.facts2.accountHomeIdentity));
+  assert.ok(artifactValues.includes(fx.facts2.homeRef));
   await fx.runtime.close("done");
 });
 

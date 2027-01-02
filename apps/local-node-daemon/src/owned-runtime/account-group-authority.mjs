@@ -106,6 +106,20 @@ export class AccountGroupAuthority {
     if (barrier) {
       return { ok: false, outcome: "refused", code: barrier };
     }
+    // Machine ownership (P1-R2-5): a duplicate reservation
+    // for this binding written by a disjoint config (or
+    // before the catalog existed) never passes readiness
+    // alongside the catalog owner.
+    const machineCode =
+      typeof this.#registry.machineOwnershipBlocker ===
+        "function"
+        ? this.#registry.machineOwnershipBlocker(
+            reservation.reservationId)
+        : null;
+    if (machineCode) {
+      return { ok: false, outcome: "refused",
+        code: machineCode };
+    }
     // Absent tracker/method is unknown; a real tracker
     // returning null is the positive verdict (fresh quota
     // bound to exactly this account + reservation) and must

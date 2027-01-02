@@ -39,6 +39,8 @@ import { createQuotaTracker } from "./quota-observation.mjs";
 import { createDefaultQuotaProbe }
   from "./default-quota-probe.mjs";
 import { createCloseHandler } from "./settlement-close.mjs";
+import { createCompositionAttemptTracker }
+  from "../runtime/supervisor-delivery-barrier.mjs";
 import { createOwnedFinalizer } from "./wiring-finalizer.mjs";
 import { createAccountConfigRefresher }
   from "./account-config-refresh.mjs";
@@ -143,6 +145,25 @@ export function createOwnedRuntime({
       cfg, getRecord: () => state.supervisor?.record, now,
     });
 
+  // Composition attempt -> durable binding barrier
+  // (P1-R2-2): production never calls raw deliver(), so
+  // transport forwarded/ambiguous outcomes and runOnce
+  // in_doubt/ack_unknown raise the same barrier before
+  // any release/close (tracker in supervisor-delivery-
+  // barrier.mjs; settlement fences on the broker tag).
+  const attemptTracker = createCompositionAttemptTracker({
+    binding: cfg.recipientAgentId,
+    getBroker: () => state.supervisor?.broker ?? null,
+    getLaunchId: () =>
+      state.supervisor?.record?.launchId ?? null,
+    getCurrentReservation: () => leaseClient?.current ?? null,
+    barrierFor: (b) => accountRegistry.barrierFor(b),
+    settledAttempt: (b, id) =>
+      accountRegistry.settledAttempt(b, id),
+    markDeliveryUnresolved: (args) =>
+      leaseClient.markDeliveryUnresolved(args),
+  });
+
   const transport = new OwnedDeliveryTransport({
     getConnection: () => state.connection,
     getBinding: () => state.binding,
@@ -159,16 +180,11 @@ export function createOwnedRuntime({
       });
       return { ok: verdict.claimable };
     },
-    onTurnStarted: (turnId) => {
-      const broker = state.supervisor?.broker;
-      if (broker?.beginTurn) broker.beginTurn(turnId);
-      else broker?.beginSubmission?.({ turnId });
-    },
-    onSubmissionStarted: () =>
-      state.supervisor?.broker?.beginSubmission?.(),
-    onSubmissionAborted: (code) =>
-      state.supervisor?.broker?.abortSubmission?.(code),
-    onTurnSettled: (turnId) => state.supervisor?.broker?.endTurn?.(turnId),
+    onTurnStarted: attemptTracker.turnStarted,
+    onSubmissionStarted: attemptTracker.submissionStarted,
+    onSubmissionAmbiguous: attemptTracker.submissionAmbiguous,
+    onSubmissionAborted: attemptTracker.submissionAborted,
+    onTurnSettled: attemptTracker.turnSettled,
   });
   const reservationAuthority = new AccountGroupAuthority({
     getSupervisor: () => state.supervisor,
@@ -284,7 +300,17 @@ export function createOwnedRuntime({
       launchId: state.supervisor.record.launchId,
     });
     if (!verdict.claimable) return { state: "held", code: verdict.code };
-    return state.composition.runOnce();
+    let result;
+    try {
+      result = await state.composition.runOnce();
+    } catch (err) {
+      // A forwarded attempt whose runOnce fails is delivery
+      // uncertainty: barrier before the error propagates,
+      // never a silent clean close afterwards.
+      attemptTracker.runOnceFailed(err);
+      throw err;
+    }
+    return attemptTracker.settleRunOnce(result);
   }
 
   const close = createCloseHandler(

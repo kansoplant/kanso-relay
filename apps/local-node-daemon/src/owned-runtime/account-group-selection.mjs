@@ -1,10 +1,13 @@
 // Selection over account-group registry state (plan v0.7
-// §4/§9.2): the binding's group only, barrier first, and
-// identity-conflicted accounts never eligible — even if a
-// duplicate canonical home / provider identity was written
-// before the registry boundary enforced uniqueness. Pure
-// over the caller's state snapshot (fresh read or locked
-// transaction); persistence and locks live in the registry.
+// §4/§9.2, PR #136 P1-R2-4/P1-R2-5): the binding's group
+// only, barrier first, a binding with a live owner never
+// re-selected for a second launch, and identity-conflicted
+// accounts never eligible — including conflicts claimed by
+// another config in the machine catalog (machineClaims),
+// even if a duplicate was written before the registry
+// boundary enforced uniqueness. Pure over the caller's
+// state snapshot (fresh read or locked transaction);
+// persistence and locks live in the registry/catalog.
 import {
   canonicalPathKey, groupForBinding, selectAccount,
 } from "./account-groups.mjs";
@@ -61,7 +64,8 @@ export function identityEntries(groups, states, platform) {
  * claim also fences its account out of selection.
  */
 export function selectFromStates({ groups, states, binding,
-  snapshots = null, launchId = null, nowMs, platform }) {
+  snapshots = null, launchId = null, nowMs, platform,
+  machineClaims = null }) {
   const group = groupForBinding(groups, binding);
   if (!group) return { ok: false, code: "account_group_unknown" };
   const state = states.get(group.groupId);
@@ -85,7 +89,25 @@ export function selectFromStates({ groups, states, binding,
     }
     return { ok: false, code: "reconciliation_barrier" };
   }
-  const entries = identityEntries(groups, states, platform);
+  // Binding ownership (P1-R2-5): excluding only the
+  // reserved account let a second account launch for the
+  // same recipient. Any live reservation for this binding
+  // in this config, or a live machine-catalog binding
+  // claim from any config, refuses a second launch until
+  // the owner settles/releases. An approved handoff
+  // (onlyAccountId pinned above) is the one exception.
+  const bindingOwned = machineClaims?.bindings?.[binding] ||
+    groups.some((g) => Object.values(
+      states.get(g.groupId).reservations ?? {})
+      .some((r) => r?.binding === binding));
+  if (bindingOwned && onlyAccountId === null) {
+    return { ok: false, code: "binding_reserved" };
+  }
+  const entries = [
+    ...identityEntries(groups, states, platform),
+    ...(machineClaims?.identities ?? []),
+    ...(machineClaims?.homes ?? []),
+  ];
   const accountStates = new Map(Object.entries(state.accounts));
   let conflictCode = null;
   for (const account of group.accounts) {
@@ -99,10 +121,23 @@ export function selectFromStates({ groups, states, binding,
       : entry;
     // A supplied snapshot observing a different login than
     // the registered identity fences the account out too.
+    // A machine claim for this same account/group in a
+    // different home (disjoint config) fences it out too:
+    // identityConflictFor skips the own account/group
+    // entry, whose home is fixed within one config only.
+    const foreignHome = candidate.providerIdentityHash && [
+      ...(machineClaims?.identities ?? []),
+      ...(machineClaims?.homes ?? []),
+    ].some((c) => c.providerIdentityHash ===
+        candidate.providerIdentityHash &&
+      c.accountId === account.accountId &&
+      c.groupId === group.groupId &&
+      c.canonicalHomeKey !== entry.canonicalHomeKey);
     const conflict = supplied?.providerIdentityHash &&
         entry.providerIdentityHash &&
         supplied.providerIdentityHash !== entry.providerIdentityHash
       ? "provider_identity_mismatch"
+      : foreignHome ? "duplicate_provider_identity"
       : identityConflictFor(candidate, entries);
     if (conflict) {
       conflictCode ??= conflict;
@@ -121,6 +156,7 @@ export function selectFromStates({ groups, states, binding,
     return { ok: false, code: conflictCode };
   }
   return result.ok
-    ? { ...result, snapshot: structuredClone(result.snapshot) }
+    ? { ...result, handoffApproved: onlyAccountId !== null,
+        snapshot: structuredClone(result.snapshot) }
     : result;
 }

@@ -109,15 +109,21 @@ function tryCreate(lockPath, body, createExclusiveFile) {
  * release(). Synchronous: critical sections are short
  * state publishes, never probes or child waits. A dead
  * owner's lock is broken only when its exact token is
- * unchanged; an unreadable lock (crash between create and
- * owner write) is broken only after `staleUnknownMs`.
+ * unchanged. An unreadable/unknown owner (empty,
+ * malformed, non-object, or no exact pid) stays fenced
+ * regardless of lock age or mtime: a live owner may hold
+ * the fd paused before writing its metadata, so age
+ * proves nothing. Such a lock recovers only on exact
+ * dead-owner liveness/ownership evidence, or by explicit
+ * operator reconciliation of that exact file after
+ * verifying no owner exists — never by automatic
+ * age-based takeover.
  */
 export function acquireStateLock(lockPath, {
   owner = currentOwner(null),
   createExclusiveFile = null,
   ensureDir = null,
   timeoutMs = 10_000,
-  staleUnknownMs = 30_000,
   now = () => Date.now(),
 } = {}) {
   const key = resolve(lockPath);
@@ -154,18 +160,24 @@ export function acquireStateLock(lockPath, {
     }
     const holder = readLockOwner(lockPath);
     let holderIno = null;
-    try { holderIno = fs.statSync(lockPath).ino; } catch { /* gone */ }
-    const liveness = holder ? ownerLiveness(holder) : "unknown";
-    let breakable = liveness === "dead";
-    if (!breakable && !holder) {
-      try {
-        breakable = now() - fs.statSync(lockPath).mtimeMs >
-          staleUnknownMs;
-      } catch { breakable = false; }
+    let lockGone = false;
+    try { holderIno = fs.statSync(lockPath).ino; } catch (err) {
+      lockGone = err?.code === "ENOENT";
     }
+    if (lockGone) {
+      // Vanished between the failed create and inspection:
+      // exact evidence it is gone, so retry the atomic
+      // create instead of fencing on a ghost.
+      if (now() >= deadline) fail("account_state_lock_timeout");
+      continue;
+    }
+    // Unknown/unreadable owner is never breakable by age;
+    // only exact dead-owner proof breaks a lock.
+    const breakable = holder !== null &&
+      ownerLiveness(holder) === "dead";
     if (breakable) {
       // Break only the exact lock we inspected: re-read and
-      // require the same token (or still unreadable).
+      // require the same token and inode.
       const again = readLockOwner(lockPath);
       let againIno = null;
       try { againIno = fs.statSync(lockPath).ino; } catch { /* gone */ }
