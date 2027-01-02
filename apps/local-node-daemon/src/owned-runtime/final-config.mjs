@@ -23,8 +23,9 @@ export function buildRegistrationCache({ cfg, receipt, threadId, home = null }) 
     providerThreadRef: threadId,
     workspaceRef: owned.workspaceRef,
     providerVersionPin: owned.providerVersionPin,
-    // Supervisor owns the Pool lease (acquire/renew/release);
-    // the sidecar observes it. Not external_owned.
+    // Supervisor owns the local account reservation; the
+    // sidecar observes it. Field name is the existing
+    // composition port shape, value is reservation-scoped.
     poolLeaseRequirement: Object.freeze({
       mode: "acquire",
       leaseScope: "session_processing",
@@ -81,6 +82,8 @@ export function buildFinalConfig({ cfg, receipt, threadId, revision, home = null
         model: owned.model,
         policy: owned.policy,
       }),
+      // Composition authority port kind (existing validator
+      // shape); the authority is the local reservation one.
       pool: Object.freeze({ kind: "external" }),
       native: Object.freeze({ kind: "unavailable" }),
       ...(owned.durability

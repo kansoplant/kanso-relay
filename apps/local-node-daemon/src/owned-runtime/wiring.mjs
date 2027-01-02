@@ -1,21 +1,16 @@
-// Owned-runtime production wiring (PR #133 findings 1/2/10):
-// the staged path entrypoint run/run-once takes when config
-// declares ownedRuntime —
-//
-//   setup verified (provision manifest complete, protected
-//   state root) -> registry lock + reconciliation -> owned
-//   launch (lease, suspended child, thread/start, bounded-
-//   grant registration) -> finalizeBinding (once-only journal
-//   namespace, registration cache + final config manifest
-//   commit, full preflight) -> active/claimable -> delivery
-//   through the existing composition/sidecar/permit/journal/
-//   receipt path over the retained connection.
-//
-// Fail-closed defaults: native child adapter, Pool endpoint,
-// registration grant, rollout reader and Windows durability
-// qualification are all absent until configured/qualified;
-// each absence refuses before claim with a stable code.
-// Injected deps are the simulated test seam only.
+// Owned-runtime production wiring (config v2, account
+// groups, no Pool): setup verified -> registry load + crash
+// reconciliation -> owned launch (local reservation,
+// suspended child, thread/start, bounded-grant
+// registration) -> finalizeBinding -> active -> delivery
+// through composition/sidecar/permit/journal/receipt.
+// Claimable lock (plan v0.7 §9.4): the default quota probe
+// is real (probeAccountQuota + app-server probe connection)
+// but qualified=false until Windows qualification, so
+// production claimable=false and stage() refuses before
+// mint/reservation/spawn. Only an injected qualified probe
+// plus deps.claimable opens it. No fake quota, no Pool
+// fallback; injected deps are the simulated test seam.
 import fs from "node:fs";
 import { join } from "node:path";
 import { RuntimeRegistry, RuntimeSupervisor }
@@ -37,14 +32,20 @@ import { requestedFromOwnedConfig } from "./config.mjs";
 import {
   createBoundedGrantRegistrar, createDefaultRolloutReader,
   createHumanDecisionAdapter, createJournalInitializer,
-  createLifecycleJournal, createPoolLeaseClient,
+  createLifecycleJournal,
 } from "./adapters.mjs";
 import { createProviderConnectionFactory }
   from "./provider-connection.mjs";
 import { OwnedDeliveryTransport } from "./delivery-transport.mjs";
-import { OwnedPoolAuthority } from "./pool-authority.mjs";
-import { createQuotaObservation }
-  from "./quota-observation.mjs";
+import { AccountGroupRegistry }
+  from "./account-group-registry.mjs";
+import { AccountGroupAuthority }
+  from "./account-group-authority.mjs";
+import { createReservationClient }
+  from "./reservation-client.mjs";
+import { createQuotaTracker } from "./quota-observation.mjs";
+import { createDefaultQuotaProbe }
+  from "./default-quota-probe.mjs";
 import { buildFinalConfig, buildRegistrationCache }
   from "./final-config.mjs";
 import { createCloseHandler } from "./settlement-close.mjs";
@@ -71,17 +72,43 @@ export function createOwnedRuntime({
     staged: false,
   };
 
-  // Quota observation: profile status via refresh + profile
-  // inspection after acquire/activate/renew (quota-
-  // observation.mjs); percent Pool sends is additional only.
-  const baseLeaseClient = deps.leaseClient ?? createPoolLeaseClient({
-    cfg, fetchImpl, env, resolveCredential: deps.resolveCredential,
-    now,
+  const accountRegistry = new AccountGroupRegistry({
+    groups: owned.accountGroups, now,
+    publishFile: (path, body) => guard.publishFile(path, body),
+    ensureDir: (dir) => guard.ensureProtectedDir(dir),
   });
-  const { tracker: quotaTracker, leaseClient } =
-    createQuotaObservation({ baseLeaseClient, now });
-  const quotaProvider = deps.quotaProvider ??
-    (() => quotaTracker.observation());
+  const bindingGroup = accountRegistry.groupForBinding(
+    cfg.recipientAgentId);
+  const childAdapter = deps.childAdapter ??
+    createDefaultChildAdapter({
+      platform: deps.platform ?? process.platform,
+      artifact: owned.childAdapter,
+    });
+  let leaseClient = null;
+  const quotaProbe = deps.quotaProbe ??
+    createDefaultQuotaProbe({
+      registry: accountRegistry, owned, childAdapter, guard,
+      getConnection: () => state.connection,
+      getCurrentReservation: () => leaseClient?.current ?? null,
+      env, now,
+    });
+  const claimable = deps.claimable === true &&
+    typeof quotaProbe === "function" &&
+    quotaProbe.qualified === true;
+  const quotaTracker = createQuotaTracker({ now });
+  leaseClient = createReservationClient({
+    registry: accountRegistry, binding: cfg.recipientAgentId,
+    probe: quotaProbe, tracker: quotaTracker, now, claimable,
+  });
+  // Quota port: stamped reservation-bound observation.
+  const quotaProvider = () => {
+    const obs = quotaTracker.observation();
+    if (!obs) return null;
+    return { status: obs.status, percent: obs.percent,
+      observedAtMs: obs.observedAtMs,
+      validUntilMs: obs.validUntilMs,
+      leaseId: obs.reservationId, accountId: obs.accountId };
+  };
 
   const rolloutReader = deps.rolloutReader ??
     createDefaultRolloutReader({
@@ -114,16 +141,11 @@ export function createOwnedRuntime({
       state.supervisor?.broker?.abortSubmission?.(code),
     onTurnSettled: (turnId) => state.supervisor?.broker?.endTurn?.(turnId),
   });
-  const poolAuthority = new OwnedPoolAuthority({
+  const reservationAuthority = new AccountGroupAuthority({
     getSupervisor: () => state.supervisor,
     getBinding: () => state.binding,
-    // Final gate sees the stamped, lease-bound observation;
-    // stale/unknown/unbound quota refuses there too. An
-    // injected provider must return that same stamped shape
-    // — a bare percent is unknown, never stamped fresh here.
-    quotaProvider: deps.quotaProvider ??
-      (() => quotaTracker.observation()),
-    now,
+    registry: accountRegistry, tracker: quotaTracker,
+    binding: cfg.recipientAgentId, claimable, now,
   });
 
   function verifySetup() {
@@ -163,15 +185,13 @@ export function createOwnedRuntime({
         outstanding: { called: false } } };
     }
     if (!approveOutstandingCheckWrite) {
-      // Read-only ending: the outstanding-check write (which
-      // composition readiness performs) is withheld entirely.
+      // Read-only ending: outstanding-check write withheld.
       return { evidence: {
         blockers: [OUTSTANDING_WRITE_NOT_APPROVED],
         preFenceReady: false, outstanding: { called: false },
       } };
     }
-    // Consume the committed config through the manifest
-    // pointer, exactly as a restart would read it.
+    // Consume committed config via the manifest pointer.
     const committed = readCommittedConfig(owned.stateRoot, { guard });
     const finalCfg = validateRelayConfig(
       JSON.parse(committed.files["config.json"]), env);
@@ -190,7 +210,7 @@ export function createOwnedRuntime({
       configPath: join(owned.stateRoot, "config", "manifest.json"),
       dependencies: {
         nativeTransport: transport,
-        poolAuthority,
+        reservationAuthority,
         durabilityBinding: guard.durability ?? undefined,
         inspector: guard.inspector ?? undefined,
         durabilityGuard: guard.windows && guard.aclPolicy
@@ -213,19 +233,15 @@ export function createOwnedRuntime({
     } };
   }
 
-  async function beforeActive({ record, registration, threadId }) {
-    // Home facts resolved from the leased profile's mapping
-    // (record.lease), never the top-level default home.
+  async function beforeActive({ registration, threadId }) {
+    // Home facts from the reserved account only.
+    const reserved = leaseClient.current;
     const home = {
-      homeIdentity: record?.lease?.homeIdentity ??
-        owned.homeIdentity,
-      accountHomeIdentity:
-        record?.lease?.accountHomeIdentity ??
-        owned.accountHomeIdentity,
-      homeRef: record?.lease?.homeRef ?? owned.homeRef,
-      homeBareName: record?.lease?.homeBareName ??
-        owned.homeBareName,
-      codexHome: record?.lease?.codexHome ?? owned.codexHome,
+      homeIdentity: owned.homeIdentity,
+      accountHomeIdentity: owned.accountHomeIdentity,
+      homeRef: owned.homeRef,
+      homeBareName: owned.homeBareName,
+      codexHome: reserved?.account?.home ?? owned.codexHome,
     };
     state.binding = {
       active: true,
@@ -238,6 +254,8 @@ export function createOwnedRuntime({
       sessionGeneration: registration.sessionGeneration,
       recipientId: cfg.recipientAgentId,
       homeRef: home.homeRef,
+      accountId: reserved?.account?.accountId ?? owned.accountId,
+      groupId: reserved?.group?.groupId ?? null,
     };
     const current = readCommittedConfig(owned.stateRoot, { guard });
     const revision = (current?.revision ?? 0) + 1;
@@ -278,25 +296,25 @@ export function createOwnedRuntime({
       approveOutstandingCheckWrite ||
       owned.approveOutstandingCheckWrite;
     verifySetup();
-    // Protected creation boundary (finding 6), not plain mkdir.
+    if (!bindingGroup ||
+        !bindingGroup.accounts.some(
+          (a) => a.accountId === owned.accountId)) {
+      fail("account_group_binding_mismatch");
+    }
+    accountRegistry.load(); // crash reconciliation pre-spawn
+    // Protected creation boundary, not plain mkdir.
     guard.ensureProtectedDir(registryDir);
-    // Registry publication/consumption routes through the same
-    // qualified guard as config/journal state (finding 7).
+    // Registry routes through the qualified guard.
     state.registry = new RuntimeRegistry(registryDir, { guard });
     guard.tightenPosixTree(registryDir);
     const consumption = guard.assertRegistryConsumption({
       registryDir, registry: state.registry,
     });
     if (!consumption.ok) fail(consumption.code);
-    // Supervisor acquires the registry lifetime lock inside
-    // launch() before minting; reconcile below is the
-    // pre-spawn gate, launch re-asserts it under lock. A
-    // prior `failed` record without positive settlement
-    // evidence blocks exactly like an unresolved one.
+    // Claimable lock: no mint/reservation/spawn pre-qualification.
+    if (!claimable) fail("account_group_claimable_locked");
+    // Lifetime lock inside launch(); unproven priors block.
     try {
-      // No pre-fail on unresolved priors here: supervisor
-      // launch first attempts rejected-lease recovery under
-      // the lifetime lock, then blocks on anything unproven.
       const lifecycleJournal = createLifecycleJournal(
         { stateRoot: owned.stateRoot, guard, now });
       const connectionFactory = deps.connectionFactory ??
@@ -306,10 +324,7 @@ export function createOwnedRuntime({
       state.supervisor = new RuntimeSupervisor({
         registry: state.registry,
         leaseClient,
-        childAdapter: deps.childAdapter ?? createDefaultChildAdapter({
-          platform: deps.platform ?? process.platform,
-          artifact: owned.childAdapter,
-        }),
+        childAdapter,
         connectionFactory: async (child, requested) => {
           state.connection = await connectionFactory(child, requested);
           return state.connection;
@@ -362,14 +377,23 @@ export function createOwnedRuntime({
     get supervisor() { return state.supervisor; },
     get composition() { return state.composition; },
     get transport() { return transport; },
-    get poolAuthority() { return poolAuthority; },
+    get reservationAuthority() { return reservationAuthority; },
+    get poolAuthority() { return reservationAuthority; },
+    get accountRegistry() { return accountRegistry; },
+    get claimable() { return claimable; },
     get guard() { return guard; },
     get finalized() { return state.finalizedResult ?? null; },
     humanDecision: createHumanDecisionAdapter({
       supervisor: { get broker() { return state.supervisor?.broker; } },
       allowedHumanIds: deps.humanIds ?? [],
     }),
-    status: () => state.supervisor?.status() ??
-      { launched: false, claimable: false },
+    status: () => ({
+      ...(state.supervisor?.status() ??
+        { launched: false }),
+      claimable: claimable &&
+        state.supervisor?.status()?.claimable === true,
+      quotaProbeQualified: quotaProbe?.qualified === true,
+      accountGroups: accountRegistry.status(),
+    }),
   });
 }

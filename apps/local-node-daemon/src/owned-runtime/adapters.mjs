@@ -1,13 +1,9 @@
-// Real owned-runtime adapters over existing server machinery
-// (PR #133 finding 1): bounded-grant registrar against the
-// Relay registration API (ADR-0048 launchId idempotency), Pool
-// lease client (pool-lease-client.mjs, real /api/v1/leases/*
-// wire; quiesce is local, Pool has no such endpoint),
-// lifecycle metadata journal (distinct from the
-// registration-bound delivery journal), and the authenticated
-// human-decision surface over the approval broker. Every
-// default fails closed: no grant, no Pool endpoint/credential
-// or no authenticated human means refusal, never a substitute.
+// Real owned-runtime adapters over existing server machinery:
+// bounded-grant registrar against the Relay registration API
+// (ADR-0048 launchId idempotency), lifecycle metadata
+// journal, and the authenticated human-decision surface.
+// Account reservation lives in reservation-client.mjs (no
+// Pool). Every default fails closed.
 import fs from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
@@ -117,15 +113,6 @@ export function createBoundedGrantRegistrar({
     }
   };
 }
-
-/**
- * Pool lease client: the real Pool wire client lives in
- * pool-lease-client.mjs (normalized /api/v1/leases/* shapes,
- * ADR-0021); re-exported here so wiring keeps one import
- * surface. No fabricated binding/epoch echo, no invented
- * quiesce endpoint.
- */
-export { createPoolLeaseClient } from "./pool-lease-client.mjs";
 
 /**
  * Lifecycle metadata journal: append-only JSONL under the

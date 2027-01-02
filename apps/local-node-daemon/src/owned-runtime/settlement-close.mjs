@@ -5,7 +5,7 @@
 // quiesce/release/exit verdicts return ok:false with an exact
 // resumable ownership receipt persisted through the guard
 // beside the registry — launch identity + settlement facts
-// (child/lease identifiers, never tokens) — so a restart or
+// (child/reservation identifiers, never tokens) — so a restart or
 // operator resumes reconciliation from precisely this state.
 // The registry record remains authoritative; the receipt is
 // its durable, self-contained copy. The caller (command.mjs)
@@ -32,12 +32,27 @@ export function createCloseHandler({ state, guard, registryDir, now }) {
           record.settlement.lease).leaseId ?? null,
         epoch: (record.lease ??
           record.settlement.lease).epoch ?? null,
-        profileId: (record.lease ??
-          record.settlement.lease).profileId ?? null,
+        accountId: (record.lease ??
+          record.settlement.lease).accountId ?? null,
+        groupId: (record.lease ??
+          record.settlement.lease).groupId ?? null,
       } : null,
       rejectedLease: record.settlement?.rejectedLease ?? null,
       unresolvedAcquire:
         record.settlement?.unresolvedAcquire ?? null,
+      // Local reservation identity (account-group registry is
+      // authoritative for epoch/barrier state).
+      reservation: (record.lease ??
+        record.settlement?.lease) ? {
+        reservationId: (record.lease ??
+          record.settlement.lease).leaseId ?? null,
+        accountId: (record.lease ??
+          record.settlement.lease).accountId ?? null,
+        groupId: (record.lease ??
+          record.settlement.lease).groupId ?? null,
+        epoch: (record.lease ??
+          record.settlement.lease).epoch ?? null,
+      } : null,
       registration: record.registration ?? null,
       recordedAtMs: now(),
     };

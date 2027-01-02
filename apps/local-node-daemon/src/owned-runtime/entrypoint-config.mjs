@@ -10,13 +10,30 @@ import {
 import { pathGuardFromDeps } from "./path-guard.mjs";
 
 const COMMANDS = new Set(["provision", "check-config", "preflight",
-  "status", "run-once", "run"]);
+  "status", "run-once", "run", "group", "account"]);
 
 function fail(code) { const e = new Error(code); e.code = code; throw e; }
 
 export function parseArgs(argv) {
   const [command, ...rest] = argv;
   if (!COMMANDS.has(command)) fail("daemon_command_invalid");
+  if (command === "group" || command === "account") {
+    // Account CLI (plan v0.7 §6): group/account verb +
+    // flags, --config extracted wherever it appears; the
+    // remaining argv goes to the CLI core verbatim.
+    const args = [...rest];
+    let configPath = null;
+    const idx = args.indexOf("--config");
+    if (idx >= 0 && args[idx + 1]) {
+      configPath = args[idx + 1];
+      args.splice(idx, 2);
+    }
+    if (!configPath) fail("daemon_config_path_missing");
+    if (args.length === 0) fail("daemon_args_invalid");
+    return { command, configPath, setupPath: null,
+      evidencePath: null, approveOutstandingCheckWrite: false,
+      accountArgv: [command, ...args] };
+  }
   let configPath = null;
   let setupPath = null;
   let evidencePath = null;

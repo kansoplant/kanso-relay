@@ -1,170 +1,109 @@
-// Quota observation wiring (PR #133 finding 6, slice A;
-// source facts round 3): real Pool quota is profile status
-// plus provider-probe facts, not a percent. After acquire/
-// activate/renew this wrapper refreshes Pool and inspects
-// the leased profile; only an inspection naming this exact
-// leaseId+profile in reserved/active phase with fresh
-// source facts (stale === false, present lastProbeAtMs,
-// both required rate-limit windows present and not
-// exhausted) can become an available observation, bound to
-// that lease/profile and stamped with the probe time —
-// never fetch/refresh time, never a grant percent. Stale/
-// unknown/exhausted/auth never become available: a failed/
-// mismatched observation clears the previous positive
-// value, a grant whose pair/identity mismatches the request
-// is returned unsettled-observed (LeaseOwnership settles it)
-// with the tracker cleared, and release/fail clears the
-// bound observation. No percent-only fallback: a lease
-// client without profile inspection admits nothing. An
-// inspection carrying no source fields at all is the
-// injected simulated seam; the real wire client always
-// sends them, and then they are enforced here and again
-// in the tracker/final gate.
-import { createQuotaTracker } from "./pool-authority.mjs";
+// Quota observation seam for the Slice B probe (plan v0.7
+// §5/§9.3/§9.4). Slice A ships no probe and no fake quota:
+// without a qualified probe every observation is unknown and
+// the claim path stays locked (claimable=false). Slice B
+// supplies `probe(account)` performing the read-only
+// `account/rateLimits/read` on that account's own home under
+// its probe/reservation lock, returning the snapshot shape
+// documented in account-groups.mjs (accountId,
+// providerIdentityHash, observedAtMs, status,
+// remainingPercent, windows). A probe error, malformed shape
+// or identity mismatch clears the observation to unknown —
+// never carried forward, never defaulted available.
 import {
-  grantProblem, profilePairProblem,
-} from "../runtime/lease-acquire.mjs";
+  normalizeQuotaSnapshot, quotaSnapshotBlocker,
+  quotaValidUntilMs,
+} from "./account-groups.mjs";
 
-export function createQuotaObservation({
-  baseLeaseClient, now = () => Date.now(),
+/**
+ * Tracker bound to one exact reservation+account. Claim and
+ * final gates re-check freshness (600s cap, 5s skew) on every
+ * read; another account's snapshot is not evidence here.
+ */
+export function createQuotaTracker({ now = () => Date.now() } = {}) {
+  let current = null;
+  return Object.freeze({
+    observe(rawSnapshot, { reservationId = null } = {}) {
+      const snapshot = normalizeQuotaSnapshot(rawSnapshot);
+      const blocker = quotaSnapshotBlocker(
+        snapshot, now(), snapshot?.accountId ?? null);
+      if (blocker !== null && blocker !== "quota_exhausted" &&
+          blocker !== "auth_required") {
+        current = null;
+        return null;
+      }
+      current = {
+        accountId: snapshot.accountId,
+        reservationId,
+        status: snapshot.status,
+        percent: snapshot.remainingPercent ?? null,
+        observedAtMs: snapshot.observedAtMs,
+        validUntilMs: quotaValidUntilMs(snapshot),
+        providerIdentityHash: snapshot.providerIdentityHash,
+        windows: snapshot.windows ?? null,
+      };
+      return { ...current };
+    },
+    clear() { current = null; },
+    observation() { return current ? { ...current } : null; },
+    blockerFor({ accountId = null, reservationId = null } = {}) {
+      if (!current) return "quota_unknown";
+      if (accountId !== null && current.accountId !== accountId) {
+        return "quota_unknown";
+      }
+      if (reservationId !== null &&
+          current.reservationId !== reservationId) {
+        return "quota_unknown";
+      }
+      return quotaSnapshotBlocker({
+        accountId: current.accountId,
+        providerIdentityHash: current.providerIdentityHash,
+        observedAtMs: current.observedAtMs,
+        status: current.status,
+        remainingPercent: current.percent,
+        windows: current.windows,
+      }, now(), current.accountId);
+    },
+  });
+}
+
+/**
+ * Probe one account and record the snapshot in its group
+ * registry (identity pinning/quarantine live there). Any
+ * probe failure is quota_unknown, never available.
+ */
+export async function refreshQuotaSnapshot({
+  registry, group, account, probe,
 }) {
-  const tracker = createQuotaTracker({ now });
-  let lastRenewAfterSeconds = null;
-
-  async function observeQuota(method, grant, args) {
-    if (Number.isFinite(grant?.renewAfterSeconds) &&
-        grant.renewAfterSeconds > 0) {
-      lastRenewAfterSeconds = grant.renewAfterSeconds;
-    }
-    const renewAfterSeconds = grant?.renewAfterSeconds ??
-      lastRenewAfterSeconds;
-    // Expected identity: acquire proves its own pair (and the
-    // requested profile when set); renew/activate must name
-    // the lease/profile they were addressed to when Pool sent
-    // identity fields. Anything else clears and observes
-    // nothing — the grant still returns for settlement.
-    let leaseId; let profile;
-    if (method === "acquire") {
-      if (grantProblem(grant, {
-        expectedProfile: args?.profileId ?? null,
-        requireToken: true, requireProfilePair: true,
-        nowMs: now(),
-      }) !== null) {
-        tracker.clear(); return;
-      }
-      leaseId = grant.leaseId; profile = grant.profile;
-    } else {
-      leaseId = args?.leaseId ?? null;
-      profile = args?.profile ?? null;
-      if (!leaseId || profilePairProblem(profile,
-            Number(profile?.slice(2))) !== null ||
-          (grant?.leaseId != null && grant.leaseId !== leaseId) ||
-          (grant?.profile != null && grant.profile !== profile) ||
-          grant?.profileStatus === "quota_exhausted" ||
-          grant?.profileStatus === "auth_required" ||
-          (method === "renew" && grantProblem(grant, {
-            expectedLeaseId: leaseId, expectedProfile: profile,
-            nowMs: now() }) !== null)) {
-        tracker.clear(); return;
-      }
-    }
-    if (typeof baseLeaseClient.profile !== "function" ||
-        typeof baseLeaseClient.refresh !== "function") {
-      tracker.clear(); return;
-    }
-    try {
-      await baseLeaseClient.refresh();
-      const inspected = await baseLeaseClient.profile(
-        profile, { leaseId });
-      const exact = inspected?.profile === profile &&
-        inspected?.leaseId === leaseId &&
-        (inspected?.leasePhase === "reserved" ||
-          inspected?.leasePhase === "active");
-      // The real wire client always reports source facts;
-      // their presence switches this observation to the
-      // fail-closed source-checked path.
-      const sourceChecked = inspected != null &&
-        ("stale" in inspected || "lastProbeAtMs" in inspected ||
-          "rateLimits" in inspected ||
-          "observationValid" in inspected);
-      let status = inspected?.status === "available" && !exact
-        ? "unknown" : inspected?.status ?? "unknown";
-      if (sourceChecked && status === "available" &&
-          inspected.quotaObservationValid !== true) {
-        status = "unknown";
-      }
-      tracker.observe({
-        leaseId, profile,
-        profileStatus: status,
-        ...(sourceChecked ? {
-          // Percent derives from the windows and the stamp
-          // is the probe time; neither grant fields nor
-          // fetch time can freshen a stale source.
-          sourceChecked: true,
-          stale: inspected.stale ?? null,
-          lastProbeAtMs: inspected.lastProbeAtMs ?? null,
-          rateLimits: inspected.rateLimits ?? null,
-          quotaRemainingPercent:
-            inspected.quotaRemainingPercent ?? null,
-        } : {
-          // Simulated seam only: percent additional, with
-          // the seam's timestamp when sent.
-          quotaRemainingPercent:
-            inspected?.quotaRemainingPercent ??
-            grant?.quotaRemainingPercent ?? null,
-          quotaObservedAtMs: inspected?.quotaObservedAtMs ??
-            grant?.quotaObservedAtMs ?? now(),
-        }),
-        renewAfterSeconds,
-      });
-    } catch {
-      tracker.clear();
-    }
+  if (typeof probe !== "function") {
+    return { ok: false, code: "quota_probe_unavailable",
+      snapshot: null };
   }
+  let snapshot;
+  try {
+    snapshot = await probe(account);
+  } catch {
+    return { ok: false, code: "quota_unknown", snapshot: null };
+  }
+  if (!snapshot || snapshot.accountId !== account.accountId) {
+    return { ok: false, code: "quota_unknown", snapshot: null };
+  }
+  const recorded = registry.recordQuotaSnapshot(
+    group.groupId, snapshot);
+  return { ok: recorded.ok, code: recorded.code, snapshot };
+}
 
-  const observing = (method) => async (args) => {
-    let grant;
-    try {
-      grant = await baseLeaseClient[method](args);
-    } catch (err) {
-      if ((err?.code === "quota_exhausted" ||
-            err?.code === "auth_required") &&
-          args?.leaseId && args?.profile) {
-        tracker.observe({ leaseId: args.leaseId,
-          profile: args.profile, profileStatus: err.code,
-          renewAfterSeconds: lastRenewAfterSeconds });
-      } else {
-        tracker.clear();
-      }
-      throw err;
-    }
-    await observeQuota(method, grant, args);
-    return grant;
-  };
-
-  const settling = (method) => async (args) => {
-    try {
-      return await baseLeaseClient[method](args);
-    } finally {
-      const obs = tracker.observation();
-      if (obs && obs.leaseId === args?.leaseId) tracker.clear();
-    }
-  };
-
-  const leaseClient = {
-    acquire: observing("acquire"),
-    renew: observing("renew"),
-    activate: observing("activate"),
-    quiesce: (args) => baseLeaseClient.quiesce(args),
-    release: settling("release"),
-    ...(typeof baseLeaseClient.fail === "function"
-      ? { fail: settling("fail") } : {}),
-    // Recovery inspection passthrough: never observes quota.
-    ...(typeof baseLeaseClient.profile === "function"
-      ? { profile: (profile, opts) =>
-            baseLeaseClient.profile(profile, opts) } : {}),
-    ...(typeof baseLeaseClient.refresh === "function"
-      ? { refresh: () => baseLeaseClient.refresh() } : {}),
-  };
-  return Object.freeze({ tracker, leaseClient });
+/**
+ * Probe every enabled account in one group (selection input),
+ * serially and inside that group only.
+ */
+export async function refreshGroupQuota({ registry, group, probe }) {
+  const snapshots = new Map();
+  for (const account of group.accounts) {
+    if (!account.enabled) continue;
+    const { snapshot } = await refreshQuotaSnapshot(
+      { registry, group, account, probe });
+    if (snapshot) snapshots.set(account.accountId, snapshot);
+  }
+  return snapshots;
 }

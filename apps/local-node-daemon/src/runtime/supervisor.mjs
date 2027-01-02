@@ -1,11 +1,12 @@
-// Supervisor core (plan v0.5 §2/§4/§5/§6): one serial owned
+// Supervisor core (plan v0.7 §2/§4/§5/§6): one serial owned
 // session per agent binding, one supervisor per registry.
 // Launch: lifetime lock -> reconcile prior launches -> mint
-// spawn_intent -> lease acquire -> suspended child in Job
-// (handle retained before validation) -> creation receipt ->
-// resume -> prove owned server -> one thread/start -> loaded
-// check -> registration -> lease activation against the exact
-// registration -> active/claimable. Recovery, delivery gate
+// spawn_intent -> account reservation -> suspended child in
+// Job (handle retained before validation) -> reservation
+// child-created mark + creation receipt -> resume -> prove
+// owned server -> one thread/start -> loaded check ->
+// registration -> reservation activation -> active. Recovery,
+// delivery gate
 // and settlement live in supervisor-{recovery,delivery,
 // settlement}.mjs over one shared state object.
 // Control connection contract: proveOwnedChild(child),
@@ -151,47 +152,51 @@ export class RuntimeSupervisor {
     });
     const lease = await st.lease.acquire({
       agentId: requested.agentId, accountId: requested.accountId,
+      groupId: requested.groupId ?? null,
       launchId: st.record.launchId,
-      profileId: requested.profileId ?? null,
       homeIdentity: requested.homeIdentity,
     });
-    // Bind the leased profile to its declared account/home
-    // before spawn (slice A finding 2): the profileHomes
-    // entry for the exact leased profile, or — only with an
-    // exact requested profileId — the single declared home.
-    // No mapping: refuse pre-spawn; settleFailed releases the
-    // lease or persists it rejected/unresolved. The default
-    // home is never used for a different profile.
-    const entry = requested.profileHomes?.[lease.profile] ??
-      (requested.profileId === lease.profile
-        ? { accountId: requested.accountId,
-            homeIdentity: requested.homeIdentity,
-            accountHomeIdentity: requested.accountHomeIdentity,
-            homeRef: requested.homeRef,
-            homeBareName: requested.homeBareName,
-            codexHome: requested.codexHome }
+    // Bind the selected account to its declared home before
+    // spawn (plan v0.7 §2/§4): the accountGroups entry for
+    // the exact reserved accountId in the exact group, home
+    // identical to the grant home. Without a declaration
+    // only the declared current account at its declared
+    // home may launch. No mapping: refuse pre-spawn;
+    // settleFailed releases the reservation on the no-child
+    // proof or persists it rejected/unresolved. Another
+    // account's home is never substituted.
+    const group = (requested.accountGroups ?? [])
+      .find((g) => g.groupId === lease.groupId) ?? null;
+    const declared = group?.accounts
+      .find((a) => a.accountId === lease.accountId) ?? null;
+    const entry = declared && declared.home === lease.home
+      ? declared
+      : (!requested.accountGroups &&
+          lease.accountId === requested.accountId &&
+          lease.home === requested.codexHome
+        ? { accountId: lease.accountId, home: lease.home }
         : null);
     if (!entry) {
-      st.lease.markRejected("profile_home_unmapped");
-      fail("profile_home_unmapped", lease.profile ?? "unknown");
+      st.lease.markRejected("account_home_unmapped");
+      fail("account_home_unmapped", lease.accountId ?? "unknown");
     }
-    const effective = Object.freeze({ ...requested, ...entry,
-      profileId: lease.profile });
+    const { accountGroups, ...requestedFacts } = requested;
+    void accountGroups;
+    const effective = Object.freeze({ ...requestedFacts,
+      accountId: lease.accountId, groupId: lease.groupId,
+      codexHome: entry.home });
     st.effectiveRequested = effective;
-    // Record the profile Pool actually chose and the home it
-    // resolved to, never the requested expectation alone.
-    this.#advance(S.LEASE_ACQUIRED, { lease: {
-      leaseId: lease.leaseId, epoch: lease.epoch,
-      profileId: lease.profile ?? null,
-      launcherProfile: lease.launcherProfile ?? null,
-      accountId: entry.accountId,
-      homeIdentity: entry.homeIdentity,
-      accountHomeIdentity: entry.accountHomeIdentity ?? null,
-      homeRef: entry.homeRef ?? null,
-      homeBareName: entry.homeBareName ?? null,
-      codexHome: entry.codexHome,
-      rolloutPath: entry.rolloutPath ?? null,
-      activated: false } });
+    // Record the account the registry actually selected and
+    // the home it resolved to, with the durable epoch.
+    this.#advance(S.ACCOUNT_RESERVED, { lease: {
+      leaseId: lease.leaseId, reservationId: lease.leaseId,
+      epoch: lease.epoch, accountId: lease.accountId,
+      groupId: lease.groupId,
+      homeIdentity: requested.homeIdentity,
+      accountHomeIdentity: requested.accountHomeIdentity ?? null,
+      homeRef: requested.homeRef ?? null,
+      homeBareName: requested.homeBareName ?? null,
+      codexHome: entry.home, activated: false } });
     return effective;
   }
 
@@ -216,7 +221,10 @@ export class RuntimeSupervisor {
     if (raw && typeof raw === "object") st.child = raw;
     const child = assertSuspendedInJob(raw);
     st.lease.attachChild(`${child.pid}:${child.creationIdentity}`);
-    // Creation receipt durable BEFORE resume.
+    // Durable reservation child-created mark, then the
+    // creation receipt, both BEFORE resume: from here the
+    // reservation releases only on verified exit proof.
+    st.lease.markChildCreated();
     this.#advance(S.CHILD_CREATED, { child: {
       pid: child.pid, creationIdentity: child.creationIdentity,
       jobAssigned: true } });

@@ -1,7 +1,7 @@
 // Redacted supervisor status view for provision/status/CLI
 // consumers (plan v0.5 §2/§4): requested facts labelled
 // requested, accepted identity as thread hash + proof type
-// only, lease without token, approvals without raw params.
+// only, reservation without token, approvals without raw params.
 export function buildStatusView({ record, lease, broker, claimBlocker }) {
   if (!record) return { launched: false, claimable: false };
   const r = record;

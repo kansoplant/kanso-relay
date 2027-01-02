@@ -1,62 +1,66 @@
-// Acquire-side lease helpers (PR #133 finding 5): grant
-// validation against Pool facts only, and bounded settlement
-// of one exact ownership receipt. Split from lease.mjs for
-// ES-21; LeaseOwnership owns the state, these are pure-ish
-// functions over the injected client.
+// Acquire-side reservation helpers (plan v0.7 §4/§9.4):
+// grant validation against local account-reservation facts
+// only, and bounded settlement of one exact reservation
+// receipt. Split from lease.mjs for ES-21; LeaseOwnership
+// owns the state, these are pure-ish functions over the
+// injected reservation client. There is no Pool profile,
+// no tkN/launcher pair and no Pool quota shape on this
+// path: the grant names the selected accountId, its group,
+// the durable reservation epoch and that account's home.
 import { isNonEmptyString } from "./errors.mjs";
 
-export const PROFILE_PATTERN = /^tk[1-9][0-9]*$/;
-export const isPoolProfile = (v) =>
-  typeof v === "string" && PROFILE_PATTERN.test(v);
-
 /**
- * Strict Pool profile/launcher pair (slice A finding 2):
- * profile exactly tkN (no tk-sim/tk03/whitespace variants),
- * launcherProfile a positive safe integer N with canonical
- * decimal form equal to the profile suffix. Problem or null.
- */
-export function profilePairProblem(profile, launcherProfile) {
-  if (!isPoolProfile(profile)) return "profile_invalid";
-  if (!Number.isSafeInteger(launcherProfile) ||
-      launcherProfile <= 0) {
-    return "launcher_profile_invalid";
-  }
-  if (profile.slice(2) !== String(launcherProfile)) {
-    return "profile_launcher_mismatch";
-  }
-  return null;
-}
-
-/**
- * Acquire failures that prove no lease was created; anything
- * else (timeout, response loss, 5xx, unknown code) is
- * ambiguous ownership and must be reconciled, never assumed
- * to mean "no lease".
+ * Acquire failures that prove no reservation was created:
+ * the local registry either creates the exclusive
+ * reservation durably or refuses with one of these codes
+ * before any reservation exists. Anything else (unknown
+ * code, throw after creation) is ambiguous ownership and
+ * must be reconciled, never assumed to mean "no
+ * reservation". Replay is safe because the reservation
+ * client is idempotent per launchId.
  */
 export const DEFINITIVE_ACQUIRE_CODES = new Set([
-  "pool_not_configured", "no_eligible_profile",
-  "pool_auth_failed", "pool_not_found",
+  "account_group_claimable_locked", "account_group_unknown",
+  "account_group_disabled", "no_eligible_account",
+  "account_reserved", "account_disabled",
+  "account_quarantined", "account_login_required",
+  "account_exhausted", "quota_unknown", "quota_stale",
+  "quota_exhausted", "auth_required",
+  "reconciliation_barrier",
 ]);
 
 /** Background reconciliation cadence for ambiguous acquires. */
 export const RECONCILE_DELAYS_MS = [5_000, 15_000, 30_000, 60_000];
 
+const validEpoch = (v) => Number.isSafeInteger(v) && v >= 1;
+
 /**
- * Validation problem detail for a grant, or null. Checks
- * Pool facts only: leaseId, token presence, Pool-chosen
- * profile against the daemon's expectation and its launcher
- * pair, expiry/renew window. No binding/epoch echo exists in
- * the real Pool API, so none is required or trusted.
+ * Validation problem detail for a reservation grant, or
+ * null. Checks reservation facts only: reservation id
+ * (leaseId port name), token presence, the selected
+ * accountId/groupId/home and the durable epoch against
+ * expectations, expiry/renew window. On acquire
+ * (`requireReservation`) every identity fact must be
+ * present — a grant that does not name exactly which
+ * account/home/epoch it reserved is settled, never
+ * launched. On renew/activate, identity fields the client
+ * sent must match the held reservation exactly; absent
+ * fields are not proof and claimability then rests on the
+ * bound quota observation.
  */
 export function grantProblem(grant, { expectedLeaseId = null,
-  expectedProfile = null, requireToken = false, nowMs,
-  requireProfilePair = false } = {}) {
+  expectedAccountId = null, expectedGroupId = null,
+  expectedEpoch = null, requireToken = false, nowMs,
+  requireReservation = false } = {}) {
   if (!grant || grant.ok === false) return "grant_invalid";
-  // A grant Pool itself reports exhausted/auth-blocked is
-  // never a usable right, whatever a later field claims.
+  // A grant the probe itself reports exhausted/auth-blocked
+  // is never a usable right, whatever a later field claims.
   const status = grant.profileStatus ?? grant.status ?? null;
-  if (status === "quota_exhausted" || status === "auth_required") {
-    return status;
+  if (status === "quota_exhausted" || status === "exhausted") {
+    return "quota_exhausted";
+  }
+  if (status === "auth_required" || status === "login_required") {
+    return "auth_required";
   }
   if (expectedLeaseId === null &&
       !isNonEmptyString(grant.leaseId)) return "lease_id_missing";
@@ -68,35 +72,35 @@ export function grantProblem(grant, { expectedLeaseId = null,
   if (requireToken && !isNonEmptyString(grant.token)) {
     return "token_missing";
   }
-  if (expectedProfile !== null && !isPoolProfile(expectedProfile)) {
-    return "profile_invalid";
-  }
-  const profile = grant.profile ?? null;
-  const launcher = grant.launcherProfile ?? null;
-  if (requireProfilePair) {
-    // Acquire: the pair must be present and exactly tkN/N;
-    // a malformed pair is settled, never launched.
-    const pair = profilePairProblem(profile, launcher);
-    if (pair) return pair;
+  const accountId = grant.accountId ?? null;
+  const groupId = grant.groupId ?? null;
+  const epoch = grant.epoch ?? null;
+  const home = grant.home ?? null;
+  if (requireReservation) {
+    if (!isNonEmptyString(accountId)) return "account_id_missing";
+    if (!isNonEmptyString(groupId)) return "group_id_missing";
+    if (!validEpoch(epoch)) return "epoch_invalid";
+    if (!isNonEmptyString(home)) return "home_missing";
   } else {
-    // Renew/activate: identity fields Pool actually sent must
-    // match this lease exactly. Absent fields are not proof
-    // (the real renew body may omit them); claimability then
-    // rests on the bound profile inspection, never on an
-    // identity synthesized from the request.
-    if (profile !== null && !isPoolProfile(profile)) {
-      return "profile_invalid";
+    if (accountId !== null && !isNonEmptyString(accountId)) {
+      return "account_id_missing";
     }
-    if (launcher !== null) {
-      const pair = profilePairProblem(
-        profile ?? expectedProfile, launcher);
-      if (pair) return pair;
+    if (groupId !== null && !isNonEmptyString(groupId)) {
+      return "group_id_missing";
+    }
+    if (epoch !== null && !validEpoch(epoch)) {
+      return "epoch_invalid";
+    }
+    if (home !== null && !isNonEmptyString(home)) {
+      return "home_missing";
     }
   }
-  if (expectedProfile !== null && profile !== null &&
-      profile !== expectedProfile) {
-    return "profile_mismatch";
-  }
+  if (expectedAccountId !== null && accountId !== null &&
+      accountId !== expectedAccountId) return "account_mismatch";
+  if (expectedGroupId !== null && groupId !== null &&
+      groupId !== expectedGroupId) return "group_mismatch";
+  if (expectedEpoch !== null && epoch !== null &&
+      epoch !== expectedEpoch) return "epoch_mismatch";
   if (!Number.isFinite(grant.expiresAtMs) ||
       grant.expiresAtMs <= nowMs ||
       !Number.isFinite(grant.renewAfterSeconds) ||
@@ -108,13 +112,16 @@ export function grantProblem(grant, { expectedLeaseId = null,
 }
 
 /**
- * Release one exact receipt (leaseId + token), bounded
- * attempts sharing one requestId so a lost release response
- * replays instead of double-releasing. True only on an exact
- * positive receipt for that leaseId.
+ * Release one exact reservation receipt, bounded attempts
+ * sharing one requestId so a lost release response replays
+ * instead of double-releasing. `exitProof` is the
+ * settlement proof ({verified:true} after verifyExit, or
+ * {childCreated:false} when no child ever spawned); the
+ * registry refuses an unproven release and quarantines.
+ * True only on an exact positive receipt for that id.
  */
 export async function settleReceipt(client, { leaseId, token },
-  outcome, uuid) {
+  outcome, uuid, exitProof = { childCreated: false }) {
   if (!isNonEmptyString(leaseId) || !isNonEmptyString(token)) {
     return false;
   }
@@ -122,7 +129,7 @@ export async function settleReceipt(client, { leaseId, token },
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       const res = await client.release(
-        { leaseId, token, outcome, requestId });
+        { leaseId, token, outcome, requestId, exitProof });
       if (res?.ok === true && res.leaseId === leaseId) return true;
     } catch { /* ambiguous: replay same requestId */ }
   }
@@ -130,12 +137,12 @@ export async function settleReceipt(client, { leaseId, token },
 }
 
 /**
- * Quota claim blocker for one observation, or null. Real
- * Pool quota is profile status: quotaStatus "available" is
- * primary, a percent Pool sent is additional (absent never
- * blocks available; present invalid/zero blocks). Without a
- * status (injected percent seam) a valid percent is
- * required. Unknown/stale/exhausted/auth_required block.
+ * Quota claim blocker for one observation, or null. The
+ * observation must be bound to this exact reservation and
+ * account; status "available" is primary, a percent is
+ * additional (absent never blocks available; present
+ * invalid/zero blocks). Without a status a valid percent
+ * is required. Unknown/stale/exhausted/auth_required block.
  */
 /** Longest quota observation validity any gate accepts. */
 export const QUOTA_MAX_VALIDITY_MS = 600_000;
@@ -143,14 +150,14 @@ export const QUOTA_MAX_VALIDITY_MS = 600_000;
 export function quotaClaimBlocker({ quotaRemainingPercent = null,
   quotaStatus = null, quotaObservedAtMs = null,
   quotaValidUntilMs = null, quotaLeaseId = null,
-  quotaProfile = null, expectedLeaseId = null,
-  expectedProfile = null } = {}, nowMs) {
-  // An observation bound to another lease/profile is not
-  // evidence for this lease, however fresh or positive.
+  quotaAccountId = null, expectedLeaseId = null,
+  expectedAccountId = null } = {}, nowMs) {
+  // An observation bound to another reservation/account is
+  // not evidence for this reservation, however fresh.
   if (expectedLeaseId !== null &&
       quotaLeaseId !== expectedLeaseId) return "quota_unknown";
-  if (expectedProfile !== null &&
-      quotaProfile !== expectedProfile) return "quota_unknown";
+  if (expectedAccountId !== null &&
+      quotaAccountId !== expectedAccountId) return "quota_unknown";
   const percentAbsent = quotaRemainingPercent === null ||
     quotaRemainingPercent === undefined;
   const percentValid = Number.isFinite(quotaRemainingPercent) &&
@@ -180,8 +187,10 @@ export function quotaClaimBlocker({ quotaRemainingPercent = null,
       nowMs >= quotaValidUntilMs) {
     return "quota_stale";
   }
-  if (quotaStatus === "quota_exhausted") return "quota_exhausted";
-  if (quotaStatus === "auth_required") return "auth_required";
+  if (quotaStatus === "quota_exhausted" ||
+      quotaStatus === "exhausted") return "quota_exhausted";
+  if (quotaStatus === "auth_required" ||
+      quotaStatus === "login_required") return "auth_required";
   if (quotaStatus !== null && quotaStatus !== "available") {
     return "quota_unknown";
   }

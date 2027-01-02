@@ -1,7 +1,7 @@
 // Shared claim gate + serial delivery (plan v0.5 §6). One gate
 // decides claimability everywhere: finalized active binding,
 // live anchor/child, loaded-only thread, no in-flight or
-// unresolved delivery, corroborated lease, known quota. Busy
+// unresolved delivery, corroborated reservation, known quota. Busy
 // or blocked work is deferred before claiming, never enqueued
 // as speculative backlog; final gates recheck immediately
 // before the turn frame; in_doubt uncertainty is persisted.
@@ -56,13 +56,13 @@ export function gateBlocker(deps, state, ignoreBusy = false) {
     return "registry_not_claimable";
   }
   // quotaProvider: a stamped observation {status, percent,
-  // observedAtMs, validUntilMs, leaseId, profile} bound to
-  // this exact lease from the Pool profile inspection. A
-  // bare percent or unbound/unstamped value is unknown —
+  // observedAtMs, validUntilMs, leaseId, accountId} bound
+  // to this exact reservation from the daemon quota probe.
+  // A bare percent or unbound/unstamped value is unknown —
   // never synthesized fresh at gate time.
   const quota = deps.quotaProvider();
   if (!quota || typeof quota !== "object" ||
-      !quota.leaseId || !quota.profile ||
+      !quota.leaseId || !quota.accountId ||
       !Number.isFinite(quota.observedAtMs) ||
       !Number.isFinite(quota.validUntilMs)) {
     return state.lease.claimBlocker(
@@ -73,7 +73,7 @@ export function gateBlocker(deps, state, ignoreBusy = false) {
     quotaStatus: quota.status ?? quota.profileStatus ?? null,
     quotaObservedAtMs: quota.observedAtMs,
     quotaValidUntilMs: quota.validUntilMs,
-    quotaLeaseId: quota.leaseId, quotaProfile: quota.profile });
+    quotaLeaseId: quota.leaseId, quotaAccountId: quota.accountId });
 }
 
 export async function refreshClaimReadiness(deps, state) {

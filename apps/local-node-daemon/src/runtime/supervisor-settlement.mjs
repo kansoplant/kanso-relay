@@ -1,11 +1,11 @@
-// Retirement and failed-launch settlement (plan v0.5 §5).
-// Order: stop claims -> invalidate approvals -> fence in-flight
-// -> close thread -> terminate tree -> verify exit -> quiesce
-// lease -> release lease. Any step whose outcome is unknown
-// (exit unverified, quiesce/release refused) persists
-// `unresolved` with the intended terminal and keeps the lock
-// and lease renewal; settlement is retried, never reported
-// alreadyClosed while ownership is unproven.
+// Retirement and failed-launch settlement (plan v0.7 §4).
+// Order: stop claims -> invalidate approvals -> fence
+// in-flight -> close thread -> terminate tree -> verify
+// exit -> quiesce reservation -> release it with the
+// verified-exit proof. Any unknown step (exit unverified,
+// quiesce/release refused) persists `unresolved` with the
+// intended terminal and keeps lock + heartbeat; settlement
+// is retried, never alreadyClosed while unproven.
 import { RuntimeCode, RuntimeError } from "./errors.mjs";
 import {
   LifecycleState as S, isSettledTerminalRecord,
@@ -24,7 +24,13 @@ async function terminateAndVerify(state) {
   } catch { return false; }
 }
 
-async function quiesceAndRelease(state, outcome) {
+// Exit proof for the registry: verified only when a child
+// existed and verifyExit (or explicit evidence) proved it
+// gone; explicit no-child proof when none ever spawned.
+const exitProofFor = (state, childExisted) => childExisted
+  ? { verified: true } : { childCreated: false };
+
+async function quiesceAndRelease(state, outcome, exitProof) {
   if (!state.lease?.lease) return { ok: true };
   try {
     await state.lease.quiesce({ outcome });
@@ -32,7 +38,8 @@ async function quiesceAndRelease(state, outcome) {
     return { ok: false,
       code: err?.code ?? RuntimeCode.LEASE_QUIESCE_FAILED };
   }
-  return state.lease.release({ childExited: true, outcome });
+  return state.lease.release(
+    { childExited: true, outcome, exitProof });
 }
 
 function unresolvedAcquireOf(state) {
@@ -40,10 +47,10 @@ function unresolvedAcquireOf(state) {
     state.record.settlement?.unresolvedAcquire ?? null;
 }
 
-// Rejected lease whose release is unproven (slice A
-// finding 3): persisted in settlement (leaseId/profile/
+// Rejected reservation whose release is unproven:
+// persisted in settlement (reservation/account/epoch/
 // reason/expiry, never token) so restart recovery can
-// reconcile the exact lease instead of assuming release.
+// reconcile it instead of assuming release.
 function rejectedLeaseOf(state) {
   return state.lease?.rejectedLease ??
     state.record.settlement?.rejectedLease ?? null;
@@ -53,9 +60,10 @@ function leaseFactsOf(state) {
   if (state.record.lease) return state.record.lease;
   const snap = state.lease?.snapshot?.() ?? null;
   if (!snap) return state.record.settlement?.lease ?? null;
-  return { leaseId: snap.leaseId, epoch: snap.epoch,
-    profileId: snap.profile ?? null,
-    launcherProfile: snap.launcherProfile ?? null,
+  return { leaseId: snap.leaseId,
+    reservationId: snap.reservationId ?? snap.leaseId,
+    epoch: snap.epoch, accountId: snap.accountId ?? null,
+    groupId: snap.groupId ?? null, codexHome: snap.home ?? null,
     expiresAtMs: snap.expiresAtMs, activated: snap.activated };
 }
 
@@ -109,14 +117,15 @@ async function retrySettlement(deps, state, reason, evidence) {
     return markUnresolved(deps, state, reason, intended,
       RuntimeCode.CHILD_EXIT_UNVERIFIED);
   }
-  // Lease: live handle if we have one, else external evidence.
+  // Reservation: live handle, else external evidence.
   // An unresolved ambiguous acquire settles only when the
   // live reconciliation cleared it or explicit evidence says
   // so; a restart has no reconciliation running, so the
   // persisted requestId alone never proves "no lease".
   let released = { ok: true };
   if (state.lease?.lease) {
-    released = await quiesceAndRelease(state, reason);
+    released = await quiesceAndRelease(state, reason,
+      exitProofFor(state, Boolean(state.child || state.record.child)));
   } else if (unresolvedAcquireOf(state) &&
       !(state.lease && !state.lease.unresolvedAcquire) &&
       evidence.unresolvedAcquireSettled !== true) {
@@ -152,10 +161,11 @@ export async function settleFailed(deps, state, err) {
   const exited = await terminateAndVerify(state);
   let released = { ok: true };
   if (state.lease?.lease) {
-    // Lease held while exit is unverified: no successor may
-    // overlap a possibly-live child, renewal keeps running.
+    // Reservation held while exit is unverified: no
+    // successor may overlap a possibly-live child.
     released = exited
-      ? await quiesceAndRelease(state, "failed")
+      ? await quiesceAndRelease(state, "failed",
+          exitProofFor(state, Boolean(state.child)))
       : { ok: false, code: RuntimeCode.CHILD_EXIT_UNVERIFIED };
   }
   if (!state.record || isSettledTerminalRecord(state.record)) {
@@ -240,7 +250,8 @@ export async function retireSupervisor(deps, state, reason,
     }
     step("quiesce_lease");
     step("release_lease");
-    const released = await quiesceAndRelease(state, reason);
+    const released = await quiesceAndRelease(state, reason,
+      exitProofFor(state, Boolean(state.child)));
     if (!released.ok) {
       return markUnresolved(deps, state, reason, S.CLOSED,
         released.code);

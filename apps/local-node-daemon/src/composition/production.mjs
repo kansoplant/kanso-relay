@@ -18,9 +18,10 @@
 //   - Windows durability without native primitives ->
 //     native_unavailable inside Journal.open
 //
-// `dependencies` is the dependency-injection seam for tests and for
-// the future Gate 3 native/Pool artifacts: { nativeTransport,
-// poolAuthority, durabilityBinding, now, setTimer, clearTimer }.
+// `dependencies` is the dependency-injection seam for tests and
+// Gate 3 artifacts: { nativeTransport, reservationAuthority
+// (owned account groups) or poolAuthority (legacy launcher),
+// durabilityBinding, now, setTimer, clearTimer }.
 // Injecting a dependency never widens config: kinds declared in
 // config stay external/unavailable (or helper only beside the
 // launcher pin), and every injected port is
@@ -128,8 +129,10 @@ export function createProductionComposition({
     expectedSessionGeneration: composition.expectedSessionGeneration,
     localConfig: composition.localConfig,
     expectedBinding: composition.expectedBinding,
-    // External Pool authority only; absent in Gate 1 production.
-    pool: dependencies.poolAuthority ?? null,
+    // Authority port: local reservation (owned) or external
+    // Pool (legacy launcher); absent refuses before claim.
+    pool: dependencies.reservationAuthority ??
+      dependencies.poolAuthority ?? null,
     // Qualified native transport only; absent = native_unavailable.
     nativeTransport: dependencies.nativeTransport,
     durability: dependencies.durabilityBinding,

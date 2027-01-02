@@ -1,6 +1,7 @@
-// PR #133 findings 3-6 regression tests: single supervisor +
-// restart reconciliation, failed-launch cleanup, Pool lease
-// lifecycle, shared claim gate. Simulated only.
+// PR #133 findings 3-6 regression tests, account-groups
+// form: single supervisor + restart reconciliation,
+// failed-launch cleanup, reservation lifecycle, shared
+// claim gate. Simulated only.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -183,35 +184,38 @@ test("finding4: adapter throw with child, resume throw, receipt persist failure 
   assert.ok(c.child.calls.includes("verifyExit"));
   assert.equal(c.supervisor.record.state, "failed");
 });
-test("finding5: profile mismatch settles exact lease, never launches", async () => {
-  // Pool chooses the profile; a grant for another profile
-  // than the daemon expects is released, not discarded and
-  // not launched (PR #133 finding 5).
-  const wrongProfile = makeSupervisor({ lease: {
+test("finding5: undeclared account settles reservation, never launches", async () => {
+  // Registry selects the account; a grant naming an account
+  // outside the declared group is released, not discarded
+  // and not launched (PR #133 finding 5, no-Pool form).
+  const wrongAccount = makeSupervisor({ lease: {
     onAcquire: async () => ({
       ok: true, leaseId: "lease-1", token: "sim-token",
-      profile: "tk9", launcherProfile: 9,
+      accountId: "acct-other", groupId: "grp-1", epoch: 5,
+      home: "/sim/other-home",
       expiresAtMs: 9_999_999, renewAfterSeconds: 60 }) } });
-  await assert.rejects(wrongProfile.supervisor.launch(requested()),
-    /lease_acquire_failed/);
-  assert.equal(wrongProfile.child.spec, undefined);
-  const releases = wrongProfile.leaseClient.calls
+  await assert.rejects(wrongAccount.supervisor.launch(requested()),
+    /account_home_unmapped/);
+  assert.equal(wrongAccount.child.spec, undefined);
+  const releases = wrongAccount.leaseClient.calls
     .filter(([k]) => k === "release");
   assert.equal(releases.length, 1);
   assert.equal(releases[0][1].leaseId, "lease-1");
-  assert.equal(releases[0][1].outcome, "launch_failed");
-  assert.equal(wrongProfile.supervisor.record.state, "failed");
+  assert.deepEqual(releases[0][1].exitProof,
+    { childCreated: false });
+  assert.equal(wrongAccount.supervisor.record.state, "failed");
 
-  // Malformed grant (no profile) with a receipt: also settled.
-  const noProfile = makeSupervisor({ lease: {
+  // Malformed grant (no account/epoch/home) with a receipt:
+  // also settled, never launched.
+  const noAccount = makeSupervisor({ lease: {
     onAcquire: async () => ({
       ok: true, leaseId: "lease-2", token: "sim-token",
-      profile: null, launcherProfile: null,
+      accountId: null, groupId: null, epoch: null, home: null,
       expiresAtMs: 9_999_999, renewAfterSeconds: 60 }) } });
-  await assert.rejects(noProfile.supervisor.launch(requested()),
+  await assert.rejects(noAccount.supervisor.launch(requested()),
     /lease_acquire_failed/);
-  assert.equal(noProfile.child.spec, undefined);
-  assert.ok(noProfile.leaseClient.calls
+  assert.equal(noAccount.child.spec, undefined);
+  assert.ok(noAccount.leaseClient.calls
     .some(([k, a]) => k === "release" && a.leaseId === "lease-2"));
 
   const badActivation = makeSupervisor({ lease: {
@@ -223,19 +227,19 @@ test("finding5: profile mismatch settles exact lease, never launches", async () 
   assert.ok(badActivation.leaseClient.calls
     .some(([k]) => k === "release"));
 });
-test("finding5: renewal profile change fails; not-activated cannot claim", async () => {
+test("finding5: renewal account change fails; not-activated cannot claim", async () => {
   const clock = makeClock();
   const client = makeLeaseClient(clock, {
     onRenew: async (args) => ({ ok: true, leaseId: args.leaseId,
-      profile: "tk-other", launcherProfile: null,
+      accountId: "acct-other", groupId: "grp-1", epoch: args.epoch,
       expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60 }),
   });
   const failures = [];
   const lease = new LeaseOwnership({ client, now: clock.now,
     setTimer: clock.setTimer, clearTimer: clock.clearTimer,
     onFailure: (c) => failures.push(c) });
-  await lease.acquire({ agentId: "a", accountId: "acct",
-    launchId: "l1", profileId: "tk1",
+  await lease.acquire({ agentId: "a", accountId: "acct-1",
+    groupId: "grp-1", launchId: "l1",
     homeIdentity: "home-hash-1" });
   assert.equal(lease.claimBlocker({ quotaRemainingPercent: 50 }),
     "lease_not_activated");
@@ -254,8 +258,8 @@ test("finding5: refused/ambiguous release retains ownership and renewal", async 
     { onRelease: async () => releaseResult });
   const lease = new LeaseOwnership({ client, now: clock.now,
     setTimer: clock.setTimer, clearTimer: clock.clearTimer });
-  await lease.acquire({ agentId: "a", accountId: "acct",
-    launchId: "l1", profileId: "tk1",
+  await lease.acquire({ agentId: "a", accountId: "acct-1",
+    groupId: "grp-1", launchId: "l1",
     homeIdentity: "home-hash-1" });
   await lease.activate({ registrationId: "reg-1",
     sessionGeneration: 7, registrationGeneration: 11 });
@@ -382,7 +386,7 @@ test("finding6: loaded-thread and child liveness are claim gates", async () => {
 
 test("finding6: quota rechecked at frame-write boundary", async () => {
   const stamped = (percent) => ({ status: "available",
-    percent, leaseId: "lease-1", profile: "tk1",
+    percent, leaseId: "lease-1", accountId: "acct-1",
     observedAtMs: h.clock.now(),
     validUntilMs: h.clock.now() + 90_000 });
   let quota = null;
@@ -402,34 +406,43 @@ test("finding6: quota rechecked at frame-write boundary", async () => {
     .some((c) => Array.isArray(c) && c[0] === "turnStart"), false);
 });
 
-test("integration: record profile is Pool-chosen, not requested", async () => {
-  const h = makeSupervisor();
-  const req = requested();
-  delete req.profileId;
-  await h.supervisor.launch(req);
+test("integration: record names selected account/home/epoch", async () => {
+  // Registry rotates to acct-2 inside the group: record and
+  // spawn home follow the selected account, not the
+  // declared current one.
+  const h = makeSupervisor({ lease: { accountId: "acct-2" },
+    quotaProvider: () => ({ status: "available", percent: 80,
+      leaseId: "lease-1", accountId: "acct-2",
+      observedAtMs: h.clock.now(),
+      validUntilMs: h.clock.now() + 90_000 }) });
+  await h.supervisor.launch(requested());
   assert.equal(h.supervisor.record.state, "active");
-  assert.equal(h.supervisor.record.lease.profileId, "tk1");
-  assert.equal(h.supervisor.record.lease.launcherProfile, 1);
+  assert.equal(h.supervisor.record.lease.accountId, "acct-2");
+  assert.equal(h.supervisor.record.lease.groupId, "grp-1");
+  assert.equal(h.supervisor.record.lease.epoch, 3);
+  assert.equal(h.supervisor.record.lease.codexHome,
+    "/sim/codex-home-2");
+  assert.equal(h.child.spec.codexHome, "/sim/codex-home-2");
+  assert.equal(h.supervisor.claimBlocker(), null);
+  await h.supervisor.retire();
 });
-
 test("integration: ambiguous acquire persists unresolvedAcquire", async () => {
   let attempts = 0;
   const h = makeSupervisor({ lease: {
     onAcquire: async () => {
       attempts += 1;
       if (attempts <= 3) {
-        const e = new Error("pool_unreachable");
-        e.code = "pool_unreachable";
+        const e = new Error("registry_unreachable");
+        e.code = "registry_unreachable";
         throw e;
       }
       return { ok: true, leaseId: "lease-1", token: "sim-token",
-        profile: "tk1", launcherProfile: 1,
+        accountId: "acct-1", groupId: "grp-1", epoch: 3,
+        home: "/sim/codex-home",
         expiresAtMs: h.clock.now() + 600_000,
         renewAfterSeconds: 60 };
     } } });
-  const req = requested();
-  delete req.profileId;
-  await assert.rejects(h.supervisor.launch(req),
+  await assert.rejects(h.supervisor.launch(requested()),
     /lease_acquire_failed/);
   // No receipt yet: unresolved with the persisted requestId,
   // never a clean failed before reconciliation.
@@ -440,7 +453,7 @@ test("integration: ambiguous acquire persists unresolvedAcquire", async () => {
   assert.equal(held.ok, false);
   assert.equal(h.supervisor.record.state, "unresolved");
   // Background reconciliation materializes + releases the
-  // lease; only then may settlement close as failed.
+  // reservation; only then may settlement close as failed.
   h.clock.advance(5_000);
   h.clock.fireDue();
   await tick(); await tick(); await tick();

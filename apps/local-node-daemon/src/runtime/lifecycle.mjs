@@ -1,4 +1,4 @@
-// Supervisor lifecycle state machine (plan v0.5 §4). Requested
+// Supervisor lifecycle state machine (plan v0.7 §4). Requested
 // settings are recorded as requested; only provider-accepted
 // identity lands in `accepted`. The record is a launch record,
 // not proof of success: nothing is claimable before `active`,
@@ -8,7 +8,13 @@ import { RuntimeCode, fail, isNonEmptyString, isPlainObject }
 
 export const LifecycleState = Object.freeze({
   SPAWN_INTENT: "spawn_intent",
-  LEASE_ACQUIRED: "lease_acquired",
+  ACCOUNT_RESERVED: "account_reserved",
+  // Compat alias: the pre-account-groups name of the same
+  // state. New records always carry "account_reserved"; a
+  // persisted legacy "lease_acquired" record still
+  // transitions (see LIFECYCLE_TRANSITIONS) so recovery can
+  // settle it instead of wedging on an unknown state.
+  LEASE_ACQUIRED: "account_reserved",
   CHILD_CREATED: "child_created",
   THREAD_ACKNOWLEDGED: "thread_acknowledged",
   REGISTERED: "registered",
@@ -28,8 +34,12 @@ const S = LifecycleState;
 // a failed/closed record never moves again.
 export const LIFECYCLE_TRANSITIONS = Object.freeze({
   [S.SPAWN_INTENT]: Object.freeze(
-    [S.LEASE_ACQUIRED, S.UNRESOLVED, S.FAILED]),
-  [S.LEASE_ACQUIRED]: Object.freeze(
+    [S.ACCOUNT_RESERVED, S.UNRESOLVED, S.FAILED]),
+  [S.ACCOUNT_RESERVED]: Object.freeze(
+    [S.CHILD_CREATED, S.UNRESOLVED, S.FAILED]),
+  // Legacy persisted state name (Pool era); settlement and
+  // recovery only, never minted by new launches.
+  lease_acquired: Object.freeze(
     [S.CHILD_CREATED, S.UNRESOLVED, S.FAILED]),
   [S.CHILD_CREATED]: Object.freeze(
     [S.THREAD_ACKNOWLEDGED, S.UNRESOLVED, S.FAILED]),
@@ -56,9 +66,10 @@ export const isClaimableState = (state) => state === S.ACTIVE;
  * Terminal AND settlement proven: the only safe-to-succeed end.
  * A `failed` record needs POSITIVE settlement evidence
  * (`settlement.unresolved === false`, written only after exit
- * verified + lease released/reconciled). A prior-version failed
- * record with no settlement record at all proves nothing about
- * a possibly-live child or held lease, so it stays blocking and
+ * verified + reservation released/reconciled). A prior-version
+ * failed record with no settlement record at all proves nothing
+ * about a possibly-live child or held reservation, so it stays
+ * blocking and
  * recovery reopens it into `unresolved` (FAILED -> UNRESOLVED).
  */
 export const isSettledTerminalRecord = (record) => !!record &&
@@ -77,55 +88,78 @@ export function canTransition(from, to) {
 }
 
 const REQUESTED_FIELDS = Object.freeze([
-  "agentId", "accountId", "profileId", "profileHomes",
+  "agentId", "accountId", "groupId", "accountGroups",
   "homeIdentity", "accountHomeIdentity", "homeRef",
   "homeBareName", "codexHome", "cwd", "executable", "model",
   "policy",
 ]);
-const POOL_PROFILE = /^tk[1-9][0-9]*$/;
-const PROFILE_HOME_FIELDS = Object.freeze([
-  "accountId", "homeIdentity", "accountHomeIdentity",
-  "homeRef", "homeBareName", "codexHome", "rolloutPath",
-]);
+const GROUP_FIELDS = Object.freeze(
+  ["groupId", "binding", "accounts"]);
+const GROUP_ACCOUNT_FIELDS = Object.freeze(["accountId", "home"]);
 
-function validateProfileHomes(input) {
-  if (input.profileHomes === undefined) return;
-  const map = input.profileHomes;
-  if (!isPlainObject(map)) {
-    fail(RuntimeCode.INVALID_REQUESTED, "profileHomes");
+/**
+ * Validate the declared account groups riding the request
+ * (config v2, plan v0.7 §2/§6): the supervisor resolves the
+ * reservation-selected account's home from exactly this
+ * declaration, so a grant naming an account/home outside
+ * it is refused pre-spawn. One accountId and one home
+ * appear at most once across the declaration; the declared
+ * current account must belong to the declared group.
+ */
+function validateAccountGroups(input) {
+  if (input.accountGroups === undefined) return;
+  const groups = input.accountGroups;
+  if (!Array.isArray(groups) || groups.length === 0 ||
+      groups.length > 32) {
+    fail(RuntimeCode.INVALID_REQUESTED, "accountGroups");
   }
-  const entries = Object.entries(map);
-  if (entries.length === 0 || entries.length > 64) {
-    fail(RuntimeCode.INVALID_REQUESTED, "profileHomes");
-  }
-  const homes = new Set(); const identities = new Set();
-  for (const [profile, entry] of entries) {
-    if (!POOL_PROFILE.test(profile) || !isPlainObject(entry) ||
-        Object.keys(entry).some(
-          (k) => !PROFILE_HOME_FIELDS.includes(k)) ||
-        !isNonEmptyString(entry.accountId) ||
-        !isNonEmptyString(entry.homeIdentity) ||
-        !isNonEmptyString(entry.codexHome) ||
-        !isNonEmptyString(entry.accountHomeIdentity) ||
-        !isNonEmptyString(entry.homeRef) ||
-        !isNonEmptyString(entry.homeBareName) ||
-        homes.has(entry.codexHome) ||
-        identities.has(entry.homeIdentity)) {
-      fail(RuntimeCode.INVALID_REQUESTED, "profileHomes");
+  const groupIds = new Set(); const accountIds = new Set();
+  const homes = new Set();
+  let declaredGroup = null;
+  for (const group of groups) {
+    if (!isPlainObject(group) ||
+        Object.keys(group).some(
+          (k) => !GROUP_FIELDS.includes(k)) ||
+        !isNonEmptyString(group.groupId) ||
+        groupIds.has(group.groupId) ||
+        (group.binding !== undefined &&
+          !isNonEmptyString(group.binding)) ||
+        !Array.isArray(group.accounts) ||
+        group.accounts.length > 64) {
+      fail(RuntimeCode.INVALID_REQUESTED, "accountGroups");
     }
-    homes.add(entry.codexHome);
-    identities.add(entry.homeIdentity);
+    groupIds.add(group.groupId);
+    if (group.groupId === input.groupId) declaredGroup = group;
+    for (const account of group.accounts) {
+      if (!isPlainObject(account) ||
+          Object.keys(account).some(
+            (k) => !GROUP_ACCOUNT_FIELDS.includes(k)) ||
+          !isNonEmptyString(account.accountId) ||
+          !isNonEmptyString(account.home) ||
+          accountIds.has(account.accountId) ||
+          homes.has(account.home)) {
+        fail(RuntimeCode.INVALID_REQUESTED, "accountGroups");
+      }
+      accountIds.add(account.accountId);
+      homes.add(account.home);
+    }
   }
-  if (input.profileId !== undefined && !map[input.profileId]) {
-    fail(RuntimeCode.INVALID_REQUESTED, "profileHomes");
+  if (input.groupId !== undefined && !declaredGroup) {
+    fail(RuntimeCode.INVALID_REQUESTED, "accountGroups");
+  }
+  if (declaredGroup && !declaredGroup.accounts.some(
+      (a) => a.accountId === input.accountId)) {
+    fail(RuntimeCode.INVALID_REQUESTED, "accountGroups");
   }
 }
 const SECRET_KEY = /token|password|secret|credential|api[_-]?key/i;
 
 /**
  * Validate + freeze the requested launch facts. Unknown fields
- * and anything secret-shaped are refused so a lease token or
- * credential can never be journaled as a "requested setting".
+ * and anything secret-shaped are refused so a reservation
+ * token or credential can never be journaled as a "requested
+ * setting". Pool-era profileId/profileHomes are unknown
+ * fields here and refuse like any other.
  */
 export function validateRequested(input) {
   if (!isPlainObject(input)) fail(RuntimeCode.INVALID_REQUESTED);
@@ -140,9 +174,9 @@ export function validateRequested(input) {
       fail(RuntimeCode.INVALID_REQUESTED, field);
     }
   }
-  if (input.profileId !== undefined &&
-      !POOL_PROFILE.test(input.profileId ?? "")) {
-    fail(RuntimeCode.INVALID_REQUESTED, "profileId");
+  if (input.groupId !== undefined &&
+      !isNonEmptyString(input.groupId)) {
+    fail(RuntimeCode.INVALID_REQUESTED, "groupId");
   }
   for (const field of ["accountHomeIdentity", "homeRef",
       "homeBareName"]) {
@@ -151,7 +185,7 @@ export function validateRequested(input) {
       fail(RuntimeCode.INVALID_REQUESTED, field);
     }
   }
-  validateProfileHomes(input);
+  validateAccountGroups(input);
   return Object.freeze({ ...input });
 }
 
@@ -186,7 +220,8 @@ export function createLaunchRecord({
     failureCode: null,
     // Settlement/delivery uncertainty, persisted so a restart
     // cannot clear it: {unresolved, intendedTerminal, reason,
-    // child, lease, attempts} / {code, turnId, atMs}.
+    // child, lease (reservation facts), attempts} /
+    // {code, turnId, atMs}.
     settlement: null,
     deliveryBlock: null,
     createdAtMs: nowMs,

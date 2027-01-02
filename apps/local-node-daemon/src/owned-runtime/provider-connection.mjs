@@ -1,30 +1,17 @@
-// Retained provider connection to the owned child (plan v0.5
-// §2, ADR-0050): one connection is anchor, delivery and
-// approval channel. The owned child is `codex app-server` on
-// private stdio, whose native transport is newline-delimited
-// JSON-RPC; the pinned AgentWorkforce frame/upgrade_request/
-// Decoder framing is the WebSocket proxy path to an EXISTING
-// session inside the Rust helper (sessionMode existing-proxy,
-// loadedOnly), which cannot retain this child's connection,
-// start its thread or surface its approvals — so it is not
-// rewritten here and the helper transport is not substituted
-// (ADR-0050). This adapter implements the supervisor
-// connection contract plus the delivery transport's
-// frame-write gate: the gate callback and grant deadline are
-// rechecked synchronously immediately before the turn/start
-// frame is written, with no await between check and write.
-// Approval responses are never gated by the delivery grant —
-// servicing an already-started turn continues after expiry.
-//
-// Initialization is enforced (initialize -> version pin ->
-// initialized); thread/start applies the full policy and
-// records only provider-reported effective facts.
-//
-// Server-initiated requests arriving while a turn/start is in
-// flight (before its response names the turn) are buffered,
-// never refused for having no active turn yet, and flushed in
-// order once the transport releases the buffer against the
-// exact returned turn id.
+// Retained provider connection to the owned child (plan
+// v0.7 §2, ADR-0050): one connection is anchor, delivery,
+// approval and read-only quota-probe channel. The owned
+// child is `codex app-server` on private stdio (NDJSON
+// JSON-RPC); the pinned AgentWorkforce helper framing is
+// the WebSocket proxy to an EXISTING session and cannot
+// retain this child, start its thread or surface approvals,
+// so it is not substituted here. The frame-write gate and
+// grant deadline recheck synchronously before turn/start
+// is written; approval responses are never grant-gated.
+// Initialization enforced (initialize -> version pin ->
+// initialized); thread/start records provider facts only.
+// Server requests during turn/start are buffered and
+// flushed against the exact returned turn id.
 import {
   assertProviderVersionPin, buildThreadStartParams,
   configuredMcpServersFromConfigRead, validateHookFacts,
@@ -171,7 +158,7 @@ export class ProviderConnection {
   }
 
   #request(method, params, { beforeWrite = null,
-    grantValidUntilMs = null } = {}) {
+    grantValidUntilMs = null, timeoutMs = null } = {}) {
     const id = this.#nextId++;
     // Frame-write gate: synchronous, immediately before the
     // write, no await in between. A refused gate means the
@@ -187,7 +174,7 @@ export class ProviderConnection {
         this.#pending.delete(id);
         reject(Object.assign(new Error("provider_request_timeout"),
           { code: "provider_request_timeout", frameForwarded: true }));
-      }, this.#timeoutMs);
+      }, timeoutMs ?? this.#timeoutMs);
       timer.unref?.();
       this.#pending.set(id, { resolve, reject, timer });
       try {
@@ -219,6 +206,23 @@ export class ProviderConnection {
     this.#write({ jsonrpc: "2.0", method: "initialized", params: {} });
     this.#initialized = true;
     return { owned: true };
+  }
+
+  // Read-only probe over this owned connection (§9.3):
+  // active home read here, never a second app-server.
+  async readOnlyRequest(method, params = {},
+    { deadlineMs = null } = {}) {
+    if (!["account/read", "account/rateLimits/read"]
+        .includes(method)) {
+      fail("probe_method_refused", { method });
+    }
+    if (!this.#initialized) fail("provider_not_initialized");
+    const timeoutMs = deadlineMs === null ? null
+      : Math.max(1, Math.min(deadlineMs, this.#timeoutMs));
+    const result = await this.#request(method, params,
+      { timeoutMs });
+    if (result?.gateRefused) fail(result.gateRefused);
+    return result;
   }
 
   async loadedThreads() {
@@ -383,12 +387,8 @@ export class ProviderConnection {
   }
 }
 
-/**
- * Connection factory for the supervisor (owned child only).
- * Production wiring passes the configured full policy and
- * provider version pin here; without them thread/start and
- * initialize fail closed rather than guessing.
- */
+// Supervisor connection factory; policy + version pin
+// ride here, absence fails closed.
 export function createProviderConnectionFactory({
   now, requestTimeoutMs, policy = null, providerVersionPin = null,
 } = {}) {

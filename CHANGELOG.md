@@ -6,6 +6,41 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Changed (daemon account groups, no Pool — in progress)
+
+- Owner direction 2027-01-02, plan v0.7 Codex APPROVED: the
+  local-node daemon drops the Pool dependency (endpoint,
+  credential, lease, Pool-issued homes/quota) and manages its
+  own account groups isolated per project/Relay — adding an
+  account to one group does not affect another group, and
+  selection never borrows across groups. A durable local
+  reservation (epoch + heartbeat, released only after verified
+  child exit) replaces the Pool lease; isolation keys are the
+  canonical home path plus observed provider identity, and an
+  unsettled/in-doubt attempt never moves to a replacement
+  account. Quota is probed by the daemon itself (read-only
+  `account/rateLimits/read`, 600s freshness cap, fail-closed)
+  because AgentWorkforce's open core has no usage-based account
+  selection and Pool no longer provides it; proven
+  AgentWorkforce parts are reused as-is. Slice A (config v2,
+  registry/selection/reservation, Pool adapter removed) keeps
+  claimability hard-locked `claimable=false` until Slice B
+  (quota probe, account CLI, canonical identity) passes Windows
+  qualification; shadow, when approved, is observation only —
+  no claim, no submit, no ACK. Supervisor integration:
+  reservation grant (accountId/groupId/epoch/home, no tkN),
+  child-created mark before resume, release only on
+  verified-exit proof, default quota probe wired with
+  qualified=false (production claimable still locked),
+  group/account CLI at the entrypoint over config v2.
+  Composition journal field names (poolLeaseRef et al.) are
+  retained as a persisted-shape migration decision. ADR:
+  `docs/adr/0053-daemon-account-groups-no-pool.md`. Plan:
+  `docs/plans/local-node-account-groups-no-pool-v0.7.md`.
+  In progress on `feat/account-groups-no-pool`; not merged,
+  deployed, provisioned or cut over by this entry, and the
+  legacy route stays main.
+
 ### Added (Windows suspended-child owner)
 
 - Production child-adapter artifact sources now exist: the

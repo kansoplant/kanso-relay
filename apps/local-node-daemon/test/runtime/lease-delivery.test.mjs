@@ -1,5 +1,5 @@
-// Lease ownership + serial delivery semantics (plan v0.5
-// §2/§5/§6). Simulated only.
+// Reservation ownership + serial delivery semantics (plan
+// v0.7 §2/§4/§6). Simulated only.
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -15,8 +15,8 @@ async function heldLease(overrides = {}) {
   const lease = new LeaseOwnership({ client, now: clock.now,
     setTimer: clock.setTimer, clearTimer: clock.clearTimer,
     onFailure: (code) => failures.push(code) });
-  await lease.acquire({ agentId: "a", accountId: "acct",
-    launchId: "l1", profileId: "tk1",
+  await lease.acquire({ agentId: "a", accountId: "acct-1",
+    groupId: "grp-1", launchId: "l1",
     homeIdentity: "home-hash-1" });
   await lease.activate({ registrationId: "reg-1",
     sessionGeneration: 7, registrationGeneration: 11 });
@@ -31,6 +31,8 @@ test("lease renews throughout life at renewAfterSeconds", async () => {
   await Promise.resolve();
   assert.equal(client.calls.filter(([k]) => k === "renew").length, 1);
   assert.equal(lease.snapshot().renewals, 1);
+  assert.equal(lease.snapshot().epoch, 3);
+  assert.equal(lease.snapshot().epochSource, "reservation");
   assert.equal(lease.snapshot().healthy, true);
   // Token never in snapshot.
   assert.equal(JSON.stringify(lease.snapshot())
@@ -126,15 +128,16 @@ test("renewal vs release race: release waits, renewal defers", async () => {
   const client = makeLeaseClient(clock, {
     onRenew: (args) => new Promise((resolve) => {
       finishRenew = () => resolve({ ok: true,
-        leaseId: args.leaseId, profile: args.profile,
+        leaseId: args.leaseId, accountId: args.accountId,
+        groupId: "grp-1", epoch: args.epoch,
         expiresAtMs: clock.now() + 600_000, renewAfterSeconds: 60,
         quotaRemainingPercent: 80 });
     }),
   });
   const lease = new LeaseOwnership({ client, now: clock.now,
     setTimer: clock.setTimer, clearTimer: clock.clearTimer });
-  await lease.acquire({ agentId: "a", accountId: "acct",
-    launchId: "l1", profileId: "tk1",
+  await lease.acquire({ agentId: "a", accountId: "acct-1",
+    groupId: "grp-1", launchId: "l1",
     homeIdentity: "home-hash-1" });
   await lease.activate({ registrationId: "reg-1",
     sessionGeneration: 7, registrationGeneration: 11 });

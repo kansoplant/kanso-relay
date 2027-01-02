@@ -1,19 +1,16 @@
-// Restart recovery/reconciliation (finding: single supervisor).
-// A new supervisor never mints, acquires or spawns past a prior
+// Restart recovery/reconciliation (plan v0.7 §4). A new
+// supervisor never mints, acquires or spawns past a prior
 // launch whose ownership is unproven: blocking priors are
 // persisted `unresolved` first, and settle only on explicit
-// external evidence that the child exited and the lease is
+// evidence that the child exited and the reservation is
 // settled. The lifetime lock is taken over only on proven
 // prior-owner death (registry.recoverLock).
-import { randomUUID } from "node:crypto";
-import { RuntimeCode, fail } from "./errors.mjs";
+import { RuntimeCode, fail, isNonEmptyString }
+  from "./errors.mjs";
 import {
   LifecycleState as S, transitionRecord, isBlockingPriorRecord,
 } from "./lifecycle.mjs";
 import { intendedTerminalFor } from "./supervisor-state.mjs";
-import {
-  DEFINITIVE_ACQUIRE_CODES, isPoolProfile, settleReceipt,
-} from "./lease-acquire.mjs";
 
 export function markPriorUnresolved(deps, prior) {
   const settlement = { unresolved: true,
@@ -44,94 +41,37 @@ export function reconcilePriorLaunches(deps) {
 }
 
 /**
- * Settle one prior rejected/ambiguous lease without its
- * token (never persisted): inspect the exact profile — our
- * lease gone only on factual evidence Pool currently names
- * a different/no lease on that exact observed profile — or
- * replay the ambiguous acquire on its requestId and release
- * the materialized lease with the replayed token. Only
- * pre-spawn priors (no child) qualify; anything unproven
- * stays blocking. True only on proof.
- *
- * Availability-for-claim (`status`) is not the evidence
- * here: a genuine release inspects as status unknown (the
- * expected lease no longer holds the profile) with
- * rawStatus available and leaseId null, and that exact
- * no-lease record must settle. Conversely a wrong observed
- * profile, an unknown raw status, a stale-marked record or
- * an invalid observation never proves settlement, whatever
- * leaseId it names. The client's explicit observationValid
- * is re-checked field by field, never trusted alone.
+ * Settle one prior rejected reservation without its token
+ * (never persisted): the group registry is the authority —
+ * the exact account must currently hold no reservation.
+ * Only pre-spawn priors (no child) qualify; a still-held
+ * reservation (unresolved/quarantined in the registry) or
+ * an ambiguous acquire with no receipt stays blocking:
+ * local reservation creation is not replayable by
+ * requestId, so ambiguity settles only on explicit
+ * operator evidence through recover(reconcile), never by
+ * assumption. True only on registry proof.
  */
 export async function attemptRejectedLeaseSettlement(deps, prior) {
   const settlement = prior.settlement ?? {};
   const rejected = settlement.rejectedLease ?? null;
-  const unresolved = settlement.unresolvedAcquire ?? null;
-  if (prior.child || (!rejected && !unresolved)) return false;
+  if (prior.child || !rejected) return false;
   const client = deps.leaseClient;
-  if (rejected) {
-    if (!isPoolProfile(rejected.profile) ||
-        typeof client?.profile !== "function") return false;
-    try {
-      if (typeof client.refresh === "function") {
-        await client.refresh();
-      }
-      const inspected = await client.profile(rejected.profile,
-        { leaseId: rejected.leaseId });
-      if (!inspected || inspected.observationValid !== true ||
-          inspected.profile !== rejected.profile ||
-          inspected.stale === true ||
-          inspected.leaseId === rejected.leaseId) {
-        return false;
-      }
-      // A probe time Pool sent must be neither future-dated
-      // beyond bounded skew nor ancient; missing probe facts
-      // block quota, not factual lease absence.
-      const probe = inspected.lastProbeAtMs;
-      if (probe != null && (!Number.isFinite(probe) ||
-          probe - deps.now() > 5_000 ||
-          deps.now() - probe > 600_000)) {
-        return false;
-      }
-      if (inspected.leaseId === null) {
-        // Exact fresh no-lease evidence: the profile is
-        // free, exhausted or auth-blocked, but in every
-        // case our rejected lease is not held.
-        return ["available", "quota_exhausted",
-          "auth_required"].includes(inspected.rawStatus) &&
-          inspected.leasePhase == null;
-      }
-      // A different lease now holds the exact profile in a
-      // live phase: ours is gone. Unknown status/phase or a
-      // malformed lease identity proves nothing.
-      return typeof inspected.leaseId === "string" &&
-        inspected.leaseId !== "" &&
-        ["in_use", "available"].includes(inspected.rawStatus) &&
-        ["reserved", "active"].includes(inspected.leasePhase);
-    } catch { return false; }
-  }
-  if (!unresolved?.requestId ||
-      typeof client?.acquire !== "function") return false;
-  const requested = prior.requested ?? {};
+  const accountId = rejected.accountId ?? null;
+  if (!isNonEmptyString(accountId) ||
+      typeof client?.profile !== "function") return false;
   try {
-    const grant = await client.acquire({
-      agentId: requested.agentId, accountId: requested.accountId,
-      launchId: prior.launchId,
-      profileId: requested.profileId ?? null,
-      homeIdentity: requested.homeIdentity,
-      requestId: unresolved.requestId });
-    if (!grant?.leaseId || !grant?.token) return false;
-    return await settleReceipt(client, grant, "launch_failed",
-      randomUUID);
-  } catch (err) {
-    return DEFINITIVE_ACQUIRE_CODES.has(err?.code);
-  }
+    const inspected = await client.profile(accountId);
+    return inspected?.ok === true &&
+      inspected.accountId === accountId &&
+      inspected.reserved === false;
+  } catch { return false; }
 }
 
 /**
  * Startup recovery under the lifetime lock, before mint/
- * acquire: blocking priors that are only a rejected/
- * ambiguous lease get one bounded settlement attempt;
+ * acquire: blocking priors that are only a rejected
+ * reservation get one bounded settlement attempt;
  * proven ones settle to their intended terminal, the rest
  * stay unresolved and block (assertNoBlockingPriors).
  */
@@ -150,7 +90,7 @@ export async function recoverRejectedPriors(deps) {
       terminal, { settlement: { unresolved: false,
         reconciled: true, intendedTerminal: terminal,
         unresolvedAcquire: null, rejectedLease: null,
-        reason: "rejected_lease_reconciled" } },
+        reason: "rejected_reservation_reconciled" } },
       deps.now()), deps.now());
     settled.push(prior.launchId);
   }
