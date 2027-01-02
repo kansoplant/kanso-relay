@@ -126,10 +126,10 @@ not enable any active delivery path.
   with an exact native Windows implementation plan as data
   (`WINDOWS_NATIVE_PLAN`: CreateFileW OPEN_REPARSE_POINT,
   GetFileInformationByHandleEx, GetSecurityInfo, LockFileEx,
-  FlushFileBuffers file flush, MoveFileExW without any write-through
-  flag). `REPLACEFILE_WRITE_THROUGH` is forbidden,
-  `FlushFileBuffers` proves a file flush only and never namespace
-  persistence, process-kill recovery is kept distinct from power-loss
+  FlushFileBuffers file flush, MoveFileExW write-through move +
+  parent-directory flush). `REPLACEFILE_WRITE_THROUGH` is
+  forbidden; namespace persistence is claimed only under the
+  Gate 3 `namespaceQualified` pin for the exact machine scope, process-kill recovery is kept distinct from power-loss
   durability, unknown anchor publication is held across restart, and
   API/disk-full/sharing-violation errors keep the recorded intent
   (`classifyDurabilityError`, never a fresh submit). The crash/recovery

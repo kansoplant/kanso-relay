@@ -39,7 +39,8 @@ const SID = /^S-1-\d+(-\d+)+$/;
 const PLACEHOLDER = /(^|[^A-Za-z0-9])REPLACE_[A-Z0-9_]+/;
 const SPEC_KEYS = ["schemaVersion", "kind", "stateRoot", "recipientAgentId",
   "helper", "credentials", "aclOwnerSid"];
-const HELPER_KEYS = ["path", "sha256", "qualified", "codexHome"];
+const HELPER_KEYS = ["path", "sha256", "qualified",
+  "namespaceQualified", "codexHome"];
 const CREDENTIAL_KEYS = ["agentTokenRef", "nodeTokenRef", "poolCredentialRef"];
 
 function fail(code) { const e = new TypeError(code); e.code = code; throw e; }
@@ -96,6 +97,14 @@ export function validateSetupSpec(raw) {
       typeof raw.helper.qualified !== "boolean") {
     fail("setup_spec_invalid");
   }
+  if (raw.helper.namespaceQualified !== undefined &&
+      typeof raw.helper.namespaceQualified !== "boolean") {
+    fail("setup_spec_invalid");
+  }
+  if (raw.helper.namespaceQualified === true &&
+      raw.helper.qualified !== true) {
+    fail("setup_spec_invalid");
+  }
   if (raw.helper.codexHome !== undefined) {
     absolutePath(raw.helper.codexHome);
   }
@@ -129,6 +138,9 @@ export function validateSetupSpec(raw) {
       sha256: raw.helper.sha256,
       ...(raw.helper.qualified !== undefined
         ? { qualified: raw.helper.qualified } : {}),
+      ...(raw.helper.namespaceQualified !== undefined
+        ? { namespaceQualified: raw.helper.namespaceQualified }
+        : {}),
       ...(raw.helper.codexHome !== undefined
         ? { codexHome: raw.helper.codexHome } : {}),
     }),

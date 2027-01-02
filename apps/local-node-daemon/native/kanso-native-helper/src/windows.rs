@@ -27,6 +27,20 @@ impl PrimitiveError {
             errno: 0,
         }
     }
+    /// Mark a failure that happened AFTER a mutation was issued
+    /// (create/move/delete/write/flush): the effect may already
+    /// be durable, so the envelope must not claim
+    /// provenNotSubmitted. Callers reconcile by re-inspection,
+    /// never by blind retry.
+    pub fn unknown_outcome(mut self) -> Self {
+        if !self.code.starts_with("outcome_unknown:") {
+            self.code = format!("outcome_unknown:{}", self.code);
+        }
+        self
+    }
+    pub fn is_unknown_outcome(&self) -> bool {
+        self.code.starts_with("outcome_unknown:")
+    }
 }
 
 pub type PrimitiveResult<T> = Result<T, PrimitiveError>;
@@ -244,6 +258,30 @@ pub fn evaluate_append_guard(facts: &PathFacts, policy: &GuardPolicy) -> Option<
     None
 }
 
+/// Parent directory of a Windows path, or None for a root/relative
+/// path with no parent entry to flush. Handles drive roots
+/// (`C:\file` -> `C:\`) and UNC shares (`\\srv\share\file` ->
+/// `\\srv\share\`); both separators are accepted.
+pub(crate) fn parent_directory(path: &str) -> Option<String> {
+    let trimmed = path.trim_end_matches(['\\', '/']);
+    let idx = trimmed.rfind(['\\', '/'])?;
+    if idx == 0 {
+        return None;
+    }
+    let parent = &trimmed[..idx];
+    // Drive root: `C:` alone is drive-relative, not the root.
+    if parent.len() == 2 && parent.as_bytes()[1] == b':' {
+        return Some(format!("{parent}\\"));
+    }
+    // UNC share root needs the trailing separator to name the share.
+    if parent.starts_with("\\\\")
+        && parent[2..].matches(['\\', '/']).count() == 1
+    {
+        return Some(format!("{parent}\\"));
+    }
+    Some(parent.to_string())
+}
+
 #[cfg(not(windows))]
 pub fn append_write_through(
     _path: &str, _bytes: &[u8], _guard: &GuardPolicy, _expected: &ExpectedIdentity,
@@ -386,6 +424,28 @@ mod tests {
         f.is_reparse = true;
         f.reparse_tag = 0xa000_000c;
         assert_eq!(evaluate_append_guard(&f, &policy(false)), Some("reparse_point"));
+    }
+
+    #[test]
+    fn parent_directory_covers_drive_unc_and_relative() {
+        assert_eq!(
+            parent_directory(r"C:\state\registry\manifest.json").as_deref(),
+            Some(r"C:\state\registry")
+        );
+        assert_eq!(
+            parent_directory(r"C:\manifest.json").as_deref(),
+            Some(r"C:\")
+        );
+        assert_eq!(
+            parent_directory(r"\\srv\share\state\manifest.json").as_deref(),
+            Some(r"\\srv\share\state")
+        );
+        assert_eq!(
+            parent_directory(r"\\srv\share\manifest.json").as_deref(),
+            Some(r"\\srv\share\")
+        );
+        assert_eq!(parent_directory("manifest.json"), None);
+        assert_eq!(parent_directory(r"\manifest.json"), None);
     }
 
     #[test]

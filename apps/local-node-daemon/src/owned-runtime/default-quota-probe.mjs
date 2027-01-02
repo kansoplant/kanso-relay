@@ -73,16 +73,31 @@ export function createDefaultQuotaProbe({
     const dir = join(group.stateRoot, "reservations");
     if (guard?.ensureProtectedDir) guard.ensureProtectedDir(dir);
     else fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const lockBody = `${JSON.stringify({
+      probe: true, accountId: account.accountId,
+      groupId: group.groupId, owner: currentOwner(null),
+      atMs: now() })}\n`;
+    if (guard?.createExclusiveFile) {
+      // Windows claimable path: protected exclusive create
+      // (atomic DACL + namespace flush), never plain fs.
+      try {
+        guard.createExclusiveFile(
+          reservationLockPath(group, account.accountId), lockBody);
+      } catch { return null; }
+      return () => {
+        try {
+          fs.unlinkSync(
+            reservationLockPath(group, account.accountId));
+        } catch { /* already gone */ }
+      };
+    }
     let fd;
     try {
       fd = fs.openSync(
         reservationLockPath(group, account.accountId), "wx", 0o600);
     } catch { return null; }
     try {
-      fs.writeFileSync(fd, `${JSON.stringify({
-        probe: true, accountId: account.accountId,
-        groupId: group.groupId, owner: currentOwner(null),
-        atMs: now() })}\n`);
+      fs.writeFileSync(fd, lockBody);
       fs.fsyncSync(fd);
     } finally { fs.closeSync(fd); }
     return () => {
@@ -106,7 +121,8 @@ export function createDefaultQuotaProbe({
 
   function writeUnresolvedReceipt(group, account, reason, child) {
     const dir = join(group.stateRoot, "reservations");
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (guard?.ensureProtectedDir) guard.ensureProtectedDir(dir);
+    else fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const body = `${JSON.stringify({
       version: 1, state: "unresolved", probe: true,
       accountId: account.accountId, groupId: group.groupId,
@@ -117,16 +133,22 @@ export function createDefaultQuotaProbe({
       } : null,
       pid: process.pid, atMs: now(),
     }, null, 2)}\n`;
+    if (guard?.publishFile) {
+      // Protected publish: write-through move + parent flush
+      // on Windows, tmp+fsync+rename+dir-fsync on POSIX. A
+      // plain rename here would leave the quarantine receipt
+      // namespace-unflushed exactly when it matters.
+      guard.publishFile(receiptPath(group, account), body);
+      return;
+    }
     const tmp = `${receiptPath(group, account)}` +
       `.tmp-${process.pid}-${randomUUID()}`;
     fs.writeFileSync(tmp, body, { mode: 0o600 });
     const fd = fs.openSync(tmp, "r");
     try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
     fs.renameSync(tmp, receiptPath(group, account));
-    try { // directory fsync is best-effort (Windows)
-      const dfd = fs.openSync(dir, "r");
-      try { fs.fsyncSync(dfd); } finally { fs.closeSync(dfd); }
-    } catch { /* receipt + lock still durable */ }
+    const dfd = fs.openSync(dir, "r");
+    try { fs.fsyncSync(dfd); } finally { fs.closeSync(dfd); }
   }
 
   // Keep the home lock, persist the receipt, quarantine the

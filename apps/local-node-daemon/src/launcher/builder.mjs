@@ -1,22 +1,15 @@
 // Single production dependency builder (launcher plan v3
-// point 3): the one place that turns validated config into the
-// composition dependencies — native transport from the pinned
-// helper, external Pool observe client, Windows durability
-// binding AND its native handle inspector, registration cache,
-// credentials by reference. `run` and `preflight` share this
-// builder; they differ only in capability: "run" receives the
-// full composition dependencies, "observe" receives a
-// capability-limited client exposing only
-// health/mailbox-fence/outstanding-check, so no claim, submit,
-// ACK, fence, CAS or recovery port exists in preflight by
-// construction. The inspector built here is the one journal
-// open/preflight must use on Windows — never the unlinked
-// defaultInspector() placeholder.
-//
-// The builder never makes a network call. Problems are blocker
-// codes (run refuses on the first; preflight reports them all);
-// nothing is substituted. No factory/require failure escapes as
-// a throw: each becomes a stable blocker.
+// point 3): turns validated config into composition deps —
+// native transport from the pinned helper, Pool observe
+// client, Windows durability binding + native inspector,
+// registration cache, credentials by reference. `run` and
+// `preflight` share it; they differ only in capability
+// ("observe" gets a capability-limited client with no
+// claim/submit/ACK/fence/CAS/recovery port by construction).
+// The inspector built here is the one journal open/preflight
+// must use on Windows. The builder never makes a network
+// call; problems are blocker codes, nothing is substituted,
+// and no factory/require failure escapes as a throw.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
@@ -105,7 +98,8 @@ export function inspectorFromBinding(binding) {
   });
 }
 
-export function buildWindowsDurability({ helperPath, qualified, helperSha256, aclPolicy }) {
+export function buildWindowsDurability({ helperPath, qualified,
+  helperSha256, aclPolicy, namespaceQualified = false }) {
   if (!qualified) return null;
   const { WindowsDurabilityBinding } = require(
     "../../../../packages/local-daemon/dist/durability-windows.js");
@@ -114,7 +108,8 @@ export function buildWindowsDurability({ helperPath, qualified, helperSha256, ac
   });
   if (!primitives.available) return null;
   return {
-    binding: new WindowsDurabilityBinding(primitives, aclPolicy),
+    binding: new WindowsDurabilityBinding(primitives, aclPolicy,
+      namespaceQualified === true),
     // The actual native read-only handle inspector: facts only,
     // policy stays with guardPath/ACL evaluation.
     inspector: Object.freeze({
@@ -337,6 +332,9 @@ export function buildProductionDependencies({
           qualified: helperQualified,
           helperSha256: launcher.helper.sha256,
           aclPolicy,
+          // Gate 3 pin rides only an observed-qualified helper.
+          namespaceQualified: helperQualified &&
+            launcher.helper.namespaceQualified === true,
         });
         durabilityBinding = made?.binding ?? made ?? null;
         inspector = made?.inspector ?? durabilityBinding?.inspector ??

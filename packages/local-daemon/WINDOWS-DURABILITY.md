@@ -42,12 +42,22 @@ fail-closed is the implementation.
 
 1. `REPLACEFILE_WRITE_THROUGH` is never used; Microsoft documents
    it as unsupported.
-2. `FlushFileBuffers` proves a **file flush only**. It does not
-   prove directory/namespace persistence. A volume flush needs
-   admin rights; the daemon never runs as admin permanently, so
-   that route is closed too. Namespace persistence needs its own
-   mechanism, determined and validated at Gate 3 — it is reported
-   as `unqualified` until then, never inferred from POSIX fsync.
+2. Namespace persistence has its own mechanism, separate from
+   the file flush: publication is `MoveFileExW` with
+   `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH`, and
+   every namespace change (protected creation, replace,
+   deletion) is followed by `FlushFileBuffers` on the parent
+   directory handle (opened no-follow, plain-directory verified
+   on the handle). A volume flush needs admin rights; the
+   daemon never runs as admin permanently, so that route stays
+   closed. The mechanism is **claimed** only after Gate 3
+   qualification on the exact Windows/NTFS/storage scope,
+   recorded as the `namespaceQualified` helper pin; until then
+   it is reported `unqualified`, never inferred from POSIX
+   fsync or from the mechanism alone. A parent-flush failure
+   after a mutation is an unknown outcome
+   (`provenNotSubmitted: false`), held for re-inspection —
+   never reported as durable success or proof of non-submission.
 3. **Process-kill recovery ≠ power-loss durability.** Process-kill:
    OS/filesystem/storage survive, only the daemon dies.
    Power-loss additionally requires OS, filesystem and storage to
@@ -111,26 +121,23 @@ cannot drift.
 | Single writer | `LockFileEx` | exclusive + fail-immediately, held for process lifetime |
 | Append + flush | `WriteFile` + `FlushFileBuffers` | whole frame, then file flush before returning; proves file flush only |
 | Atomic protected creation | `CreateFileW`/`CreateDirectoryW` + `SECURITY_ATTRIBUTES` | `CREATE_NEW`, protected owner-only DACL, verify by handle after |
-| Anchor publication | tmp `CreateFileW(CREATE_NEW)` + `WriteFile` + `FlushFileBuffers` + `MoveFileExW` | `MOVEFILE_REPLACE_EXISTING`, **no write-through flag**; reopen by handle, verify identity + checksum; namespace persistence **not claimed** |
+| Anchor publication | tmp `CreateFileW(CREATE_NEW)` + `WriteFile` + `FlushFileBuffers` + `MoveFileExW` + parent `FlushFileBuffers` | `MOVEFILE_REPLACE_EXISTING \| MOVEFILE_WRITE_THROUGH`; parent directory opened no-follow and flushed; reopen by handle, verify identity + checksum; namespace claimed only under the Gate 3 `namespaceQualified` pin |
 
-### Anchor publication: preferred Gate 3 candidate
+### Anchor publication: namespace mechanism
 
-The rename-based publish above leaves one unqualified question:
-does the directory entry change survive power loss on the target
-NTFS/storage? The preferred candidate to qualify first is a
-**two-slot anchor**: two pre-created anchor files (provisioned
-once, with atomic protected DACLs), each carrying generation +
-checksum. Publishing writes the inactive slot in place and
-`FlushFileBuffers` it — after provisioning there is **no
-namespace change at all**, so the unqualified mechanism is
-removed from the per-append path. A torn slot write fails its
-checksum and recovery falls back to the older valid slot; the
-journal-prefix rule (anchor behind = catch up, anchor ahead or
-divergent = refused) is unchanged. This changes the anchor format,
-so adopting it is a Gate 1 review decision with the journal
-workstream, not something this slice silently switches. The
-current single-file anchor + rename stays until then, with its
-namespace claim explicitly unqualified on Windows.
+Publication removes the unqualified rename from the claimable
+path by flushing the name binding itself: tmp file flush,
+write-through move, parent-directory flush, read-back verify.
+Protected creation and deletion flush their parent the same
+way, so registry/config/catalog commits, lock/recovery-slot
+claims and quarantine receipts all ride the one mechanism
+through the path guard. Gate 3 must still prove it on the
+target NTFS/storage (including that
+`REPLACE_EXISTING | WRITE_THROUGH` is accepted there and that
+the directory handle access mask is granted to the daemon
+account); only then is `namespaceQualified` pinned true for
+that machine. A two-slot anchor remains a possible future
+format change, not a prerequisite for qualification.
 
 ## Crash / recovery table
 
@@ -146,9 +153,9 @@ recorded intent is kept and a fresh submit is forbidden.
 | append_written_not_flushed | written, flush incomplete | frame present/torn/absent; anchor at prior tail | recorded_intent_held | process-kill visible; power-loss may vanish — the gated side effect must not have happened | caller had not proceeded; reconcile journal + server |
 | append_flushed_anchor_not_published | segment flushed, publish not issued | anchor = strict journal prefix | recorded_intent_held | POSIX fsync scope; Windows file-flush only | catch anchor up to tail on open |
 | anchor_tmp_written_not_flushed | tmp written, tmp flush incomplete | old anchor intact, stray tmp | recorded_intent_held | process-kill | ignore tmp, republish from journal tail |
-| anchor_tmp_flushed_not_published | tmp flushed, move not issued | old anchor (prefix), tmp complete | recorded_intent_held | POSIX fsync; Windows unqualified namespace | republish; tmp is not truth |
+| anchor_tmp_flushed_not_published | tmp flushed, move not issued | old anchor (prefix), tmp complete | recorded_intent_held | POSIX fsync; Windows namespace only under Gate 3 pin | republish; tmp is not truth |
 | anchor_publish_issued_outcome_unknown | move issued, result unknown | anchor old/new/unreadable | **unknown_publication_held** | held across restart, both models | reconcile vs journal prefix + server continuity; prefix → catch up, tail → proceed, else refused |
-| anchor_published_not_verified | move returned, verify incomplete | anchor at tail, checksum valid | recorded_intent_held | POSIX fsync; Windows unqualified namespace | verify identity + checksum on open |
+| anchor_published_not_verified | move returned, verify incomplete | anchor at tail, checksum valid | recorded_intent_held | POSIX fsync; Windows namespace only under Gate 3 pin | verify identity + checksum on open |
 | anchor_verified | append+flush+publish+verify returned | anchor = journal tail | durable_recorded | POSIX fsync scope; Windows file-flush only, no power-loss claim | caller may take next side-effect step |
 | disk_full | `ERROR_DISK_FULL`/`ENOSPC` at write/flush | prior anchor intact; frame absent/torn | recorded_intent_held | process-kill | keep intent, refuse new intents, operator frees space, resume recorded intent |
 | sharing_violation | `ERROR_SHARING_VIOLATION` (incl. antivirus) | files unchanged | recorded_intent_held | process-kill | fail closed; bounded retry of open only; escalate if persistent |

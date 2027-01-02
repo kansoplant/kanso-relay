@@ -1,7 +1,8 @@
 //! Anchor tmp lifecycle: CREATE_NEW protected tmp file, write +
-//! FlushFileBuffers, read back through a guarded handle, remove.
-//! Publication itself (moveReplace) stays in `windows::imp`; the
-//! namespace-persistence claim stays unqualified until Gate 3.
+//! FlushFileBuffers + parent-directory flush, read back through
+//! a guarded handle, remove. Publication itself (moveReplace)
+//! stays in `windows::imp`; the namespace-persistence claim is
+//! made only under the Gate 3 qualification pin.
 
 #[cfg(not(windows))]
 use crate::windows::PrimitiveError;
@@ -41,10 +42,11 @@ pub use imp::{flush_anchor_tmp, read_anchor, remove_tmp, write_anchor_tmp};
 mod imp {
     use super::{PrimitiveResult, MAX_ANCHOR_BYTES};
     use crate::windows::imp::{
-        create_protected_file, delete_file, ensure_plain_file, flush_handle, open, read_all,
+        create_protected_file, delete_file, ensure_plain_file, flush_handle,
+        flush_parent_directory, open, read_all,
         write_all, FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_WRITE_THROUGH, FILE_READ_ATTRIBUTES,
         FILE_SHARE_READ, GENERIC_READ, GENERIC_WRITE, OPEN_EXISTING, READ_CONTROL,
-        ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND,
+        ERROR_FILE_NOT_FOUND,
     };
 
     /// CREATE_NEW with the protected DACL in SECURITY_ATTRIBUTES
@@ -63,8 +65,14 @@ mod imp {
             allow_system,
             FILE_FLAG_WRITE_THROUGH,
         )?;
-        write_all(handle.0, bytes)?;
-        flush_handle(handle.0)
+        // After CREATE_NEW the tmp may exist partial/complete:
+        // write/flush failures are unknown outcomes, and the
+        // name entry is flushed in the parent before success.
+        write_all(handle.0, bytes)
+            .map_err(|e| e.unknown_outcome())?;
+        flush_handle(handle.0).map_err(|e| e.unknown_outcome())?;
+        drop(handle);
+        flush_parent_directory(path)
     }
 
     pub fn flush_anchor_tmp(path: &str) -> PrimitiveResult<()> {
@@ -94,13 +102,17 @@ mod imp {
         read_all(handle.0, MAX_ANCHOR_BYTES)
     }
 
-    /// Missing tmp is success: publication cleanup must be safe to
-    /// run after the move already consumed the tmp file.
+    /// Missing tmp is success only after the parent flush:
+    /// cleanup must be safe after the move consumed the tmp,
+    /// and a prior unflushed delete/move must not resurrect
+    /// the name after power loss while this op claims clean
+    /// absence. A missing parent is an unknown outcome, never
+    /// silent success.
     pub fn remove_tmp(path: &str) -> PrimitiveResult<()> {
         match delete_file(path) {
             Ok(()) => Ok(()),
-            Err(e) if e.errno == ERROR_FILE_NOT_FOUND || e.errno == ERROR_PATH_NOT_FOUND => {
-                Ok(())
+            Err(e) if e.errno == ERROR_FILE_NOT_FOUND => {
+                flush_parent_directory(path)
             }
             Err(e) => Err(e),
         }

@@ -17,11 +17,14 @@
 // use). Any missing piece is a stable blocker code and no
 // boundary is returned — fail closed, nothing substituted.
 //
-// This resolves mechanics, not claims: the binding still
-// reports namespacePersistence "unqualified" until Gate 3,
-// so the path guard stays unclaimable on Windows exactly as
+// Mechanics resolve from the helper pin; the namespace claim
+// resolves only from the separate Gate 3 pin
+// (helper.namespaceQualified, set after qualification on the
+// exact machine scope). Without it the binding reports
+// namespacePersistence "unqualified" and the path guard stays
+// unclaimable (windows_durability_unqualified) exactly as
 // before; provision/protected creation and handle inspection
-// work, claiming still refuses windows_durability_unqualified.
+// still work.
 //
 // Injected deps remain the test/Gate-3-artifact seam: when a
 // caller already supplies guard/inspector/durabilityBinding
@@ -121,6 +124,7 @@ export function resolveWindowsNativeDeps({
       qualified: true,
       helperSha256: helper.sha256,
       aclPolicy,
+      namespaceQualified: helper.namespaceQualified === true,
     });
     binding = made?.binding ?? made ?? null;
     inspector = made?.inspector ?? binding?.inspector ??

@@ -83,7 +83,7 @@ export interface DurabilityCapabilities {
   atomicProtectedCreation: boolean;
   processKillRecovery: boolean;
   powerLossDurability: 'not_claimed' | 'posix_fsync_scoped';
-  namespacePersistence: 'directory_fsync' | 'unqualified';
+  namespacePersistence: 'directory_fsync' | 'qualified' | 'unqualified';
   /** Human-readable scope; never a bare "durable" claim. */
   guaranteeScope: string;
 }
@@ -112,10 +112,11 @@ export type AnchorPublicationState =
 export interface AnchorPublicationResult {
   state: AnchorPublicationState;
   /**
-   * Always false on Windows in this slice: publishing the anchor
-   * file does not prove the directory entry survives power loss.
-   * True only where directory fsync is part of the reviewed POSIX
-   * behaviour.
+   * True only where the publish mechanism flushes the name
+   * binding itself (POSIX directory fsync; Windows write-through
+   * move + parent-directory flush) AND that mechanism has been
+   * qualified for the exact machine scope (Gate 3 pin on
+   * Windows). Mechanism alone never upgrades the claim.
    */
   namespacePersistenceClaimed: boolean;
 }
@@ -341,13 +342,15 @@ export const WINDOWS_NATIVE_PLAN: readonly WindowsNativePlanStep[] = [
     api: 'CreateFileW(tmp, CREATE_NEW) + WriteFile + FlushFileBuffers + MoveFileExW',
     flags:
       'tmp in the anchor directory with atomic protected DACL, ' +
-      'flush tmp file, MoveFileExW(MOVEFILE_REPLACE_EXISTING) ' +
-      'WITHOUT any write-through flag (REPLACEFILE_WRITE_THROUGH is ' +
-      'unsupported and forbidden), then reopen by handle and verify ' +
-      'identity + checksum; namespace persistence is NOT claimed ' +
-      'until a mechanism is qualified at Gate 3 (two-slot anchor ' +
-      'with generation + checksum is the preferred candidate: it ' +
-      'needs no namespace change after provisioning)',
+      'flush tmp file, MoveFileExW(MOVEFILE_REPLACE_EXISTING | ' +
+      'MOVEFILE_WRITE_THROUGH), FlushFileBuffers on the parent ' +
+      'directory handle, then reopen by handle and verify ' +
+      'identity + checksum; the same parent flush follows ' +
+      'protected creation and deletion. The mechanism is only ' +
+      'CLAIMED after Gate 3 qualification on the exact ' +
+      'Windows/NTFS/storage scope, recorded as the ' +
+      'namespaceQualified pin; REPLACEFILE_WRITE_THROUGH on ' +
+      'the ReplaceFile API stays forbidden (unsupported)',
     failureReason: 'unknown_publication_held once the move was issued',
   },
 ] as const;
@@ -355,7 +358,8 @@ export const WINDOWS_NATIVE_PLAN: readonly WindowsNativePlanStep[] = [
 /** Mechanisms explicitly forbidden by contract freeze v1 (R4). */
 export const FORBIDDEN_DURABILITY_MECHANISMS: readonly string[] = [
   'REPLACEFILE_WRITE_THROUGH (documented unsupported)',
-  'FlushFileBuffers on a directory handle as namespace proof',
+  'claiming namespace persistence from mechanism alone, without ' +
+    'Gate 3 qualification on the exact machine scope',
   'volume flush from the daemon (requires admin; daemon is not admin)',
   'path-based ACL tools (icacls/PowerShell) as the inspector (TOCTOU)',
   'deleting a stale lock file by hand on the Windows path',

@@ -6,6 +6,24 @@ pre-releases (`-M1`, `-M2`, …) until MVP.
 
 ## [Unreleased]
 
+### Fixed (Windows namespace persistence — Gate 3 mechanism)
+
+- The native helper now flushes the name binding itself:
+  publication is `MoveFileExW(MOVEFILE_REPLACE_EXISTING |
+  MOVEFILE_WRITE_THROUGH)` plus `FlushFileBuffers` on the
+  parent directory, and protected creation/deletion flush
+  their parent the same way (ADR-0054). The claim stays off
+  until Gate 3 qualification on the exact machine scope is
+  recorded as the new `namespaceQualified` helper pin
+  (default false); only then does the Windows binding report
+  `namespacePersistence: "qualified"` and the path guard
+  become claimable. Post-mutation failures now report
+  `provenNotSubmitted: false` (unknown outcome) instead of
+  claiming non-submission, and the quota-probe unresolved
+  receipt/home lock publish through the protected guard
+  instead of plain rename/O_EXCL on Windows. Daemon remains
+  `qualified=false`/`claimable=false`; legacy stays main.
+
 ### Changed (daemon account groups, no Pool — in progress)
 
 - Owner direction 2027-01-02, plan v0.7 Codex APPROVED: the
